@@ -281,3 +281,53 @@ describe('der — long-form length overflow', () => {
     assert.throws(() => readTlv(der), /TLV declares 2147483649 bytes/);
   });
 });
+
+describe('DER — hostile OIDs', () => {
+  const hugeOid = size => {
+    // One sub-identifier made of `size` continuation bytes.
+    const body = new Uint8Array(size + 1);
+    body[0] = 0x2a;
+    body.fill(0xff, 1, size);
+    body[size] = 0x01;
+    return body;
+  };
+
+  function certWith(oidContents) {
+    const ext = tlv(
+      TAG.SEQUENCE,
+      concat(tlv(TAG.OBJECT_IDENTIFIER, oidContents), tlv(TAG.OCTET_STRING, new Uint8Array([1]))),
+    );
+    const exts = tlv(contextTag(3), tlv(TAG.SEQUENCE, ext));
+    return tlv(TAG.SEQUENCE, tlv(TAG.SEQUENCE, exts));
+  }
+
+  test('decodeOid rejects a 100 KB OID quickly', () => {
+    const body = hugeOid(100_000);
+    const start = performance.now();
+    assert.throws(
+      () => decodeOid(body),
+      err => err.code === 'DECODE_ERROR',
+    );
+    assert.ok(performance.now() - start < 5, 'decodeOid must fail fast');
+  });
+
+  test('decodeOid rejects a sub-identifier longer than 5 bytes', () => {
+    assert.throws(() => decodeOid(new Uint8Array([0x2a, 0x81, 0x81, 0x81, 0x81, 0x81, 0x01])), /sub-?identifier/i);
+  });
+
+  test('decodeOid still decodes sub-identifiers up to 2^32', () => {
+    assert.equal(decodeOid(encodeOid('1.3.6.1.4.1.4294967295')), '1.3.6.1.4.1.4294967295');
+  });
+
+  test('findExtension skips a 64 KB OID extension in linear time', () => {
+    const cert = certWith(hugeOid(64_000));
+    const start = performance.now();
+    assert.equal(findExtension(cert, '1.2.840.113635.100.8.2'), null);
+    assert.ok(performance.now() - start < 5, 'findExtension must not decode foreign OIDs');
+  });
+
+  test('findExtension still matches by raw bytes', () => {
+    const cert = certWith(encodeOid('1.2.840.113635.100.8.2'));
+    assert.deepEqual(findExtension(cert, '1.2.840.113635.100.8.2'), new Uint8Array([1]));
+  });
+});
