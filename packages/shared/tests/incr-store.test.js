@@ -34,7 +34,11 @@ describe('createMemoryIncrStore', () => {
     await store.incr('a', 60_000);
     await store.incr('b', 60_000);
     // Evicting 'a' would reset its count (a rate limit, a replay marker).
-    await assert.rejects(store.incr('c', 60_000), /live/);
+    await assert.rejects(store.incr('c', 60_000), err => {
+      assert.equal(err.code, 'STORE_FULL');
+      assert.equal(err.details.maxKeys, 2);
+      return true;
+    });
     assert.equal((await store.incr('a', 60_000)).count, 2);
   });
 

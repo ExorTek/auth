@@ -9,6 +9,7 @@
  * Consumers: `@exortek/challenge`, `@exortek/magic-link` (rate limiter).
  */
 
+import { createBoundedMap } from './bounded-map.js';
 import { isFunction, isInteger } from './predicates.js';
 import { assertRedisClient } from './redis-guard.js';
 import { evalScript } from './redis-helpers.js';
@@ -17,7 +18,7 @@ import { evalScript } from './redis-helpers.js';
 
 /**
  * @typedef {object} MemoryIncrStoreOptions
- * @property {number} [maxKeys=10000]  Hard cap on live keys; incr of a new key throws when every slot is live.
+ * @property {number} [maxKeys=10000]  Hard cap on live keys; incr of a new key throws `StoreFullError` (code `STORE_FULL`) when every slot is live.
  * @property {number} [sweepMs=60000]  Interval for the background TTL sweep.
  */
 
@@ -35,80 +36,36 @@ export function createMemoryIncrStore(options = {}, wrap) {
   const maxKeys = options.maxKeys ?? 10_000;
   const sweepMs = options.sweepMs ?? 60_000;
 
-  if (!isInteger(maxKeys) || maxKeys < 1) {
-    fail(`memoryIncrStore.maxKeys must be a positive integer; got ${maxKeys}`);
-  }
   if (!isInteger(sweepMs) || sweepMs < 1000) {
     fail(`memoryIncrStore.sweepMs must be an integer >= 1000; got ${sweepMs}`);
   }
 
-  /** @type {Map<string, { count: number, expiresAt: number }>} */
-  const map = new Map();
+  // A live key is a rate-limit count or a single-use marker: evicting it
+  // would reset the limit or reopen a replay window, so none is evictable.
+  const map = createBoundedMap(
+    { maxKeys, name: 'memoryIncrStore', isExpired: (entry, now) => entry.expiresAt <= now },
+    fail,
+  );
   let timer = null;
-
-  function peekFresh(key) {
-    const entry = map.get(key);
-    if (!entry) {
-      return null;
-    }
-    if (entry.expiresAt <= Date.now()) {
-      map.delete(key);
-      return null;
-    }
-    return entry;
-  }
-
-  function sweep() {
-    const t = Date.now();
-    for (const [key, entry] of map) {
-      if (entry.expiresAt <= t) {
-        map.delete(key);
-      }
-    }
-  }
 
   function scheduleSweeper() {
     if (timer) {
       return;
     }
-    timer = setInterval(sweep, sweepMs);
+    timer = setInterval(map.sweep, sweepMs);
     if (isFunction(timer.unref)) {
       timer.unref();
-    }
-  }
-
-  let lastFullSweep = 0;
-
-  // Make room for a new key without ever dropping a live one. A live key
-  // is a rate-limit count or a single-use marker: evicting it would reset
-  // the limit or reopen a replay window — exactly what a flood of fresh
-  // keys would aim for. Expired keys are reclaimed (sweeping at most once
-  // a second); if every slot is still live the store fails closed.
-  function ensureRoom() {
-    if (map.size < maxKeys) {
-      return;
-    }
-    const t = Date.now();
-    if (t - lastFullSweep >= 1000) {
-      lastFullSweep = t;
-      sweep();
-    }
-    if (map.size >= maxKeys) {
-      throw new Error(
-        `memoryIncrStore: all ${maxKeys} keys are live — refusing to evict one (raise maxKeys or use a shared store)`,
-      );
     }
   }
 
   return {
     async incr(key, ttlMs) {
       scheduleSweeper();
-      const existing = peekFresh(key);
+      const existing = map.get(key);
       if (existing) {
         existing.count += 1;
         return { count: existing.count, expiresAt: existing.expiresAt };
       }
-      ensureRoom();
       const expiresAt = Date.now() + ttlMs;
       map.set(key, { count: 1, expiresAt });
       return { count: 1, expiresAt };
