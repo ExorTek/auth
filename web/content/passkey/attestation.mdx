@@ -50,6 +50,14 @@ If no anchor is supplied for a format, chain verification is skipped
 (signature still verifies but `attestation.trustPath = 'no-anchor'`).
 This lets you start permissively and tighten later.
 
+The client chooses the `fmt` it sends, so `registration.finish` only runs
+verifiers you opted into: `none`, plus every format you configured through
+`trustAnchors` or `attestationOptions`. Any other format throws
+`UNSUPPORTED_ATTESTATION_FORMAT`. Pass `allowedAttestationFormats` (for
+example `['packed']` for self attestation) to accept more. Untrusted input is
+bounded before parsing: `maxAttestationObjectBytes` (default 64 KiB),
+`maxX5c` (default 5 certificates) and `maxX5cCertBytes` (default 4 KiB each).
+
 To require attestation from a known authenticator make, pass
 `requireTrustAnchor: true` to `registration.finish`: anything but a chain
 verified to one of your anchors (`trustPath: 'trust-anchor'`) throws

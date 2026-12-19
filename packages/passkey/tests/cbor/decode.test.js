@@ -226,3 +226,76 @@ describe('cbor — duplicate byte-string keys', () => {
     assert.equal(decode(Uint8Array.from([0xa2, 0x41, 0x01, 0x00, 0x41, 0x02, 0x01])).size, 2);
   });
 });
+
+describe('CBOR — hostile containers', () => {
+  const isDecodeError = err => err.code === 'DECODE_ERROR';
+
+  test('rejects an array whose declared count exceeds the remaining bytes', () => {
+    // array(0xffffffff) with no elements
+    assert.throws(() => decode(h('9affffffff')), isDecodeError);
+    assert.throws(() => decode(h('9a01000000 01')), /exceeds remaining/);
+  });
+
+  test('rejects a map whose declared pairs need more bytes than remain', () => {
+    // map(3) with only 4 bytes of payload left (needs at least 6)
+    assert.throws(() => decode(h('a3 01 02 03 04')), /exceeds remaining/);
+    assert.throws(() => decode(h('baffffffff')), isDecodeError);
+  });
+
+  test('does not allocate from a hostile declared count', () => {
+    const before = process.memoryUsage().rss;
+    for (let i = 0; i < 50; i += 1) {
+      assert.throws(() => decode(h('9a01ffffff')), isDecodeError);
+    }
+    assert.ok(process.memoryUsage().rss - before < 64 * 1024 * 1024, 'rss must not balloon');
+  });
+
+  test('32 nested array(2^25) heads fail fast', () => {
+    const bytes = new Uint8Array(32 * 5);
+    for (let i = 0; i < 32; i += 1) {
+      bytes.set([0x9a, 0x02, 0x00, 0x00, 0x00], i * 5);
+    }
+    const start = performance.now();
+    assert.throws(() => decode(bytes), isDecodeError);
+    assert.ok(performance.now() - start < 10);
+  });
+
+  test('rejects more than 4096 items in one decode', () => {
+    const n = 5000;
+    const bytes = new Uint8Array(3 + n);
+    bytes.set([0x99, (n >> 8) & 0xff, n & 0xff], 0);
+    bytes.fill(0x01, 3);
+    assert.throws(() => decode(bytes), /item budget/);
+  });
+
+  test('accepts an array right at the item budget', () => {
+    const n = 4095;
+    const bytes = new Uint8Array(3 + n);
+    bytes.set([0x99, (n >> 8) & 0xff, n & 0xff], 0);
+    bytes.fill(0x01, 3);
+    assert.equal(decode(bytes).length, n);
+  });
+
+  test('rejects input over 64 KiB before parsing', () => {
+    const big = new Uint8Array(64 * 1024 + 1);
+    assert.throws(() => decode(big), /input is/);
+    assert.throws(() => decodeWithLength(big), /input is/);
+  });
+
+  test('random garbage only ever raises DECODE_ERROR or decodes', () => {
+    let seed = 0x9e3779b9;
+    const rnd = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed & 0xff;
+    };
+    for (let i = 0; i < 3000; i += 1) {
+      const bytes = Uint8Array.from({ length: 1 + (rnd() % 40) }, rnd);
+      try {
+        decode(bytes);
+      } catch (err) {
+        // bad UTF-8 surfaces as a TypeError today; only containers are in scope here
+        assert.ok(err.code === 'DECODE_ERROR' || err instanceof TypeError, String(err));
+      }
+    }
+  });
+});

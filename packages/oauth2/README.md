@@ -102,6 +102,12 @@ const { user } = await oauth.callback('google', req.query, { session });
 platform from one backend, `mode: 'web'` (browser redirect + signed/sealed
 cookie or store) or `mode: 'api'` (client-held session for mobile / SPA).
 
+Without `cookie.secret`, web mode keeps the flow in the `createOAuth` store and
+binds it to the browser with a random HttpOnly cookie (`__Host-oauth_bind`), so
+a callback URL handed to someone else cannot complete the login. Calling
+`oauth.callback(name, query)` yourself on a store-backed flow requires the same
+`sessionBinding` (or `security: { allowUnboundStore: true }`).
+
 `oauthLogin` returns the `{ start, callback }` handlers — drop them on your
 own routes (the same factory idiom as `apiKeyMiddleware`):
 

@@ -96,7 +96,7 @@ test('store-backed round-trip looks the session up by state and is single-use', 
   };
   const oauth = mkOAuth({ store });
 
-  const { session } = await oauth.authorize('test');
+  const { session } = await oauth.authorize('test', { sessionBinding: 'browser-1' });
   const parsed = JSON.parse(Buffer.from(session, 'base64url').toString());
   assert.ok(map.has(parsed.state)); // persisted
 
@@ -104,15 +104,63 @@ test('store-backed round-trip looks the session up by state and is single-use', 
     { iss: as.issuer, sub: 'user-1', aud: CLIENT_ID, nonce: parsed.nonce },
     { expiresIn: '5m' },
   );
-  const { user } = await oauth.callback('test', { code: 'c', state: parsed.state });
+  const { user } = await oauth.callback('test', { code: 'c', state: parsed.state }, { sessionBinding: 'browser-1' });
   assert.equal(user.sub, 'user-1');
   assert.ok(!map.has(parsed.state)); // consumed
 
   // Replay must fail — the stored session is gone.
-  await assert.rejects(oauth.callback('test', { code: 'c', state: parsed.state }), err => {
-    assert.equal(err.code, ErrorCode.STATE_MISMATCH);
-    return true;
-  });
+  await assert.rejects(
+    oauth.callback('test', { code: 'c', state: parsed.state }, { sessionBinding: 'browser-1' }),
+    err => {
+      assert.equal(err.code, ErrorCode.STATE_MISMATCH);
+      return true;
+    },
+  );
+});
+
+function memoryStore() {
+  const map = new Map();
+  return { map, set: (k, v) => map.set(k, v), get: k => map.get(k), delete: k => map.delete(k) };
+}
+
+test('a stored flow cannot be completed from a browser that did not start it', async () => {
+  const store = memoryStore();
+  const oauth = mkOAuth({ store });
+  const { session } = await oauth.authorize('test', { sessionBinding: 'attacker-browser' });
+  const { state } = JSON.parse(Buffer.from(session, 'base64url').toString());
+
+  // The victim's browser has no binding, or has a different one.
+  await assert.rejects(oauth.callback('test', { code: 'c', state }), err => err.code === ErrorCode.SESSION_MISMATCH);
+});
+
+test('a wrong sessionBinding is rejected', async () => {
+  const store = memoryStore();
+  const oauth = mkOAuth({ store });
+  const { session } = await oauth.authorize('test', { sessionBinding: 'browser-1' });
+  const { state } = JSON.parse(Buffer.from(session, 'base64url').toString());
+  await assert.rejects(
+    oauth.callback('test', { code: 'c', state }, { sessionBinding: 'browser-2' }),
+    err => err.code === ErrorCode.SESSION_MISMATCH,
+  );
+});
+
+test('a stored flow that was never bound is refused unless allowUnboundStore is set', async () => {
+  const store = memoryStore();
+  const oauth = mkOAuth({ store });
+  const { session } = await oauth.authorize('test');
+  const { state, nonce } = JSON.parse(Buffer.from(session, 'base64url').toString());
+  await assert.rejects(oauth.callback('test', { code: 'c', state }), err => err.code === ErrorCode.SESSION_MISMATCH);
+
+  const open = mkOAuth({ store: memoryStore(), security: { allowUnboundStore: true } });
+  const started = await open.authorize('test');
+  const parsed = JSON.parse(Buffer.from(started.session, 'base64url').toString());
+  idTokenToServe = await signer.mint(
+    { iss: as.issuer, sub: 'user-1', aud: CLIENT_ID, nonce: parsed.nonce },
+    { expiresIn: '5m' },
+  );
+  const { user } = await open.callback('test', { code: 'c', state: parsed.state });
+  assert.equal(user.sub, 'user-1');
+  assert.ok(nonce);
 });
 
 // Audit C8 — a multi-tenant (function) issuer must be RUN against query.iss,

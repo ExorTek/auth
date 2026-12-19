@@ -17,7 +17,7 @@
  * transport per mode. A `secret` makes the session tamper-evident (HMAC)
  * wherever the client can see it (cookie / client-held).
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 import { encrypt as jweEncrypt, decrypt as jweDecrypt } from '@exortek/jwe';
 import { hmac } from '@exortek/shared/hmac';
@@ -35,6 +35,8 @@ const SEAL_ENC = 'A256GCM';
 const DEFAULT_LOGIN_PATH = '/auth/:provider';
 const DEFAULT_CALLBACK_PATH = '/auth/:provider/callback';
 const DEFAULT_COOKIE_NAME = 'oauth_flow';
+const BINDING_COOKIE_NAME = 'oauth_bind';
+const BINDING_BYTES = 32;
 const DEFAULT_MAX_AGE_SEC = 600; // 10 minutes — matches the default maxAuthAge
 
 /**
@@ -87,6 +89,10 @@ export function normalizeLoginConfig(config) {
     );
   }
 
+  const cookieMode = mode === 'web' && isNonEmptyString(secret);
+  const cookiePath = isNonEmptyString(cookie.path) ? cookie.path : '/';
+  const cookieSecure = cookie.secure ?? true;
+
   return Object.freeze({
     oauth: config.oauth,
     mode,
@@ -96,16 +102,23 @@ export function normalizeLoginConfig(config) {
     callbackPath: isNonEmptyString(config.callbackPath) ? config.callbackPath : DEFAULT_CALLBACK_PATH,
     // web mode uses a cookie only when a secret is present; otherwise the
     // server `store` on createOAuth carries the session.
-    cookieMode: mode === 'web' && isNonEmptyString(secret),
+    cookieMode,
+    // web mode without a secret keeps the flow in the server store, which
+    // is looked up by `state` alone. The `state` is in the callback URL an
+    // attacker can hand to a victim, so a random per-browser binding rides
+    // in its own cookie and must come back with the callback.
+    bindBrowser: mode === 'web' && !cookieMode,
+    // `__Host-` needs Secure and Path=/; fall back to a plain name otherwise.
+    bindingCookieName: cookieSecure && cookiePath === '/' ? `__Host-${BINDING_COOKIE_NAME}` : BINDING_COOKIE_NAME,
     signed: isNonEmptyString(secret),
     seal,
     cookieName: isNonEmptyString(cookie.name) ? cookie.name : DEFAULT_COOKIE_NAME,
     secret,
     cookieOptions: {
-      path: isNonEmptyString(cookie.path) ? cookie.path : '/',
+      path: cookiePath,
       // `lax` lets the provider's top-level redirect carry the cookie back.
       sameSite: cookie.sameSite ?? 'lax',
-      secure: cookie.secure ?? true,
+      secure: cookieSecure,
       maxAge: isInteger(cookie.maxAge) ? cookie.maxAge : DEFAULT_MAX_AGE_SEC,
     },
     scope: config.scope,
@@ -125,19 +138,25 @@ export function normalizeLoginConfig(config) {
  * @returns {Promise<{ authorizeUrl: string, session: string, warnings: unknown, setCookie: object | null }>}
  */
 export async function startLogin(config, provider, options = {}) {
+  const binding = config.bindBrowser ? base64urlEncode(randomBytes(BINDING_BYTES)) : undefined;
   const { url, session, warnings } = await config.oauth.authorize(provider, {
     scope: options.scope ?? config.scope,
+    sessionBinding: binding,
   });
   const carried = await protectSession(config, session);
 
-  return {
-    authorizeUrl: url,
-    session: carried,
-    warnings,
-    setCookie: config.cookieMode
-      ? { name: config.cookieName, value: carried, options: { ...config.cookieOptions, httpOnly: true } }
-      : null,
-  };
+  let setCookie = null;
+  if (config.cookieMode) {
+    setCookie = { name: config.cookieName, value: carried, options: { ...config.cookieOptions, httpOnly: true } };
+  } else if (binding) {
+    setCookie = {
+      name: config.bindingCookieName,
+      value: binding,
+      options: { ...config.cookieOptions, httpOnly: true },
+    };
+  }
+
+  return { authorizeUrl: url, session: carried, warnings, setCookie };
 }
 
 /**
@@ -148,7 +167,7 @@ export async function startLogin(config, provider, options = {}) {
  * @param {ReturnType<typeof normalizeLoginConfig>} config
  * @param {string} provider
  * @param {Record<string, unknown>} query    the callback params (`code`, `state`, `iss`, …)
- * @param {{ cookieValue?: string, session?: string }} [carrier]
+ * @param {{ cookieValue?: string, bindingValue?: string, session?: string }} [carrier]
  * @returns {Promise<{ result: object, clearCookie: string | null }>}
  */
 export async function completeLogin(config, provider, query, carrier = {}) {
@@ -164,8 +183,19 @@ export async function completeLogin(config, provider, query, carrier = {}) {
     throw new OAuth2Error(ErrorCode.MISSING_STATE, 'no flow session supplied on the callback');
   }
 
-  const result = await config.oauth.callback(provider, query, session ? { session } : {});
-  return { result: { ...result, provider }, clearCookie: config.cookieMode ? config.cookieName : null };
+  const options = session ? { session } : {};
+  if (config.bindBrowser && isNonEmptyString(carrier.bindingValue)) {
+    options.sessionBinding = carrier.bindingValue;
+  }
+  const result = await config.oauth.callback(provider, query, options);
+
+  let clearCookie = null;
+  if (config.cookieMode) {
+    clearCookie = config.cookieName;
+  } else if (config.bindBrowser) {
+    clearCookie = config.bindingCookieName;
+  }
+  return { result: { ...result, provider }, clearCookie };
 }
 
 // SESSION SIGNING (tamper-evidence wherever the client can see the value)

@@ -58,7 +58,7 @@
   "engines": {
     "node": ">=22.0.0"
   },
-  "packageManager": "yarn@4.17.1",
+  "packageManager": "yarn@4.19.0",
   "resolutions": {
     "@xmldom/xmldom": "0.9.12"
   }

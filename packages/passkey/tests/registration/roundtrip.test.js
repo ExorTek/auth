@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { begin } from '../../src/registration/begin.js';
 import { finish, resolveAttestationOptions } from '../../src/registration/finish.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
-import { makeNoneResponse, makePackedSelfResponse } from '../_helpers/webauthnFixture.js';
+import { makeNoneResponse, makePackedSelfResponse, cborEncode } from '../_helpers/webauthnFixture.js';
 
 const RP_ID = 'example.com';
 const ORIGIN = 'https://example.com';
@@ -355,6 +355,7 @@ describe('registration.finish — fmt "packed" (self attestation)', () => {
       challengeSecret: SECRET,
       challengeStore: store,
       expectedUserId: 'u_1',
+      allowedAttestationFormats: ['packed'],
     });
     assert.equal(res.attestation.format, 'packed');
     assert.equal(res.attestation.trustPath, 'self');
@@ -387,8 +388,9 @@ describe('registration.finish — fmt "packed" (self attestation)', () => {
           expectedOrigin: ORIGIN,
           challengeSecret: SECRET,
           challengeStore: store,
+          allowedAttestationFormats: ['packed'],
         }),
-      err => err instanceof PasskeyError,
+      err => err instanceof PasskeyError && err.code !== ErrorCode.UNSUPPORTED_ATTESTATION_FORMAT,
     );
   });
 });
@@ -478,8 +480,90 @@ describe('registration.finish — requireTrustAnchor admits anchored chains only
         challengeSecret: SECRET,
         challengeStore: store,
         requireTrustAnchor: true,
+        allowedAttestationFormats: ['packed'],
       }),
       err => err.code === ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING,
     );
+  });
+});
+
+describe('registration.finish — attestation input bounds', () => {
+  // Re-wrap a valid "none" registration with another fmt / attStmt, so
+  // the only thing under test is how finish treats that object.
+  async function wrapped({ fmt, attStmt }) {
+    const store = memoryIncrStore();
+    const beginRes = await begin({
+      rp: { id: RP_ID, name: 'Example' },
+      user: { id: 'u_1', name: 'alice', displayName: 'Alice' },
+      challengeSecret: SECRET,
+      challengeStore: store,
+    });
+    const fixture = makeNoneResponse({
+      rpId: RP_ID,
+      challengeBase64Url: beginRes.options.challenge,
+      origin: ORIGIN,
+    });
+    const attestationObject = cborEncode(
+      new Map([
+        ['fmt', fmt],
+        ['authData', fixture.authDataBytes],
+        ['attStmt', attStmt],
+      ]),
+    );
+    const response = {
+      ...fixture.response,
+      response: {
+        ...fixture.response.response,
+        attestationObject: Buffer.from(attestationObject).toString('base64url'),
+      },
+    };
+    return (extra = {}) =>
+      finish({
+        response,
+        challengeToken: beginRes.challengeToken,
+        expectedRpId: RP_ID,
+        expectedOrigin: ORIGIN,
+        challengeSecret: SECRET,
+        challengeStore: store,
+        expectedUserId: 'u_1',
+        ...extra,
+      });
+  }
+
+  const code = c => err => err instanceof PasskeyError && err.code === c;
+
+  test('refuses a non-none fmt unless the caller allows it', async () => {
+    const run = await wrapped({ fmt: 'packed', attStmt: new Map() });
+    await assert.rejects(run(), code(ErrorCode.UNSUPPORTED_ATTESTATION_FORMAT));
+  });
+
+  test('allowedAttestationFormats opts a format in', async () => {
+    const run = await wrapped({ fmt: 'packed', attStmt: new Map() });
+    // Past the format gate the packed verifier itself rejects the empty statement.
+    await assert.rejects(run({ allowedAttestationFormats: ['packed'] }), code(ErrorCode.ATTESTATION_INVALID));
+  });
+
+  test('configuring attestationOptions for a format also allows it', async () => {
+    const run = await wrapped({ fmt: 'packed', attStmt: new Map() });
+    await assert.rejects(run({ attestationOptions: { packed: {} } }), code(ErrorCode.ATTESTATION_INVALID));
+  });
+
+  test('rejects an attestationObject over maxAttestationObjectBytes', async () => {
+    const run = await wrapped({ fmt: 'none', attStmt: new Map() });
+    await assert.rejects(run({ maxAttestationObjectBytes: 64 }), code(ErrorCode.ATTESTATION_INVALID));
+  });
+
+  test('rejects more certificates than maxX5c', async () => {
+    const x5c = Array.from({ length: 6 }, () => new Uint8Array(16));
+    const run = await wrapped({ fmt: 'packed', attStmt: new Map([['x5c', x5c]]) });
+    await assert.rejects(run({ allowedAttestationFormats: ['packed'] }), /x5c/);
+  });
+
+  test('rejects an oversized certificate before any parsing', async () => {
+    const leaf = new Uint8Array(40_000).fill(0x80);
+    const run = await wrapped({ fmt: 'apple', attStmt: new Map([['x5c', [leaf]]]) });
+    const start = performance.now();
+    await assert.rejects(run({ allowedAttestationFormats: ['apple'] }), code(ErrorCode.ATTESTATION_INVALID));
+    assert.ok(performance.now() - start < 100);
   });
 });

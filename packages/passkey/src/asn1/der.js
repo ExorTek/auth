@@ -195,6 +195,11 @@ export function intoSequence(bytes, expectedTag = TAG.SEQUENCE) {
   return readChildren(t.contents);
 }
 
+// A real OID is a few dozen bytes; the limits keep hostile input linear.
+const MAX_OID_BYTES = 64;
+// 5 bytes of base-128 hold 35 bits, enough for any 2^32 arc and still exact in a Number.
+const MAX_SUBID_BYTES = 5;
+
 /**
  * Decode an OBJECT IDENTIFIER's contents into the dotted decimal
  * form used in RFCs (e.g. `"1.3.6.1.4.1.45724.1.1.4"`).
@@ -212,28 +217,39 @@ export function decodeOid(contents) {
     throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: OID must be a non-empty Uint8Array');
   }
 
+  if (contents.byteLength > MAX_OID_BYTES) {
+    throw new PasskeyError(
+      ErrorCode.DECODE_ERROR,
+      `der: OID is ${contents.byteLength} bytes, over the ${MAX_OID_BYTES}-byte limit`,
+    );
+  }
+
   const first = contents[0];
   const initial = first < 80 ? [Math.floor(first / 40), first % 40] : [2, first - 80];
   const parts = initial.map(String);
 
-  let acc = 0n;
-  let started = false;
+  let acc = 0;
+  let width = 0;
   for (let i = 1; i < contents.byteLength; i += 1) {
     const b = contents[i];
     // Reject leading 0x80 in a multi-byte subidentifier — that would
     // encode a redundant leading zero, forbidden by X.690 §8.19.2.
-    if (!started && b === 0x80) {
+    if (width === 0 && b === 0x80) {
       throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: OID subidentifier has non-minimal encoding (leading 0x80)');
     }
-    started = true;
-    acc = (acc << 7n) | BigInt(b & 0x7f);
+    width += 1;
+    if (width > MAX_SUBID_BYTES) {
+      throw new PasskeyError(ErrorCode.DECODE_ERROR, `der: OID subidentifier is longer than ${MAX_SUBID_BYTES} bytes`);
+    }
+    // Multiplication, not a shift: acc can pass 2^31 before the last byte.
+    acc = acc * 128 + (b & 0x7f);
     if ((b & 0x80) === 0) {
-      parts.push(acc.toString(10));
-      acc = 0n;
-      started = false;
+      parts.push(String(acc));
+      acc = 0;
+      width = 0;
     }
   }
-  if (started) {
+  if (width !== 0) {
     throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: OID truncated (last byte has continuation bit set)');
   }
 
@@ -284,6 +300,34 @@ export function encodeOid(oid) {
   return new Uint8Array(out);
 }
 
+const oidCache = new Map();
+
+/** @param {string} oid @returns {Uint8Array} */
+function encodedOid(oid) {
+  let bytes = oidCache.get(oid);
+  if (!bytes) {
+    bytes = encodeOid(oid);
+    // Callers pass fixed OID constants; the cap only guards odd input.
+    if (oidCache.size < 64) {
+      oidCache.set(oid, bytes);
+    }
+  }
+  return bytes;
+}
+
+/** @param {Uint8Array} a @param {Uint8Array} b @returns {boolean} */
+function bytesEqual(a, b) {
+  if (a.byteLength !== b.byteLength) {
+    return false;
+  }
+  for (let i = 0; i < a.byteLength; i += 1) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Locate an extension by OID inside an X.509 certificate's raw DER
  * bytes and return its `extnValue` OCTET STRING contents — i.e. the
@@ -329,6 +373,10 @@ export function findExtension(certDer, oid) {
     throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der.findExtension: oid must be a string');
   }
 
+  // Compare raw OID bytes: decoding every extension OID costs time
+  // proportional to attacker-chosen input.
+  const target = encodedOid(oid);
+
   const [tbs] = intoSequence(certDer, TAG.SEQUENCE);
   if (!tbs || tbs.tag !== TAG.SEQUENCE) {
     throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: certificate first element is not TBSCertificate');
@@ -354,7 +402,7 @@ export function findExtension(certDer, oid) {
     if (parts.length === 0 || parts[0].tag !== TAG.OBJECT_IDENTIFIER) {
       continue;
     }
-    if (decodeOid(parts[0].contents) !== oid) {
+    if (!bytesEqual(parts[0].contents, target)) {
       continue;
     }
     // parts[1] is either the optional BOOLEAN `critical` or the
