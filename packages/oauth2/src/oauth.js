@@ -23,7 +23,11 @@ const DEFAULT_MAX_AUTH_AGE = '10m';
  * @property {string} baseUrl                       app origin, e.g. `https://app.com`
  * @property {string} callback                      callback template, e.g. `/auth/{provider}/callback`
  * @property {SessionStore} [store]                 optional server-side session store (keyed by `state`)
- * @property {{ maxAuthAge?: string|number, clockTolerance?: string|number }} [security]
+ * @property {{ maxAuthAge?: string|number, clockTolerance?: string|number, allowUnboundStore?: boolean }} [security]
+ *   `allowUnboundStore` lets `callback` complete a flow that was loaded from the
+ *   store but never bound to the initiating browser (no `sessionBinding` at
+ *   `authorize`). Off by default: a stored flow found by `state` alone can be
+ *   finished by anyone holding the callback URL (login CSRF).
  * @property {ResolvedProvider[]} providers         provider descriptors from `./providers/*`
  *
  * @typedef {Object} SessionStore
@@ -52,6 +56,7 @@ export function createOAuth(config) {
 
   const maxAuthAgeMs = parseDuration(security.maxAuthAge ?? DEFAULT_MAX_AUTH_AGE);
   const clockTolerance = security.clockTolerance;
+  const allowUnboundStore = security.allowUnboundStore === true;
 
   /** @type {Map<string, ResolvedProvider & { _redirectUri: string }>} */
   const registry = new Map();
@@ -116,6 +121,13 @@ export function createOAuth(config) {
     async callback(name, query, options = {}) {
       const provider = getProvider(name);
       const session = await loadSession(query, options);
+      if (!session.sessionBinding && !options.session && !allowUnboundStore) {
+        throw new OAuth2Error(
+          ErrorCode.SESSION_MISMATCH,
+          'the stored flow session is not bound to a browser: pass `sessionBinding` to authorize() and callback() ' +
+            '(or set security.allowUnboundStore)',
+        );
+      }
       return handleCallback(provider, {
         redirectUri: provider._redirectUri,
         query: query ?? {},

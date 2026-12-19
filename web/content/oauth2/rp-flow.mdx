@@ -61,8 +61,15 @@ the flag, such as Entra ID. Don't key accounts on an unverified email.
 ## Server-side session store
 
 Pass a `store` (keyed by `state`) and `callback` looks the session up on
-its own — no client-held cookie needed. The session is single-use: a
-replayed callback finds it gone.
+its own. The session is single-use: a replayed callback finds it gone.
+
+`state` alone does not tie the flow to a browser: it sits in the callback URL,
+so an attacker can start a flow, sign in as themselves and send that URL to a
+victim. Bind the flow to the browser with `sessionBinding`: a random value you
+pass to `authorize`, keep in an HttpOnly cookie, and pass back to `callback`.
+A stored flow with no binding is refused with `SESSION_MISMATCH` unless
+`security.allowUnboundStore` is set. The login middleware does all of this for
+you in store mode (cookie `__Host-oauth_bind`).
 
 ```js
 const oauth = createOAuth({
@@ -73,7 +80,10 @@ const oauth = createOAuth({
   security: { maxAuthAge: '10m' },  // a captured session past this is rejected
 });
 
-const { user } = await oauth.callback('google', req.query); // no `session` — looked up by state
+const binding = crypto.randomBytes(32).toString('base64url');
+const { url } = await oauth.authorize('google', { sessionBinding: binding });
+// set `binding` in an HttpOnly cookie, redirect to `url`, and on the callback:
+const { user } = await oauth.callback('google', req.query, { sessionBinding: cookies.oauth_bind });
 ```
 
 ## Providers

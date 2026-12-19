@@ -85,6 +85,7 @@ function webCallback(cfg) {
       const cookies = parseCookies(req.headers.cookie);
       const { result, clearCookie } = await completeLogin(cfg, req.params.provider, req.query, {
         cookieValue: cookies[cfg.cookieName],
+        bindingValue: cookies[cfg.bindingCookieName],
       });
       if (clearCookie) {
         res.setHeader('Set-Cookie', serialiseDeleteCookie(clearCookie, { path: cfg.cookieOptions.path }));

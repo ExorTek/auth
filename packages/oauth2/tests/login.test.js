@@ -20,6 +20,7 @@ function fakeOauth() {
     authorize: async (provider, options) => ({
       url: `https://provider.example/authorize?provider=${provider}`,
       session: JSON.stringify({ state: 'st', codeVerifier: 'v', nonce: 'n', scope: options.scope }),
+      _bindingGiven: options.sessionBinding,
       warnings: [],
     }),
     callback: async (provider, query, options) => ({
@@ -27,6 +28,7 @@ function fakeOauth() {
       user: { sub: 'user-1', email: 'a@b.com' },
       warnings: [],
       _sessionSeen: options.session,
+      _bindingSeen: options.sessionBinding,
       _query: query,
     }),
   };
@@ -109,19 +111,37 @@ test('api mode: a missing session is a hard failure', async () => {
   await assert.rejects(() => completeLogin(cfg, 'github', { state: 'st' }, {}), /no flow session|session/i);
 });
 
-test('store mode (no secret): callback carries no session, relies on the store', async () => {
+test('store mode (no secret): the flow is bound to the browser by its own cookie', async () => {
   const oauth = fakeOauth();
+  let given;
+  const authorize = oauth.authorize;
+  oauth.authorize = async (provider, options) => {
+    given = options.sessionBinding;
+    return authorize(provider, options);
+  };
   const cfg = normalizeLoginConfig({ oauth });
   assert.equal(cfg.cookieMode, false);
   assert.equal(cfg.signed, false);
 
   const started = await startLogin(cfg, 'google', {});
-  assert.equal(started.setCookie, null);
+  assert.ok(given && given.length >= 32, 'a random binding is minted per flow');
+  assert.equal(started.setCookie.name, '__Host-oauth_bind');
+  assert.equal(started.setCookie.value, given);
+  assert.equal(started.setCookie.options.httpOnly, true);
 
-  // No cookie / no session — createOAuth's store looks it up by state.
-  const done = await completeLogin(cfg, 'google', { state: 'st', code: 'C' }, {});
+  // No flow session in the callback — createOAuth's store looks it up by
+  // state — but the binding cookie is handed through.
+  const done = await completeLogin(cfg, 'google', { state: 'st', code: 'C' }, { bindingValue: given });
   assert.equal(done.result._sessionSeen, undefined);
+  assert.equal(done.result._bindingSeen, given);
   assert.equal(done.result.user.sub, 'user-1');
+  assert.equal(done.clearCookie, '__Host-oauth_bind');
+});
+
+test('store mode falls back to a plain binding cookie name when Secure is off', async () => {
+  const cfg = normalizeLoginConfig({ oauth: fakeOauth(), cookie: { secure: false } });
+  const started = await startLogin(cfg, 'google', {});
+  assert.equal(started.setCookie.name, 'oauth_bind');
 });
 
 test('routes are taken verbatim; callbackPath is not constructed', async () => {
