@@ -17,8 +17,10 @@ stores fit exactly.
 
 In-process Map with a background TTL sweep. It never evicts a live
 key — that would reopen a single-use token's replay window — so when all
-`maxKeys` slots hold unexpired markers, a new `incr` throws (verify then
-reports `store_unavailable`). Size `maxKeys` for your peak, or use the
+`maxKeys` slots hold unexpired markers, a new `incr` throws a `StoreFullError`
+(`code: 'STORE_FULL'`) and verify reports `store_full`; markers already
+stored keep working. Size `maxKeys` for peak ceremonies per second × token
+TTL, rate-limit the endpoints that mint and consume tokens, or use the
 Redis store.
 
 ```js

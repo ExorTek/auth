@@ -13,6 +13,7 @@
  * See the README for the full API and worked examples.
  */
 
+import { isStoreFull } from '@exortek/shared/bounded-map';
 import { parseDuration } from '@exortek/shared/duration';
 import {
   isBytes,
@@ -133,7 +134,7 @@ const KNOWN_METHODS = new Set([
  * @typedef {'malformed' | 'bad_signature' | 'expired' | 'not_yet_valid'
  *   | 'user_mismatch' | 'method_mismatch' | 'step_mismatch'
  *   | 'next_step_mismatch' | 'ip_mismatch' | 'ip_missing' | 'replay' | 'consume_required'
- *   | 'store_unavailable'} VerifyFailureReason
+ *   | 'store_full' | 'store_unavailable'} VerifyFailureReason
  */
 
 /**
@@ -316,8 +317,10 @@ export async function verifyChallenge(token, options) {
       // with other purposes can prefix once — no double 'chall:chall:'.
       const res = await options.store.incr(payload.jti, ttlMs);
       count = res?.count;
-    } catch {
-      return { valid: false, reason: 'store_unavailable' };
+    } catch (err) {
+      // A full memory store refuses only the new marker; everything it
+      // already holds keeps working. Report it apart from a store outage.
+      return { valid: false, reason: isStoreFull(err) ? 'store_full' : 'store_unavailable' };
     }
     if (!isNumber(count) || count > 1) {
       return { valid: false, reason: 'replay' };

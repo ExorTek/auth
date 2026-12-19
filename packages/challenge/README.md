@@ -133,7 +133,7 @@ verifyChallenge(token, {
       'malformed' | 'bad_signature' | 'expired' | 'not_yet_valid'
       | 'user_mismatch' | 'method_mismatch' | 'step_mismatch'
       | 'next_step_mismatch' | 'ip_mismatch' | 'ip_missing'
-      | 'replay' | 'consume_required' | 'store_unavailable'
+      | 'replay' | 'consume_required' | 'store_full' | 'store_unavailable'
     }
 >
 ```
@@ -194,7 +194,7 @@ Consider the trust boundary: mobile users on cellular networks change IPs freque
 
 `@exortek/challenge/stores` ships two thin implementations:
 
-- **`memoryStore(options?)`** — in-process Map with true LRU eviction (`maxKeys`, default 10,000; every `incr` refreshes the entry's position so a hot replay-guard tombstone can't be evicted before its TTL) and a background TTL sweep (`sweepMs`, default 60,000). Not cluster-safe: multi-worker deploys will double-consume. Fine for dev, single-node prod, sticky-session behind an LB, tests.
+- **`memoryStore(options?)`** — in-process Map (`maxKeys`, default 10,000) with a background TTL sweep (`sweepMs`, default 60,000). It never evicts a live marker, because that would reopen the token's replay window. Once `maxKeys` markers are live, a new one is refused and `verifyChallenge` returns `reason: 'store_full'`; markers already stored keep working. Size `maxKeys` for peak ceremonies per second × token TTL, rate-limit the endpoints that mint and consume tokens (for example with `@exortek/security`), and use Redis in production. Not cluster-safe: multi-worker deploys will double-consume. Fine for dev, single-node deploys, sticky sessions behind an LB, tests.
 - **`redisStore(client, options?)`** — one Lua round-trip per verify (`INCR` + conditional `PEXPIRE`). Works with `ioredis`, `node-redis@4+`, `@upstash/redis`. `options.keyPrefix` defaults to `'chall:'`.
 - **`customStore(impl)`** — wrap your own `incr(key, ttlMs)` implementation. Validates it's a function at construction time and wraps a sync return value in a Promise.
 
