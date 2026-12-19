@@ -42,6 +42,11 @@ class Cursor {
     this.bytes = bytes;
     this.pos = 0;
     this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    this.items = 0;
+  }
+
+  remaining() {
+    return this.bytes.byteLength - this.pos;
   }
 
   need(n) {
@@ -177,6 +182,24 @@ function normaliseInt(v) {
 // but us a stack frame.
 const MAX_DEPTH = 32;
 
+// Total items per decode, and the largest input accepted. Real
+// attestation objects are a few hundred bytes to a few KiB.
+const MAX_ITEMS = 4096;
+const MAX_INPUT_BYTES = 64 * 1024;
+
+/** @param {Uint8Array} bytes @param {string} fn */
+function assertInput(bytes, fn) {
+  if (!(bytes instanceof Uint8Array)) {
+    throw new PasskeyError(ErrorCode.DECODE_ERROR, `${fn}: expected Uint8Array`);
+  }
+  if (bytes.byteLength > MAX_INPUT_BYTES) {
+    throw new PasskeyError(
+      ErrorCode.DECODE_ERROR,
+      `${fn}: input is ${bytes.byteLength} bytes, over the ${MAX_INPUT_BYTES}-byte limit`,
+    );
+  }
+}
+
 /**
  * @param {Cursor} c
  * @param {number} [depth]
@@ -184,6 +207,10 @@ const MAX_DEPTH = 32;
 function readItem(c, depth = 0) {
   if (depth > MAX_DEPTH) {
     throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: nesting depth exceeds ${MAX_DEPTH}`);
+  }
+  c.items += 1;
+  if (c.items > MAX_ITEMS) {
+    throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: item budget of ${MAX_ITEMS} exceeded`);
   }
   const initial = c.readU8();
   const major = initial >> 5;
@@ -228,9 +255,14 @@ function readItem(c, depth = 0) {
     if (isBigInt(len)) {
       throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: array length ${len} exceeds Number.MAX_SAFE_INTEGER`);
     }
-    const out = new Array(len);
+    // Every element takes at least one byte, so a count beyond the
+    // remaining input is a lie. Never size anything from the header.
+    if (len > c.remaining()) {
+      throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: array length ${len} exceeds remaining input`);
+    }
+    const out = [];
     for (let i = 0; i < len; i += 1) {
-      out[i] = readItem(c, depth + 1);
+      out.push(readItem(c, depth + 1));
     }
     return out;
   }
@@ -240,6 +272,10 @@ function readItem(c, depth = 0) {
     const len = readArgument(c, info);
     if (isBigInt(len)) {
       throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: map length ${len} exceeds Number.MAX_SAFE_INTEGER`);
+    }
+    // A key and a value take at least one byte each.
+    if (len * 2 > c.remaining()) {
+      throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: map length ${len} exceeds remaining input`);
     }
     const out = new Map();
     // Byte-string keys are fresh Uint8Arrays, so Map#has never sees two
@@ -308,9 +344,7 @@ function readItem(c, depth = 0) {
  * @returns {unknown}
  */
 export function decode(bytes) {
-  if (!(bytes instanceof Uint8Array)) {
-    throw new PasskeyError(ErrorCode.DECODE_ERROR, 'cbor.decode: expected Uint8Array');
-  }
+  assertInput(bytes, 'cbor.decode');
   const c = new Cursor(bytes);
   const value = readItem(c);
   if (c.pos !== bytes.byteLength) {
@@ -332,9 +366,7 @@ export function decode(bytes) {
  * @returns {{ value: unknown, bytesRead: number }}
  */
 export function decodeWithLength(bytes) {
-  if (!(bytes instanceof Uint8Array)) {
-    throw new PasskeyError(ErrorCode.DECODE_ERROR, 'cbor.decodeWithLength: expected Uint8Array');
-  }
+  assertInput(bytes, 'cbor.decodeWithLength');
   const c = new Cursor(bytes);
   const value = readItem(c);
   return { value, bytesRead: c.pos };
