@@ -182,6 +182,7 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
  *     counter: number,
  *     transports?: string[],
  *   },
+ *   userHandle: string | undefined,
  *   aaguid: string,
  *   deviceType: 'singleDevice' | 'multiDevice',
  *   backedUp: boolean,
@@ -290,7 +291,7 @@ export async function finish(params) {
 
   // Consume challenge — verifies signature, TTL, single-use, method
   // + step bindings, plus jti match with clientData.challenge.
-  await consumePasskeyChallenge({
+  const { userId: challengeUserId } = await consumePasskeyChallenge({
     challengeToken,
     challengeBase64UrlFromClient: clientData.challengeBase64Url,
     secret: challengeSecret,
@@ -422,6 +423,9 @@ export async function finish(params) {
       counter: authData.signCount,
       transports: isArray(response.response.transports) ? response.response.transports : undefined,
     },
+    // The WebAuthn user.id begin() encoded: store it with the credential
+    // and pass it back to authentication.finish as credential.userHandle.
+    userHandle: challengeUserId === undefined ? undefined : base64url.encode(new TextEncoder().encode(challengeUserId)),
     aaguid: authData.attestedCredentialData.aaguidString,
     deviceType: deviceTypeFromFlags(authData.flags),
     backedUp: authData.flags.bs,

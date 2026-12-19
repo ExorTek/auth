@@ -92,8 +92,9 @@ function importCredentialKey(credential) {
  *   The stored credential the assertion claims to be. `id` (base64url, as
  *   returned by registration) is required and must equal the assertion's
  *   credential id. `userId` — your user id for the owner — is required
- *   with `expectedUserId`; `userHandle` (the WebAuthn user.id) is compared
- *   with the assertion's userHandle when both are present.
+ *   with `expectedUserId`; `userHandle` (the WebAuthn user.id, returned by
+ *   registration.finish) is compared with the assertion's userHandle when
+ *   both are present.
  * @param {string} [params.expectedUserId]  the user this ceremony is for; the credential must belong to them
  * @param {boolean} [params.requireUserVerification=true]
  * @param {boolean} [params.requireBackupEligible=false]
@@ -102,12 +103,17 @@ function importCredentialKey(credential) {
  *   Opt in to accepting `clientDataJSON.crossOrigin === true`. Off by
  *   default, matching registration.finish — the assertion is normally
  *   invoked from the top-level RP origin.
+ * @param {boolean} [params.returnUnverifiedUserHandle=false]
+ *   The assertion's userHandle is not signed. By default it is returned
+ *   only when it matches `credential.userHandle`; set this to get the raw
+ *   client-supplied value back (`userHandleVerified` stays false).
  * @param {string} [params.challengePrefix]
  * @returns {Promise<{
  *   verified: true,
  *   newCounter: number,
  *   credentialId: string,
  *   userHandle: Uint8Array | null,
+ *   userHandleVerified: boolean,
  *   deviceType: 'singleDevice' | 'multiDevice',
  *   backedUp: boolean,
  *   extensionResults: { client: object, authenticator: object },
@@ -131,6 +137,7 @@ export async function finish(params) {
     requireBackupEligible = false,
     requireBackedUp = false,
     allowCrossOriginCeremony = false,
+    returnUnverifiedUserHandle = false,
     challengePrefix,
   } = params;
 
@@ -201,6 +208,10 @@ export async function finish(params) {
   const userHandle = response.response.userHandle
     ? decodeB64uField(response.response.userHandle, 'response.userHandle')
     : null;
+  // The assertion signature does not cover userHandle, so the client can
+  // put anything there. It is only trustworthy once it matches the handle
+  // stored with the credential.
+  let userHandleVerified = false;
   if (userHandle && credential.userHandle !== undefined) {
     const stored = isString(credential.userHandle)
       ? base64url.decode(credential.userHandle)
@@ -211,6 +222,7 @@ export async function finish(params) {
         "authentication.finish: response.userHandle does not match the credential's userHandle",
       );
     }
+    userHandleVerified = true;
   }
 
   let clientData;
@@ -299,7 +311,8 @@ export async function finish(params) {
     verified: true,
     newCounter: authData.signCount,
     credentialId: response.id ?? response.rawId,
-    userHandle,
+    userHandle: userHandleVerified || returnUnverifiedUserHandle ? userHandle : null,
+    userHandleVerified,
     deviceType: deviceTypeFromFlags(authData.flags),
     backedUp: authData.flags.bs,
     extensionResults: {

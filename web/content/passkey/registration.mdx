@@ -61,6 +61,7 @@ registration.finish({
     publicKey: KeyObject, publicKeyJwk, publicKeyCose,
     algorithm: number, counter: number, transports?: string[],
   },
+  userHandle?: string,  // base64url of the user.id begin() encoded — store it, pass it back as credential.userHandle
   aaguid: string, deviceType: 'singleDevice' | 'multiDevice',
   backedUp: boolean,
   attestation: { format, trustPath, aaguidExtensionOk?, certChain? },

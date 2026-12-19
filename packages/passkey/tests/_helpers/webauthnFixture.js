@@ -231,6 +231,7 @@ export function makeAssertionResponse({
   credentialId,
   flags = 0x05,
   crossOrigin,
+  userHandle,
 }) {
   const authDataBytes = makeAuthData({ rpId, flags, counter });
   const clientDataJSON = makeClientDataJSON({ type: 'webauthn.get', challengeBase64Url, origin, crossOrigin });
@@ -252,6 +253,7 @@ export function makeAssertionResponse({
       clientDataJSON: base64url.encode(clientDataJSON),
       authenticatorData: base64url.encode(authDataBytes),
       signature: base64url.encode(new Uint8Array(sigBytes)),
+      ...(userHandle === undefined ? {} : { userHandle: base64url.encode(new TextEncoder().encode(userHandle)) }),
     },
   };
 }

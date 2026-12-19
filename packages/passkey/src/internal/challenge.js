@@ -92,7 +92,7 @@ export async function issuePasskeyChallenge(options) {
  * @param {string} options.step
  * @param {string} [options.userId]
  * @param {string} [options.prefix]
- * @returns {Promise<void>}
+ * @returns {Promise<{ userId: string | undefined }>}  the user the challenge was issued for
  */
 export async function consumePasskeyChallenge(options) {
   const { challengeToken, challengeBase64UrlFromClient, secret, store, step, userId, prefix } = options;
@@ -120,4 +120,5 @@ export async function consumePasskeyChallenge(options) {
       `passkey: challenge in clientDataJSON does not match issued challenge`,
     );
   }
+  return { userId: result.payload.userId };
 }

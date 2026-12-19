@@ -103,11 +103,12 @@ app.post('/passkey/login/finish', async (req, res) => {
   const credential = {
     id: row.credentialId, // must equal the assertion's credential id
     userId: row.userId, // the owner — checked when you pass expectedUserId
+    userHandle: row.userHandle, // saved from registration.finish's `userHandle`
     publicKeyCose: new Map(row.publicKeyCose),
     algorithm: row.algorithm,
     counter: row.counter,
   };
-  const { newCounter, userHandle } = await authentication.finish({
+  const { newCounter } = await authentication.finish({
     response: req.body,
     challengeToken: req.session.passkey.challengeToken,
     expectedRpId: RP.id,
@@ -118,6 +119,8 @@ app.post('/passkey/login/finish', async (req, res) => {
     requireUserVerification: true,
   });
   await db.passkeys.updateCounter(row.credentialId, newCounter);
+  // Identify the user from the stored row. The assertion's userHandle is
+  // client-supplied and unsigned; never look a user up by it.
   req.session.userId = row.userId;
   res.json({ ok: true });
 });
@@ -128,9 +131,9 @@ app.post('/passkey/login/finish', async (req, res) => {
 Two flows, two calls each. Every function throws `PasskeyError` on failure — no `{ ok: false }` returns.
 
 - `registration.begin({ rp, user, challengeSecret, challengeStore, ... })` → `{ options, challengeToken }`
-- `registration.finish({ response, challengeToken, expectedRpId, expectedOrigin, ... })` → `{ credential, aaguid, deviceType, backedUp, attestation, extensionResults, rpId }`
+- `registration.finish({ response, challengeToken, expectedRpId, expectedOrigin, ... })` → `{ credential, userHandle, aaguid, deviceType, backedUp, attestation, extensionResults, rpId }`
 - `authentication.begin({ rpId, challengeSecret, challengeStore, ... })` → `{ options, challengeToken }`
-- `authentication.finish({ response, challengeToken, expectedRpId, expectedOrigin, credential, ... })` → `{ verified, newCounter, credentialId, userHandle, deviceType, backedUp, extensionResults, rpId }`
+- `authentication.finish({ response, challengeToken, expectedRpId, expectedOrigin, credential, ... })` → `{ verified, newCounter, credentialId, userHandle, userHandleVerified, deviceType, backedUp, extensionResults, rpId }`
 
 See `web/content/passkey/*.mdx` (or [auth.memet.dev/passkey](https://auth.memet.dev/passkey)) for the full option-by-option breakdown.
 

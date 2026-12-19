@@ -53,7 +53,8 @@ authentication.finish({
   verified: true,
   newCounter: number,          // persist this — overwrite credential.counter
   credentialId: string,
-  userHandle: Uint8Array | null,  // present iff resident credential
+  userHandle: Uint8Array | null,  // only when it matches credential.userHandle
+  userHandleVerified: boolean,
   deviceType, backedUp,
   extensionResults, rpId,
 }>
@@ -65,8 +66,14 @@ must equal `expectedUserId` when that is set, and a stored `userHandle`
 must equal the response's. Any mismatch is `CREDENTIAL_MISMATCH` — this
 is what stops an attacker completing the victim's ceremony with their
 own passkey when "the credential" and "the user" are looked up
-separately. The returned `userHandle` is the authenticator's unsigned
-claim; trust the user of the `credential` you passed in.
+separately.
+
+The assertion signature does not cover `userHandle`, so the client can set
+it to anything. It is returned only when it matches the `userHandle` you
+stored with the credential (`userHandleVerified: true`); otherwise it is
+`null`. Identify the user from the stored credential row, never from the
+response. To get the raw client value back, pass
+`returnUnverifiedUserHandle: true` (`userHandleVerified` stays `false`).
 
 Counter monotonicity: `newCounter > stored.counter` is required
 UNLESS both are 0 (spec-permitted for authenticators that don't
