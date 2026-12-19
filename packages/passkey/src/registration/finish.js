@@ -66,6 +66,60 @@ function decodeB64uField(value, field) {
   }
 }
 
+const DEFAULT_MAX_ATTESTATION_OBJECT_BYTES = 64 * 1024;
+const DEFAULT_MAX_X5C = 5;
+const DEFAULT_MAX_X5C_CERT_BYTES = 4096;
+
+const KNOWN_FORMATS = ['none', 'packed', 'fido-u2f', 'apple', 'android-safetynet', 'android-key', 'tpm'];
+
+/**
+ * @param {string[] | undefined} explicit
+ * @param {Record<string, unknown>} trustAnchors
+ * @param {Record<string, unknown>} attestationOptions
+ * @returns {Set<string>}
+ */
+function resolveAllowedFormats(explicit, trustAnchors, attestationOptions) {
+  if (isArray(explicit)) {
+    return new Set(explicit);
+  }
+  const allowed = new Set(['none']);
+  for (const key of [...Object.keys(trustAnchors ?? {}), ...Object.keys(attestationOptions ?? {})]) {
+    allowed.add(key);
+    // Config keys may drop the dash (`fidou2f`); the wire fmt keeps it.
+    for (const fmt of KNOWN_FORMATS) {
+      if (fmt.replace(/-/g, '') === key) {
+        allowed.add(fmt);
+      }
+    }
+  }
+  return allowed;
+}
+
+/**
+ * @param {unknown} x5c
+ * @param {number} maxCount
+ * @param {number} maxCertBytes
+ */
+function assertX5cBounds(x5c, maxCount, maxCertBytes) {
+  if (!isArray(x5c)) {
+    return;
+  }
+  if (x5c.length > maxCount) {
+    throw new PasskeyError(
+      ErrorCode.ATTESTATION_INVALID,
+      `registration.finish: attStmt.x5c has ${x5c.length} certificates, over the limit of ${maxCount}`,
+    );
+  }
+  for (const cert of x5c) {
+    if (cert instanceof Uint8Array && cert.byteLength > maxCertBytes) {
+      throw new PasskeyError(
+        ErrorCode.ATTESTATION_INVALID,
+        `registration.finish: an x5c certificate is ${cert.byteLength} bytes, over the limit of ${maxCertBytes}`,
+      );
+    }
+  }
+}
+
 /**
  * @param {object} params
  * @param {object} params.response
@@ -105,6 +159,17 @@ function decodeB64uField(value, field) {
  *   an explicit `ATTESTATION_TRUST_ANCHOR_MISSING`. `none` and packed
  *   self-attestation are unaffected. Leave false for the passkey common
  *   case (`attestation: 'none'`).
+ * @param {string[]} [params.allowedAttestationFormats]
+ *   Attestation formats `fmt` may name. The client picks `fmt`, so it is
+ *   gated: the default is `['none']` plus every format the caller
+ *   configured through `trustAnchors` or `attestationOptions`. Pass an
+ *   explicit list to accept others (for example `['packed']` for self
+ *   attestation). Anything else fails with `UNSUPPORTED_ATTESTATION_FORMAT`.
+ * @param {number} [params.maxAttestationObjectBytes=65536]
+ *   Largest decoded `attestationObject` accepted (the CBOR decoder
+ *   itself never reads more than 64 KiB).
+ * @param {number} [params.maxX5c=5]  Most certificates in `attStmt.x5c`.
+ * @param {number} [params.maxX5cCertBytes=4096]  Largest single `x5c` certificate.
  * @param {string} [params.challengePrefix]
  * @returns {Promise<{
  *   credential: {
@@ -150,6 +215,10 @@ export async function finish(params) {
     trustAnchors = {},
     attestationOptions = {},
     requireTrustAnchor = false,
+    allowedAttestationFormats,
+    maxAttestationObjectBytes = DEFAULT_MAX_ATTESTATION_OBJECT_BYTES,
+    maxX5c = DEFAULT_MAX_X5C,
+    maxX5cCertBytes = DEFAULT_MAX_X5C_CERT_BYTES,
     challengePrefix,
   } = params;
 
@@ -186,6 +255,12 @@ export async function finish(params) {
 
   const clientDataJSON = decodeB64uField(response.response.clientDataJSON, 'response.clientDataJSON');
   const attestationObjectBytes = decodeB64uField(response.response.attestationObject, 'response.attestationObject');
+  if (attestationObjectBytes.byteLength > maxAttestationObjectBytes) {
+    throw new PasskeyError(
+      ErrorCode.ATTESTATION_INVALID,
+      `registration.finish: attestationObject is ${attestationObjectBytes.byteLength} bytes, over the ${maxAttestationObjectBytes}-byte limit`,
+    );
+  }
 
   // Client data
   let clientData;
@@ -256,6 +331,18 @@ export async function finish(params) {
       'registration.finish: attestationObject.attStmt missing or not a CBOR map',
     );
   }
+
+  // The client chose `fmt`; only run verifiers the RP opted into, and
+  // bound the certificate input before any verifier parses it.
+  const allowedFormats = resolveAllowedFormats(allowedAttestationFormats, trustAnchors, attestationOptions);
+  if (!allowedFormats.has(fmt)) {
+    throw new PasskeyError(
+      ErrorCode.UNSUPPORTED_ATTESTATION_FORMAT,
+      `registration.finish: attestation format "${fmt}" is not allowed (allowed: ${[...allowedFormats].join(', ')}); ` +
+        'pass allowedAttestationFormats to accept it',
+    );
+  }
+  assertX5cBounds(attStmt.get('x5c'), maxX5c, maxX5cCertBytes);
 
   const authData = parseAuthData(authDataBytes);
   if (!authData.attestedCredentialData) {
