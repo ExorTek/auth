@@ -4,7 +4,8 @@
  * `expectedOrigin` accepts three shapes:
  *   - a single string          → exact equality
  *   - a string[]               → any-of
- *   - a RegExp                 → tested against `actual`
+ *   - a RegExp                 → must match all of `actual` (implicitly
+ *                                anchored with ^(?:…)$)
  *
  * String comparison is exact — we do NOT normalise scheme, host
  * case, or trailing slashes. A trailing slash on origin would
@@ -41,12 +42,14 @@ export function matchesOrigin(actual, expected) {
     return false;
   }
   if (expected instanceof RegExp) {
-    // `.test()` on a global/sticky RegExp advances `lastIndex`, so a
-    // caller who passes `/…/g` would get alternating results across
-    // ceremonies — an intermittent origin bypass/lockout. Test against
-    // a flag-stripped clone so matching is always stateless.
-    const stateless =
-      expected.global || expected.sticky ? new RegExp(expected.source, expected.flags.replace(/[gy]/g, '')) : expected;
+    // An origin is only trusted when the pattern matches all of it: an
+    // unanchored /https:\/\/example\.com/ would also accept
+    // https://example.com.attacker.net. Recompile as ^(?:source)$ so a
+    // partial pattern, or an alternation anchored on one side only, cannot
+    // match a substring. The compiled copy drops g/y (a stateful lastIndex
+    // would make results alternate across ceremonies) and m (so ^ and $
+    // cannot match one line of a multi-line string).
+    const stateless = new RegExp(`^(?:${expected.source})$`, expected.flags.replace(/[gym]/g, ''));
     return stateless.test(actual);
   }
   throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'originCheck: expected must be string, string[], or RegExp');

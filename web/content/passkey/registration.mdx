@@ -45,7 +45,7 @@ registration.finish({
   response,                    // the browser's PublicKeyCredential
   challengeToken,              // what begin() returned
   expectedRpId,                // string | string[]  (related origins)
-  expectedOrigin,              // string | string[] | RegExp
+  expectedOrigin,              // string | string[] | RegExp (a RegExp must match the whole origin)
   challengeSecret, challengeStore,
   expectedUserId?,             // bind to the logged-in user
   requireUserVerification?: boolean,   // default true

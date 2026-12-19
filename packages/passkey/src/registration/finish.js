@@ -131,6 +131,7 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
  * @param {string} params.challengeToken
  * @param {string | string[]} params.expectedRpId
  * @param {string | string[] | RegExp} params.expectedOrigin
+ *   A RegExp must match the whole origin (it is anchored implicitly).
  * @param {string | Buffer} params.challengeSecret
  * @param {import('@exortek/challenge').IncrStore} params.challengeStore
  * @param {string} [params.expectedUserId]
