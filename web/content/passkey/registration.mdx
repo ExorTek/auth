@@ -51,6 +51,9 @@ registration.finish({
   requireUserVerification?: boolean,   // default true
   requireBackupEligible?: boolean,     // default false
   requireBackedUp?: boolean,           // default false
+  allowCrossOriginCeremony?: boolean,  // default false; see below
+  expectedTopOrigin?: string | string[], // required with a cross-origin ceremony
+  allowAnyTopOrigin?: boolean,         // default false
   supportedAlgorithms?: number[],
   trustAnchors?: {
     packed?, fidoU2f?, tpm?, androidKey?, androidSafetynet?, apple?,
@@ -66,6 +69,7 @@ registration.finish({
   backedUp: boolean,
   attestation: { format, trustPath, aaguidExtensionOk?, certChain? },
   extensionResults: { client, authenticator },
+  clientData: { origin, crossOrigin, topOrigin? },
   rpId: string,
 }>
 ```
@@ -73,3 +77,14 @@ registration.finish({
 Persist `credential` (at minimum `id`, `publicKeyCose`, `algorithm`,
 `counter`, `transports`). The COSE map serialises via
 `[...map.entries()]` and rehydrates with `new Map(rows)`.
+
+## Cross-origin ceremonies
+
+A ceremony run from an iframe has `clientDataJSON.crossOrigin: true` and a
+`topOrigin`. It is refused unless you pass `allowCrossOriginCeremony`, and
+then you must also say which pages may embed your RP:
+`expectedTopOrigin: 'https://partner.example.org'` (or an array). The
+response's `topOrigin` must equal one of them, otherwise
+`ORIGIN_MISMATCH`; omitting `expectedTopOrigin` is `INVALID_ARGUMENT`.
+`allowAnyTopOrigin: true` skips the check and lets any page embed your RP.
+`authentication.finish` takes the same options.

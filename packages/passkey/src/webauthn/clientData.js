@@ -9,6 +9,7 @@
  *     challenge:      <base64url of the server-issued challenge>,
  *     origin:         <the RP's origin, e.g. "https://example.com">,
  *     crossOrigin?:   boolean (default false),
+ *     topOrigin?:     origin of the top-level page, for cross-origin use,
  *     tokenBinding?:  deprecated; ignored
  *   }
  *
@@ -32,6 +33,7 @@ import { isString, isBoolean, isObject } from '@exortek/shared/predicates';
  * @property {string} challengeBase64Url original base64url string
  * @property {string} origin
  * @property {boolean} crossOrigin
+ * @property {string} [topOrigin]  origin of the top-level page; only set for cross-origin use
  * @property {Uint8Array} raw             the input bytes, unchanged
  */
 
@@ -61,7 +63,7 @@ export function parseClientData(bytes) {
     throw new PasskeyError(ErrorCode.CLIENT_DATA_INVALID, 'clientData: root must be a JSON object');
   }
 
-  const { type, challenge, origin, crossOrigin } = parsed;
+  const { type, challenge, origin, crossOrigin, topOrigin } = parsed;
 
   if (!VALID_TYPES.has(type)) {
     throw new PasskeyError(
@@ -77,6 +79,10 @@ export function parseClientData(bytes) {
   }
   if (crossOrigin !== undefined && !isBoolean(crossOrigin)) {
     throw new PasskeyError(ErrorCode.CLIENT_DATA_INVALID, 'clientData: crossOrigin must be a boolean when present');
+  }
+
+  if (topOrigin !== undefined && !isString(topOrigin)) {
+    throw new PasskeyError(ErrorCode.CLIENT_DATA_INVALID, 'clientData: topOrigin must be a string when present');
   }
 
   let challengeBytes;
@@ -98,6 +104,7 @@ export function parseClientData(bytes) {
     challengeBase64Url: challenge,
     origin,
     crossOrigin: crossOrigin === true,
+    topOrigin,
     raw: bytes,
   };
 }

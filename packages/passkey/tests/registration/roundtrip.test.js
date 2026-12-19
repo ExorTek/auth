@@ -261,7 +261,7 @@ describe('registration.finish — flag policy propagates PasskeyError codes', ()
 });
 
 describe('registration.finish — crossOrigin policy', () => {
-  async function runWith({ crossOrigin, allow }) {
+  async function runWith({ crossOrigin, allow, topOrigin, expectedTopOrigin }) {
     const store = memoryIncrStore();
     const beginRes = await begin({
       rp: { id: RP_ID, name: 'Example' },
@@ -274,6 +274,7 @@ describe('registration.finish — crossOrigin policy', () => {
       challengeBase64Url: beginRes.options.challenge,
       origin: ORIGIN,
       crossOrigin,
+      topOrigin,
     });
     return finish({
       response: fixture.response,
@@ -283,6 +284,7 @@ describe('registration.finish — crossOrigin policy', () => {
       challengeSecret: SECRET,
       challengeStore: store,
       expectedUserId: 'u_1',
+      expectedTopOrigin,
       ...(allow === undefined ? {} : { allowCrossOriginCeremony: allow }),
     });
   }
@@ -295,7 +297,12 @@ describe('registration.finish — crossOrigin policy', () => {
   });
 
   test('crossOrigin=true accepted when allowCrossOriginCeremony is on', async () => {
-    const res = await runWith({ crossOrigin: true, allow: true });
+    const res = await runWith({
+      crossOrigin: true,
+      allow: true,
+      topOrigin: 'https://partner.example.org',
+      expectedTopOrigin: 'https://partner.example.org',
+    });
     assert.equal(res.attestation.format, 'none');
   });
 

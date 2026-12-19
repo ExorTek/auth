@@ -18,7 +18,7 @@ import { createHash, createVerify, verify as verifyRaw } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
 import { parseAuthData } from '../webauthn/authData.js';
 import { parseClientData } from '../webauthn/clientData.js';
-import { matchesOrigin } from '../webauthn/originCheck.js';
+import { assertTopOrigin, matchesOrigin } from '../webauthn/originCheck.js';
 import { matchRpId } from '../webauthn/rpIdMatch.js';
 import { enforceFlags, deviceTypeFromFlags } from '../webauthn/flags.js';
 import { readClientExtensionResults, readAuthenticatorExtensions } from '../webauthn/extensions.js';
@@ -100,6 +100,11 @@ function importCredentialKey(credential) {
  * @param {boolean} [params.requireBackupEligible=false]
  * @param {boolean} [params.requireBackedUp=false]
  * @param {boolean} [params.allowCrossOriginCeremony=false]
+ * @param {string | string[]} [params.expectedTopOrigin]
+ *   Pages allowed to embed your RP. Required when a cross-origin ceremony
+ *   is accepted; the response's `topOrigin` must equal one of them.
+ * @param {boolean} [params.allowAnyTopOrigin=false]
+ *   Skip the `expectedTopOrigin` check (any page may embed your RP).
  *   Opt in to accepting `clientDataJSON.crossOrigin === true`. Off by
  *   default, matching registration.finish — the assertion is normally
  *   invoked from the top-level RP origin.
@@ -117,6 +122,7 @@ function importCredentialKey(credential) {
  *   deviceType: 'singleDevice' | 'multiDevice',
  *   backedUp: boolean,
  *   extensionResults: { client: object, authenticator: object },
+ *   clientData: { origin: string, crossOrigin: boolean, topOrigin: string | undefined },
  *   rpId: string,
  * }>}
  */
@@ -137,6 +143,8 @@ export async function finish(params) {
     requireBackupEligible = false,
     requireBackedUp = false,
     allowCrossOriginCeremony = false,
+    expectedTopOrigin,
+    allowAnyTopOrigin = false,
     returnUnverifiedUserHandle = false,
     challengePrefix,
   } = params;
@@ -249,6 +257,7 @@ export async function finish(params) {
       'authentication.finish: clientDataJSON.crossOrigin=true — set allowCrossOriginCeremony to accept cross-origin ceremonies',
     );
   }
+  assertTopOrigin(clientData, { expectedTopOrigin, allowAnyTopOrigin }, 'authentication.finish');
 
   await consumePasskeyChallenge({
     challengeToken,
@@ -319,6 +328,7 @@ export async function finish(params) {
       client: readClientExtensionResults(response.clientExtensionResults),
       authenticator: readAuthenticatorExtensions(authData.extensions),
     },
+    clientData: { origin: clientData.origin, crossOrigin: clientData.crossOrigin, topOrigin: clientData.topOrigin },
     rpId: rpMatch.matched,
   };
 }

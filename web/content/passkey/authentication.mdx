@@ -49,6 +49,9 @@ authentication.finish({
   expectedUserId?: string,     // the user this ceremony is for — the credential must belong to them
   requireUserVerification?: boolean,   // default true
   requireBackedUp?: boolean,
+  allowCrossOriginCeremony?: boolean,
+  expectedTopOrigin?: string | string[], // required with a cross-origin ceremony
+  allowAnyTopOrigin?: boolean,
 }): Promise<{
   verified: true,
   newCounter: number,          // persist this — overwrite credential.counter
@@ -57,6 +60,7 @@ authentication.finish({
   userHandleVerified: boolean,
   deviceType, backedUp,
   extensionResults, rpId,
+  clientData: { origin, crossOrigin, topOrigin? },
 }>
 ```
 

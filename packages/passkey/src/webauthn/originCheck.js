@@ -54,3 +54,31 @@ export function matchesOrigin(actual, expected) {
   }
   throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'originCheck: expected must be string, string[], or RegExp');
 }
+
+/**
+ * Enforce the embedding policy for a cross-origin ceremony (WebAuthn L3
+ * §7.1 step 11 / §7.2 step 14): the top-level page must be one the RP
+ * allows to embed it. Does nothing for same-origin ceremonies.
+ *
+ * @param {{ crossOrigin: boolean, topOrigin?: string }} clientData
+ * @param {{ expectedTopOrigin?: string | string[], allowAnyTopOrigin?: boolean }} policy
+ * @param {string} caller  `registration.finish` | `authentication.finish`
+ */
+export function assertTopOrigin(clientData, { expectedTopOrigin, allowAnyTopOrigin = false }, caller) {
+  if (!clientData.crossOrigin || allowAnyTopOrigin) {
+    return;
+  }
+  if (!isString(expectedTopOrigin) && !isArray(expectedTopOrigin)) {
+    throw new PasskeyError(
+      ErrorCode.INVALID_ARGUMENT,
+      `${caller}: expectedTopOrigin (string or string[]) is required for cross-origin ceremonies — ` +
+        'list the pages allowed to embed your RP, or pass allowAnyTopOrigin to skip the check',
+    );
+  }
+  if (clientData.topOrigin === undefined || !matchesOrigin(clientData.topOrigin, expectedTopOrigin)) {
+    throw new PasskeyError(
+      ErrorCode.ORIGIN_MISMATCH,
+      `${caller}: topOrigin ${clientData.topOrigin === undefined ? 'is missing' : `"${clientData.topOrigin}" is not in expectedTopOrigin`}`,
+    );
+  }
+}
