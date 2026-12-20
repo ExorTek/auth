@@ -342,3 +342,23 @@ test('rotate: family revoke between winner markUsed and store.add still kills th
   }
   inner._stop();
 });
+
+// access expiry
+test('create: access.expiresIn is required', async () => {
+  const { options, store } = fresh();
+  delete options.access.expiresIn;
+  await assert.rejects(
+    () => create({ sub: 'u' }, options),
+    err => err instanceof JwtError && err.code === ErrorCode.INVALID_ARGUMENT && /access\.expiresIn/.test(err.message),
+  );
+  await assert.rejects(() => rotate('x', options), { code: ErrorCode.INVALID_ARGUMENT });
+  store._stop();
+});
+
+test('create: accessExpiresAt equals the exp claim of the access token', async () => {
+  const { options, store } = fresh();
+  const pair = await create({ sub: 'u' }, options);
+  const { payload } = await verify(pair.accessToken, ACCESS_SECRET, { alg: ['HS256'] });
+  assert.equal(pair.accessExpiresAt.getTime(), payload.exp * 1000);
+  store._stop();
+});

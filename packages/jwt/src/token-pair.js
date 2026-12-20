@@ -82,12 +82,10 @@ export async function create(payload, options) {
   const familyId = options.familyId || randomBytes(8).toString('hex');
 
   const now = Math.floor(Date.now() / 1000);
-  const accessTtl = parseDuration(access.expiresIn ?? 0);
-  const accessExpiresAtSec = now + Math.floor(accessTtl);
   const refreshTtl = parseDuration(refresh.expiresIn);
   const refreshExpiresAtSec = now + Math.floor(refreshTtl);
 
-  const accessToken = await sign(payload, secret.access, access);
+  const signed = await sign(payload, secret.access, { ...access, returnMetadata: true });
   const { plaintext: refreshPlaintext, storeKey: refreshStoreKey } = await _generateRefresh(
     refresh,
     payload,
@@ -102,9 +100,9 @@ export async function create(payload, options) {
   });
 
   return {
-    accessToken: isString(accessToken) ? accessToken : accessToken.token,
+    accessToken: signed.token,
     refreshToken: refreshPlaintext,
-    accessExpiresAt: new Date(accessExpiresAtSec * 1000),
+    accessExpiresAt: /** @type {Date} */ (signed.expiresAt),
     refreshExpiresAt: new Date(refreshExpiresAtSec * 1000),
     familyId,
   };
@@ -265,6 +263,11 @@ function _assertCreateOptions(options) {
   }
   if (!options.access || typeof options.access.alg !== 'string') {
     throw invalidArgument('tokenPair.options.access.alg is required');
+  }
+  // Without `exp` the access token would never expire (and jwt.verify accepts
+  // exp-less tokens by default), so it is required rather than defaulted.
+  if (options.access.expiresIn === undefined) {
+    throw invalidArgument('tokenPair.options.access.expiresIn is required');
   }
   if (!options.refresh) {
     throw invalidArgument('tokenPair.options.refresh is required');
