@@ -121,8 +121,11 @@ Codes: `INVALID_ARGUMENT`, `PATH_TRAVERSAL`, `BODY_TOO_LARGE`, `REQUEST_TIMEOUT`
   per-request storage) and unsigned modes.
 - **`rateLimit.multi(...)` + `withBan(...)`.** Layer 100/min AND 1000/hour AND after-5-denials-ban-for-1h without
   writing custom logic.
-- **True LRU memory store.** Access refreshes recency, so a hot key can never evict itself under cap pressure (a subtle
-  bypass in most in-process rate-limiters).
+- **Bounded memory store.** LRU eviction that never drops a key that is holding a caller back: active `withBan` bans,
+  counters past their limit and exhausted buckets are kept. If only those remain, the new key is refused (`STORE_FULL`,
+  answered as `429` by the middleware). A flood of junk keys cannot lift a victim's throttle.
+- **Namespaced limiters.** Storage keys carry a namespace derived from the algorithm and its parameters (or your
+  `name`), so limiters sharing a store do not share counters.
 - **Async CORS predicates.** `origin: async (o) => db.hasOrigin(o)` — `check()` stays sync for static allowlists,
   becomes async only when it needs to.
 - **`safeRedirect(next, { allowedHosts })`.** Catches every classic open-redirect vector: `//evil.com`, `javascript:`,

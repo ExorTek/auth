@@ -451,3 +451,119 @@ test('email case and padding do not create a second identity', async () => {
     store._stop();
   }
 });
+
+// Bounded memory store
+
+const mint = (store, email, extra = {}) =>
+  createMagicLink({ secret: SECRET, email, baseUrl: BASE_URL, expiresIn: '15m', store, ...extra });
+
+test('a full rate-limit store throws STORE_FULL, not a bare Error', async () => {
+  const store = memoryStore({ maxRateKeys: 3 });
+  try {
+    const maxPerEmail = { count: 1, window: '1h' };
+    for (const e of ['a', 'b', 'c']) {
+      await mint(store, `${e}@example.com`, { maxPerEmail });
+      await mint(store, `${e}@example.com`, { maxPerEmail }).catch(() => {}); // over its cap: protected
+    }
+    await assert.rejects(
+      mint(store, 'd@example.com', { maxPerEmail }),
+      err => err instanceof MagicLinkError && err.code === ErrorCode.STORE_FULL && err.status === 503,
+    );
+    // existing keys keep working (and are still limited)
+    await assert.rejects(mint(store, 'a@example.com', { maxPerEmail }), err => err.code === ErrorCode.RATE_LIMITED);
+  } finally {
+    store._stop();
+  }
+});
+
+test('rate counters under their cap are evicted instead of locking issuance', async () => {
+  const store = memoryStore({ maxRateKeys: 3 });
+  try {
+    const maxPerEmail = { count: 5, window: '1h' };
+    for (let i = 0; i < 20; i++) {
+      await mint(store, `user${i}@example.com`, { maxPerEmail });
+    }
+    const { token } = await mint(store, 'late@example.com', { maxPerEmail });
+    assert.equal((await verifyMagicLink(token, { secret: SECRET, store })).valid, true);
+  } finally {
+    store._stop();
+  }
+});
+
+test('a flood of requests cannot evict a pending link', async () => {
+  const store = memoryStore({ maxRecords: 5 });
+  try {
+    const victim = await mint(store, 'victim@example.com');
+    let refused = 0;
+    for (let i = 0; i < 20; i++) {
+      await mint(store, `junk${i}@example.com`).catch(err => {
+        assert.equal(err.code, ErrorCode.STORE_FULL);
+        refused += 1;
+      });
+    }
+    assert.ok(refused > 0, 'the store must refuse new records once full of pending links');
+    assert.equal((await verifyMagicLink(victim.token, { secret: SECRET, store })).valid, true);
+  } finally {
+    store._stop();
+  }
+});
+
+test('a full store reclaims consumed and expired records before refusing', async () => {
+  const store = memoryStore({ maxRecords: 2 });
+  try {
+    const a = await mint(store, 'a@example.com');
+    await mint(store, 'b@example.com');
+    await verifyMagicLink(a.token, { secret: SECRET, store }); // consumes a
+    await mint(store, 'c@example.com'); // reclaims the consumed slot
+    assert.equal(store._size(), 2);
+  } finally {
+    store._stop();
+  }
+});
+
+test('maxPendingPerEmail revokes the oldest pending links beyond the cap', async () => {
+  const store = memoryStore();
+  try {
+    const links = [];
+    for (let i = 0; i < 4; i++) {
+      links.push(await mint(store, 'multi@example.com', { maxPendingPerEmail: 2, now: Date.now() + i }));
+    }
+    const pending = await listPendingForEmail('multi@example.com', { store });
+    assert.equal(pending.length, 2);
+    assert.equal((await verifyMagicLink(links[0].token, { secret: SECRET, store })).valid, false);
+    assert.equal((await verifyMagicLink(links[3].token, { secret: SECRET, store })).valid, true);
+  } finally {
+    store._stop();
+  }
+});
+
+test('without maxPendingPerEmail no pending link is revoked', async () => {
+  const store = memoryStore();
+  try {
+    for (let i = 0; i < 8; i++) {
+      await mint(store, 'multi@example.com');
+    }
+    assert.equal((await listPendingForEmail('multi@example.com', { store })).length, 8);
+  } finally {
+    store._stop();
+  }
+});
+
+test('maxPendingPerEmail validates its value and needs listByEmail', async () => {
+  const store = memoryStore();
+  try {
+    for (const bad of [0, -1, 1.5, '2']) {
+      await assert.rejects(
+        mint(store, 'a@example.com', { maxPendingPerEmail: bad }),
+        err => err.code === 'INVALID_ARGUMENT',
+      );
+    }
+    const bare = { put: store.put, getById: store.getById, consume: store.consume };
+    await assert.rejects(
+      mint(bare, 'a@example.com', { maxPendingPerEmail: 2 }),
+      err => err.code === 'INVALID_ARGUMENT',
+    );
+  } finally {
+    store._stop();
+  }
+});

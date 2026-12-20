@@ -1,4 +1,4 @@
-import { seal, unseal, CryptoError, ErrorCode as CryptoErrorCode } from '@exortek/crypto';
+import { seal, unseal } from '@exortek/crypto';
 import { isArray, isBytes, isFunction, isString } from '@exortek/shared/predicates';
 
 import { assertNonEmptyString, assertObject, invalidArgument } from './internal/guards.js';
@@ -22,7 +22,7 @@ import { parseDuration } from './internal/duration.js';
  *   secret:   string | Buffer | Uint8Array | Array<string | Buffer | Uint8Array>,
  *   ttl:      string | number,           // e.g. '30d'
  *   cookie?:  Omit<import('./cookie.js').CookieOptions, 'maxAge' | 'expires'> & { name?: string },
- *   revokedBefore?: (userId: string) => number | undefined,  // epoch ms; cookies issued earlier are refused
+ *   revokedBefore?: (userId: string) => number | undefined | null | Promise<number | undefined | null>,  // epoch ms; cookies issued earlier are refused. A Promise needs verifyAsync()
  * }} config
  */
 export function createTrustedDeviceCookie(config) {
@@ -48,6 +48,44 @@ export function createTrustedDeviceCookie(config) {
   const cookieName = config.cookie?.name ?? '__Host-td';
   const cookieOptions = { ...config.cookie };
   delete cookieOptions.name;
+
+  // The cookie checks that need no revocation lookup. Returns the payload
+  // of a valid, unexpired cookie that belongs to `userId`, else null.
+  function readPayload(req, userId, now) {
+    if (typeof userId !== 'string' || userId.length === 0) {
+      return null;
+    }
+    const headers = req?.headers;
+    if (!headers) {
+      return null;
+    }
+    const cookieHeader = isFunction(headers.get) ? headers.get('cookie') : (headers.cookie ?? headers.Cookie);
+    if (!cookieHeader) {
+      return null;
+    }
+    const token = parseCookies(cookieHeader)[cookieName];
+    if (!token) {
+      return null;
+    }
+    try {
+      const { payload } = unseal(token, secret, { now });
+      return payload && payload.uid === userId ? payload : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // `null` / `undefined` mean "no cutoff". Anything else must be a finite
+  // number; a value we cannot read counts as revoked rather than skipped.
+  function isRevoked(cutoff, payload) {
+    if (cutoff === undefined || cutoff === null) {
+      return false;
+    }
+    if (typeof cutoff !== 'number' || !Number.isFinite(cutoff)) {
+      return true;
+    }
+    return typeof payload.iat !== 'number' || payload.iat < cutoff;
+  }
 
   return {
     /**
@@ -84,8 +122,14 @@ export function createTrustedDeviceCookie(config) {
     /**
      * Check whether the incoming request carries a trusted-device
      * cookie belonging to `userId`. Returns `true` on a valid,
-     * unexpired, correctly-scoped cookie; `false` otherwise. Never
-     * throws.
+     * unexpired, correctly-scoped cookie; `false` otherwise.
+     *
+     * Synchronous, so `revokedBefore` must be too. A `revokedBefore` that
+     * returns a Promise is a programmer error and throws `INVALID_ARGUMENT`
+     * (a Promise is truthy, so ignoring it would let revoked devices
+     * through) — use {@link verifyAsync} for an async lookup. Any other
+     * failure, including a `revokedBefore` that returns something other
+     * than a finite number, `null` or `undefined`, yields `false`.
      *
      * @param {any} req
      * @param {string} userId
@@ -93,35 +137,53 @@ export function createTrustedDeviceCookie(config) {
      * @returns {boolean}
      */
     verify(req, userId, options = {}) {
-      if (typeof userId !== 'string' || userId.length === 0) {
+      const payload = readPayload(req, userId, options.now ?? Date.now());
+      if (!payload) {
         return false;
       }
-      const headers = req?.headers;
-      if (!headers) {
-        return false;
-      }
-      const cookieHeader = isFunction(headers.get) ? headers.get('cookie') : (headers.cookie ?? headers.Cookie);
-      if (!cookieHeader) {
-        return false;
-      }
-      const token = parseCookies(cookieHeader)[cookieName];
-      if (!token) {
-        return false;
-      }
-      const now = options.now ?? Date.now();
-      try {
-        const { payload } = unseal(token, secret, { now });
-        if (!payload || payload.uid !== userId) {
+      let cutoff;
+      if (revokedBefore) {
+        try {
+          cutoff = revokedBefore(userId);
+        } catch {
           return false;
         }
-        const cutoff = revokedBefore ? revokedBefore(userId) : undefined;
-        return !(typeof cutoff === 'number' && payload.iat < cutoff);
-      } catch (err) {
-        if (err instanceof CryptoError && err.code === CryptoErrorCode.TOKEN_EXPIRED) {
-          return false;
-        }
+      }
+      if (isPromiseLike(cutoff)) {
+        // Observe it so the discarded promise cannot surface as an
+        // unhandled rejection on top of the error below.
+        Promise.resolve(cutoff).catch(() => {});
+        throw invalidArgument(
+          'createTrustedDeviceCookie.config.revokedBefore returned a Promise — use trustedDevice.verifyAsync()',
+        );
+      }
+      return !isRevoked(cutoff, payload);
+    },
+
+    /**
+     * Same as {@link verify}, but awaits `revokedBefore` so it can read a
+     * database or Redis ("forget all devices" timestamp). Never throws: a
+     * rejecting or malformed `revokedBefore` fails closed with `false`.
+     *
+     * @param {any} req
+     * @param {string} userId
+     * @param {{ now?: number }} [options]
+     * @returns {Promise<boolean>}
+     */
+    async verifyAsync(req, userId, options = {}) {
+      const payload = readPayload(req, userId, options.now ?? Date.now());
+      if (!payload) {
         return false;
       }
+      let cutoff;
+      if (revokedBefore) {
+        try {
+          cutoff = await revokedBefore(userId);
+        } catch {
+          return false;
+        }
+      }
+      return !isRevoked(cutoff, payload);
     },
 
     /**
@@ -137,4 +199,8 @@ export function createTrustedDeviceCookie(config) {
       return cookieName;
     },
   };
+}
+
+function isPromiseLike(value) {
+  return value !== null && typeof value === 'object' && isFunction(value.then);
 }

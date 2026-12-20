@@ -917,6 +917,7 @@ export function createSessionManager(config) {
     requireFreshAuth,
     impersonate,
     revoke,
+    deleteCookie,
     revokeById,
     revokeAllForUser,
     revokeAllExceptCurrent,

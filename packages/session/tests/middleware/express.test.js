@@ -96,3 +96,55 @@ test('express: accepts a pre-built manager', async () => {
   await new Promise((resolve, reject) => middleware(req, res, err => (err ? reject(err) : resolve())));
   manager.store._stop();
 });
+
+test('express: clearSessionCookie writes the header synchronously, so a missing await cannot crash', async () => {
+  const { manager, middleware } = sessionMiddleware({ secret: SECRET, ttl: '7d', idleTtl: '30m' });
+  const { token } = await manager.issue({ userId: 'u1' });
+  const req = mkReq(`__Host-sid=${encodeURIComponent(token)}`);
+  const res = mkRes();
+  let sent = false;
+  const setHeader = res.setHeader;
+  res.setHeader = (name, value) => {
+    if (sent) {
+      throw Object.assign(new Error('Cannot set headers after they are sent'), { code: 'ERR_HTTP_HEADERS_SENT' });
+    }
+    setHeader(name, value);
+  };
+  await new Promise((resolve, reject) => middleware(req, res, err => (err ? reject(err) : resolve())));
+  const unhandled = [];
+  const onUnhandled = err => unhandled.push(err);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    res.clearSessionCookie(); // no await, like `res.clearSessionCookie(); res.json(...)`
+    assert.ok(String(res.__headers['Set-Cookie']).includes('Max-Age=0'), 'cookie must be set before any await');
+    sent = true; // the handler already answered
+    await new Promise(r => setTimeout(r, 20));
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+    manager.store._stop();
+  }
+});
+
+test('express: a failing revoke rejects for callers that await it, and crashes nobody that does not', async () => {
+  const { manager, middleware } = sessionMiddleware({ secret: SECRET, ttl: '7d', idleTtl: '30m' });
+  const { token } = await manager.issue({ userId: 'u1' });
+  manager.store.revoke = async () => {
+    throw new Error('store down');
+  };
+  const req = mkReq(`__Host-sid=${encodeURIComponent(token)}`);
+  const res = mkRes();
+  await new Promise((resolve, reject) => middleware(req, res, err => (err ? reject(err) : resolve())));
+  const unhandled = [];
+  const onUnhandled = err => unhandled.push(err);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    res.clearSessionCookie(); // floating
+    await new Promise(r => setTimeout(r, 20));
+    assert.deepEqual(unhandled, []);
+    await assert.rejects(res.clearSessionCookie(), /store down/);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+    manager.store._stop();
+  }
+});

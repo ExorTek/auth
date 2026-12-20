@@ -35,6 +35,7 @@ try {
 | `INVALID_PREFIX`    | 400  | Prefix doesn't match `/^[A-Za-z0-9_-]{1,32}$/`. |
 | `RATE_LIMITED`      | 429  | `maxPerEmail` cap exceeded. |
 | `STORE_ERROR`       | 500  | `store.put` threw at create time. |
+| `STORE_FULL`        | 503  | The store has no room for a new link or rate counter. |
 
 ## What is **not** thrown
 

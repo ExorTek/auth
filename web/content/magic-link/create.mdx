@@ -25,6 +25,7 @@ createMagicLink({
 
   store:       MagicLinkStore,
   maxPerEmail?: { count: number, window: string | number },
+  maxPendingPerEmail?: number,   // opt-in: revoke the oldest pending links beyond this
 
   now?:        number,
 }): Promise<{ token, url, id, expiresAt, record }>
@@ -107,3 +108,4 @@ Throws `MagicLinkError`:
   non-positive, `metadata` not a plain object.
 - `RATE_LIMITED` — `maxPerEmail` cap exceeded.
 - `STORE_ERROR` — `store.put` threw.
+- `STORE_FULL` — the store has no room for a new link or rate counter (memory store).

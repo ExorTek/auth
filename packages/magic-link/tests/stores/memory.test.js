@@ -121,15 +121,33 @@ test('incrRate: expired counter resets to 1', async () => {
   }
 });
 
-test('memoryStore drops expired links and caps its size', async () => {
+test('memoryStore caps its size without evicting a pending link', async () => {
   const store = memoryStore({ maxRecords: 2, sweepMs: 1000 });
   try {
-    const rec = (id, expiresAt) => ({ id, email: 'a@b.co', expiresAt, consumedAt: null });
+    const rec = (id, expiresAt, extra = {}) => ({ id, email: 'a@b.co', expiresAt, ...extra });
     await store.put(rec('1', Date.now() + 60_000));
     await store.put(rec('2', Date.now() + 60_000));
-    await store.put(rec('3', Date.now() + 60_000));
+    await assert.rejects(store.put(rec('3', Date.now() + 60_000)), err => err.code === 'STORE_FULL');
     assert.equal(store._size(), 2);
+    assert.equal((await store.getById('1')).id, '1');
+  } finally {
+    store._stop();
+  }
+});
+
+test('memoryStore reclaims consumed and expired links to make room', async () => {
+  const store = memoryStore({ maxRecords: 2, sweepMs: 1000 });
+  try {
+    const rec = (id, expiresAt) => ({ id, email: 'a@b.co', expiresAt });
+    await store.put(rec('1', Date.now() + 60_000));
+    await store.put(rec('2', Date.now() - 1)); // already expired
+    await store.put(rec('3', Date.now() + 60_000));
+    assert.equal(await store.getById('2'), null);
+    await store.consume('1');
+    await new Promise(r => setTimeout(r, 1050)); // the full-store sweep is rate limited to once a second
+    await store.put(rec('4', Date.now() + 60_000));
     assert.equal(await store.getById('1'), null);
+    assert.equal((await store.getById('3')).id, '3');
   } finally {
     store._stop();
   }

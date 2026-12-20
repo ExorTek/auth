@@ -1,5 +1,6 @@
 import { invalidArgument } from '../internal/guards.js';
 import { parseDuration } from './duration.js';
+import { namespacePrefix } from './options.js';
 
 /**
  * Wrap any limiter with a violation-count ban policy. When a caller
@@ -17,8 +18,11 @@ import { parseDuration } from './duration.js';
  *     { store, threshold: 5, banDuration: '1h' },
  *   )
  *
- * State is written with the prefixes `bs:v:<key>` (violation counter,
- * TTL = trackingWindow) and `bs:b:<key>` (ban marker, TTL = banDuration).
+ * State is written with the prefixes `bs:<ns>v:<key>` (violation counter,
+ * TTL = trackingWindow) and `bs:<ns>b:<key>` (ban marker, TTL = banDuration),
+ * where `<ns>` is `<name>:` — `options.name`, else the wrapped limiter's own
+ * namespace, so bans never leak between limiters that share a store.
+ * `name: false` keeps the legacy `bs:v:<key>` / `bs:b:<key>` keys.
  * You can share the base limiter's store or provide a dedicated one.
  *
  * @param {import('./index.js').Limiter} limiter
@@ -27,6 +31,7 @@ import { parseDuration } from './duration.js';
  *   threshold: number,
  *   banDuration: string | number,
  *   trackingWindow?: string | number,
+ *   name?: string | false,
  * }} options
  * @returns {import('./index.js').Limiter}
  */
@@ -43,13 +48,15 @@ export function withBan(limiter, options) {
   const banMs = parseDuration(options.banDuration, 'banDuration');
   const trackingMs = parseDuration(options.trackingWindow ?? options.banDuration, 'trackingWindow');
   const store = options.store;
+  const inherited = limiter.namespace ? limiter.namespace.slice(0, -1) : false;
+  const ns = namespacePrefix({ name: options.name ?? inherited }, 'withBan', '');
 
   return {
     async check(input) {
       if (!input || typeof input.key !== 'string' || input.key.length === 0) {
         throw invalidArgument('rateLimit.withBan.check.input.key must be a non-empty string');
       }
-      const banKey = `bs:b:${input.key}`;
+      const banKey = `bs:${ns}b:${input.key}`;
       const banned = await store.get(banKey);
       if (banned && banned.expiresAt > Date.now()) {
         const retryAfter = Math.max(1, Math.ceil((banned.expiresAt - Date.now()) / 1000));
@@ -63,9 +70,9 @@ export function withBan(limiter, options) {
 
       const result = await limiter.check(input);
       if (!result.allowed) {
-        const { count } = await store.incr(`bs:v:${input.key}`, trackingMs);
+        const { count } = await store.incr(`bs:${ns}v:${input.key}`, trackingMs);
         if (count >= options.threshold) {
-          await store.set(banKey, 1, banMs);
+          await store.set(banKey, 1, banMs, { protect: true });
         }
       }
       return result;

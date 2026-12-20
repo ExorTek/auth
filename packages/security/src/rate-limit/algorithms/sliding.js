@@ -1,7 +1,7 @@
 import { isFunction } from '@exortek/shared/predicates';
 
 import { parseDuration } from '../duration.js';
-import { assertLimiterOptions, assertKey } from '../options.js';
+import { assertLimiterOptions, assertKey, namespacePrefix } from '../options.js';
 
 /**
  * Interpolated sliding-window rate limiter.
@@ -24,8 +24,10 @@ export function sliding(config) {
   const windowMs = parseDuration(config.window);
   const limit = config.requests;
   const store = config.store;
+  const ns = namespacePrefix(config, 'sliding', `${limit}-${windowMs}`);
 
   return {
+    namespace: ns,
     async check(input) {
       assertKey(input);
       const { key } = input;
@@ -34,13 +36,13 @@ export function sliding(config) {
       const previousBucket = currentBucket - 1;
       const positionInWindow = (now % windowMs) / windowMs; // 0..1
 
-      const currentKey = `s:${key}:${currentBucket}`;
-      const previousKey = `s:${key}:${previousBucket}`;
+      const currentKey = `s:${ns}${key}:${currentBucket}`;
+      const previousKey = `s:${ns}${key}:${previousBucket}`;
 
       // Tentatively count the new request in the current bucket. If it
       // exceeds the interpolated limit, roll back so the counter doesn't
       // drift on rejection-heavy traffic.
-      const current = await store.incr(currentKey, windowMs * 2);
+      const current = await store.incr(currentKey, windowMs * 2, { limit });
       const previous = await store.get(previousKey);
       // `store.get` preserves the raw wire type — sliding stores its
       // count via `incr` (integer), but the Redis adapter returns it

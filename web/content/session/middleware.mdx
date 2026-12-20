@@ -57,10 +57,11 @@ app.post('/logout', async (request, reply) => {
 ```
 
 <Callout type="info">
-  **`reply.clearSessionCookie` is `async` on purpose.** It performs the
-  server-side revoke before it writes the `Set-Cookie` delete header,
-  so `await` it — a fire-and-forget call would race the response and
-  drop the header.
+  **`clearSessionCookie` writes the delete header first, then revokes.**
+  The returned promise settles when the server-side revoke does, so
+  `await` it if you need to know the revoke succeeded: a store failure
+  rejects it. Forgetting the `await` no longer loses the header or
+  crashes the process.
 </Callout>
 
 ### `reply.setSessionCookie` — no clobber

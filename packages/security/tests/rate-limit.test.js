@@ -715,3 +715,136 @@ test('token / leaky bucket: polling every millisecond does not speed up the refi
 test('parseDuration rejects a prototype member as a unit instead of returning NaN', () => {
   assert.throws(() => parseDuration('1constructor'), SecurityError);
 });
+
+// Bounded memory store: attacker-chosen keys must not lift a throttle
+
+test('memoryStore: an active ban survives a flood of new keys', async () => {
+  const store = rateLimit.stores.memory({ maxKeys: 100 });
+  const limiter = rateLimit.withBan(rateLimit.fixed({ requests: 1, window: '1h', store }), {
+    store,
+    threshold: 1,
+    banDuration: '1h',
+  });
+  await limiter.check({ key: 'victim' });
+  await limiter.check({ key: 'victim' }); // denied, ban armed
+  for (let i = 0; i < 500; i++) {
+    await store.incr(`junk${i}`, 60_000).catch(() => {});
+  }
+  const res = await limiter.check({ key: 'victim' });
+  assert.equal(res.allowed, false);
+  store._stop();
+});
+
+test('memoryStore: an over-limit counter survives a flood of new keys', async () => {
+  const store = rateLimit.stores.memory({ maxKeys: 50 });
+  const limiter = rateLimit.fixed({ requests: 2, window: '1h', store });
+  for (let i = 0; i < 3; i++) {
+    await limiter.check({ key: 'victim' });
+  }
+  for (let i = 0; i < 500; i++) {
+    await limiter.check({ key: `junk${i}` });
+  }
+  assert.equal((await limiter.check({ key: 'victim' })).allowed, false);
+  store._stop();
+});
+
+test('memoryStore: a store full of protected keys refuses only the new key', async () => {
+  const store = rateLimit.stores.memory({ maxKeys: 2 });
+  const limiter = rateLimit.fixed({ requests: 1, window: '1h', store });
+  for (const key of ['a', 'b']) {
+    await limiter.check({ key });
+    await limiter.check({ key }); // over limit: protected
+  }
+  await assert.rejects(limiter.check({ key: 'c' }), err => err.code === 'STORE_FULL');
+  assert.equal((await limiter.check({ key: 'a' })).allowed, false);
+  store._stop();
+});
+
+// Namespaces: limiters sharing a store must not share counters
+
+test('namespace: fixed limiters with different limits on one store are independent', async () => {
+  const store = rateLimit.stores.memory();
+  const api = rateLimit.fixed({ requests: 100, window: '1h', store });
+  const login = rateLimit.fixed({ requests: 2, window: '1h', store });
+  for (let i = 0; i < 5; i++) {
+    await api.check({ key: 'u' });
+  }
+  assert.equal((await login.check({ key: 'u' })).allowed, true);
+  assert.equal((await login.check({ key: 'u' })).allowed, true);
+  assert.equal((await login.check({ key: 'u' })).allowed, false);
+  store._stop();
+});
+
+test('namespace: token buckets with different refill rates on one store are independent', async () => {
+  const store = rateLimit.stores.memory();
+  const strict = rateLimit.tokenBucket({ capacity: 1, refillRate: 0.0001, store });
+  const generous = rateLimit.tokenBucket({ capacity: 1000, refillRate: 1000, store });
+  await strict.check({ key: 'u' });
+  assert.equal((await strict.check({ key: 'u' })).allowed, false);
+  await new Promise(r => setTimeout(r, 10)); // let the generous bucket refill
+  await generous.check({ key: 'u' });
+  assert.equal((await strict.check({ key: 'u' })).allowed, false, 'generous limiter must not refill the strict one');
+  store._stop();
+});
+
+test('namespace: leaky buckets and sliding limiters with different configs are independent', async () => {
+  const store = rateLimit.stores.memory();
+  const a = rateLimit.leakyBucket({ capacity: 1, leakRate: 0.0001, store });
+  const b = rateLimit.leakyBucket({ capacity: 1000, leakRate: 1000, store });
+  await a.check({ key: 'u' });
+  await b.check({ key: 'u' });
+  assert.equal((await a.check({ key: 'u' })).allowed, false);
+  const s1 = rateLimit.sliding({ requests: 1, window: '1h', store });
+  const s2 = rateLimit.sliding({ requests: 50, window: '1h', store });
+  await s2.check({ key: 'u' });
+  assert.equal((await s1.check({ key: 'u' })).allowed, true);
+  store._stop();
+});
+
+test('namespace: an explicit name separates limiters with identical config', async () => {
+  const store = rateLimit.stores.memory();
+  const a = rateLimit.fixed({ requests: 1, window: '1h', store, name: 'login' });
+  const b = rateLimit.fixed({ requests: 1, window: '1h', store, name: 'otp' });
+  await a.check({ key: 'u' });
+  assert.equal((await a.check({ key: 'u' })).allowed, false);
+  assert.equal((await b.check({ key: 'u' })).allowed, true);
+  store._stop();
+});
+
+test('namespace: name false keeps the legacy shared keys', async () => {
+  const store = rateLimit.stores.memory();
+  const a = rateLimit.fixed({ requests: 1, window: '1h', store, name: false });
+  const b = rateLimit.fixed({ requests: 1, window: '1h', store, name: false });
+  await a.check({ key: 'u' });
+  assert.equal((await b.check({ key: 'u' })).allowed, false);
+  const bucketId = Math.floor(Date.now() / 3_600_000);
+  assert.ok(await store.read(`f:u:${bucketId}`));
+  store._stop();
+});
+
+test('namespace: withBan bans are scoped to the wrapped limiter', async () => {
+  const store = rateLimit.stores.memory();
+  const a = rateLimit.withBan(rateLimit.fixed({ requests: 1, window: '1h', store, name: 'a' }), {
+    store,
+    threshold: 1,
+    banDuration: '1h',
+  });
+  const b = rateLimit.withBan(rateLimit.fixed({ requests: 1, window: '1h', store, name: 'b' }), {
+    store,
+    threshold: 1,
+    banDuration: '1h',
+  });
+  await a.check({ key: 'u' });
+  await a.check({ key: 'u' }); // denied, ban armed on a
+  assert.equal((await a.check({ key: 'u' })).allowed, false);
+  assert.equal((await b.check({ key: 'u' })).allowed, true);
+  store._stop();
+});
+
+test('namespace: rejects a bad name', () => {
+  const store = rateLimit.stores.memory();
+  for (const name of ['', 'a:b', 5, null]) {
+    assert.throws(() => rateLimit.fixed({ requests: 1, window: '1h', store, name }), SecurityError);
+  }
+  store._stop();
+});

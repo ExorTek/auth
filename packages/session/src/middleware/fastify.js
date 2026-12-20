@@ -42,14 +42,16 @@ export function sessionPlugin(configOrManager) {
           const existing = isFunction(reply.getHeader) ? reply.getHeader('set-cookie') : undefined;
           reply.header('Set-Cookie', appendSetCookieHeader(existing, value));
         };
-        // Returns the promise so callers can `await reply.clearSessionCookie()`
-        // before `reply.send()`. Fire-and-forget would race the response
-        // and drop the delete-cookie header on the floor.
-        reply.clearSessionCookie = async () => {
-          const result = await sessions.revoke(request);
+        // Returns the revoke promise so callers can `await reply.clearSessionCookie()`
+        // and see a store failure.
+        reply.clearSessionCookie = () => {
+          // Header first (it needs no store), revoke after: same ordering as
+          // the Express adapter, so a missing await cannot lose the cookie.
           const existing = isFunction(reply.getHeader) ? reply.getHeader('set-cookie') : undefined;
-          reply.header('Set-Cookie', appendSetCookieHeader(existing, result.cookie));
-          return result;
+          reply.header('Set-Cookie', appendSetCookieHeader(existing, sessions.deleteCookie()));
+          const revoked = sessions.revoke(request);
+          revoked.catch(() => {});
+          return revoked;
         };
       });
     },

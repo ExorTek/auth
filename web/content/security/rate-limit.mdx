@@ -186,6 +186,23 @@ const limiter = rateLimit.withBan(base, {
 State keys inside the store: `bs:v:<key>` (violation counter) and `bs:b:<key>` (ban marker). Prefixes chosen so they
 don't collide with the base limiter's own keys — you can reuse the same store.
 
+## Namespaces
+
+Limiters can share one store. Every storage key carries a namespace, so they do not share counters:
+
+- by default it is derived from the algorithm and its parameters (`fixed` 100/1h and `fixed` 5/1h are separate);
+- `name: 'login'` pins a stable namespace. Use it when two limiters have identical settings, or when you want the
+  Redis keys to survive a change of limits;
+- `name: false` keeps the old unprefixed keys (`f:<key>:<bucket>`, `tb:<key>`).
+
+```js
+const login = rateLimit.sliding({ requests: 5, window: '15m', store, name: 'login' });
+const otp = rateLimit.sliding({ requests: 5, window: '15m', store, name: 'otp' });
+```
+
+`withBan` scopes its ban keys to the limiter it wraps; pass `name` to override. Upgrading from a version without
+namespaces resets stored counters once, because the key names change.
+
 ## Stores
 
 Every store implements the same async interface:
@@ -207,8 +224,15 @@ interface RateLimitStore {
 rateLimit.stores.memory({ maxKeys?, sweepMs? }): RateLimitStore
 ```
 
-In-process. **True LRU** (least-recently-_used_, not least-recently- inserted) so a hot key can't push itself over the
-cap and get its own counter evicted. Lazy TTL removal + periodic sweep (setInterval, `.unref()`d).
+In-process. When `maxKeys` is reached, expired keys are dropped first, then the least-recently-_used_ key that is
+**not protected**. A key is protected while it is holding a caller back: an active `withBan` ban, a counter past its
+limit, or a bucket with no token left. If every key is protected, only the new key is refused with a `StoreFullError`
+(`code: 'STORE_FULL'`); keys already stored keep working, and the Express and Fastify middleware answer `429` for the
+refused client. So a flood of new keys (junk usernames, a rotated IPv6 /48) cannot reset the counter or lift the ban
+that is throttling someone else. Lazy TTL removal + periodic sweep (setInterval, `.unref()`d).
+
+A counter that is still under its limit is not protected, so an attacker who can mint enough distinct keys can still
+reset a victim's _unfinished_ count. Attacker-chosen keys at scale need the Redis store.
 
 Defaults: `maxKeys: 10_000`, `sweepMs: 60_000`.
 
@@ -282,9 +306,9 @@ app.use(
       window: '1m',
       store: rateLimit.stores.memory(),
     }),
-    keyGenerator: req => req.ip, // default: req.ip
+    keyGenerator: req => req.ip, // default: req.ip; may be async
     onDenied: (req, res, result) => {
-      // optional custom denial
+      // optional custom denial; the request ends afterwards
       res.status(429).json({ error: 'chill' });
     },
   }),

@@ -207,3 +207,114 @@ test('express: the unused rateLimit.trustProxy option is refused', () => {
   );
   store._stop();
 });
+
+test('express: a full store denies the new key with 429 instead of a 500', async () => {
+  const store = rateLimit.stores.memory({ maxKeys: 1 });
+  const limiter = rateLimit.fixed({ requests: 1, window: '1m', store });
+  const app = makeApp(a =>
+    a.use(
+      rateLimitMiddleware({
+        limiter,
+        keyGenerator: req => req.headers['x-key'],
+      }),
+    ),
+  );
+  await fetchTest(app, { path: '/ping', headers: { 'x-key': 'a' } });
+  const second = await fetchTest(app, { path: '/ping', headers: { 'x-key': 'a' } }); // over limit: protected
+  assert.equal(second.status, 429);
+  const fresh = await fetchTest(app, { path: '/ping', headers: { 'x-key': 'b' } });
+  assert.equal(fresh.status, 429);
+  store._stop();
+});
+
+test('express: an async keyGenerator is awaited — each tenant gets its own bucket', async () => {
+  const store = rateLimit.stores.memory();
+  const app = makeApp(a =>
+    a.use(
+      rateLimitMiddleware({
+        limiter: rateLimit.fixed({ requests: 1, window: '1m', store }),
+        keyGenerator: async req => req.headers['x-tenant'],
+      }),
+    ),
+  );
+  for (const tenant of ['alice', 'bob', 'carol']) {
+    const r = await fetchTest(app, { path: '/ping', headers: { 'x-tenant': tenant } });
+    assert.equal(r.status, 200, tenant);
+  }
+  const again = await fetchTest(app, { path: '/ping', headers: { 'x-tenant': 'alice' } });
+  assert.equal(again.status, 429);
+  store._stop();
+});
+
+test('express: a rejecting keyGenerator never reaches the handler', async () => {
+  const store = rateLimit.stores.memory();
+  let ran = 0;
+  const app = makeApp(a => {
+    a.use(
+      rateLimitMiddleware({
+        limiter: rateLimit.fixed({ requests: 5, window: '1m', store }),
+        keyGenerator: async () => {
+          throw new Error('lookup failed');
+        },
+      }),
+    );
+    a.get('/guarded', (_req, res) => {
+      ran += 1;
+      res.json({ ok: true });
+    });
+  });
+  const r = await fetchTest(app, { path: '/guarded' });
+  assert.ok(r.status >= 400);
+  assert.equal(ran, 0);
+  store._stop();
+});
+
+function denyingApp(onDenied, counter) {
+  const store = rateLimit.stores.memory();
+  const app = makeApp(a => {
+    a.use(
+      rateLimitMiddleware({
+        limiter: rateLimit.fixed({ requests: 1, window: '1m', store }),
+        keyGenerator: () => 'k',
+        onDenied,
+      }),
+    );
+    a.post('/work', (_req, res) => {
+      counter.n += 1;
+      res.json({ ok: true });
+    });
+  });
+  return { app, store };
+}
+
+test('express: a denial is terminal even when onDenied returns nothing', async () => {
+  const counter = { n: 0 };
+  const { app, store } = denyingApp((_req, res) => {
+    res.status(429).end();
+  }, counter);
+  await fetchTest(app, { method: 'POST', path: '/work' });
+  const denied = await fetchTest(app, { method: 'POST', path: '/work' });
+  assert.equal(denied.status, 429);
+  assert.equal(counter.n, 1, 'handler must not run for a denied request');
+  store._stop();
+});
+
+test('express: onDenied that sends nothing gets the default 429', async () => {
+  const counter = { n: 0 };
+  const { app, store } = denyingApp(() => undefined, counter);
+  await fetchTest(app, { method: 'POST', path: '/work' });
+  const denied = await fetchTest(app, { method: 'POST', path: '/work' });
+  assert.equal(denied.status, 429);
+  assert.equal(counter.n, 1);
+  store._stop();
+});
+
+test('express: onDenied returning false lets the request continue (explicit opt-out)', async () => {
+  const counter = { n: 0 };
+  const { app, store } = denyingApp(() => false, counter);
+  await fetchTest(app, { method: 'POST', path: '/work' });
+  const r = await fetchTest(app, { method: 'POST', path: '/work' });
+  assert.equal(r.status, 200);
+  assert.equal(counter.n, 2);
+  store._stop();
+});

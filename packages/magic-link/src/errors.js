@@ -14,6 +14,7 @@ export const ErrorCode = Object.freeze({
   INVALID_PREFIX: 'INVALID_PREFIX',
   RATE_LIMITED: 'RATE_LIMITED',
   STORE_ERROR: 'STORE_ERROR',
+  STORE_FULL: 'STORE_FULL',
 });
 
 /**
@@ -28,6 +29,7 @@ export class MagicLinkError extends BaseError {
     [ErrorCode.INVALID_PREFIX]: 400,
     [ErrorCode.RATE_LIMITED]: 429,
     [ErrorCode.STORE_ERROR]: 500,
+    [ErrorCode.STORE_FULL]: 503,
   };
   static defaultStatus = 500;
 }
