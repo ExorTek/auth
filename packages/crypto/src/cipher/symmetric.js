@@ -17,7 +17,7 @@ import { lookupOwn } from '@exortek/shared/lookup-own';
  * @typedef {object} EncryptResult
  * @property {Buffer} ciphertext
  * @property {Buffer} iv
- * @property {Buffer} tag  Empty buffer for non-AEAD modes (aes-256-cbc).
+ * @property {Buffer} tag  AEAD tag, or the HMAC-SHA256 tag for aes-256-cbc.
  */
 
 /**
@@ -26,10 +26,32 @@ import { lookupOwn } from '@exortek/shared/lookup-own';
  * @property {string | Buffer | Uint8Array} [aad]  Additional authenticated data (AEAD modes only).
  */
 
+// CBC ENCRYPT-THEN-MAC
+//
+// Bare CBC is malleable (flip an IV bit, flip the same plaintext bit) and its
+// padding check is an oracle. aes-256-cbc therefore authenticates
+// `algo || 0 || iv || ciphertext` with HMAC-SHA256 under a key derived
+// separately from the encryption key, and the tag is checked before the
+// cipher ever sees the data.
+
+function cbcKeys(key) {
+  const ikm = key.export();
+  const derive = info => Buffer.from(crypto.hkdfSync('sha256', ikm, Buffer.alloc(0), info, 32));
+  return { encKey: derive('exortek-cbc-enc'), macKey: derive('exortek-cbc-mac') };
+}
+
+function cbcTag(macKey, algo, iv, ciphertext) {
+  return crypto
+    .createHmac('sha256', macKey)
+    .update(Buffer.concat([Buffer.from(`${algo}\0`), iv, ciphertext]))
+    .digest();
+}
+
 /**
- * AAD is only bound by an AEAD mode. CBC has no tag, so an `aad` there
- * would be silently ignored — the caller would believe the ciphertext is
- * tied to a context it is not tied to.
+ * AAD is only bound by an AEAD mode. CBC-HMAC authenticates iv and
+ * ciphertext but has no AAD input, so an `aad` there would be silently
+ * ignored — the caller would believe the ciphertext is tied to a context
+ * it is not tied to.
  *
  * @param {{ algo: string, spec: { mode: string } }} spec
  */
@@ -82,13 +104,19 @@ export function encryptSymmetric(data, key, options) {
   }
 
   const iv = crypto.randomBytes(spec.spec.ivLength);
+  if (spec.spec.mode === 'cbc-hmac') {
+    const { encKey, macKey } = cbcKeys(key);
+    const cbc = crypto.createCipheriv(spec.algo, encKey, iv);
+    const ciphertext = Buffer.concat([cbc.update(toBuffer(data, 'data')), cbc.final()]);
+    return { ciphertext, iv, tag: cbcTag(macKey, spec.algo, iv, ciphertext) };
+  }
   const cipher = crypto.createCipheriv(spec.algo, key, iv);
   if (options?.aad !== undefined && spec.spec.mode === 'aead') {
     cipher.setAAD(toBuffer(options.aad, 'options.aad'));
   }
 
   const ciphertext = Buffer.concat([cipher.update(toBuffer(data, 'data')), cipher.final()]);
-  const tag = spec.spec.mode === 'aead' ? cipher.getAuthTag() : Buffer.alloc(0);
+  const tag = cipher.getAuthTag();
 
   return { ciphertext, iv, tag };
 }
@@ -113,8 +141,13 @@ function assertKeyLength(key, spec) {
  * @typedef {object} DecryptOptions
  * @property {SymmetricAlgorithm}          [algo='aes-256-gcm']
  * @property {Buffer | Uint8Array}          iv
- * @property {Buffer | Uint8Array}          [tag]  Required for AEAD modes.
+ * @property {Buffer | Uint8Array}          [tag]  Required for every algorithm except with `unsafeNoAuth`.
  * @property {string | Buffer | Uint8Array} [aad]  Must match the AAD used during encryption.
+ * @property {boolean} [unsafeNoAuth=false]
+ *   `aes-256-cbc` only: decrypt raw, unauthenticated CBC (`iv` + ciphertext,
+ *   no tag) as produced by releases before the HMAC tag. Malleable and a
+ *   padding oracle: use it solely to migrate old data, then re-encrypt.
+ *   Never honoured by {@link decryptFromString}.
  */
 
 /**
@@ -123,7 +156,8 @@ function assertKeyLength(key, spec) {
  * For AEAD modes (`aes-256-gcm`, `chacha20-poly1305`), integrity is checked
  * BEFORE any plaintext is produced — a bad tag, tampered ciphertext, wrong
  * key or altered AAD all raise `CryptoError(DECRYPT_FAILED)` with no side
- * channel leak.
+ * channel leak. `aes-256-cbc` checks its HMAC tag before touching the
+ * padding, so it is not a padding oracle either.
  *
  * @param {Buffer | Uint8Array} ciphertext
  * @param {KeyObject}           key
@@ -150,14 +184,21 @@ export function decryptSymmetric(ciphertext, key, options) {
   assertObject(options, 'options');
   const spec = _resolveSymmetric(options);
   assertKeyLength(key, spec);
+  const unsafe = options.unsafeNoAuth === true;
+  if (unsafe && spec.algo !== 'aes-256-cbc') {
+    throw new CryptoError(
+      ErrorCode.INVALID_ARGUMENT,
+      `options.unsafeNoAuth only applies to aes-256-cbc; ${spec.algo} is always authenticated`,
+    );
+  }
+  if (!unsafe) {
+    assertBytes(options.tag, 'options.tag', {
+      hint: `required for ${spec.algo} — pass the tag returned from encryptSymmetric() (${spec.spec.tagLength} bytes)`,
+    });
+  }
   assertBytes(options.iv, 'options.iv', {
     hint: `pass the iv returned from encryptSymmetric() (${spec.spec.ivLength} bytes for ${spec.algo})`,
   });
-  if (spec.spec.mode === 'aead') {
-    assertBytes(options.tag, 'options.tag', {
-      hint: `required for AEAD mode ${spec.algo} — pass the tag returned from encryptSymmetric() (${spec.spec.tagLength} bytes)`,
-    });
-  }
   if (options.aad !== undefined) {
     assertBytesOrString(options.aad, 'options.aad');
     assertAadSupported(spec);
@@ -171,11 +212,15 @@ export function decryptSymmetric(ciphertext, key, options) {
       `options.iv must be ${spec.spec.ivLength} bytes for ${spec.algo}; got ${options.iv.length}`,
     );
   }
-  if (spec.spec.mode === 'aead' && options.tag.length !== spec.spec.tagLength) {
+  if (!unsafe && options.tag.length !== spec.spec.tagLength) {
     throw new CryptoError(
       ErrorCode.DECRYPT_FAILED,
       `authentication tag must be ${spec.spec.tagLength} bytes for ${spec.algo}; got ${options.tag.length}`,
     );
+  }
+
+  if (spec.spec.mode === 'cbc-hmac' && !unsafe) {
+    return decryptCbcHmac(ciphertext, key, spec.algo, options.iv, options.tag);
   }
 
   try {
@@ -196,6 +241,32 @@ export function decryptSymmetric(ciphertext, key, options) {
       `authenticated decryption failed — wrong key, tampered ciphertext, wrong iv/tag, or altered AAD. This is an authentication failure, not a bug; treat as unauthorized.`,
       { cause: err },
     );
+  }
+}
+
+/**
+ * Verify the HMAC tag, then decrypt. Every failure — bad tag, wrong key,
+ * bad padding — raises the same error so the outcome reveals nothing.
+ *
+ * @private
+ */
+function decryptCbcHmac(ciphertext, key, algo, iv, tag) {
+  const failed = cause =>
+    new CryptoError(
+      ErrorCode.DECRYPT_FAILED,
+      `authenticated decryption failed — wrong key, tampered ciphertext, wrong iv/tag, or altered AAD. This is an authentication failure, not a bug; treat as unauthorized.`,
+      cause ? { cause } : undefined,
+    );
+  const { encKey, macKey } = cbcKeys(key);
+  const expected = cbcTag(macKey, algo, Buffer.from(iv), Buffer.from(ciphertext));
+  if (!crypto.timingSafeEqual(expected, Buffer.from(tag))) {
+    throw failed();
+  }
+  try {
+    const decipher = crypto.createDecipheriv(algo, encKey, iv);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  } catch (err) {
+    throw failed(err);
   }
 }
 
@@ -256,10 +327,12 @@ export function decryptFromString(token, key, options) {
   const iv = packed.subarray(0, spec.spec.ivLength);
   const tag = packed.subarray(spec.spec.ivLength, minLen);
   const ciphertext = packed.subarray(minLen);
+  // `unsafeNoAuth` is deliberately not forwarded: a token string is always
+  // authenticated.
   return decryptSymmetric(ciphertext, key, {
     algo: spec.algo,
     iv,
-    tag: spec.spec.mode === 'aead' ? tag : undefined,
+    tag,
     aad: options?.aad,
   });
 }

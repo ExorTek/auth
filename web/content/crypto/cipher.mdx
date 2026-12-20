@@ -105,14 +105,15 @@ Do you have a key already?
 | `aes-192-gcm`           | AEAD       | 192 bit   | 96 bit     | 128 bit tag |
 | `aes-128-gcm`           | AEAD       | 128 bit   | 96 bit     | 128 bit tag |
 | `chacha20-poly1305`     | AEAD       | 256 bit   | 96 bit     | 128 bit tag |
-| `aes-256-cbc`           | non-AEAD   | 256 bit   | 128 bit    | —           |
-| `aes-128-cbc`           | non-AEAD   | 128 bit   | 128 bit    | —           |
+| `aes-256-cbc`           | CBC + HMAC | 256 bit   | 128 bit    | 256 bit tag |
 | `rsa-oaep-256`          | asymmetric | RSA 2048+ | —          | intrinsic   |
 
 <Callout type="warning">
-  **Prefer an AEAD** (AES-GCM / ChaCha20-Poly1305). CBC is included for legacy interop only — it provides
-  confidentiality but not integrity, and CBC padding oracles are a classic vulnerability class. If you use CBC you MUST
-  wrap it with a separate HMAC.
+  **Prefer an AEAD** (AES-GCM / ChaCha20-Poly1305). `aes-256-cbc` is kept for interop and is encrypt-then-MAC: the key
+  is split with HKDF into an encryption key and a MAC key, and the 32-byte `tag` is an HMAC-SHA256 over the algorithm
+  id, IV and ciphertext, verified before any padding is examined. Raw unauthenticated CBC (ciphertext written by
+  earlier releases) decrypts only through `decryptSymmetric(…, { unsafeNoAuth: true })`, never through
+  `decryptFromString`; re-encrypt it straight away.
 </Callout>
 
 ## Symmetric encryption
@@ -530,8 +531,8 @@ const data = JSON.parse(bytes.toString('utf8'));
 </Callout>
 
 <Callout type="error">
-  **Using CBC without HMAC.** CBC gives confidentiality but not integrity. Padding oracle attacks are the classic
-  exploit. For new code use `aes-256-gcm` or `chacha20-poly1305` (both AEAD).
+  **`unsafeNoAuth`.** Raw CBC is malleable (flip an IV bit, flip the same plaintext bit) and its padding check is an
+  oracle. Use the option only to migrate old data. For new code use `aes-256-gcm` or `chacha20-poly1305`.
 </Callout>
 
 <Callout type="error">
@@ -564,8 +565,8 @@ const data = JSON.parse(bytes.toString('utf8'));
 
 ## Security notes
 
-- **AEAD only.** For new work use AES-GCM or ChaCha20-Poly1305. CBC is included for legacy interop; if you use it, wrap
-  it in HMAC yourself.
+- **AEAD only.** For new work use AES-GCM or ChaCha20-Poly1305. `aes-256-cbc` is kept for interop as encrypt-then-MAC
+  (HMAC-SHA256 tag, checked before decryption).
 - **Nonce/IV per call, never reused.** `encryptSymmetric` and `seal` generate fresh nonces. Do not pass your own unless
   you're implementing a specific protocol.
 - **Key management is your job.** Nothing in this module persists keys — use a KMS, a secrets manager, or a vault.
