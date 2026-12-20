@@ -89,6 +89,7 @@ Every non-throw failure surfaces one of these `reason` codes:
 | `ip_mismatch`         | Token was IP-bound and current IP differs.                     |
 | `replay`              | `consume: true` and store already saw this `jti`.              |
 | `consume_required`    | A single-use token verified without `consume: true`.           |
+| `store_full`          | `consume: true` and a memory store has no room for a new key.  |
 | `store_unavailable`   | `consume: true` and the store threw (e.g. Redis down).         |
 
 <Callout type="info">

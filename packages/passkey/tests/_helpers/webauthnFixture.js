@@ -119,16 +119,25 @@ export function makeAuthData({ rpId, flags = 0x45, counter = 0, aaguid, credenti
 }
 
 // clientDataJSON assembly.
-export function makeClientDataJSON({ type, challengeBase64Url, origin, crossOrigin }) {
+export function makeClientDataJSON({ type, challengeBase64Url, origin, crossOrigin, topOrigin }) {
   const obj = { type, challenge: challengeBase64Url, origin };
   if (crossOrigin !== undefined) obj.crossOrigin = crossOrigin;
+  if (topOrigin !== undefined) obj.topOrigin = topOrigin;
   return new TextEncoder().encode(JSON.stringify(obj));
 }
 
 /**
  * Build a full registration response with `fmt: "none"`.
  */
-export function makeNoneResponse({ rpId, challengeBase64Url, origin, algorithm = 'es256', flags = 0x45, crossOrigin }) {
+export function makeNoneResponse({
+  rpId,
+  challengeBase64Url,
+  origin,
+  algorithm = 'es256',
+  flags = 0x45,
+  crossOrigin,
+  topOrigin,
+}) {
   const { publicKey, privateKey, jwk, coseKey } = genKeyPair(algorithm);
   const credentialId = hex('abcdef0123456789');
   const authDataBytes = makeAuthData({
@@ -146,7 +155,13 @@ export function makeNoneResponse({ rpId, challengeBase64Url, origin, algorithm =
       ['attStmt', new Map()],
     ]),
   );
-  const clientDataJSON = makeClientDataJSON({ type: 'webauthn.create', challengeBase64Url, origin, crossOrigin });
+  const clientDataJSON = makeClientDataJSON({
+    type: 'webauthn.create',
+    challengeBase64Url,
+    origin,
+    crossOrigin,
+    topOrigin,
+  });
   return {
     response: {
       id: base64url.encode(credentialId),
@@ -231,9 +246,17 @@ export function makeAssertionResponse({
   credentialId,
   flags = 0x05,
   crossOrigin,
+  topOrigin,
+  userHandle,
 }) {
   const authDataBytes = makeAuthData({ rpId, flags, counter });
-  const clientDataJSON = makeClientDataJSON({ type: 'webauthn.get', challengeBase64Url, origin, crossOrigin });
+  const clientDataJSON = makeClientDataJSON({
+    type: 'webauthn.get',
+    challengeBase64Url,
+    origin,
+    crossOrigin,
+    topOrigin,
+  });
   const clientDataHash = new Uint8Array(createHash('sha256').update(clientDataJSON).digest());
   const signed = concat(authDataBytes, clientDataHash);
 
@@ -252,6 +275,7 @@ export function makeAssertionResponse({
       clientDataJSON: base64url.encode(clientDataJSON),
       authenticatorData: base64url.encode(authDataBytes),
       signature: base64url.encode(new Uint8Array(sigBytes)),
+      ...(userHandle === undefined ? {} : { userHandle: base64url.encode(new TextEncoder().encode(userHandle)) }),
     },
   };
 }

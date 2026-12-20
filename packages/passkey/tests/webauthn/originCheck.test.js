@@ -56,4 +56,25 @@ describe('originCheck — matchesOrigin', () => {
     assert.equal(matchesOrigin('https://example.com', re), true);
     assert.equal(matchesOrigin('https://evil.com', re), false);
   });
+
+  test('an unanchored RegExp must match the whole origin', () => {
+    const re = /https:\/\/example\.com/;
+    assert.equal(matchesOrigin('https://example.com', re), true);
+    assert.equal(matchesOrigin('https://example.com.attacker.net', re), false);
+    assert.equal(matchesOrigin('https://attackerexample.com', re), false);
+    assert.equal(matchesOrigin('http://x/?https://example.com', re), false);
+  });
+
+  test('a partly anchored alternation cannot match a substring', () => {
+    const re = /^https:\/\/a\.example\.com|https:\/\/b\.example\.com$/;
+    assert.equal(matchesOrigin('https://a.example.com', re), true);
+    assert.equal(matchesOrigin('https://b.example.com', re), true);
+    assert.equal(matchesOrigin('https://a.example.com.attacker.net', re), false);
+    assert.equal(matchesOrigin('https://attacker.net/https://b.example.com', re), false);
+  });
+
+  test('the multiline flag cannot match one line of a multi-line origin', () => {
+    const re = /^https:\/\/example\.com$/m;
+    assert.equal(matchesOrigin('https://evil.example\nhttps://example.com', re), false);
+  });
 });

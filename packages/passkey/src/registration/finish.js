@@ -18,7 +18,7 @@ import { base64url } from '@exortek/crypto/encode';
 import { decode } from '../cbor/decode.js';
 import { parseAuthData } from '../webauthn/authData.js';
 import { parseClientData } from '../webauthn/clientData.js';
-import { matchesOrigin } from '../webauthn/originCheck.js';
+import { assertTopOrigin, matchesOrigin } from '../webauthn/originCheck.js';
 import { matchRpId } from '../webauthn/rpIdMatch.js';
 import { enforceFlags, deviceTypeFromFlags } from '../webauthn/flags.js';
 import { readClientExtensionResults, readAuthenticatorExtensions } from '../webauthn/extensions.js';
@@ -131,6 +131,7 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
  * @param {string} params.challengeToken
  * @param {string | string[]} params.expectedRpId
  * @param {string | string[] | RegExp} params.expectedOrigin
+ *   A RegExp must match the whole origin (it is anchored implicitly).
  * @param {string | Buffer} params.challengeSecret
  * @param {import('@exortek/challenge').IncrStore} params.challengeStore
  * @param {string} [params.expectedUserId]
@@ -138,6 +139,11 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
  * @param {boolean} [params.requireBackupEligible=false]
  * @param {boolean} [params.requireBackedUp=false]
  * @param {boolean} [params.allowCrossOriginCeremony=false]
+ * @param {string | string[]} [params.expectedTopOrigin]
+ *   Pages allowed to embed your RP. Required when a cross-origin ceremony
+ *   is accepted; the response's `topOrigin` must equal one of them.
+ * @param {boolean} [params.allowAnyTopOrigin=false]
+ *   Skip the `expectedTopOrigin` check (any page may embed your RP).
  *   Opt in to accepting `clientDataJSON.crossOrigin === true`. Off by
  *   default: WebAuthn L3 §7.1 step 12 lets the RP set policy, and
  *   most deployments should not accept cross-origin registration
@@ -182,6 +188,7 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
  *     counter: number,
  *     transports?: string[],
  *   },
+ *   userHandle: string | undefined,
  *   aaguid: string,
  *   deviceType: 'singleDevice' | 'multiDevice',
  *   backedUp: boolean,
@@ -192,6 +199,7 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
  *     certChain?: import('node:crypto').X509Certificate[],
  *   },
  *   extensionResults: { client: object, authenticator: object },
+ *   clientData: { origin: string, crossOrigin: boolean, topOrigin: string | undefined },
  *   rpId: string,
  * }>}
  */
@@ -211,6 +219,8 @@ export async function finish(params) {
     requireBackupEligible = false,
     requireBackedUp = false,
     allowCrossOriginCeremony = false,
+    expectedTopOrigin,
+    allowAnyTopOrigin = false,
     supportedAlgorithms = DEFAULT_SUPPORTED_ALGORITHMS,
     trustAnchors = {},
     attestationOptions = {},
@@ -287,10 +297,11 @@ export async function finish(params) {
       'registration.finish: clientDataJSON.crossOrigin=true — set allowCrossOriginCeremony to accept cross-origin ceremonies',
     );
   }
+  assertTopOrigin(clientData, { expectedTopOrigin, allowAnyTopOrigin }, 'registration.finish');
 
   // Consume challenge — verifies signature, TTL, single-use, method
   // + step bindings, plus jti match with clientData.challenge.
-  await consumePasskeyChallenge({
+  const { userId: challengeUserId } = await consumePasskeyChallenge({
     challengeToken,
     challengeBase64UrlFromClient: clientData.challengeBase64Url,
     secret: challengeSecret,
@@ -422,6 +433,9 @@ export async function finish(params) {
       counter: authData.signCount,
       transports: isArray(response.response.transports) ? response.response.transports : undefined,
     },
+    // The WebAuthn user.id begin() encoded: store it with the credential
+    // and pass it back to authentication.finish as credential.userHandle.
+    userHandle: challengeUserId === undefined ? undefined : base64url.encode(new TextEncoder().encode(challengeUserId)),
     aaguid: authData.attestedCredentialData.aaguidString,
     deviceType: deviceTypeFromFlags(authData.flags),
     backedUp: authData.flags.bs,
@@ -430,6 +444,7 @@ export async function finish(params) {
       client: readClientExtensionResults(response.clientExtensionResults),
       authenticator: readAuthenticatorExtensions(authData.extensions),
     },
+    clientData: { origin: clientData.origin, crossOrigin: clientData.crossOrigin, topOrigin: clientData.topOrigin },
     rpId: rpMatch.matched,
   };
 }

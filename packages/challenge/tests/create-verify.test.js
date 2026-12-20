@@ -245,3 +245,21 @@ test('store failure inside verify → store_unavailable', async () => {
   assert.equal(res.valid, false);
   assert.equal(res.reason, 'store_unavailable');
 });
+
+test('a full memory store reports store_full and keeps serving known tokens', async () => {
+  const { memoryStore } = await import('../src/stores/memory.js');
+  const store = memoryStore({ maxKeys: 1 });
+  try {
+    const mint = () => createChallenge({ secret: SECRET, expiresIn: '5m', singleUse: true, store });
+    const [first, second] = [await mint(), await mint()];
+    const ok = await verifyChallenge(first, { secret: SECRET, consume: true, store });
+    assert.equal(ok.valid, true);
+    const full = await verifyChallenge(second, { secret: SECRET, consume: true, store });
+    assert.deepEqual({ valid: full.valid, reason: full.reason }, { valid: false, reason: 'store_full' });
+    // the consumed token is still recognised as a replay
+    const replay = await verifyChallenge(first, { secret: SECRET, consume: true, store });
+    assert.equal(replay.reason, 'replay');
+  } finally {
+    store._stop();
+  }
+});

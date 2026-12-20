@@ -4,7 +4,8 @@
  * `expectedOrigin` accepts three shapes:
  *   - a single string          → exact equality
  *   - a string[]               → any-of
- *   - a RegExp                 → tested against `actual`
+ *   - a RegExp                 → must match all of `actual` (implicitly
+ *                                anchored with ^(?:…)$)
  *
  * String comparison is exact — we do NOT normalise scheme, host
  * case, or trailing slashes. A trailing slash on origin would
@@ -41,13 +42,43 @@ export function matchesOrigin(actual, expected) {
     return false;
   }
   if (expected instanceof RegExp) {
-    // `.test()` on a global/sticky RegExp advances `lastIndex`, so a
-    // caller who passes `/…/g` would get alternating results across
-    // ceremonies — an intermittent origin bypass/lockout. Test against
-    // a flag-stripped clone so matching is always stateless.
-    const stateless =
-      expected.global || expected.sticky ? new RegExp(expected.source, expected.flags.replace(/[gy]/g, '')) : expected;
+    // An origin is only trusted when the pattern matches all of it: an
+    // unanchored /https:\/\/example\.com/ would also accept
+    // https://example.com.attacker.net. Recompile as ^(?:source)$ so a
+    // partial pattern, or an alternation anchored on one side only, cannot
+    // match a substring. The compiled copy drops g/y (a stateful lastIndex
+    // would make results alternate across ceremonies) and m (so ^ and $
+    // cannot match one line of a multi-line string).
+    const stateless = new RegExp(`^(?:${expected.source})$`, expected.flags.replace(/[gym]/g, ''));
     return stateless.test(actual);
   }
   throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'originCheck: expected must be string, string[], or RegExp');
+}
+
+/**
+ * Enforce the embedding policy for a cross-origin ceremony (WebAuthn L3
+ * §7.1 step 11 / §7.2 step 14): the top-level page must be one the RP
+ * allows to embed it. Does nothing for same-origin ceremonies.
+ *
+ * @param {{ crossOrigin: boolean, topOrigin?: string }} clientData
+ * @param {{ expectedTopOrigin?: string | string[], allowAnyTopOrigin?: boolean }} policy
+ * @param {string} caller  `registration.finish` | `authentication.finish`
+ */
+export function assertTopOrigin(clientData, { expectedTopOrigin, allowAnyTopOrigin = false }, caller) {
+  if (!clientData.crossOrigin || allowAnyTopOrigin) {
+    return;
+  }
+  if (!isString(expectedTopOrigin) && !isArray(expectedTopOrigin)) {
+    throw new PasskeyError(
+      ErrorCode.INVALID_ARGUMENT,
+      `${caller}: expectedTopOrigin (string or string[]) is required for cross-origin ceremonies — ` +
+        'list the pages allowed to embed your RP, or pass allowAnyTopOrigin to skip the check',
+    );
+  }
+  if (clientData.topOrigin === undefined || !matchesOrigin(clientData.topOrigin, expectedTopOrigin)) {
+    throw new PasskeyError(
+      ErrorCode.ORIGIN_MISMATCH,
+      `${caller}: topOrigin ${clientData.topOrigin === undefined ? 'is missing' : `"${clientData.topOrigin}" is not in expectedTopOrigin`}`,
+    );
+  }
 }

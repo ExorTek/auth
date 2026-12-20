@@ -45,12 +45,15 @@ registration.finish({
   response,                    // the browser's PublicKeyCredential
   challengeToken,              // what begin() returned
   expectedRpId,                // string | string[]  (related origins)
-  expectedOrigin,              // string | string[] | RegExp
+  expectedOrigin,              // string | string[] | RegExp (a RegExp must match the whole origin)
   challengeSecret, challengeStore,
   expectedUserId?,             // bind to the logged-in user
   requireUserVerification?: boolean,   // default true
   requireBackupEligible?: boolean,     // default false
   requireBackedUp?: boolean,           // default false
+  allowCrossOriginCeremony?: boolean,  // default false; see below
+  expectedTopOrigin?: string | string[], // required with a cross-origin ceremony
+  allowAnyTopOrigin?: boolean,         // default false
   supportedAlgorithms?: number[],
   trustAnchors?: {
     packed?, fidoU2f?, tpm?, androidKey?, androidSafetynet?, apple?,
@@ -61,10 +64,12 @@ registration.finish({
     publicKey: KeyObject, publicKeyJwk, publicKeyCose,
     algorithm: number, counter: number, transports?: string[],
   },
+  userHandle?: string,  // base64url of the user.id begin() encoded — store it, pass it back as credential.userHandle
   aaguid: string, deviceType: 'singleDevice' | 'multiDevice',
   backedUp: boolean,
   attestation: { format, trustPath, aaguidExtensionOk?, certChain? },
   extensionResults: { client, authenticator },
+  clientData: { origin, crossOrigin, topOrigin? },
   rpId: string,
 }>
 ```
@@ -72,3 +77,14 @@ registration.finish({
 Persist `credential` (at minimum `id`, `publicKeyCose`, `algorithm`,
 `counter`, `transports`). The COSE map serialises via
 `[...map.entries()]` and rehydrates with `new Map(rows)`.
+
+## Cross-origin ceremonies
+
+A ceremony run from an iframe has `clientDataJSON.crossOrigin: true` and a
+`topOrigin`. It is refused unless you pass `allowCrossOriginCeremony`, and
+then you must also say which pages may embed your RP:
+`expectedTopOrigin: 'https://partner.example.org'` (or an array). The
+response's `topOrigin` must equal one of them, otherwise
+`ORIGIN_MISMATCH`; omitting `expectedTopOrigin` is `INVALID_ARGUMENT`.
+`allowAnyTopOrigin: true` skips the check and lets any page embed your RP.
+`authentication.finish` takes the same options.
