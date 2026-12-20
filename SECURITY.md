@@ -94,7 +94,8 @@ reporting policy above.
 - **Timing-safe comparison** for every user-supplied secret compare — passwords, OTP codes, backup codes, CSRF tokens,
   seal tag checks. Uses `crypto.timingSafeEqual` on equal-length Buffers.
 - **Constant-time verify paths** where user-existence would otherwise leak via response latency
-  (`password.constantTimeVerify`). `otp.verifyTotp` adds a replay guard when you pass `options.replay`; it is opt-in.
+  (`password.constantTimeVerify` with a matching `decoy`). TOTP replay protection is opt-in
+  (`otp.verifyTotp` with the CAS `replay` guard, or `afterCounter` from `verifyTotpDetailed`).
 - **No `Math.random()`** anywhere in a security-relevant path. Every randomness source is `crypto.randomBytes` with
   rejection sampling where a bounded alphabet is involved.
 - **Prototype-pollution defence** on any user-supplied JSON in `@exortek/security` — `__proto__` / `constructor` /

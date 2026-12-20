@@ -1,5 +1,6 @@
 import { hotp, _verifyHotpForward } from './hotp.js';
-import { invalidArgument } from './internal/guards.js';
+import { invalidArgument, assertNonEmptyString } from './internal/guards.js';
+import { decodeSecret } from './secret.js';
 import { createHash } from 'node:crypto';
 import { isString } from '@exortek/shared/predicates';
 
@@ -62,6 +63,17 @@ const DEFAULT_PERIOD = 30;
  *   specific counter as "used" for the remaining validity of the
  *   window, so a stolen code can't be reused inside its slop period.
  *   Requires an async store.
+ * @property {number} [afterCounter]
+ *   Stateless replay defence: reject any code whose matched counter is
+ *   `<= afterCounter`. Persist the `counter` returned by
+ *   {@link verifyTotpDetailed} (e.g. a `last_totp_step` column) and pass it
+ *   back on the next attempt — no store needed.
+ */
+
+/**
+ * @typedef {{ valid: true, counter: number, delta: number } | { valid: false }} TotpVerifyResult
+ *   `counter` is the matched time step (store it as `afterCounter`);
+ *   `delta` is its offset from the current step, in periods.
  */
 
 function assertPeriod(period) {
@@ -123,9 +135,12 @@ export function remainingSeconds(period = DEFAULT_PERIOD, timestamp = Date.now()
 /**
  * Verify a TOTP code with configurable drift tolerance.
  *
- * Returns `true` on success (with optional silent replay guard) or
- * `false` on any failure. Never throws for user-input problems —
- * a wrong code is a normal auth-outcome, not an error.
+ * Returns `true` on success or `false` on any failure. Never throws for
+ * user-input problems — a wrong code is a normal auth-outcome, not an
+ * error. Replay protection is **opt-in**: pass `options.replay` (shared
+ * store) or `options.afterCounter` (a stored last step) — without either,
+ * a code stays valid for its whole skew window and can be reused. Use
+ * {@link verifyTotpDetailed} to learn the matched step.
  *
  * @param {unknown} code
  * @param {string | Buffer | Uint8Array} secret
@@ -133,6 +148,26 @@ export function remainingSeconds(period = DEFAULT_PERIOD, timestamp = Date.now()
  * @returns {Promise<boolean>}
  */
 export async function verifyTotp(code, secret, options = {}) {
+  return (await verifyTotpDetailed(code, secret, options)).valid;
+}
+
+/**
+ * Like {@link verifyTotp}, but reports which time step matched so the
+ * caller can persist it and pass it back as `options.afterCounter`
+ * (RFC 6238 §5.2: the verifier must not accept a second attempt of the
+ * same OTP).
+ *
+ * @example
+ * const res = await verifyTotpDetailed(input, secret, { afterCounter: user.lastTotpStep })
+ * if (!res.valid) return unauthorized()
+ * await db.users.update(user.id, { lastTotpStep: res.counter })
+ *
+ * @param {unknown} code
+ * @param {string | Buffer | Uint8Array} secret
+ * @param {TotpVerifyOptions} [options]
+ * @returns {Promise<TotpVerifyResult>}
+ */
+export async function verifyTotpDetailed(code, secret, options = {}) {
   const period = options.period ?? DEFAULT_PERIOD;
   const window = options.window ?? 1;
   const digits = options.digits ?? 6;
@@ -144,9 +179,19 @@ export async function verifyTotp(code, secret, options = {}) {
   if (!Number.isInteger(window) || window < 0 || window > 10) {
     throw invalidArgument(`verifyTotp.options.window must be an integer in [0, 10]; got ${window}`);
   }
+  const afterCounter = options.afterCounter;
+  if (afterCounter !== undefined && (!Number.isInteger(afterCounter) || afterCounter < 0)) {
+    throw invalidArgument(`verifyTotp.options.afterCounter must be a non-negative integer; got ${afterCounter}`);
+  }
+  if (options.replay) {
+    assertNonEmptyString(options.replay.key, 'verifyTotp.options.replay.key');
+    if (typeof options.replay.store?.incr !== 'function') {
+      throw invalidArgument('verifyTotp.options.replay.store must provide an incr(key, ttlMs) function');
+    }
+  }
 
   if (!isString(code) || code.length === 0) {
-    return false;
+    return { valid: false };
   }
 
   const center = counterForTimestamp(timestamp, period, t0);
@@ -167,7 +212,12 @@ export async function verifyTotp(code, secret, options = {}) {
     options.encoding,
   );
   if (matched === null) {
-    return false;
+    return { valid: false };
+  }
+
+  // A step at or before the caller's stored last step was already used.
+  if (afterCounter !== undefined && matched <= afterCounter) {
+    return { valid: false };
   }
 
   // Replay guard: mark the specific matched counter with a TTL that
@@ -189,20 +239,19 @@ export async function verifyTotp(code, secret, options = {}) {
     const ttlMs = Math.max(1, windowEndMs - timestamp);
     const { count } = await options.replay.store.incr(key, ttlMs);
     if (count > 1) {
-      return false;
+      return { valid: false };
     }
   }
 
-  return true;
+  return { valid: true, counter: matched, delta: matched - center };
 }
 
 // Namespace the store key by a *hashed* secret so we never write the
 // raw secret to a shared store. The counter alone would collide across
 // users; the caller's `key` disambiguates them.
 function replayKey(callerKey, secret, counter) {
-  const digest = createHash('sha256')
-    .update(isString(secret) ? secret : Buffer.from(secret))
-    .digest('hex')
-    .slice(0, 16);
+  // Hash the decoded key bytes, not the spelling: lowercase, spaced and
+  // padded forms of one base32 secret must land on the same marker.
+  const digest = createHash('sha256').update(decodeSecret(secret)).digest('hex').slice(0, 16);
   return `otp:used:${callerKey}:${digest}:${counter}`;
 }

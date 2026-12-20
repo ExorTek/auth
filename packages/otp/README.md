@@ -46,7 +46,7 @@ Requires **Node.js 22 or newer**. Zero runtime dependencies.
 ## Quick start
 
 ```js
-import { generateSecret, provisioningUri, totp, verifyTotp, backupCodes } from '@exortek/otp';
+import { generateSecret, provisioningUri, totp, verifyTotpDetailed, backupCodes } from '@exortek/otp';
 
 // 1. Enrollment — mint a secret and turn it into a QR
 const secret = generateSecret(); // base32, 20 bytes
@@ -61,12 +61,14 @@ const uri = provisioningUri({
 // 2. Backup codes — hand these to the user, hash before storing
 const codes = backupCodes(10); // ['A3F4-9K2M', 'X7QP-5NB2', …]
 
-// 3. Login — verify the 6-digit code
-const ok = await verifyTotp(userInput, secret, { window: 1 });
-if (!ok) return res.status(401).end('invalid code');
+// 3. Login — verify the 6-digit code, single-use: persist the matched step
+const res = await verifyTotpDetailed(userInput, secret, { afterCounter: user.lastTotpStep });
+if (!res.valid) return reply.status(401).end('invalid code');
+await db.users.update(user.id, { lastTotpStep: res.counter });
 ```
 
-Ten lines and you have working 2FA. Add [replay defense](#replay-defense) for high-security flows.
+A few lines and you have working 2FA that rejects a reused code. Without `afterCounter` or `replay`, a code stays valid
+for its whole skew window; see [replay defense](#replay-defense).
 
 ## API
 
@@ -110,8 +112,13 @@ verifyTotp(code, secret, {
   timestamp?: number,
   t0?:        number,
   replay?: { store, key: string }, // opt-in — see below
+  afterCounter?: number,           // opt-in — reject steps <= this (stateless)
 }): Promise<boolean>
 ```
+
+`verifyTotpDetailed(code, secret, options?)` takes the same options and returns `{ valid: true, counter, delta }` or
+`{ valid: false }`. Store `counter` and pass it back as `afterCounter` for single-use codes without a shared store.
+`replay.key` must be a non-empty string and `replay.store` needs an `incr` function, otherwise `INVALID_ARGUMENT`.
 
 Returns `true` on match, `false` on any failure. **Never throws** on user-input problems — a wrong code is a normal auth
 outcome, not an error.
