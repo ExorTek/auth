@@ -27,9 +27,17 @@ export function sessionMiddleware(configOrManager) {
       res.setSessionCookie = value => {
         res.setHeader('Set-Cookie', appendSetCookieHeader(res.getHeader('Set-Cookie'), value));
       };
-      res.clearSessionCookie = async () => {
-        const result = await sessions.revoke(req);
-        res.setHeader('Set-Cookie', appendSetCookieHeader(res.getHeader('Set-Cookie'), result.cookie));
+      // The delete-cookie does not depend on the store, so it is written
+      // before anything is awaited: `res.clearSessionCookie(); res.json(...)`
+      // without an await then cannot touch headers after the response is
+      // sent. Revocation runs after it; callers who await see its failure,
+      // and an un-awaited failure is observed here so it cannot take the
+      // process down as an unhandled rejection.
+      res.clearSessionCookie = () => {
+        res.setHeader('Set-Cookie', appendSetCookieHeader(res.getHeader('Set-Cookie'), sessions.deleteCookie()));
+        const revoked = sessions.revoke(req);
+        revoked.catch(() => {});
+        return revoked;
       };
       next();
     } catch (err) {
