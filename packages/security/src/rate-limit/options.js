@@ -1,5 +1,7 @@
 import { any, duration, number, object } from '@exortek/shared/validate';
 
+import { isString } from '@exortek/shared/predicates';
+
 import { invalidArgument, parse } from '../internal/guards.js';
 
 const positiveInt = label => number().refine(v => Number.isInteger(v) && v >= 1, `${label} must be a positive integer`);
@@ -56,4 +58,32 @@ export function assertKey(input) {
       'limiter.check({ key }): key must be a non-empty string (e.g. req.ip, "user:123", "apikey:sk_...")',
     );
   }
+}
+
+/**
+ * Key namespace for one limiter. Limiters that share a store must not share
+ * counters, so every storage key carries the limiter's namespace.
+ *
+ * - `name` (string): a stable, caller-chosen namespace;
+ * - `name` omitted: derived from the algorithm parameters, so limiters with
+ *   different configs are separate without any setup;
+ * - `name: false`: no namespace — the legacy key shape.
+ *
+ * @param {{ name?: string | false }} config
+ * @param {string} ctx  Public function name, for errors.
+ * @param {string} derived  Namespace derived from the config.
+ * @returns {string}  The key prefix: empty, or `<namespace>:`.
+ */
+export function namespacePrefix(config, ctx, derived) {
+  const { name } = config;
+  if (name === false) {
+    return '';
+  }
+  if (name === undefined) {
+    return `${derived}:`;
+  }
+  if (!isString(name) || name.length === 0 || name.includes(':')) {
+    throw invalidArgument(`rateLimit.${ctx}.config.name must be a non-empty string without ':', or false; got ${name}`);
+  }
+  return `${name}:`;
 }

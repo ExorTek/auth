@@ -1,5 +1,5 @@
 import { parseDuration } from '../duration.js';
-import { assertLimiterOptions, assertKey } from '../options.js';
+import { assertLimiterOptions, assertKey, namespacePrefix } from '../options.js';
 
 /**
  * Fixed-window rate limiter.
@@ -18,13 +18,15 @@ export function fixed(config) {
   const windowMs = parseDuration(config.window);
   const limit = config.requests;
   const store = config.store;
+  const ns = namespacePrefix(config, 'fixed', `${limit}-${windowMs}`);
 
   return {
+    namespace: ns,
     async check(input) {
       assertKey(input);
       const { key } = input;
       const bucketId = Math.floor(Date.now() / windowMs);
-      const storeKey = `f:${key}:${bucketId}`;
+      const storeKey = `f:${ns}${key}:${bucketId}`;
       const { count, expiresAt } = await store.incr(storeKey, windowMs, { limit });
 
       const remaining = Math.max(0, limit - count);

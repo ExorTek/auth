@@ -69,6 +69,7 @@ import { withBan } from './with-ban.js';
  *
  * @typedef {object} Limiter
  * @property {(input: CheckInput) => Promise<LimiterResult>} check
+ * @property {string} [namespace]  Key prefix (`<name>:`) this limiter writes under; empty with `name: false`.
  */
 
 /**
@@ -76,6 +77,9 @@ import { withBan } from './with-ban.js';
  * @property {number} requests
  * @property {string | number} window Duration string ('1m', '30s') or ms.
  * @property {RateLimitStore} store
+ * @property {string | false} [name]  Key namespace. Default: derived from the config, so limiters
+ *   with different settings on one store never share counters. Set it to keep two identical
+ *   limiters apart; `false` restores the unprefixed legacy keys.
  */
 
 /**
@@ -84,6 +88,7 @@ import { withBan } from './with-ban.js';
  * @property {number} [refillRate] Token-bucket only: tokens/second refill.
  * @property {number} [leakRate]   Leaky-bucket only: leak rate in req/sec.
  * @property {RateLimitStore} store
+ * @property {string | false} [name]  Key namespace; see {@link WindowLimiterConfig}.
  */
 
 /**

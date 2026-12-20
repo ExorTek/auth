@@ -1,6 +1,6 @@
 import { isFunction } from '@exortek/shared/predicates';
 
-import { assertBucketOptions, assertKey } from '../options.js';
+import { assertBucketOptions, assertKey, namespacePrefix } from '../options.js';
 
 /**
  * Token-bucket rate limiter.
@@ -29,6 +29,7 @@ export function tokenBucket(config) {
   const capacity = config.capacity;
   const refillRate = config.refillRate; // tokens / second
   const store = config.store;
+  const ns = namespacePrefix(config, 'tokenBucket', `${capacity}-${refillRate}`);
   // Keep state for at least a full refill cycle after last write so idle
   // callers don't lose their history under LRU pressure.
   const ttlMs = Math.max(60_000, Math.ceil((capacity / refillRate) * 1000 * 4));
@@ -44,10 +45,11 @@ export function tokenBucket(config) {
   const MAX_ATTEMPTS = 32;
 
   return {
+    namespace: ns,
     async check(input) {
       assertKey(input);
       const { key } = input;
-      const storeKey = `tb:${key}`;
+      const storeKey = `tb:${ns}${key}`;
 
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         const now = Date.now();

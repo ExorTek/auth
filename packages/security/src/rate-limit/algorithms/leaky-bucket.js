@@ -1,6 +1,6 @@
 import { isFunction } from '@exortek/shared/predicates';
 
-import { assertBucketOptions, assertKey } from '../options.js';
+import { assertBucketOptions, assertKey, namespacePrefix } from '../options.js';
 
 /**
  * Leaky-bucket rate limiter.
@@ -29,6 +29,7 @@ export function leakyBucket(config) {
   const capacity = config.capacity;
   const leakRate = config.leakRate; // requests / second
   const store = config.store;
+  const ns = namespacePrefix(config, 'leakyBucket', `${capacity}-${leakRate}`);
   const ttlMs = Math.max(60_000, Math.ceil((capacity / leakRate) * 1000 * 4));
 
   const hasCas = isFunction(store.compareAndSet);
@@ -37,10 +38,11 @@ export function leakyBucket(config) {
   const MAX_ATTEMPTS = 32;
 
   return {
+    namespace: ns,
     async check(input) {
       assertKey(input);
       const { key } = input;
-      const storeKey = `lb:${key}`;
+      const storeKey = `lb:${ns}${key}`;
 
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         const now = Date.now();
