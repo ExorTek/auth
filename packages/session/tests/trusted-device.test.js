@@ -87,3 +87,67 @@ test('revokedBefore invalidates cookies issued before a cutoff', () => {
   cutoffs.set('u1', 1_500); // "forget all devices"
   assert.equal(td.verify(req, 'u1', { now: 2_000 }), false);
 });
+
+test('verify throws on an async revokedBefore instead of failing open', () => {
+  const td = createTrustedDeviceCookie({
+    secret: 'x'.repeat(32),
+    ttl: '30d',
+    revokedBefore: async () => 1_500,
+  });
+  const cookie = td.issue('u1', { now: 1_000 }).split(';')[0];
+  assert.throws(
+    () => td.verify({ headers: { cookie } }, 'u1', { now: 2_000 }),
+    err => err.code === 'INVALID_ARGUMENT' && /verifyAsync/.test(err.message),
+  );
+});
+
+test('verify refuses a revokedBefore that returns something other than a number', () => {
+  for (const bad of ['1500', NaN, Infinity, {}, true]) {
+    const td = createTrustedDeviceCookie({ secret: 'x'.repeat(32), ttl: '30d', revokedBefore: () => bad });
+    const cookie = td.issue('u1', { now: 1_000 }).split(';')[0];
+    assert.equal(td.verify({ headers: { cookie } }, 'u1', { now: 2_000 }), false, String(bad));
+  }
+});
+
+test('verify treats null/undefined from revokedBefore as no cutoff', () => {
+  for (const none of [undefined, null]) {
+    const td = createTrustedDeviceCookie({ secret: 'x'.repeat(32), ttl: '30d', revokedBefore: () => none });
+    const cookie = td.issue('u1', { now: 1_000 }).split(';')[0];
+    assert.equal(td.verify({ headers: { cookie } }, 'u1', { now: 2_000 }), true);
+  }
+});
+
+test('verifyAsync awaits an async revokedBefore', async () => {
+  const cutoffs = new Map();
+  const td = createTrustedDeviceCookie({
+    secret: 'x'.repeat(32),
+    ttl: '30d',
+    revokedBefore: async userId => cutoffs.get(userId),
+  });
+  const cookie = td.issue('u1', { now: 1_000 }).split(';')[0];
+  const req = { headers: { cookie } };
+  assert.equal(await td.verifyAsync(req, 'u1', { now: 2_000 }), true);
+  cutoffs.set('u1', 1_500);
+  assert.equal(await td.verifyAsync(req, 'u1', { now: 2_000 }), false);
+});
+
+test('verifyAsync fails closed when revokedBefore rejects or returns garbage', async () => {
+  const cases = [
+    async () => {
+      throw new Error('db down');
+    },
+    async () => 'soon',
+  ];
+  for (const revokedBefore of cases) {
+    const td = createTrustedDeviceCookie({ secret: 'x'.repeat(32), ttl: '30d', revokedBefore });
+    const cookie = td.issue('u1', { now: 1_000 }).split(';')[0];
+    assert.equal(await td.verifyAsync({ headers: { cookie } }, 'u1', { now: 2_000 }), false);
+  }
+});
+
+test('verifyAsync also accepts a sync revokedBefore and a bad cookie', async () => {
+  const td = createTrustedDeviceCookie({ secret: 'x'.repeat(32), ttl: '30d', revokedBefore: () => 1_500 });
+  const cookie = td.issue('u1', { now: 1_000 }).split(';')[0];
+  assert.equal(await td.verifyAsync({ headers: { cookie } }, 'u1', { now: 2_000 }), false);
+  assert.equal(await td.verifyAsync({ headers: {} }, 'u1', { now: 2_000 }), false);
+});
