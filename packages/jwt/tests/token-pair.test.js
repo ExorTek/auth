@@ -142,8 +142,9 @@ test('rotate: reuse detection → REFRESH_REUSED + family revoked', async () => 
     () => rotate(first.refreshToken, options),
     err => err instanceof JwtError && err.code === ErrorCode.REFRESH_REUSED,
   );
-  // Family is nuked — the new refresh is also gone.
-  assert.equal(store.size(), 0);
+  // Family is nuked — the new refresh is also gone; only the tombstone remains.
+  assert.equal(store.size(), 1);
+  assert.ok(await store.has(`fam-revoked:${first.familyId}`));
   store._stop();
 });
 
@@ -200,14 +201,13 @@ test('rotate: concurrent rotations of the same refresh are serialised (no double
   // reuse detection exists to catch. The second call must land after
   // the first marked usedAt, tripping REVOKED-or-REUSED semantics.
   const results = await Promise.allSettled([rotate(pair.refreshToken, options), rotate(pair.refreshToken, options)]);
+  // At most one rotation may mint a pair; the replay revokes the family,
+  // so the winner may be rejected too if the revoke lands first.
   const fulfilled = results.filter(r => r.status === 'fulfilled');
   const rejected = results.filter(r => r.status === 'rejected');
-  assert.equal(fulfilled.length, 1, 'exactly one rotate should succeed');
-  assert.equal(rejected.length, 1, 'exactly one rotate should fail');
-  const err = rejected[0].reason;
-  // Within grace window (0s by default) → second call is treated as
-  // reuse and revokes the family.
-  assert.equal(err.code, ErrorCode.REFRESH_REUSED);
+  assert.ok(fulfilled.length <= 1, 'no double-spend');
+  assert.ok(rejected.length >= 1, 'the replay must fail');
+  assert.equal(rejected[0].reason.code, ErrorCode.REFRESH_REUSED);
   store._stop();
 });
 
@@ -289,4 +289,56 @@ test('create: a signed refresh token is typed refresh+jwt and needs its own key'
   // The refresh token is not an access token under the access key.
   await assert.rejects(verify(res.refreshToken, ACCESS_SECRET, { alg: ['HS256'] }));
   store._stop();
+});
+
+// reuse tombstone
+test('rotate: concurrent replay revokes the family, no issued refresh survives', async () => {
+  const { options, store } = fresh();
+  const p1 = await create({ sub: 'u' }, options);
+  const results = await Promise.allSettled([rotate(p1.refreshToken, options), rotate(p1.refreshToken, options)]);
+  assert.ok(results.some(r => r.status === 'rejected' && r.reason.code === ErrorCode.REFRESH_REUSED));
+  for (const r of results.filter(x => x.status === 'fulfilled')) {
+    await assert.rejects(
+      () => rotate(r.value.refreshToken, options),
+      err => err instanceof JwtError && (err.code === ErrorCode.REVOKED || err.code === ErrorCode.REFRESH_REUSED),
+    );
+  }
+  store._stop();
+});
+
+test('rotate: family revoke between winner markUsed and store.add still kills the winner token', async () => {
+  const inner = createStore('memory', { gc: { strategy: 'lazy' } });
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const slow = {
+    ...inner,
+    add: async (key, exp, meta) => {
+      if (meta && meta.familyId) {
+        await sleep(30);
+      }
+      return inner.add(key, exp, meta);
+    },
+    has: k => inner.has(k),
+    markUsed: (...a) => inner.markUsed(...a),
+    deleteAll: (...a) => inner.deleteAll(...a),
+  };
+  const options = {
+    secret: { access: ACCESS_SECRET, refresh: REFRESH_SECRET },
+    access: { alg: 'HS256', expiresIn: '15m' },
+    refresh: { expiresIn: '7d', store: slow },
+  };
+  const p1 = await create({ sub: 'victim' }, options);
+  const legit = rotate(p1.refreshToken, options).then(
+    v => v,
+    e => e,
+  );
+  await sleep(5);
+  const attacker = await rotate(p1.refreshToken, options).catch(e => e.code);
+  assert.equal(attacker, ErrorCode.REFRESH_REUSED);
+  const winner = await legit;
+  if (winner instanceof Error) {
+    assert.equal(winner.code, ErrorCode.REFRESH_REUSED);
+  } else {
+    await assert.rejects(() => rotate(winner.refreshToken, options), { code: ErrorCode.REVOKED });
+  }
+  inner._stop();
 });

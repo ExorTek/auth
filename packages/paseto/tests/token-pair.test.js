@@ -176,3 +176,50 @@ test('opaque:false refuses a refresh key equal to the access key', async () => {
   );
   store._stop();
 });
+
+// reuse tombstone
+test('rotate: concurrent replay revokes the family, no issued refresh survives', async () => {
+  const store = createStore('memory', { gc: { strategy: 'lazy' } });
+  const options = { secret: localSecret(), access: { expiresIn: '15m' }, refresh: { expiresIn: '7d', store } };
+  const p1 = await create({ sub: 'u' }, options);
+  const results = await Promise.allSettled([rotate(p1.refreshToken, options), rotate(p1.refreshToken, options)]);
+  assert.ok(results.some(r => r.status === 'rejected' && r.reason.code === ErrorCode.REFRESH_REUSED));
+  for (const r of results.filter(x => x.status === 'fulfilled')) {
+    await assert.rejects(
+      () => rotate(r.value.refreshToken, options),
+      err => err instanceof PasetoError && (err.code === ErrorCode.REVOKED || err.code === ErrorCode.REFRESH_REUSED),
+    );
+  }
+});
+
+test('rotate: family revoke between winner markUsed and store.add still kills the winner token', async () => {
+  const inner = createStore('memory', { gc: { strategy: 'lazy' } });
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const slow = {
+    ...inner,
+    add: async (key, exp, meta) => {
+      if (meta && meta.familyId) {
+        await sleep(30);
+      }
+      return inner.add(key, exp, meta);
+    },
+    has: k => inner.has(k),
+    markUsed: (...a) => inner.markUsed(...a),
+    deleteAll: (...a) => inner.deleteAll(...a),
+  };
+  const options = { secret: localSecret(), access: { expiresIn: '15m' }, refresh: { expiresIn: '7d', store: slow } };
+  const p1 = await create({ sub: 'victim' }, options);
+  const legit = rotate(p1.refreshToken, options).then(
+    v => v,
+    e => e,
+  );
+  await sleep(5);
+  const attacker = await rotate(p1.refreshToken, options).catch(e => e.code);
+  assert.equal(attacker, ErrorCode.REFRESH_REUSED);
+  const winner = await legit;
+  if (winner instanceof Error) {
+    assert.equal(winner.code, ErrorCode.REFRESH_REUSED);
+  } else {
+    await assert.rejects(() => rotate(winner.refreshToken, options), { code: ErrorCode.REVOKED });
+  }
+});
