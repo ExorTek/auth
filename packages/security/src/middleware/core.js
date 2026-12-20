@@ -27,7 +27,7 @@ import { invalidArgument } from '../internal/guards.js';
 /**
  * @typedef {object} RateLimitMiddlewareOptions
  * @property {{ check: Function }} limiter
- * @property {(req: unknown) => string | undefined} [keyGenerator]
+ * @property {(req: unknown) => string | undefined | Promise<string | undefined>} [keyGenerator]
  * @property {(req: unknown, res: unknown, result: object) => unknown} [onDenied]
  * @property {'shared' | 'deny'} [onMissingKey='shared']
  *   What to do when no key can be derived (no client IP, or `keyGenerator`
@@ -430,7 +430,9 @@ function expandIpv6(addr) {
  * @returns {Promise<unknown>}
  */
 export async function runRateLimit(rateLimit, ctx) {
-  let key = rateLimit.keyGenerator ? rateLimit.keyGenerator(ctx.rawReq()) : ipKey(ctx.ip(), rateLimit.ipv6Subnet);
+  // A keyGenerator that looks the client up (API key, session) is async;
+  // awaiting it keeps a Promise from being read as a missing key.
+  let key = rateLimit.keyGenerator ? await rateLimit.keyGenerator(ctx.rawReq()) : ipKey(ctx.ip(), rateLimit.ipv6Subnet);
   if (!isString(key) || key.length === 0) {
     // Fail closed: a request we cannot attribute is still limited.
     if (rateLimit.onMissingKey === 'deny') {

@@ -226,3 +226,45 @@ test('express: a full store denies the new key with 429 instead of a 500', async
   assert.equal(fresh.status, 429);
   store._stop();
 });
+
+test('express: an async keyGenerator is awaited — each tenant gets its own bucket', async () => {
+  const store = rateLimit.stores.memory();
+  const app = makeApp(a =>
+    a.use(
+      rateLimitMiddleware({
+        limiter: rateLimit.fixed({ requests: 1, window: '1m', store }),
+        keyGenerator: async req => req.headers['x-tenant'],
+      }),
+    ),
+  );
+  for (const tenant of ['alice', 'bob', 'carol']) {
+    const r = await fetchTest(app, { path: '/ping', headers: { 'x-tenant': tenant } });
+    assert.equal(r.status, 200, tenant);
+  }
+  const again = await fetchTest(app, { path: '/ping', headers: { 'x-tenant': 'alice' } });
+  assert.equal(again.status, 429);
+  store._stop();
+});
+
+test('express: a rejecting keyGenerator never reaches the handler', async () => {
+  const store = rateLimit.stores.memory();
+  let ran = 0;
+  const app = makeApp(a => {
+    a.use(
+      rateLimitMiddleware({
+        limiter: rateLimit.fixed({ requests: 5, window: '1m', store }),
+        keyGenerator: async () => {
+          throw new Error('lookup failed');
+        },
+      }),
+    );
+    a.get('/guarded', (_req, res) => {
+      ran += 1;
+      res.json({ ok: true });
+    });
+  });
+  const r = await fetchTest(app, { path: '/guarded' });
+  assert.ok(r.status >= 400);
+  assert.equal(ran, 0);
+  store._stop();
+});
