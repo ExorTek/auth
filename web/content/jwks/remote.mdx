@@ -33,6 +33,7 @@ createRemoteJWKS(
 | `timeout` | `number` | `5000` | Fetch timeout in ms |
 | `allowInsecure` | `boolean` | `false` | Allow `http://` URIs |
 | `staleWhileError` | `boolean` | `false` | Serve stale cache when refetch fails |
+| `maxStale` | `string \| number` | `Infinity` | With `staleWhileError`, how long past `cacheTtl` stale keys may still be served |
 | `signal` | `AbortSignal` | — | Forwarded to the internal fetch |
 | `headers` | `Record<string, string>` | — | Extra headers on the fetch request |
 | `onInvalidKey` | `(header, error) => void` | — | Called on kid-not-found or alg mismatch |

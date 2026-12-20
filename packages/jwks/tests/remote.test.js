@@ -399,6 +399,96 @@ describe('staleWhileError', () => {
   });
 });
 
+describe('stale cache is not served after a failed refetch', () => {
+  afterEach(() => mock.restoreAll());
+
+  test('staleWhileError:false rejects every call inside the cooldown', async () => {
+    let down = false;
+    mockFetch(async () => {
+      if (down) return { ok: false, status: 503, headers: new Map(), text: async () => '' };
+      return okResponse(fakeJwksResponse());
+    });
+    const resolver2 = createRemoteJWKS('https://example.com/jwks', { cacheTtl: 5, cooldownMs: 40 });
+    await resolver2({ kid: 'k1' });
+    await new Promise(r => setTimeout(r, 60));
+    down = true;
+    const first = await resolver2({ kid: 'k1' }).catch(e => e);
+    assert.ok(first instanceof JwksError);
+    assert.equal(first.code, ErrorCode.FETCH_FAILED);
+    for (let i = 0; i < 3; i++) {
+      const again = await resolver2({ kid: 'k1' }).catch(e => e);
+      assert.ok(again instanceof JwksError, 'stale key must not be served within the cooldown');
+      assert.equal(again.code, ErrorCode.FETCH_FAILED);
+    }
+  });
+
+  test('recovers once the endpoint is back', async () => {
+    let down = false;
+    mockFetch(async () => {
+      if (down) throw new Error('network down');
+      return okResponse(fakeJwksResponse());
+    });
+    const resolver = createRemoteJWKS('https://example.com/jwks', { cacheTtl: 5, cooldownMs: 20 });
+    await resolver({ kid: 'k1' });
+    await new Promise(r => setTimeout(r, 30));
+    down = true;
+    await resolver({ kid: 'k1' }).catch(() => {});
+    down = false;
+    await new Promise(r => setTimeout(r, 30));
+    const key = await resolver({ kid: 'k1' });
+    assert.equal(key.type, 'public');
+  });
+
+  test('staleWhileError:true serves stale inside the cooldown', async () => {
+    let down = false;
+    mockFetch(async () => {
+      if (down) throw new Error('network down');
+      return okResponse(fakeJwksResponse());
+    });
+    const resolver = createRemoteJWKS('https://example.com/jwks', {
+      staleWhileError: true,
+      cacheTtl: 5,
+      cooldownMs: 60_000,
+    });
+    await resolver({ kid: 'k1' });
+    await new Promise(r => setTimeout(r, 20));
+    down = true;
+    const key = await resolver({ kid: 'k1' });
+    assert.equal(key.type, 'public');
+  });
+
+  test('maxStale bounds staleWhileError:true', async () => {
+    let down = false;
+    mockFetch(async () => {
+      if (down) throw new Error('network down');
+      return okResponse(fakeJwksResponse());
+    });
+    const resolver = createRemoteJWKS('https://example.com/jwks', {
+      staleWhileError: true,
+      cacheTtl: 5,
+      maxStale: 60,
+      cooldownMs: 0,
+    });
+    await resolver({ kid: 'k1' });
+    await new Promise(r => setTimeout(r, 20));
+    down = true;
+    assert.equal((await resolver({ kid: 'k1' })).type, 'public');
+    await new Promise(r => setTimeout(r, 80));
+    const err = await resolver({ kid: 'k1' }).catch(e => e);
+    assert.ok(err instanceof JwksError);
+    assert.equal(err.code, ErrorCode.FETCH_FAILED);
+  });
+
+  test('maxStale must be a non-negative duration', () => {
+    for (const maxStale of [-1, Number.NaN, 'soon', {}]) {
+      assert.throws(
+        () => createRemoteJWKS('https://example.com/jwks', { maxStale }),
+        err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT,
+      );
+    }
+  });
+});
+
 describe('onInvalidKey callback', () => {
   afterEach(() => mock.restoreAll());
 
