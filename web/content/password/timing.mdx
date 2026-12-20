@@ -29,7 +29,7 @@ your entire user directory leaks.
 constantTimeVerify(
   input:      string | Buffer | Uint8Array,
   storedHash: string | null | undefined,
-  options?:   VerifyOptions
+  options?:   VerifyOptions & { decoy?: string | { algorithm, params? } }
 ): Promise<boolean>
 ```
 
@@ -45,10 +45,28 @@ if (!ok) return unauthorized();   // same wall-clock time either way
 return signIn(user);
 ```
 
-The decoy is a `scrypt` hash of a canonical (never-user-supplied)
-password, minted **once per process** on the first call that lands in
-the missing-hash path. Successive missing-hash calls hit the cached
-decoy — no repeated 200 ms cost.
+The decoy is a hash of a canonical (never-user-supplied) password,
+minted **once per process** per algorithm and parameter set. It also
+runs when `storedHash` is non-empty but not a hash this package can
+verify (a `!`-locked account, a legacy format), so those rows cost the
+same as an unknown user.
+
+### Match the decoy to your real hashes
+
+The decoy must cost what a real verify costs. Without `options.decoy` it
+is scrypt at this package's defaults, a one-time `EXORTEK_PASSWORD_DECOY`
+process warning is emitted, and an application storing argon2id or
+bcrypt can be told apart by timing. Pass the algorithm and parameters
+you hash with, and pre-mint it at boot:
+
+```js
+const decoy = { algorithm: 'argon2id', params: { memoryCost: 19456, timeCost: 2 } };
+await password.createDecoy(decoy.algorithm, decoy.params); // at boot
+
+const ok = await password.constantTimeVerify(input, user?.pw_hash, { decoy });
+```
+
+`decoy` may also be a ready hash string.
 
 ## Why not just delay the missing branch?
 

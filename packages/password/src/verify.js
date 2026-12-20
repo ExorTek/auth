@@ -5,6 +5,7 @@ import * as pbkdf2 from './algorithms/pbkdf2.js';
 import * as argon2 from './algorithms/argon2.js';
 import * as bcrypt from './algorithms/bcrypt.js';
 import { isString } from '@exortek/shared/predicates';
+import { invalidArgument } from './internal/guards.js';
 
 // Static route table — one lookup, no runtime allocations. The bcrypt
 // entry accepts an extra option pass-through for `mode`; the others
@@ -34,6 +35,14 @@ const ROUTES = Object.freeze({
  *   Ceilings for the cost parameters of the stored hash. Defaults are about
  *   4x the `sensitive` preset; a stored hash above them returns `false`
  *   without doing the work. Raise them only if you mint heavier hashes.
+ */
+
+/**
+ * @typedef {VerifyOptions & {
+ *   decoy?: string | { algorithm: DecoyAlgorithm, params?: object }
+ * }} ConstantTimeVerifyOptions
+ *   `decoy`: the hash (or algorithm + params) used when there is no usable
+ *   stored hash. Match your real hashes so both paths cost the same.
  */
 
 /**
@@ -94,67 +103,132 @@ export function identifyAlgorithm(storedHash) {
   return record ? record.algorithm : null;
 }
 
-// A canonical decoy hash used by `constantTimeVerify` when the caller
-// doesn't have a real stored hash to compare against — see below. Lazily
-// minted on first miss so we pay the ~200ms cost once per process, not
-// at module load. The password is never a real value; the hash exists
-// only so verify has bytes to chew through.
-let DECOY_HASH = null;
-let decoyPromise = null;
-async function ensureDecoy() {
-  if (DECOY_HASH) {
-    return DECOY_HASH;
+// DECOYS
+//
+// `constantTimeVerify` burns a full verify against a decoy hash when there
+// is no usable stored hash. The decoy must cost what a real verify costs,
+// so it is minted with the caller's algorithm and parameters and cached per
+// (algorithm, params) pair — one mint per process per configuration, never
+// per request.
+const DECOY_PASSWORD = 'constant-time-verify-decoy-never-a-real-password';
+const DECOY_ALGORITHMS = Object.freeze([
+  'argon2id',
+  'argon2i',
+  'argon2d',
+  'scrypt',
+  'bcrypt',
+  'pbkdf2-sha256',
+  'pbkdf2-sha512',
+]);
+const DEFAULT_DECOY = Object.freeze({ algorithm: 'scrypt', params: scrypt.scryptDefaults });
+const decoyCache = new Map();
+let decoyWarned = false;
+
+/**
+ * @typedef {'argon2id' | 'argon2i' | 'argon2d' | 'scrypt' | 'bcrypt' | 'pbkdf2-sha256' | 'pbkdf2-sha512'} DecoyAlgorithm
+ */
+
+function mintDecoy(algorithm, params) {
+  if (algorithm === 'scrypt') {
+    return scrypt.hash(DECOY_PASSWORD, params);
   }
-  if (!decoyPromise) {
-    decoyPromise = scrypt.hash('constant-time-verify-decoy-never-a-real-password', scrypt.scryptDefaults).then(h => {
-      DECOY_HASH = h;
-      return h;
-    });
+  if (algorithm === 'bcrypt') {
+    return bcrypt.hash(DECOY_PASSWORD, params);
   }
-  return decoyPromise;
+  if (algorithm === 'pbkdf2-sha256' || algorithm === 'pbkdf2-sha512') {
+    return pbkdf2.hash(DECOY_PASSWORD, { ...params, hash: algorithm.slice('pbkdf2-'.length) });
+  }
+  return argon2.hash(DECOY_PASSWORD, { ...params, type: algorithm });
+}
+
+/**
+ * Mint (or fetch from cache) a decoy hash for `constantTimeVerify`. Call it
+ * at boot with the algorithm and parameters your real hashes use, so the
+ * first unknown-user login does not pay the one-off minting cost.
+ *
+ * @param {DecoyAlgorithm} algorithm
+ * @param {object} [params]  The hash options you pass when hashing real passwords.
+ * @returns {Promise<string>}
+ * @throws {PasswordError} `INVALID_ARGUMENT` for an unsupported algorithm.
+ */
+export function createDecoy(algorithm, params = {}) {
+  if (!DECOY_ALGORITHMS.includes(algorithm)) {
+    throw invalidArgument(
+      `createDecoy.algorithm must be one of ${DECOY_ALGORITHMS.join(', ')}; got ${String(algorithm)}`,
+    );
+  }
+  const cacheKey = `${algorithm}:${JSON.stringify(params)}`;
+  let pending = decoyCache.get(cacheKey);
+  if (!pending) {
+    pending = mintDecoy(algorithm, params);
+    // A failed mint (e.g. missing peer dependency) must not be cached.
+    pending.catch(() => decoyCache.delete(cacheKey));
+    decoyCache.set(cacheKey, pending);
+  }
+  return pending;
+}
+
+async function resolveDecoy(decoy) {
+  if (isString(decoy) && decoy.length > 0) {
+    return decoy;
+  }
+  if (decoy !== undefined && decoy !== null) {
+    return createDecoy(decoy.algorithm, decoy.params);
+  }
+  if (!decoyWarned) {
+    decoyWarned = true;
+    process.emitWarning(
+      'constantTimeVerify has no options.decoy, so unknown users are timed against scrypt defaults. ' +
+        'If your stored hashes use another algorithm or other parameters, the two paths take different ' +
+        'time and reveal which accounts exist. Pass options.decoy (see createDecoy).',
+      { code: 'EXORTEK_PASSWORD_DECOY' },
+    );
+  }
+  return createDecoy(DEFAULT_DECOY.algorithm, DEFAULT_DECOY.params);
 }
 
 /**
  * Verify a candidate password against a stored hash *without* leaking
  * whether the account exists via response time. When `storedHash` is
- * falsy (no user, deleted account, tombstoned record) we still run a
- * full verify against a canonical decoy hash — the failed lookup path
- * takes the same wall-clock time as a real wrong-password path.
+ * missing, or is not a hash this package can verify (a `!`-locked account,
+ * a legacy format), we still run a full verify against a decoy hash — the
+ * failed lookup path takes the same wall-clock time as a real
+ * wrong-password path.
  *
  * This closes the classic user-enumeration timing attack:
  *
  *   POST /login {email:  existing@…, password: wrong}   → 200ms → 401
  *   POST /login {email:  missing@…,  password: wrong}   → 200ms → 401  ✓
  *
- * Compared to the naive `if (!user) return 401` shortcut, an attacker
- * can no longer walk a wordlist of emails and grade "exists" vs
- * "doesn't exist" by response latency.
- *
- * **Caveat:** the decoy is an scrypt hash at this package's default
- * parameters. If your stored hashes use a different algorithm or much
- * heavier parameters (e.g. tuned argon2id), the decoy path's timing
- * will differ from the real-verify path and a careful attacker can
- * still distinguish them. In that case pre-hash a decoy with YOUR
- * production parameters and call `verify(input, myDecoyHash)` on the
- * missing-user path instead.
+ * **Match the decoy to your real hashes.** Pass `options.decoy` as the
+ * algorithm and parameters you hash with (`{ algorithm, params }`) or as a
+ * ready hash string. Without it the decoy is scrypt at this package's
+ * defaults, a one-time process warning is emitted, and an application
+ * storing argon2id or bcrypt can be told apart by timing.
  *
  * @example
+ * await password.createDecoy('argon2id', myArgonParams) // once, at boot
  * const user = await db.users.findByEmail(input.email)
- * const ok = await password.constantTimeVerify(input.password, user?.pw_hash)
+ * const ok = await password.constantTimeVerify(input.password, user?.pw_hash, {
+ *   decoy: { algorithm: 'argon2id', params: myArgonParams },
+ * })
  * if (!ok) return unauthorized()   // same message and timing either way
  *
  * @param {string | Buffer | Uint8Array} input
  * @param {string | null | undefined} storedHash
- * @param {VerifyOptions} [options]
+ * @param {ConstantTimeVerifyOptions} [options]
  * @returns {Promise<boolean>}
  */
 export async function constantTimeVerify(input, storedHash, options = {}) {
   if (isString(storedHash) && storedHash.length > 0) {
-    return verify(input, storedHash, options);
+    const record = parseHash(storedHash);
+    if (record && ROUTES[record.algorithm]) {
+      return verify(input, storedHash, options);
+    }
   }
-  // No real hash — run the decoy verify to burn the same time budget.
+  // No usable hash — run the decoy verify to burn the same time budget.
   // We always return `false` regardless of the decoy's result.
-  const decoy = await ensureDecoy();
+  const decoy = await resolveDecoy(options.decoy);
   await verify(input, decoy, options);
   return false;
 }

@@ -2,7 +2,7 @@ import * as scrypt from './algorithms/scrypt.js';
 import * as pbkdf2 from './algorithms/pbkdf2.js';
 import * as argon2 from './algorithms/argon2.js';
 import * as bcrypt from './algorithms/bcrypt.js';
-import { verify, needsRehash, identifyAlgorithm, constantTimeVerify } from './verify.js';
+import { verify, needsRehash, identifyAlgorithm, constantTimeVerify, createDecoy } from './verify.js';
 import { strength } from './strength.js';
 import { generate, passphrase, alphabets } from './generate.js';
 import { policy, assertPolicy } from './policy.js';
@@ -31,6 +31,7 @@ export const password = Object.freeze({
   bcrypt,
   verify,
   constantTimeVerify,
+  createDecoy,
   needsRehash,
   identifyAlgorithm,
   strength,
@@ -54,6 +55,7 @@ export {
   bcrypt,
   verify,
   constantTimeVerify,
+  createDecoy,
   needsRehash,
   identifyAlgorithm,
   strength,
