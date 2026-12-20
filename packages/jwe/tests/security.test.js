@@ -179,3 +179,38 @@ test('a small bare-number expiresIn is refused as ambiguous', async () => {
   const token = await encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', expiresIn: '1h' });
   assert.ok(token);
 });
+
+test('clockTolerance accepts a duration string and still enforces exp', async () => {
+  const key = randomBytes(32);
+  const opts = { alg: ['dir'], enc: ['A256GCM'] };
+  const expired = await encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', expiresIn: '-1h' });
+  await assert.rejects(
+    () => decrypt(expired, key, { ...opts, clockTolerance: '30s' }),
+    isCode(ErrorCode.TOKEN_EXPIRED),
+  );
+  await assert.rejects(() => decrypt(expired, key, { ...opts, clockTolerance: '30' }), isCode(ErrorCode.TOKEN_EXPIRED));
+  const recent = await encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', expiresIn: '-5s' });
+  const { payload } = await decrypt(recent, key, { ...opts, clockTolerance: '30s' });
+  assert.equal(payload.a, 1);
+});
+
+test('invalid clockTolerance is rejected instead of disabling expiry', async () => {
+  const key = randomBytes(32);
+  const token = await encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', expiresIn: '-1h' });
+  for (const clockTolerance of [Number.NaN, -1, Infinity, 'soon', {}, null]) {
+    await assert.rejects(
+      () => decrypt(token, key, { alg: ['dir'], enc: ['A256GCM'], clockTolerance }),
+      isCode(ErrorCode.INVALID_ARGUMENT),
+      String(clockTolerance),
+    );
+  }
+});
+
+test('a non-numeric exp claim is rejected, not skipped', async () => {
+  const key = randomBytes(32);
+  const opts = { alg: ['dir'], enc: ['A256GCM'] };
+  for (const exp of ['1', null, Number.NaN, {}, true]) {
+    const token = await encrypt(JSON.stringify({ exp }), key, { alg: 'dir', enc: 'A256GCM' });
+    await assert.rejects(() => decrypt(token, key, opts), isCode(ErrorCode.INVALID_PAYLOAD), JSON.stringify(exp));
+  }
+});

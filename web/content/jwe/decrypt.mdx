@@ -36,7 +36,7 @@ decrypt(token, key, options) → Promise<{ protectedHeader, payload }>
 | `enc` | `string[]` | **required, non-empty** — else `MISSING_ENC_ALLOWLIST` |
 | `maxTokenSize` | `number` | default `8192`; larger tokens raise `TOKEN_TOO_LARGE` before any crypto |
 | `knownCriticalHeaders` | `string[]` | `crit` params you understand |
-| `clockTolerance` | `number` | seconds of leeway when enforcing `exp` |
+| `clockTolerance` | `number \| string` | leeway when enforcing `exp`: seconds, or a duration like `"30s"`; invalid values raise `INVALID_ARGUMENT` |
 
 <Callout type="warning">
   Leave `alg` or `enc` off and decryption refuses to run. There is no default
@@ -55,6 +55,7 @@ decrypt(token, key, options) → Promise<{ protectedHeader, payload }>
 | unknown `crit` header | `CRIT_UNSUPPORTED` |
 | `zip` header (compression is not supported) | `INVALID_HEADER` |
 | `exp` in the past | `TOKEN_EXPIRED` |
+| `exp` present but not a finite number | `INVALID_PAYLOAD` |
 | token over `maxTokenSize` | `TOKEN_TOO_LARGE` |
 
 Every integrity failure collapses to `DECRYPTION_FAILED` — nothing about *why*

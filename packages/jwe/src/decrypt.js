@@ -13,7 +13,13 @@ import { lookup as lookupAlg } from './internal/algorithms.js';
 import { lookup as lookupEnc } from './internal/encryptions.js';
 import { unwrapCek } from './internal/keymgmt.js';
 import { contentDecrypt } from './internal/content.js';
-import { assertHeaderObject, checkCrit, decodePlaintext, enforceExpiry } from './internal/common.js';
+import {
+  assertHeaderObject,
+  checkCrit,
+  decodePlaintext,
+  enforceExpiry,
+  resolveClockTolerance,
+} from './internal/common.js';
 import { _splitCompact } from './decode.js';
 import { decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
 import { assertObject } from './internal/guards.js';
@@ -32,7 +38,7 @@ import { JweError, ErrorCode } from './internal/errors.js';
  * @property {number} [maxTokenSize=8192]  Reject larger tokens with
  *   {@link ErrorCode.TOKEN_TOO_LARGE} before doing any crypto.
  * @property {string[]} [knownCriticalHeaders]  `crit` params this caller understands.
- * @property {number} [clockTolerance=0]  Seconds of leeway when enforcing `exp`.
+ * @property {number | string} [clockTolerance=0]  Leeway when enforcing `exp`: seconds, or a duration string like `"30s"`.
  */
 
 /**
@@ -54,6 +60,7 @@ import { JweError, ErrorCode } from './internal/errors.js';
  */
 export async function decrypt(token, key, options) {
   assertObject(options, 'decrypt.options');
+  resolveClockTolerance(options);
   const algAllowlist = requireAllowlist(options.alg, ErrorCode.MISSING_ALG_ALLOWLIST, 'alg');
   const encAllowlist = requireAllowlist(options.enc, ErrorCode.MISSING_ENC_ALLOWLIST, 'enc');
 

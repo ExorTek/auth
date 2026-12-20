@@ -9,6 +9,8 @@ import { parseDuration, isAmbiguousBareMs } from '@exortek/shared/duration';
 import { JweError, ErrorCode } from './errors.js';
 import { invalidArgument } from './guards.js';
 
+const BARE_NUMBER_RE = /^\s*\d+(?:\.\d+)?\s*$/;
+
 /** Header parameters this package understands and processes itself. */
 const UNDERSTOOD_HEADERS = new Set(['alg', 'enc', 'epk', 'apu', 'apv', 'kid', 'crit']);
 
@@ -65,26 +67,61 @@ export function decodePlaintext(plaintext) {
 }
 
 /**
- * Enforce an `exp` claim if the decrypted payload carries one.
+ * Resolve `clockTolerance` to seconds. Accepts the same grammar as
+ * `@exortek/jwt`: a bare number or numeric string is seconds, a string with
+ * a unit (`'30s'`, `'2m'`) goes through the shared duration parser. Anything
+ * else throws, so a malformed value can never silently disable expiry.
+ *
+ * @param {{ clockTolerance?: number | string }} options
+ * @returns {number} Non-negative seconds.
+ */
+export function resolveClockTolerance(options) {
+  const input = options.clockTolerance;
+  if (input === undefined) {
+    return 0;
+  }
+  let seconds;
+  if (isNumber(input)) {
+    seconds = input;
+  } else if (isString(input) && BARE_NUMBER_RE.test(input)) {
+    seconds = Number(input);
+  } else if (isString(input)) {
+    try {
+      seconds = parseDuration(input) / 1000;
+    } catch (cause) {
+      throw invalidArgument(`clockTolerance: ${JSON.stringify(input)} is not a valid duration.`, { cause });
+    }
+  } else {
+    throw invalidArgument('clockTolerance must be a number of seconds or a duration string.');
+  }
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    throw invalidArgument('clockTolerance must be a finite, non-negative duration.');
+  }
+  return seconds;
+}
+
+/**
+ * Enforce an `exp` claim if the decrypted payload carries one. A present
+ * but non-numeric `exp` is rejected rather than skipped.
  *
  * @param {unknown} payload
- * @param {{ clockTolerance?: number }} options
+ * @param {{ clockTolerance?: number | string }} options
  */
 export function enforceExpiry(payload, options) {
   if (!isPlainObject(payload)) {
     return;
   }
   const exp = /** @type {Record<string, unknown>} */ (payload).exp;
-  if (!isNumber(exp)) {
+  if (exp === undefined) {
     return;
   }
+  if (!isNumber(exp) || !Number.isFinite(exp)) {
+    throw new JweError(ErrorCode.INVALID_PAYLOAD, '"exp" claim must be a finite NumericDate.');
+  }
   const now = Math.floor(Date.now() / 1000);
-  const tolerance = options.clockTolerance ?? 0;
-  if (now > /** @type {number} */ (exp) + tolerance) {
-    throw new JweError(
-      ErrorCode.TOKEN_EXPIRED,
-      `token expired at ${new Date(/** @type {number} */ (exp) * 1000).toISOString()}.`,
-    );
+  const tolerance = resolveClockTolerance(options);
+  if (now > exp + tolerance) {
+    throw new JweError(ErrorCode.TOKEN_EXPIRED, `token expired at ${new Date(exp * 1000).toISOString()}.`);
   }
 }
 

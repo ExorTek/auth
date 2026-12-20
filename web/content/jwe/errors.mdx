@@ -39,6 +39,7 @@ try {
 | `DECRYPTION_FAILED` | 401 | bad tag, wrong key, or tampered ciphertext |
 | `KEY_NOT_FOUND` | 401 | no JSON recipient matched the supplied key |
 | `TOKEN_EXPIRED` | 401 | `exp` claim is in the past |
+| `INVALID_PAYLOAD` | 401 | `exp` claim is present but not a finite number |
 | `TOKEN_TOO_LARGE` | 413 | token exceeds `maxTokenSize` |
 
 ## Shape
