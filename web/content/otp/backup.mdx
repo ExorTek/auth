@@ -196,6 +196,43 @@ await db.users.update(user.id, { backupCodes: user.backupCodes })
 (The above walks the list itself because `verifyBackupCode` compares
 strings — bcrypt hashes need a per-entry `bcrypt.compare` call.)
 
+## Hashed, single-use codes
+
+`verifyBackupCode` compares against the strings you hand it, so a list of
+hashes never matches. For stored codes use the hashed helpers instead:
+
+```ts
+hashBackupCode(code, secret): string          // HMAC-SHA256, base64url
+hashBackupCodes(codes, secret): string[]
+verifyHashedBackupCode(candidate, hashedList, secret): number | null
+consumeBackupCode(candidate, { store, key, secret }): Promise<boolean>
+```
+
+`secret` is a server secret of at least 32 bytes, kept outside the
+database that holds the hashes. `enroll({ backupCodeSecret })` returns
+`backupCodeHashes` ready to store.
+
+`consumeBackupCode` spends a code atomically: it resolves `true` only for
+the one caller whose `store.remove(key, hash)` really deleted the hash.
+Back `remove` with a single atomic operation, for example
+`DELETE … WHERE user_id = $1 AND hash = $2 RETURNING 1` or Redis `SREM`.
+A read, check, write sequence lets concurrent requests all spend one code.
+
+```js
+const hashes = hashBackupCodes(codes, process.env.BACKUP_CODE_SECRET)
+// …store `hashes`…
+const ok = await consumeBackupCode(input, {
+  store: { remove: (userId, hash) => db.backupCodes.deleteReturning(userId, hash) },
+  key: userId,
+  secret: process.env.BACKUP_CODE_SECRET,
+})
+```
+
+<Callout type="warning">
+  The `short`, `numeric` and `hex` presets carry 26 to 32 bits and are
+  guessable online without a rate limit. Always rate-limit verification.
+</Callout>
+
 ## Errors
 
 - `INVALID_ARGUMENT` — out-of-range `n` / `length` / `groups`, or an

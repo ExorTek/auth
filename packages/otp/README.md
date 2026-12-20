@@ -166,8 +166,12 @@ backupCodes(n = 10, {
 }): string[]
 ```
 
-Unbiased CSPRNG draw from an unambiguous alphabet. **You** hash them before storage (bcrypt / argon2 / a strong HMAC
-keyed with a server secret) — this package does not touch persistence.
+Unbiased CSPRNG draw from an unambiguous alphabet. Never store them in plaintext: `hashBackupCodes(codes, secret)`
+(HMAC-SHA256, server secret of at least 32 bytes) produces what to persist, `verifyHashedBackupCode(candidate, hashes,
+secret)` finds a match, and `consumeBackupCode(candidate, { store, key, secret })` spends one atomically through
+`store.remove(key, hash)` (a `DELETE … RETURNING` or Redis `SREM`), so concurrent uses of one code succeed once.
+`enroll({ backupCodeSecret })` returns the hashes. The `short`, `numeric` and `hex` presets are guessable online
+without a rate limit; always rate-limit verification. This package does not touch persistence.
 
 ### `normalizeBackupCode(input) / compareBackupCode(candidate, stored)`
 

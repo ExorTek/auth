@@ -105,7 +105,7 @@ Every module has a dedicated page with full API reference.
 | [**totp**](/otp/totp) | time-based OTP (RFC 6238) | `totp` · `verifyTotp` · `remainingSeconds` |
 | [**hotp**](/otp/hotp) | counter-based OTP + hardware token resync | `hotp` · `verifyHotp` · `resynchronize` |
 | [**enroll**](/otp/enroll) | one-call enrollment bundle | `enroll` · `generateSecret` · `provisioningUri` · `parseProvisioningUri` |
-| [**backup**](/otp/backup) | recovery codes | `backupCodes` · `backupPresets` · `verifyBackupCode` · `compareBackupCode` |
+| [**backup**](/otp/backup) | recovery codes | `backupCodes` · `backupPresets` · `verifyBackupCode` · `compareBackupCode` · `hashBackupCodes` · `verifyHashedBackupCode` · `consumeBackupCode` |
 | [**security**](/otp/security) | recommendations + composition patterns | *guides* |
 | [**errors**](/otp/errors) | typed error surface | `OtpError` · `ErrorCode` |
 
