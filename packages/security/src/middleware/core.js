@@ -29,6 +29,9 @@ import { invalidArgument } from '../internal/guards.js';
  * @property {{ check: Function }} limiter
  * @property {(req: unknown) => string | undefined | Promise<string | undefined>} [keyGenerator]
  * @property {(req: unknown, res: unknown, result: object) => unknown} [onDenied]
+ *   Runs when a request is denied. The request ends afterwards: if the callback
+ *   sent no response, the default 429 is sent. Return exactly `false` to let the
+ *   request continue instead (log-only mode).
  * @property {'shared' | 'deny'} [onMissingKey='shared']
  *   What to do when no key can be derived (no client IP, or `keyGenerator`
  *   returned nothing). `'shared'` counts every such request against one
@@ -301,6 +304,8 @@ export { buildCorsCheck, buildHeaders };
  *   that expect the framework-native request object.
  * @property {() => unknown} rawRes
  *   Escape hatch for `onDenied`.
+ * @property {() => boolean} responded
+ *   True once the response has been sent or ended.
  * @property {(key: string, value: unknown) => void} decorate
  *   Attach state to the request/context for later handlers
  *   (e.g. `req.csrfToken = () => ...`).
@@ -465,7 +470,15 @@ export async function runRateLimit(rateLimit, ctx) {
     return null;
   }
   if (rateLimit.onDenied) {
-    return rateLimit.onDenied(ctx.rawReq(), ctx.rawRes(), result);
+    const handled = await rateLimit.onDenied(ctx.rawReq(), ctx.rawRes(), result);
+    if (handled === false) {
+      // Explicit opt-out (log-only / shadow mode): let the request continue.
+      return null;
+    }
+    // A denial ends the request whatever onDenied returned: a callback that
+    // only wrote the response returns undefined, and continuing would run
+    // the rate-limited handler anyway. If it sent nothing, send the default.
+    return ctx.responded() ? true : ctx.json(429, rateLimitDenialBody(result));
   }
   return ctx.json(429, rateLimitDenialBody(result));
 }

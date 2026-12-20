@@ -268,3 +268,53 @@ test('express: a rejecting keyGenerator never reaches the handler', async () => 
   assert.equal(ran, 0);
   store._stop();
 });
+
+function denyingApp(onDenied, counter) {
+  const store = rateLimit.stores.memory();
+  const app = makeApp(a => {
+    a.use(
+      rateLimitMiddleware({
+        limiter: rateLimit.fixed({ requests: 1, window: '1m', store }),
+        keyGenerator: () => 'k',
+        onDenied,
+      }),
+    );
+    a.post('/work', (_req, res) => {
+      counter.n += 1;
+      res.json({ ok: true });
+    });
+  });
+  return { app, store };
+}
+
+test('express: a denial is terminal even when onDenied returns nothing', async () => {
+  const counter = { n: 0 };
+  const { app, store } = denyingApp((_req, res) => {
+    res.status(429).end();
+  }, counter);
+  await fetchTest(app, { method: 'POST', path: '/work' });
+  const denied = await fetchTest(app, { method: 'POST', path: '/work' });
+  assert.equal(denied.status, 429);
+  assert.equal(counter.n, 1, 'handler must not run for a denied request');
+  store._stop();
+});
+
+test('express: onDenied that sends nothing gets the default 429', async () => {
+  const counter = { n: 0 };
+  const { app, store } = denyingApp(() => undefined, counter);
+  await fetchTest(app, { method: 'POST', path: '/work' });
+  const denied = await fetchTest(app, { method: 'POST', path: '/work' });
+  assert.equal(denied.status, 429);
+  assert.equal(counter.n, 1);
+  store._stop();
+});
+
+test('express: onDenied returning false lets the request continue (explicit opt-out)', async () => {
+  const counter = { n: 0 };
+  const { app, store } = denyingApp(() => false, counter);
+  await fetchTest(app, { method: 'POST', path: '/work' });
+  const r = await fetchTest(app, { method: 'POST', path: '/work' });
+  assert.equal(r.status, 200);
+  assert.equal(counter.n, 2);
+  store._stop();
+});

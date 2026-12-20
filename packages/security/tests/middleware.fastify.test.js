@@ -221,3 +221,47 @@ test('fastify: csrfPlugin accepts the token from the parsed body', async () => {
   assert.equal(res.statusCode, 200);
   await app.close();
 });
+
+test('fastify: a denial is terminal even when onDenied sends nothing', async () => {
+  const store = rateLimit.stores.memory();
+  let ran = 0;
+  const app = await build(async a => {
+    await a.register(rateLimitPlugin, {
+      limiter: rateLimit.fixed({ requests: 1, window: '1m', store }),
+      keyGenerator: () => 'k',
+      onDenied: () => undefined,
+    });
+    a.get('/work', async () => {
+      ran += 1;
+      return { ok: true };
+    });
+  });
+  await app.inject({ method: 'GET', url: '/work' });
+  const denied = await app.inject({ method: 'GET', url: '/work' });
+  assert.equal(denied.statusCode, 429);
+  assert.equal(ran, 1);
+  await app.close();
+  store._stop();
+});
+
+test('fastify: onDenied returning false lets the request continue (explicit opt-out)', async () => {
+  const store = rateLimit.stores.memory();
+  let ran = 0;
+  const app = await build(async a => {
+    await a.register(rateLimitPlugin, {
+      limiter: rateLimit.fixed({ requests: 1, window: '1m', store }),
+      keyGenerator: () => 'k',
+      onDenied: () => false,
+    });
+    a.get('/work', async () => {
+      ran += 1;
+      return { ok: true };
+    });
+  });
+  await app.inject({ method: 'GET', url: '/work' });
+  const res = await app.inject({ method: 'GET', url: '/work' });
+  assert.equal(res.statusCode, 200);
+  assert.equal(ran, 2);
+  await app.close();
+  store._stop();
+});

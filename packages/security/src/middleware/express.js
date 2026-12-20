@@ -85,6 +85,7 @@ function makeExpressContext(req, res) {
       res.end();
       return true;
     },
+    responded: () => res.headersSent || res.writableEnded,
     ip: () => req.ip,
     rawReq: () => req,
     rawRes: () => res,

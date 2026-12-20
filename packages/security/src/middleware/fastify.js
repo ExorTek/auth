@@ -75,6 +75,7 @@ function makeFastifyContext(request, reply) {
       reply.code(status).send();
       return true;
     },
+    responded: () => reply.sent,
     ip: () => request.ip,
     rawReq: () => request,
     rawRes: () => reply,
