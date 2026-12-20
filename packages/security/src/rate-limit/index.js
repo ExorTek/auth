@@ -28,10 +28,14 @@ import { withBan } from './with-ban.js';
  *   Fetch current state. May refresh LRU position on stores that maintain one.
  * @property {(key: string) => Promise<StoreEntry | null>} read
  *   Non-mutating snapshot — does NOT refresh LRU / activity state.
- * @property {(key: string, ttlMs: number) => Promise<StoreEntry>} incr
+ * @property {(key: string, ttlMs: number, hint?: { limit?: number }) => Promise<StoreEntry>} incr
  *   Atomically increment (or create) the key and return the new state.
- * @property {(key: string, count: number, ttlMs: number) => Promise<void>} set
+ *   `hint.limit` is the limit the counter is checked against; a bounded
+ *   store may use it to keep an over-limit counter from being evicted.
+ *   Stores that do not need it ignore it.
+ * @property {(key: string, count: number, ttlMs: number, hint?: { protect?: boolean }) => Promise<void>} set
  *   Overwrite (or create) the key with an explicit count and TTL.
+ *   `hint.protect` marks a key that must not be evicted (an active ban).
  * @property {(key: string) => Promise<void>} delete
  * @property {(key: string) => Promise<void>} reset
  * @property {(key: string) => Promise<void>} [decr]
@@ -39,7 +43,7 @@ import { withBan } from './with-ban.js';
  *   never creates the key). `sliding` uses this to roll back its
  *   tentative increment on rejection without racing concurrent `incr`s —
  *   stores that omit it fall back to a read-modify-write rollback.
- * @property {(key: string, expected: string | null, value: string | number, ttlMs: number) => Promise<boolean>} [compareAndSet]
+ * @property {(key: string, expected: string | null, value: string | number, ttlMs: number, hint?: { protect?: boolean }) => Promise<boolean>} [compareAndSet]
  *   Optional: atomically write `value` only if the key's current stored
  *   count equals `expected` (`null` = key must not exist). Returns
  *   `true` when the write happened. `tokenBucket` / `leakyBucket` use

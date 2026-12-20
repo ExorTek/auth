@@ -25,7 +25,7 @@ export function fixed(config) {
       const { key } = input;
       const bucketId = Math.floor(Date.now() / windowMs);
       const storeKey = `f:${key}:${bucketId}`;
-      const { count, expiresAt } = await store.incr(storeKey, windowMs);
+      const { count, expiresAt } = await store.incr(storeKey, windowMs, { limit });
 
       const remaining = Math.max(0, limit - count);
       const reset = new Date(expiresAt);

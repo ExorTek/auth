@@ -68,6 +68,9 @@ export function tokenBucket(config) {
 
         let nextState;
         let result;
+        // The write that spends the last token leaves the key holding the
+        // caller back, so a memory store must not evict it.
+        let exhausted = false;
         if (tokens < 1) {
           const deficitTokens = 1 - tokens;
           const retryAfter = Math.max(1, Math.ceil(deficitTokens / refillRate));
@@ -85,6 +88,7 @@ export function tokenBucket(config) {
         } else {
           tokens -= 1;
           nextState = encodeState(tokens, now);
+          exhausted = tokens < 1;
           const secondsUntilFull = (capacity - tokens) / refillRate;
           result = {
             allowed: true,
@@ -98,12 +102,12 @@ export function tokenBucket(config) {
           return result;
         }
         if (hasCas) {
-          const wrote = await store.compareAndSet(storeKey, rawState, nextState, ttlMs);
+          const wrote = await store.compareAndSet(storeKey, rawState, nextState, ttlMs, { protect: exhausted });
           if (!wrote) {
             continue; // lost the race — recompute on the fresh state
           }
         } else {
-          await store.set(storeKey, nextState, ttlMs);
+          await store.set(storeKey, nextState, ttlMs, { protect: exhausted });
         }
         return result;
       }

@@ -3,6 +3,7 @@ import { isIP } from 'node:net';
 
 import { isBuffer, isFunction, isInteger, isObject, isString } from '@exortek/shared/predicates';
 
+import { isStoreFull } from '@exortek/shared/bounded-map';
 import { cors as buildCorsCheck } from '../cors/index.js';
 import { headers as buildHeaders } from '../headers/index.js';
 import { generate as csrfGenerate, verify as csrfVerify } from '../csrf/index.js';
@@ -437,7 +438,17 @@ export async function runRateLimit(rateLimit, ctx) {
     }
     key = MISSING_KEY;
   }
-  const result = await rateLimit.limiter.check({ key });
+  let result;
+  try {
+    result = await rateLimit.limiter.check({ key });
+  } catch (err) {
+    // A memory store full of live throttles refuses a key it has never
+    // seen. Deny that client instead of failing the request with a 500.
+    if (isStoreFull(err)) {
+      return ctx.json(429, { error: 'RateLimited', message: 'Too many clients are being tracked; try again later' });
+    }
+    throw err;
+  }
   const hn = rateLimit.headers;
   if (hn.retryAfter && result.retryAfter != null) {
     ctx.setHeader(hn.retryAfter, String(result.retryAfter));

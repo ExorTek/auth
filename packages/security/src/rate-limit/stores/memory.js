@@ -6,20 +6,20 @@
  * node deploys, sticky-session behind an LB, tests, and background jobs.
  * For multi-process production, use the Redis adapter or a custom store.
  *
- * Eviction: true LRU (least-recently-used). Every `get` / `incr` / `set`
- * on an existing key re-inserts it so it becomes the newest entry;
- * `map.keys().next().value` is then the least-recently-touched key and is
- * dropped when `maxKeys` is exceeded. This matters for rate-limit: without
- * an access-refresh, an abuser hitting the same key repeatedly can be the
- * *oldest inserted* key and get their counter evicted (and reset) purely
- * by pushing the map over its cap — an unintended limiter bypass. `read`
- * is intentionally NOT refreshing, since it's an introspection call and
- * must not shift eviction order.
+ * Capacity: built on the shared bounded map. When `maxKeys` is reached,
+ * expired keys are reclaimed first, then the least-recently-used key that
+ * is NOT protected is evicted. A key is protected while it is holding a
+ * caller back: an active ban (`set` with `{ protect: true }`), a counter
+ * past its limit (`incr` with `{ limit }`) or an exhausted bucket
+ * (`compareAndSet` with `{ protect: true }`). When every key is protected
+ * only the new key is refused, with a `StoreFullError` (`code:
+ * 'STORE_FULL'`); existing keys keep working. Callers who write without a
+ * hint get plain LRU eviction. Attacker-chosen keys at scale still need a
+ * shared store such as Redis.
  *
- * LRU-via-Map-delete-then-set is textbook, popularized in the JS
- * community by projects like `toad-cache`
- * (https://github.com/kibertoad/toad-cache, MIT). No code is copied here;
- * we rely on the same ES2015 iteration-order guarantee.
+ * LRU order: every `get` / `incr` / `set` on an existing key moves it to
+ * the newest position. `read` is intentionally NOT refreshing, since it's
+ * an introspection call and must not shift eviction order.
  *
  * TTL: expired entries are removed lazily on read. A `setInterval` sweep
  * (unref'd so it never blocks process exit) also purges stale keys so
@@ -31,6 +31,7 @@
  * @param {{ maxKeys?: number, sweepMs?: number }} [options]
  * @returns {import('../index.js').RateLimitStore & { _size: () => number, _stop: () => void }}
  */
+import { createBoundedMap } from '@exortek/shared/bounded-map';
 import { isFunction, isNumber } from '@exortek/shared/predicates';
 
 export function memoryStore(options = {}) {
@@ -44,55 +45,38 @@ export function memoryStore(options = {}) {
     throw new TypeError(`memoryStore: sweepMs must be an integer >= 1000; got ${sweepMs}`);
   }
 
-  /** @type {Map<string, { count: number, expiresAt: number }>} */
-  const map = new Map();
+  // maxKeys validation is above; the bounded map re-checks it too.
+  const map = createBoundedMap({
+    maxKeys,
+    name: 'rateLimit.memoryStore',
+    isExpired: (entry, t) => entry.expiresAt <= t,
+    isProtected: entry => entry.protect === true || (entry.limit !== undefined && entry.count > entry.limit),
+  });
   let timer = null;
 
   const now = () => Date.now();
-
-  function sweep() {
-    const t = now();
-    for (const [key, entry] of map) {
-      if (entry.expiresAt <= t) {
-        map.delete(key);
-      }
-    }
-  }
 
   function scheduleSweeper() {
     if (timer) {
       return;
     }
-    timer = setInterval(sweep, sweepMs);
+    timer = setInterval(map.sweep, sweepMs);
     if (isFunction(timer.unref)) {
       timer.unref();
     }
   }
 
-  function evictIfFull() {
-    if (map.size < maxKeys) {
-      return;
-    }
-    // Map iteration order === insertion order + our access-time refresh:
-    // the first key returned by keys() is the least-recently-touched one.
-    const lruKey = map.keys().next().value;
-    if (lruKey !== undefined) {
-      map.delete(lruKey);
-    }
+  // Non-mutating fetch. Used by `read` and by any internal path that must
+  // not disturb LRU order. The map drops an expired entry on its own.
+  function peekFresh(key) {
+    return map.get(key) ?? null;
   }
 
-  // Non-mutating fetch. Used by `read` and by any internal path that must
-  // not disturb LRU order.
-  function peekFresh(key) {
-    const entry = map.get(key);
-    if (!entry) {
-      return null;
-    }
-    if (entry.expiresAt <= now()) {
-      map.delete(key);
-      return null;
-    }
-    return entry;
+  // Move to the newest position. Deleting first frees a slot, so the
+  // re-insert can never be refused.
+  function refresh(key, entry) {
+    map.delete(key);
+    map.set(key, entry);
   }
 
   // Fetch + move to newest position. Used by `get` and `incr` — any activity
@@ -102,8 +86,7 @@ export function memoryStore(options = {}) {
     if (!entry) {
       return null;
     }
-    map.delete(key);
-    map.set(key, entry);
+    refresh(key, entry);
     return entry;
   }
 
@@ -121,36 +104,26 @@ export function memoryStore(options = {}) {
       return entry ? { count: entry.count, expiresAt: entry.expiresAt } : null;
     },
 
-    async incr(key, ttlMs) {
+    async incr(key, ttlMs, hint) {
       scheduleSweeper();
       const t = now();
       const existing = peekFresh(key);
       if (existing) {
         existing.count += 1;
-        // Refresh LRU position on activity.
-        map.delete(key);
-        map.set(key, existing);
+        refresh(key, existing);
         return { count: existing.count, expiresAt: existing.expiresAt };
       }
-      evictIfFull();
       const expiresAt = t + ttlMs;
-      const entry = { count: 1, expiresAt };
-      map.set(key, entry);
+      map.set(key, { count: 1, expiresAt, limit: hint?.limit });
       return { count: 1, expiresAt };
     },
 
-    async set(key, count, ttlMs) {
+    async set(key, count, ttlMs, hint) {
       scheduleSweeper();
-      // If the key exists, Map.set preserves its old insertion position.
-      // Delete first so an overwrite moves it to newest — same LRU rule
-      // as `incr`.
-      if (map.has(key)) {
-        map.delete(key);
-      } else {
-        evictIfFull();
-      }
-      const expiresAt = now() + ttlMs;
-      map.set(key, { count, expiresAt });
+      // Delete first so an overwrite moves to newest — same LRU rule as
+      // `incr`. The slot it frees makes the re-insert infallible.
+      map.delete(key);
+      map.set(key, { count, expiresAt: now() + ttlMs, protect: hint?.protect === true });
     },
 
     // Atomic decrement of an existing key — used by `sliding` to roll back
@@ -169,20 +142,16 @@ export function memoryStore(options = {}) {
     // `expected === null` means "key must not exist". Counts are compared
     // as strings so numeric and string state round-trip identically.
     // Atomic by construction (no await between read and write).
-    async compareAndSet(key, expected, value, ttlMs) {
+    async compareAndSet(key, expected, value, ttlMs, hint) {
       scheduleSweeper();
       const entry = peekFresh(key);
       const current = entry ? String(entry.count) : null;
       if (current !== (expected === null ? null : String(expected))) {
         return false;
       }
-      if (entry) {
-        // Same LRU refresh rule as incr — a successful write is activity.
-        map.delete(key);
-      } else {
-        evictIfFull();
-      }
-      map.set(key, { count: value, expiresAt: now() + ttlMs });
+      // Same LRU refresh rule as incr — a successful write is activity.
+      map.delete(key);
+      map.set(key, { count: value, expiresAt: now() + ttlMs, protect: hint?.protect === true });
       return true;
     },
 

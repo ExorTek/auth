@@ -715,3 +715,47 @@ test('token / leaky bucket: polling every millisecond does not speed up the refi
 test('parseDuration rejects a prototype member as a unit instead of returning NaN', () => {
   assert.throws(() => parseDuration('1constructor'), SecurityError);
 });
+
+// Bounded memory store: attacker-chosen keys must not lift a throttle
+
+test('memoryStore: an active ban survives a flood of new keys', async () => {
+  const store = rateLimit.stores.memory({ maxKeys: 100 });
+  const limiter = rateLimit.withBan(rateLimit.fixed({ requests: 1, window: '1h', store }), {
+    store,
+    threshold: 1,
+    banDuration: '1h',
+  });
+  await limiter.check({ key: 'victim' });
+  await limiter.check({ key: 'victim' }); // denied, ban armed
+  for (let i = 0; i < 500; i++) {
+    await store.incr(`junk${i}`, 60_000).catch(() => {});
+  }
+  const res = await limiter.check({ key: 'victim' });
+  assert.equal(res.allowed, false);
+  store._stop();
+});
+
+test('memoryStore: an over-limit counter survives a flood of new keys', async () => {
+  const store = rateLimit.stores.memory({ maxKeys: 50 });
+  const limiter = rateLimit.fixed({ requests: 2, window: '1h', store });
+  for (let i = 0; i < 3; i++) {
+    await limiter.check({ key: 'victim' });
+  }
+  for (let i = 0; i < 500; i++) {
+    await limiter.check({ key: `junk${i}` });
+  }
+  assert.equal((await limiter.check({ key: 'victim' })).allowed, false);
+  store._stop();
+});
+
+test('memoryStore: a store full of protected keys refuses only the new key', async () => {
+  const store = rateLimit.stores.memory({ maxKeys: 2 });
+  const limiter = rateLimit.fixed({ requests: 1, window: '1h', store });
+  for (const key of ['a', 'b']) {
+    await limiter.check({ key });
+    await limiter.check({ key }); // over limit: protected
+  }
+  await assert.rejects(limiter.check({ key: 'c' }), err => err.code === 'STORE_FULL');
+  assert.equal((await limiter.check({ key: 'a' })).allowed, false);
+  store._stop();
+});

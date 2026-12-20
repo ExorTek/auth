@@ -207,3 +207,22 @@ test('express: the unused rateLimit.trustProxy option is refused', () => {
   );
   store._stop();
 });
+
+test('express: a full store denies the new key with 429 instead of a 500', async () => {
+  const store = rateLimit.stores.memory({ maxKeys: 1 });
+  const limiter = rateLimit.fixed({ requests: 1, window: '1m', store });
+  const app = makeApp(a =>
+    a.use(
+      rateLimitMiddleware({
+        limiter,
+        keyGenerator: req => req.headers['x-key'],
+      }),
+    ),
+  );
+  await fetchTest(app, { path: '/ping', headers: { 'x-key': 'a' } });
+  const second = await fetchTest(app, { path: '/ping', headers: { 'x-key': 'a' } }); // over limit: protected
+  assert.equal(second.status, 429);
+  const fresh = await fetchTest(app, { path: '/ping', headers: { 'x-key': 'b' } });
+  assert.equal(fresh.status, 429);
+  store._stop();
+});

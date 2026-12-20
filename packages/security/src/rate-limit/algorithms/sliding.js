@@ -40,7 +40,7 @@ export function sliding(config) {
       // Tentatively count the new request in the current bucket. If it
       // exceeds the interpolated limit, roll back so the counter doesn't
       // drift on rejection-heavy traffic.
-      const current = await store.incr(currentKey, windowMs * 2);
+      const current = await store.incr(currentKey, windowMs * 2, { limit });
       const previous = await store.get(previousKey);
       // `store.get` preserves the raw wire type — sliding stores its
       // count via `incr` (integer), but the Redis adapter returns it

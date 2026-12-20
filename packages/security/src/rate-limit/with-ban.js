@@ -65,7 +65,7 @@ export function withBan(limiter, options) {
       if (!result.allowed) {
         const { count } = await store.incr(`bs:v:${input.key}`, trackingMs);
         if (count >= options.threshold) {
-          await store.set(banKey, 1, banMs);
+          await store.set(banKey, 1, banMs, { protect: true });
         }
       }
       return result;
