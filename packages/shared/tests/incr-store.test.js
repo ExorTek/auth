@@ -42,6 +42,24 @@ describe('createMemoryIncrStore', () => {
     assert.equal((await store.incr('a', 60_000)).count, 2);
   });
 
+  test('a counter under its limit hint is evictable, an over-limit one is not', async () => {
+    store = createMemoryIncrStore({ maxKeys: 2 });
+    await store.incr('victim', 60_000, { limit: 2 });
+    await store.incr('victim', 60_000, { limit: 2 });
+    await store.incr('victim', 60_000, { limit: 2 }); // 3 > 2: over limit, protected
+    await store.incr('quiet', 60_000, { limit: 5 }); // 1 <= 5: evictable
+    assert.equal((await store.incr('new', 60_000, { limit: 5 })).count, 1);
+    assert.equal((await store.incr('victim', 60_000, { limit: 2 })).count, 4);
+    assert.equal((await store.incr('quiet', 60_000, { limit: 5 })).count, 1); // was evicted
+  });
+
+  test('a full store of over-limit counters refuses only the new key', async () => {
+    store = createMemoryIncrStore({ maxKeys: 1 });
+    await store.incr('a', 60_000, { limit: 0 });
+    await assert.rejects(store.incr('b', 60_000, { limit: 0 }), err => err.code === 'STORE_FULL');
+    assert.equal((await store.incr('a', 60_000, { limit: 0 })).count, 2);
+  });
+
   test('expired counters are reclaimed to make room', async () => {
     store = createMemoryIncrStore({ maxKeys: 2 });
     await store.incr('a', 1);

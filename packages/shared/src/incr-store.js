@@ -25,7 +25,7 @@ import { evalScript } from './redis-helpers.js';
 /**
  * @param {MemoryIncrStoreOptions} [options]
  * @param {(msg: string) => never} [wrap]  Error factory for validation.
- * @returns {{ incr: (key: string, ttlMs: number) => Promise<{ count: number, expiresAt: number }>, _size: () => number, _stop: () => void }}
+ * @returns {{ incr: (key: string, ttlMs: number, hint?: { limit?: number }) => Promise<{ count: number, expiresAt: number }>, _size: () => number, _stop: () => void }}
  */
 export function createMemoryIncrStore(options = {}, wrap) {
   const fail =
@@ -40,10 +40,17 @@ export function createMemoryIncrStore(options = {}, wrap) {
     fail(`memoryIncrStore.sweepMs must be an integer >= 1000; got ${sweepMs}`);
   }
 
-  // A live key is a rate-limit count or a single-use marker: evicting it
-  // would reset the limit or reopen a replay window, so none is evictable.
+  // A key without a limit hint is a single-use marker or an unbounded
+  // counter: evicting it would reopen a replay window, so it is protected.
+  // A key written with `{ limit }` is protected only once its count passes
+  // the limit, because only then is it holding a caller back.
   const map = createBoundedMap(
-    { maxKeys, name: 'memoryIncrStore', isExpired: (entry, now) => entry.expiresAt <= now },
+    {
+      maxKeys,
+      name: 'memoryIncrStore',
+      isExpired: (entry, now) => entry.expiresAt <= now,
+      isProtected: entry => entry.limit === undefined || entry.count > entry.limit,
+    },
     fail,
   );
   let timer = null;
@@ -59,15 +66,16 @@ export function createMemoryIncrStore(options = {}, wrap) {
   }
 
   return {
-    async incr(key, ttlMs) {
+    async incr(key, ttlMs, hint) {
       scheduleSweeper();
+      const limit = hint?.limit;
       const existing = map.get(key);
       if (existing) {
         existing.count += 1;
         return { count: existing.count, expiresAt: existing.expiresAt };
       }
       const expiresAt = Date.now() + ttlMs;
-      map.set(key, { count: 1, expiresAt });
+      map.set(key, { count: 1, expiresAt, limit });
       return { count: 1, expiresAt };
     },
 
