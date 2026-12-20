@@ -8,8 +8,18 @@
  * for worked examples.
  */
 
+import { isStoreFull } from '@exortek/shared/bounded-map';
 import { parseDuration } from '@exortek/shared/duration';
-import { isBytes, isBuffer, isFunction, isNumber, isObject, isString, isUndefined } from '@exortek/shared/predicates';
+import {
+  isBytes,
+  isBuffer,
+  isFunction,
+  isInteger,
+  isNumber,
+  isObject,
+  isString,
+  isUndefined,
+} from '@exortek/shared/predicates';
 
 import { MagicLinkError, ErrorCode } from './errors.js';
 import { invalidArgument } from './internal/guards.js';
@@ -42,11 +52,12 @@ const invalidPrefix = msg => new MagicLinkError(ErrorCode.INVALID_PREFIX, msg);
  *   Atomic compare-and-set. Returns `true` when this call marked the
  *   record consumed for the first time; `false` on every subsequent
  *   call (including when the record doesn't exist / already consumed).
- * @property {(email: string, ttlMs: number) => Promise<{ count: number }>} [incrRate]
+ * @property {(email: string, ttlMs: number, hint?: { limit?: number }) => Promise<{ count: number }>} [incrRate]
  *   Optional per-email rate-limit counter. First call for a fresh
  *   key returns `{ count: 1 }`; subsequent calls before expiry return
  *   the incremented count. Required only when the caller opts in via
- *   `maxPerEmail`.
+ *   `maxPerEmail`. `hint.limit` is that cap: a bounded store may protect a
+ *   counter past it from eviction and ignore the hint otherwise.
  * @property {(email: string) => Promise<MagicLinkRecord[]>} [listByEmail]
  * @property {(email: string) => Promise<number>} [revokeByEmail]
  */
@@ -80,6 +91,11 @@ const invalidPrefix = msg => new MagicLinkError(ErrorCode.INVALID_PREFIX, msg);
  *   Opt-in per-email rate limit. `store.incrRate` is required when
  *   this is set. When the count exceeds `count` inside the window,
  *   throws `MagicLinkError` with `code: RATE_LIMITED`.
+ * @property {number} [maxPendingPerEmail]
+ *   Opt-in cap on pending links per email. After minting, the oldest pending
+ *   links beyond the cap are revoked, which also shortens the window in
+ *   which an old email can be used. Off by default so no link is revoked
+ *   unless you ask. Needs `store.listByEmail`.
  * @property {number} [now]                   Override `Date.now()` for testing.
  */
 
@@ -159,6 +175,15 @@ export async function createMagicLink(options) {
     throw invalidArgument('createMagicLink.options.metadata must be a plain object when provided');
   }
   const hashEmail = options.hashEmail !== false; // default true
+  const maxPending = options.maxPendingPerEmail;
+  if (!isUndefined(maxPending)) {
+    if (!isInteger(maxPending) || maxPending < 1) {
+      throw invalidArgument('createMagicLink.options.maxPendingPerEmail must be a positive integer');
+    }
+    if (!isFunction(options.store.listByEmail)) {
+      throw invalidArgument('createMagicLink.options.store must implement listByEmail when maxPendingPerEmail is set');
+    }
+  }
 
   if (options.maxPerEmail !== undefined) {
     await _applyRateLimit(options.maxPerEmail, email, options.store, 'createMagicLink.options.maxPerEmail');
@@ -195,9 +220,10 @@ export async function createMagicLink(options) {
   try {
     await options.store.put(record);
   } catch (err) {
-    throw new MagicLinkError(ErrorCode.STORE_ERROR, `createMagicLink.store.put failed: ${err.message}`, {
-      cause: err,
-    });
+    throw _storeFailure(err, 'createMagicLink.store.put');
+  }
+  if (!isUndefined(maxPending)) {
+    await _trimPending(options.store, email, maxPending, now);
   }
   return { token, url, id, expiresAt: record.expiresAt, record };
 }
@@ -427,6 +453,22 @@ function _assertStore(v, name) {
   }
 }
 
+// A full store is its own code so callers can tell "out of room" (retry
+// later, shed load) from an outage.
+function _storeFailure(err, where) {
+  const code = isStoreFull(err) ? ErrorCode.STORE_FULL : ErrorCode.STORE_ERROR;
+  return new MagicLinkError(code, `${where} failed: ${err.message}`, { cause: err });
+}
+
+// Revoke the oldest pending links for an email beyond `cap`.
+async function _trimPending(store, email, cap, now) {
+  const rows = (await store.listByEmail(email)) ?? [];
+  const pending = rows.filter(r => !r.consumedAt && r.expiresAt > now).sort((a, b) => a.createdAt - b.createdAt);
+  for (const stale of pending.slice(0, Math.max(0, pending.length - cap))) {
+    await store.consume(stale.id);
+  }
+}
+
 async function _applyRateLimit(config, email, store, name) {
   if (!isObject(config) || !isNumber(config.count) || config.count <= 0) {
     throw invalidArgument(`${name}.count must be a positive number`);
@@ -437,7 +479,15 @@ async function _applyRateLimit(config, email, store, name) {
       'createMagicLink.options.store must implement incrRate(email, ttlMs) when maxPerEmail is set',
     );
   }
-  const res = await store.incrRate(email, windowMs);
+  let res;
+  try {
+    res = await store.incrRate(email, windowMs, { limit: config.count });
+  } catch (err) {
+    if (isStoreFull(err)) {
+      throw _storeFailure(err, 'createMagicLink.store.incrRate');
+    }
+    throw err;
+  }
   if (!isObject(res) || !isNumber(res.count)) {
     throw new MagicLinkError(ErrorCode.STORE_ERROR, 'store.incrRate must return { count: number }');
   }
