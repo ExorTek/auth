@@ -50,8 +50,9 @@ redirects, and a set of sharp-edged helpers — plus adapter modules that reduce
 - **Guard rails.** `credentials: true` with `origin: '*'` throws (browsers reject that combo). HSTS `preload: true`
   requires a 1-year `max-age`. `javascript:` / `data:` schemes stay blocked in `safeRedirect` even if a caller opts them
   into `allowedSchemes`. X-Frame-Options `ALLOW-FROM` is rejected — modern browsers ignore it.
-- **True LRU memory store.** A hot key can never evict itself under cap pressure (a subtle rate-limit bypass in most
-  in-process implementations).
+- **Bounded memory store.** LRU eviction that never drops a key that is holding a caller back (active bans, counters
+  past their limit, exhausted buckets). A flood of junk keys cannot lift a victim's throttle.
+- **Namespaced limiters.** Limiters that share a store keep separate counters.
 - **Tests:** 241 currently passing, plus 10 gated on a live Redis instance for the Redis store.
 
 <Callout type="warning">

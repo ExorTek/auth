@@ -31,11 +31,21 @@ only for `listPendingForEmail` / `revokeAllForEmail`.
 
 ```js
 import { memoryStore } from '@exortek/magic-link/stores';
-const store = memoryStore({ maxRecords: 100_000, sweepMs: 60_000 }); // defaults
+const store = memoryStore({ maxRecords: 100_000, maxRateKeys: 10_000, sweepMs: 60_000 }); // defaults
 ```
 
-Expired links are swept in the background and at most `maxRecords` are
-kept (oldest dropped first).
+Expired links are swept in the background. A pending link is never
+evicted: when `maxRecords` is reached the store reclaims consumed and
+expired records, and if every record is still pending it refuses the new
+one with `STORE_FULL` (`createMagicLink` throws a `MagicLinkError` with
+`code: 'STORE_FULL'`, status 503). `maxRateKeys` bounds the per-email
+rate counters the same way: a counter past its `maxPerEmail` cap is
+kept, one under it can be evicted, and only a table full of capped
+counters refuses a new email.
+
+Size both for your peak request rate and put an IP rate limit in front of
+the endpoint that requests links. The memory store is single-process; use
+`redisStore` or a database-backed store in production.
 
 In-process Map keyed by `id` with a reverse index by email and a
 small counter map for `incrRate`. Uses `structuredClone` on read /

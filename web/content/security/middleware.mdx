@@ -127,10 +127,10 @@ Both adapters accept the same `securityMiddleware(options)` shape:
   } | false,
   rateLimit?: {
     limiter:       Limiter,
-    keyGenerator?: (req) => string | undefined,    // default: the framework's client IP
+    keyGenerator?: (req) => string | undefined | Promise<string | undefined>, // default: the framework's client IP
     onMissingKey?: 'shared' | 'deny',              // default 'shared' — never unlimited
     ipv6Subnet?:   number,                         // default 64 — IPv6 clients keyed by prefix
-    onDenied?:     (req, res, result) => unknown,
+    onDenied?:     (req, res, result) => unknown,  // denial always ends the request; return false to continue
     headers?:      'legacy' | 'draft' | false | {  // default 'legacy'
       remaining?:  string | false,                 // default 'X-RateLimit-Remaining'
       reset?:      string | false,                 // default 'X-RateLimit-Reset'
@@ -171,7 +171,8 @@ On denial:
 Middleware translates library errors into HTTP responses:
 
 - Rate-limit deny → `429` + standard headers + `{ error: 'RateLimited', message, retryAfter }` (override with
-  `onDenied`).
+  `onDenied`). A denial always ends the request: if `onDenied` sends nothing, the default `429` goes out. Return exactly
+  `false` from `onDenied` to let the request continue (log-only mode).
 - CORS deny (cross-origin from non-allowlisted origin) → `403` + `{ error: 'ForbiddenOrigin' }`.
 - CSRF mismatch → `403` + `{ error: 'CsrfInvalid' }`.
 - Anything else — including a `SecurityError` thrown from options parsing — propagates to your framework's error

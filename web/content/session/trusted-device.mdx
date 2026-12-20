@@ -126,6 +126,25 @@ const trusted = createTrustedDeviceCookie({
 });
 ```
 
+`trusted.verify()` is synchronous, so `revokedBefore` must be too. If your cutoff lives in a database or Redis, return
+a Promise and use `verifyAsync()`:
+
+```js
+const trusted = createTrustedDeviceCookie({
+  secret: process.env.TD_SECRET,
+  ttl: '30d',
+  revokedBefore: userId => redis.get(`td-cutoff:${userId}`).then(Number),
+});
+
+if (await trusted.verifyAsync(req, userId)) {
+  // skip the second factor
+}
+```
+
+`verify()` throws `INVALID_ARGUMENT` when `revokedBefore` returns a Promise, because a Promise is truthy and would let
+revoked devices through. Both methods return `false` when `revokedBefore` returns anything other than a finite number,
+`null` or `undefined`; `verifyAsync()` also returns `false` when it rejects.
+
 ### `trusted.revoke()`
 
 Returns a delete-cookie header. Wire this into a "forget this

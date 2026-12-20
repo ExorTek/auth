@@ -102,6 +102,7 @@ createMagicLink({
 
   store:       MagicLinkStore,
   maxPerEmail?: { count: number, window: string | number },
+  maxPendingPerEmail?: number,   // opt-in: revoke the oldest pending links beyond this
 
   now?:        number,                          // override Date.now() for tests
 }): Promise<{ token, url, id, expiresAt, record }>
@@ -250,7 +251,7 @@ Whatever driver you pick, make the link clickable — plain-text URLs sometimes 
 
 `@exortek/magic-link/stores` ships two implementations. Any object matching the `MagicLinkStore` interface works — bring your own if you already have an appropriate table in your DB.
 
-- **`memoryStore()`** — in-process Map with `structuredClone` semantics (deep-copy on read + write so caller mutation cannot escape). Reverse index by email + a per-email rate counter. Not cluster-safe.
+- **`memoryStore()`** — in-process Map with `structuredClone` semantics (deep-copy on read + write so caller mutation cannot escape). Reverse index by email + a per-email rate counter. Never evicts a pending link: when `maxRecords` is full of pending links, `createMagicLink` throws `STORE_FULL`. `maxRateKeys` bounds the rate counters. Not cluster-safe.
 - **`redisStore(client, { keyPrefix? })`** — JSON blob per id + SADD-set per email + Lua CAS `consume` + Lua INCR-with-PEXPIRE `incrRate`. `keyPrefix` defaults to `'mlink:'`. Works with `ioredis`, `node-redis@4+`, `@upstash/redis`.
 - **`customStore(impl)`** — wrap your own DB-backed implementation. Validates `put`/`getById`/`consume` exist at construction time; `incrRate`/`listByEmail`/`revokeByEmail` are passed through only when present.
 
@@ -282,6 +283,7 @@ import { MagicLinkError, ErrorCode } from '@exortek/magic-link';
 | `INVALID_PREFIX`    | 400  | Prefix doesn't match `/^[A-Za-z0-9_-]{1,32}$/`. |
 | `RATE_LIMITED`      | 429  | `maxPerEmail` cap exceeded. |
 | `STORE_ERROR`       | 500  | `store.put` threw at create time (rare — usually a DB outage). |
+| `STORE_FULL`        | 503  | The store has no room for a new link or rate counter (memory store). |
 
 ## Highlights
 
