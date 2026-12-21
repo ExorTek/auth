@@ -13,12 +13,12 @@
 
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 
+import { resolveHashFn, resolveEncoding, randomBuffer } from '@exortek/shared/resolve';
 import { isFunction, isNumber, isString, isInteger, isNullish } from '@exortek/shared/predicates';
 
 import { PasetoError, ErrorCode } from './internal/errors.js';
 import { assertNonEmptyString, assertObject, invalidArgument } from './internal/guards.js';
 import { parseDurationSeconds } from './internal/duration.js';
-import { resolveHashFn, resolveEncoding, randomBuffer } from './internal/polymorphic.js';
 import { createKeyMutex } from './internal/mutex.js';
 import { encrypt } from './local.js';
 import { sign } from './public.js';
@@ -159,7 +159,7 @@ export async function rotate(oldRefreshToken, options) {
     );
   }
 
-  const hashFn = resolveHashFn(refresh);
+  const hashFn = resolveHashFn(refresh, invalidArgument);
   const storeKey = await hashFn(oldRefreshToken);
   const hasAtomicMarkUsed = isFunction(refresh.store.markUsed);
 
@@ -337,7 +337,7 @@ export async function revoke(refreshToken, options) {
     throw invalidArgument('revoke.options.store is required');
   }
   assertNonEmptyString(refreshToken, 'revoke.refreshToken');
-  const hashFn = resolveHashFn(options);
+  const hashFn = resolveHashFn(options, invalidArgument);
   const storeKey = await hashFn(refreshToken);
   await options.store.delete(storeKey);
 }
@@ -435,11 +435,11 @@ async function _generateRefresh(refresh, payload, secret, expiresAtSec) {
     if (!isInteger(size) || size < MIN_REFRESH_TOKEN_BYTES) {
       throw invalidArgument(`refresh.tokenSize must be an integer of at least ${MIN_REFRESH_TOKEN_BYTES} bytes`);
     }
-    const encoder = resolveEncoding(refresh.encoding);
+    const encoder = resolveEncoding(refresh.encoding, invalidArgument);
     plaintext = encoder(randomBuffer(size));
   }
 
-  const hashFn = resolveHashFn(refresh);
+  const hashFn = resolveHashFn(refresh, invalidArgument);
   const storeKey = await hashFn(plaintext);
   return { plaintext, storeKey };
 }
