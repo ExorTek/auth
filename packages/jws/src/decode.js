@@ -7,6 +7,7 @@
  */
 
 import { JwsError, ErrorCode } from './internal/errors.js';
+import { resolveB64 } from './internal/crit.js';
 import { decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
 
 /**
@@ -23,7 +24,7 @@ import { decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/b
 export function decode(token) {
   const { encHeader, encPayload, encSig } = _splitCompact(token);
   const header = /** @type {Record<string, unknown>} */ (b64uDecodeJson(encHeader, 'header'));
-  const payload = _decodePayload(header, encPayload);
+  const payload = _decodePayload(resolveB64(header), encPayload);
   const signature = b64uDecode(encSig);
   return { header, payload, signature };
 }
@@ -70,11 +71,11 @@ export function _splitCompact(token) {
  * (`b64: false` unencoded payload) and falls back to raw bytes if the
  * value isn't JSON.
  *
- * @param {Record<string, unknown>} header
+ * @param {boolean} b64
  * @param {string} encPayload
  */
-export function _decodePayload(header, encPayload) {
-  if (header.b64 === false) {
+export function _decodePayload(b64, encPayload) {
+  if (!b64) {
     // RFC 7797: the compact segment is the payload as-is, no base64url step.
     return encPayload;
   }

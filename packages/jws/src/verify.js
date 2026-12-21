@@ -11,7 +11,7 @@ import { isArray, isBuffer, isObject, isString } from '@exortek/shared/predicate
 
 import { JwsError, ErrorCode } from './internal/errors.js';
 import { lookup as lookupAlg } from './internal/algorithms.js';
-import { assertVerifySide as assertCritVerify } from './internal/crit.js';
+import { assertVerifySide as assertCritVerify, resolveB64 } from './internal/crit.js';
 import { decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
 import { resolveKey } from './internal/resolver.js';
 import { _splitCompact, _decodePayload } from './decode.js';
@@ -53,11 +53,12 @@ export async function verify(token, keyish, options) {
   _assertAlgAllowed(alg, allowlist);
 
   assertCritVerify(header.crit, header, options.knownCriticalHeaders);
+  const b64 = resolveB64(header);
 
   const meta = lookupAlg(alg);
   const keyObj = await resolveKey(keyish, header, alg);
 
-  const signingInput = _buildSigningInput(encHeader, encPayload, header);
+  const signingInput = _buildSigningInput(encHeader, encPayload, b64);
   const signature = b64uDecode(encSig);
 
   const ok = await meta.verify(keyObj, signingInput, signature);
@@ -65,7 +66,7 @@ export async function verify(token, keyish, options) {
     throw new JwsError(ErrorCode.INVALID_SIGNATURE, `verify: signature does not match (alg=${alg})`);
   }
 
-  const payload = _decodePayload(header, encPayload);
+  const payload = _decodePayload(b64, encPayload);
   return { header, payload, kid: /** @type {string | undefined} */ (header.kid) };
 }
 
@@ -106,6 +107,7 @@ export async function verifyDetached(token, detachedPayload, keyish, options) {
   _assertAlgAllowed(alg, allowlist);
 
   assertCritVerify(header.crit, header, options.knownCriticalHeaders);
+  const b64 = resolveB64(header);
 
   const meta = lookupAlg(alg);
   const keyObj = await resolveKey(keyish, header, alg);
@@ -113,10 +115,9 @@ export async function verifyDetached(token, detachedPayload, keyish, options) {
   const payloadBuf = Buffer.from(detachedPayload.buffer, detachedPayload.byteOffset, detachedPayload.byteLength);
   // RFC 7797 §3: b64:false detached tokens sign the raw payload bytes,
   // not the base64url of the payload. Mirror the sign side.
-  const signingInput =
-    header.b64 === false
-      ? Buffer.concat([Buffer.from(`${encHeader}.`, 'utf8'), payloadBuf])
-      : Buffer.from(`${encHeader}.${payloadBuf.toString('base64url')}`, 'utf8');
+  const signingInput = b64
+    ? Buffer.from(`${encHeader}.${payloadBuf.toString('base64url')}`, 'utf8')
+    : Buffer.concat([Buffer.from(`${encHeader}.`, 'utf8'), payloadBuf]);
   const signature = b64uDecode(encSig);
 
   const ok = await meta.verify(keyObj, signingInput, signature);
@@ -200,11 +201,11 @@ function _assertAlgAllowed(alg, allowlist) {
  *
  * @param {string} encHeader
  * @param {string} encPayload
- * @param {Record<string, unknown>} header
+ * @param {boolean} b64
  * @returns {Buffer}
  */
-function _buildSigningInput(encHeader, encPayload, header) {
-  if (header.b64 === false) {
+function _buildSigningInput(encHeader, encPayload, b64) {
+  if (!b64) {
     return Buffer.concat([Buffer.from(`${encHeader}.`, 'utf8'), Buffer.from(encPayload, 'utf8')]);
   }
   return Buffer.from(`${encHeader}.${encPayload}`, 'utf8');
