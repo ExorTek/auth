@@ -10,7 +10,7 @@
 
 import { KeyObject, randomBytes } from 'node:crypto';
 
-import { isFunction, isNumber, isString } from '@exortek/shared/predicates';
+import { isFunction, isInteger, isNumber, isString } from '@exortek/shared/predicates';
 
 import { JwtError, ErrorCode } from './internal/errors.js';
 import { assertNonEmptyString, assertObject, invalidArgument } from './internal/guards.js';
@@ -28,6 +28,9 @@ const _rotateLock = createKeyMutex();
 // allowance, not a replay window.
 const MAX_REUSE_WINDOW_SEC = 60;
 
+// 128 bits: below this an opaque refresh token is guessable.
+const MIN_REFRESH_TOKEN_BYTES = 16;
+
 /**
  * @typedef {import('./internal/keys.js').KeyInput} KeyInput
  * @typedef {import('./internal/memory-store.js').Store} Store
@@ -37,7 +40,7 @@ const MAX_REUSE_WINDOW_SEC = 60;
  * @property {string} [alg]                                              Alg for signed refresh (opaque:false). Ignored — and no longer required — on the opaque default path.
  * @property {string | number} expiresIn                                 REQUIRED.
  * @property {boolean} [opaque]                                          Default true — random string. false → signed JWT refresh.
- * @property {number} [tokenSize]                                        Default 32 bytes.
+ * @property {number} [tokenSize]                                        Default 32 bytes, minimum 16.
  * @property {string} [encoding]                                         'base64url' | 'base64' | 'hex' | 'crockford' | 'uuid'.
  * @property {string} [hashAlgo]                                         Built-in: 'sha256' | 'sha384' | 'sha512'.
  * @property {(pt: string) => string | Promise<string>} [hashFn]         Custom override — wins over hashAlgo.
@@ -363,8 +366,8 @@ async function _generateRefresh(refresh, payload, secret, expiresAtSec) {
     plaintext = isString(signed) ? signed : signed.token;
   } else {
     const size = refresh.tokenSize ?? 32;
-    if (typeof size !== 'number' || size < 1 || !Number.isFinite(size)) {
-      throw invalidArgument('refresh.tokenSize must be a positive integer');
+    if (!isInteger(size) || size < MIN_REFRESH_TOKEN_BYTES) {
+      throw invalidArgument(`refresh.tokenSize must be an integer of at least ${MIN_REFRESH_TOKEN_BYTES} bytes`);
     }
     const encoder = resolveEncoding(refresh.encoding);
     plaintext = encoder(randomBuffer(size));

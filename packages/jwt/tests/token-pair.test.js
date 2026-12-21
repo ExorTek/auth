@@ -393,3 +393,21 @@ test('rotate: reuseWindow above 60 seconds is refused', async () => {
   await rotate(pair.refreshToken, { ...options, reuseWindow: 60 });
   store._stop();
 });
+
+// refresh token entropy floor (JOSE-20)
+test('create: refresh.tokenSize below 16 bytes or non-integer is refused', async () => {
+  for (const bad of [1, 8, 15, 16.5, NaN, '32']) {
+    const { options, store } = fresh();
+    options.refresh.tokenSize = bad;
+    await assert.rejects(
+      create({ sub: 'u1' }, options),
+      err => err instanceof JwtError && err.code === ErrorCode.INVALID_ARGUMENT,
+      `tokenSize ${bad}`,
+    );
+    store._stop();
+  }
+  const { options, store } = fresh();
+  options.refresh.tokenSize = 16;
+  assert.ok((await create({ sub: 'u1' }, options)).refreshToken);
+  store._stop();
+});
