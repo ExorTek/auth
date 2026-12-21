@@ -15,7 +15,13 @@ import { SessionError, ErrorCode } from './errors.js';
  * @property {number} exp           Absolute expiry (ms epoch).
  * @property {string} [fp]          Fingerprint hash (IP + UA), when `bindTo` is enabled.
  * @property {string} [imp]         Admin user ID that started the impersonation.
+ * @property {'sess'} [typ]         Token purpose. Written by `encodeToken`, required by `decodeToken`.
  */
+
+// Sealed tokens of different purposes share one key, so each carries a
+// `typ` claim and every reader checks it. Without it a trusted-device
+// cookie carrying a `sid` would decode as a session token.
+export const SESSION_TYP = 'sess';
 
 /**
  * Generate a fresh session ID — 128 bits of CSPRNG entropy, base64url.
@@ -52,7 +58,7 @@ export function encodeToken(payload, secret, options = {}) {
   // an off-by-one where the token expires 1 ms before the intended
   // `exp`.
   const ttlSeconds = Math.max(1, Math.ceil(ttlMs / 1000));
-  return seal(payload, secret, { ttl: ttlSeconds, now });
+  return seal({ ...payload, typ: SESSION_TYP }, secret, { ttl: ttlSeconds, now });
 }
 
 /**
@@ -92,7 +98,7 @@ export function decodeToken(token, secret, options = {}) {
     throw cause;
   }
   const payload = opened.payload;
-  if (!payload || typeof payload !== 'object' || typeof payload.sid !== 'string') {
+  if (!payload || typeof payload !== 'object' || typeof payload.sid !== 'string' || payload.typ !== SESSION_TYP) {
     throw new SessionError(ErrorCode.INVALID_TOKEN, 'session token payload is not a valid session record');
   }
   return payload;
