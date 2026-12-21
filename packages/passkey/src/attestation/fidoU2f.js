@@ -22,8 +22,8 @@
  * Format); FIDO U2F Raw Messages §4.3.
  */
 
-import { createVerify, X509Certificate } from 'node:crypto';
-import { verifyChain, toCertificates } from '../x509/chain.js';
+import { createVerify } from 'node:crypto';
+import { verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isArray } from '@exortek/shared/predicates';
 
@@ -96,7 +96,7 @@ export function verifyFidoU2f({ attStmt, authDataBytes, clientDataHash, attested
   pos += credentialId.byteLength;
   signed.set(publicKeyU2F, pos);
 
-  const leaf = new X509Certificate(x5cRaw[0]);
+  const leaf = parseCert(x5cRaw[0], 'fido-u2f');
 
   // The leaf must carry an EC public key on P-256 — no other key
   // type is legal for U2F (FIDO U2F Authenticator Specification §5.6).

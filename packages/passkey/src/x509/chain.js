@@ -34,6 +34,25 @@ import { findExtension, readChildren, readTlv, TAG } from '../asn1/der.js';
 import { isString, isArray } from '@exortek/shared/predicates';
 
 /**
+ * Parse a DER certificate taken from an attestation statement. Malformed
+ * input is attacker-controlled, so an OpenSSL parse failure surfaces as a
+ * `PasskeyError` instead of a raw `Error`.
+ *
+ * @param {Uint8Array} der
+ * @param {string} fmt  attestation format, for the message
+ * @returns {X509Certificate}
+ */
+export function parseCert(der, fmt) {
+  try {
+    return new X509Certificate(der);
+  } catch (err) {
+    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, `${fmt} attestation: x5c certificate is not valid DER`, {
+      cause: err,
+    });
+  }
+}
+
+/**
  * Coerce an input into an `X509Certificate`. Accepts:
  *   - an `X509Certificate` (returned unchanged)
  *   - a `Uint8Array` / `Buffer` of DER bytes
@@ -47,7 +66,13 @@ export function toCertificate(input) {
     return input;
   }
   if (isString(input) || input instanceof Uint8Array) {
-    return new X509Certificate(input);
+    try {
+      return new X509Certificate(input);
+    } catch (err) {
+      throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'x509.toCertificate: input is not a valid certificate', {
+        cause: err,
+      });
+    }
   }
   throw new PasskeyError(
     ErrorCode.INVALID_ARGUMENT,

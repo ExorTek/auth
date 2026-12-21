@@ -42,7 +42,7 @@ import { verifyChain, toCertificates } from '../x509/chain.js';
 import { concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { hasSubjectAttribute } from '../x509/subject.js';
-import { isString, isArray } from '@exortek/shared/predicates';
+import { isString, isArray, isObject } from '@exortek/shared/predicates';
 
 const LEAF_CN = 'attest.android.com';
 const DEFAULT_TIMESTAMP_WINDOW_MS = 5 * 60_000; // 5 minutes either side
@@ -124,7 +124,14 @@ export function verifyAndroidSafetynet(params) {
     );
   }
 
-  const responseStr = new TextDecoder('utf-8', { fatal: true }).decode(response);
+  let responseStr;
+  try {
+    responseStr = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(response);
+  } catch (err) {
+    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'android-safetynet: response is not valid UTF-8', {
+      cause: err,
+    });
+  }
   const segments = responseStr.split('.');
   if (segments.length !== 3) {
     throw new PasskeyError(
@@ -135,6 +142,9 @@ export function verifyAndroidSafetynet(params) {
   const [headerB64, payloadB64, signatureB64] = segments;
   const header = decodeJsonSegment(headerB64, 'JWS header');
   const payload = decodeJsonSegment(payloadB64, 'JWS payload');
+  if (!isObject(header) || !isObject(payload)) {
+    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'android-safetynet: JWS header and payload must be objects');
+  }
   const signature = decodeBase64UrlToUint8(signatureB64, 'JWS signature');
 
   if (header.alg !== 'RS256') {

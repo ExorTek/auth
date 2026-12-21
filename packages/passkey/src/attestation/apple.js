@@ -16,8 +16,8 @@
  * (Apple Developer docs, WWDC 2020 session 10001).
  */
 
-import { createHash, X509Certificate } from 'node:crypto';
-import { verifyChain, toCertificates } from '../x509/chain.js';
+import { createHash } from 'node:crypto';
+import { verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, TAG, contextTag } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
@@ -170,7 +170,7 @@ export function verifyApple({ attStmt, authDataBytes, clientDataHash, attestedCr
 
   // Leaf public key MUST byte-equal the credential public key in
   // uncompressed form.
-  const chain = x5cRaw.map(der => new X509Certificate(der));
+  const chain = x5cRaw.map(der => parseCert(der, 'apple'));
   const leaf = chain[0];
   const leafKey = leafPublicKeyUncompressed(leaf);
   const credKey = coseEc2ToUncompressed(attestedCredentialData.credentialPublicKey);

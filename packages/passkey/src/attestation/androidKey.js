@@ -39,9 +39,9 @@
  * `@simplewebauthn/server`, which also checks only `allApplications`.
  */
 
-import { createVerify, verify as verifyRaw, X509Certificate } from 'node:crypto';
+import { createVerify, verify as verifyRaw } from 'node:crypto';
 import { importCoseKey, algorithmForId } from '../cose/key.js';
-import { verifyChain, toCertificates } from '../x509/chain.js';
+import { verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, TAG } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
@@ -181,7 +181,7 @@ export function verifyAndroidKey({ attStmt, authDataBytes, clientDataHash, attes
   }
 
   const algParams = algorithmForId(alg);
-  const chain = x5cRaw.map(der => new X509Certificate(der));
+  const chain = x5cRaw.map(der => parseCert(der, 'android-key'));
   const leaf = chain[0];
 
   // 1. Signature verifies with leaf public key over authData || clientDataHash.
