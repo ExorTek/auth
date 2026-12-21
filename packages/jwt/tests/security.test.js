@@ -234,3 +234,27 @@ test('HS256 with a public-key PEM fails with INVALID_KEY, not a TypeError', asyn
   const forged = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ4In0.c2ln';
   await assert.rejects(verify(forged, pem, { alg: ['HS256'] }), err => err.code === 'INVALID_KEY');
 });
+
+test('verify: an unknown critical header is CRIT_UNSUPPORTED until knownCriticalHeaders opts it in', async () => {
+  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256', header: { x: 1, crit: ['x'] } });
+  await assert.rejects(
+    () => verify(token, SECRET, { alg: ['HS256'] }),
+    err => err instanceof JwtError && err.code === ErrorCode.CRIT_UNSUPPORTED,
+  );
+  await assert.rejects(
+    () => verify(token, SECRET, { alg: ['HS256'], knownCriticalHeaders: ['y'] }),
+    err => err.code === ErrorCode.CRIT_UNSUPPORTED,
+  );
+  const { payload } = await verify(token, SECRET, { alg: ['HS256'], knownCriticalHeaders: ['x'] });
+  assert.equal(payload.a, 1);
+});
+
+test('verify: crit naming a header the token does not carry is INVALID_HEADER', async () => {
+  const header = _b64uJson({ alg: 'HS256', typ: 'JWT', crit: ['x'] });
+  const body = _b64uJson({ a: 1 });
+  const sig = createHmac('sha256', SECRET).update(`${header}.${body}`).digest('base64url');
+  await assert.rejects(
+    () => verify(`${header}.${body}.${sig}`, SECRET, { alg: ['HS256'], knownCriticalHeaders: ['x'] }),
+    err => err.code === ErrorCode.INVALID_HEADER,
+  );
+});
