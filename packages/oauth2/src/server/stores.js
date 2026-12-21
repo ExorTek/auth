@@ -149,6 +149,38 @@ export function createAuthCodeStore(options) {
   };
 }
 
+// ATTEMPT STORE (failed user_code lookups)
+
+/**
+ * @typedef {Object} AttemptStore
+ * @property {(key: string, windowMs: number) => number | Promise<number>} incr
+ *   Count one failure for `key`; the window starts at the first failure and
+ *   is not extended by later ones. Returns the new count.
+ * @property {(key: string) => number | Promise<number>} peek  current count, 0 when none
+ */
+
+/** @param {{ maxKeys?: number }} [options]  cap on live entries, default 100000 @returns {AttemptStore} */
+export function createAttemptStore(options) {
+  const map = createTtlMap(options);
+  return {
+    incr(key, windowMs) {
+      const entry = /** @type {{ count: number, expiresAt: number } | undefined} */ (map.get(key));
+      const now = Date.now();
+      if (entry && entry.expiresAt > now) {
+        const next = { count: entry.count + 1, expiresAt: entry.expiresAt };
+        map.set(key, next, entry.expiresAt - now);
+        return next.count;
+      }
+      map.set(key, { count: 1, expiresAt: now + windowMs }, windowMs);
+      return 1;
+    },
+    peek(key) {
+      const entry = /** @type {{ count: number, expiresAt: number } | undefined} */ (map.get(key));
+      return entry && entry.expiresAt > Date.now() ? entry.count : 0;
+    },
+  };
+}
+
 // REVOCATION STORE (access-token deny-list)
 
 /**
