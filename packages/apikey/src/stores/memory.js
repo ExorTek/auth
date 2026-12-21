@@ -21,7 +21,7 @@ export function memoryStore() {
   const store = createMemoryRecordStore({
     idField: 'id',
     indexField: 'userId',
-    copyStrategy: 'shallow',
+    copyStrategy: 'deep',
   });
 
   return {
