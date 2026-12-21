@@ -312,6 +312,41 @@ test('RAR authorization_details is validated and reflected into the token', asyn
   assert.equal(new URL(bad.headers.location).searchParams.get('error'), 'invalid_authorization_details');
 });
 
+async function authorizeWithDetails(server, pkce, details) {
+  const res = await server.authorize(
+    get('/authorize', {
+      client_id: 'app',
+      redirect_uri: 'https://app.example.com/cb',
+      response_type: 'code',
+      state: 's',
+      code_challenge: pkce.codeChallenge,
+      code_challenge_method: 'S256',
+      authorization_details: details,
+    }),
+  );
+  return new URL(res.headers.location).searchParams.get('error');
+}
+
+test('authorization_details is refused unless authorizationDetailsTypes is configured', async () => {
+  const { server } = buildServer();
+  const { pkce } = await getAuthorizationCode(server);
+  const details = JSON.stringify([{ type: 'payment_initiation', amount: '1000000' }]);
+  assert.equal(await authorizeWithDetails(server, pkce, details), 'invalid_authorization_details');
+});
+
+test("authorizationDetailsTypes: '*' opts back into any type", async () => {
+  const { server } = buildServer({ authorizationDetailsTypes: '*' });
+  const { pkce } = await getAuthorizationCode(server);
+  assert.equal(await authorizeWithDetails(server, pkce, JSON.stringify([{ type: 'anything' }])), null);
+});
+
+test('authorization_details larger than 8 KB is refused', async () => {
+  const { server } = buildServer({ authorizationDetailsTypes: ['payment'] });
+  const { pkce } = await getAuthorizationCode(server);
+  const big = JSON.stringify([{ type: 'payment', note: 'x'.repeat(9000) }]);
+  assert.equal(await authorizeWithDetails(server, pkce, big), 'invalid_authorization_details');
+});
+
 test('resource indicator restricts the token audience (RFC 8707)', async () => {
   const { server, asKp } = buildServer();
   const { code, pkce, redirectUri } = await getAuthorizationCode(server, {

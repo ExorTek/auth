@@ -43,7 +43,11 @@ amount) instead of coarse scopes. Declare the accepted types:
 createServer({ /* … */, authorizationDetailsTypes: ['payment'] });
 ```
 
-The details are validated up front and reflected into the token.
+The details are validated up front and reflected into the token. Without
+`authorizationDetailsTypes` the parameter is refused with
+`invalid_authorization_details`, so a client cannot self-assert a grant.
+`authorizationDetailsTypes: '*'` accepts every type. The serialized details
+are capped at 8 KB.
 
 ## JAR / JARM (RFC 9101)
 

@@ -8,11 +8,16 @@
  *
  * Validation here is structural — each entry is an object with a string
  * `type`. A deployment restricts which `type`s it accepts via the
- * `authorizationDetailsTypes` config; an unlisted type is refused.
+ * `authorizationDetailsTypes` config; an unlisted type is refused. With no
+ * allowlist configured the parameter is refused outright (a client could
+ * otherwise self-assert any grant into a signed token); `'*'` opts back in
+ * to every type. The serialized size is capped at 8 KB.
  */
 import { isArray, isNonEmptyString, isNullish, isObject } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from '../errors.js';
+
+const MAX_DETAILS_BYTES = 8192;
 
 /**
  * Parse + validate `authorization_details`. Accepts either a JSON string
@@ -20,7 +25,7 @@ import { ProtocolError, ServerError } from '../errors.js';
  * returns the normalized array. Absent input returns `undefined`.
  *
  * @param {unknown} raw
- * @param {{ allowedTypes?: string[], redirectableState?: string }} [options]
+ * @param {{ allowedTypes?: string[] | '*', redirectableState?: string }} [options]
  * @returns {unknown[] | undefined}
  */
 export function validateAuthorizationDetails(raw, options = {}) {
@@ -29,6 +34,19 @@ export function validateAuthorizationDetails(raw, options = {}) {
   }
   const state = options.redirectableState;
   const opts = { redirectable: state !== undefined, state };
+
+  const allowAny = options.allowedTypes === '*';
+  if (!allowAny && !isArray(options.allowedTypes)) {
+    throw new ServerError(ProtocolError.INVALID_AUTHORIZATION_DETAILS, 'authorization_details is not supported', opts);
+  }
+  const size = isNonEmptyString(raw) ? raw.length : JSON.stringify(raw)?.length;
+  if (size === undefined || size > MAX_DETAILS_BYTES) {
+    throw new ServerError(
+      ProtocolError.INVALID_AUTHORIZATION_DETAILS,
+      `authorization_details must be at most ${MAX_DETAILS_BYTES} bytes`,
+      opts,
+    );
+  }
 
   let details = raw;
   if (isNonEmptyString(raw)) {
