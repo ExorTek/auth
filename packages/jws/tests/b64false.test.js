@@ -138,3 +138,27 @@ test('b64:false is opt-in — omitting it keeps standard base64url payload', asy
   assert.equal(header.b64, undefined);
   assert.equal(header.crit, undefined);
 });
+
+// Compact payload alphabet (RFC 7797 §5.2)
+test('b64:false — non-UTF-8 and control-byte payloads raise INVALID_PAYLOAD', async () => {
+  const secret = randomBytes(32);
+  for (const bad of [Buffer.from([0xff, 0xfe, 0x41]), Buffer.from('tab\there'), 'caf\u00e9']) {
+    await assert.rejects(
+      () => sign(bad, secret, { alg: 'HS256', b64: false }),
+      err => err instanceof JwsError && err.code === ErrorCode.INVALID_PAYLOAD,
+    );
+  }
+});
+
+test('b64:false — full permitted range %x20-2D / %x2F-7E roundtrips', async () => {
+  const secret = randomBytes(32);
+  let allowed = '';
+  for (let c = 0x20; c <= 0x7e; c++) {
+    if (c !== 0x2e) {
+      allowed += String.fromCharCode(c);
+    }
+  }
+  const token = await sign(allowed, secret, { alg: 'HS256', b64: false });
+  const { payload } = await verify(token, secret, { alg: ['HS256'] });
+  assert.equal(payload, allowed);
+});
