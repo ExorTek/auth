@@ -103,21 +103,47 @@ export function createDeviceHandler(config) {
  * @param {Record<string, any>} config
  */
 export function createDeviceApproval(config) {
+  const limit = config.deviceAttemptLimit;
+  const attempts = config.stores.attempts;
+
+  // Callers pass `{ key }` (IP / session) so guessing a user_code is bounded
+  // per caller. An unknown code has no record to count against. A success
+  // never resets the count: otherwise an attacker alternates guesses with
+  // lookups of their own valid code.
+  const enabled = options => limit !== undefined && isNonEmptyString(options?.key);
+  const assertNotLocked = async options => {
+    if (enabled(options) && (await attempts.peek(options.key)) >= limit.max) {
+      throw new OAuth2Error(ErrorCode.RATE_LIMITED, 'too many failed user_code attempts');
+    }
+  };
+  const recordFailure = async options => {
+    if (enabled(options)) {
+      await attempts.incr(options.key, limit.windowMs);
+    }
+  };
+
   return {
     /**
      * @param {string} userCode
+     * @param {{ key?: string }} [options]  caller identity for the attempt limit
      * @returns {Promise<import('../stores.js').DeviceRecord | undefined>}
      */
-    async getByUserCode(userCode) {
+    async getByUserCode(userCode, options) {
+      await assertNotLocked(options);
       const normalized = normalizeUserCode(userCode);
-      return normalized === undefined ? undefined : config.stores.device.getByUserCode(normalized);
+      const record = normalized === undefined ? undefined : await config.stores.device.getByUserCode(normalized);
+      if (!record) {
+        await recordFailure(options);
+      }
+      return record;
     },
     /**
      * @param {string} userCode
      * @param {{ subject: string }} approval
+     * @param {{ key?: string }} [options]
      */
-    async approve(userCode, approval) {
-      const record = await this.getByUserCode(userCode);
+    async approve(userCode, approval, options) {
+      const record = await this.getByUserCode(userCode, options);
       if (!record || record.status !== 'pending') {
         throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'no pending device request for this user_code');
       }
@@ -128,9 +154,10 @@ export function createDeviceApproval(config) {
     },
     /**
      * @param {string} userCode
+     * @param {{ key?: string }} [options]
      */
-    async deny(userCode) {
-      const record = await this.getByUserCode(userCode);
+    async deny(userCode, options) {
+      const record = await this.getByUserCode(userCode, options);
       if (record && record.status === 'pending') {
         await config.stores.device.update(record.deviceCode, { status: 'denied' });
       }
