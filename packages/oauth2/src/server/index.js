@@ -40,6 +40,7 @@ import { applyFapiProfile } from './security/fapi.js';
 import { createIdTokenSigner } from './issuers/id-token.js';
 import { createClientKeyResolver } from './security/client-keys.js';
 import { createDpopNonces } from './security/dpop.js';
+import { digestAuthCodeStore, digestRefreshStore } from './stores-digest.js';
 import { createReplayGuard, isReplayStore } from './security/replay.js';
 
 export { defineClient, createClientRegistry, AUTH_METHODS } from './clients.js';
@@ -160,13 +161,13 @@ export function createServer(config) {
   const endpoints = resolveEndpoints(issuer, config.endpoints);
 
   const stores = {
-    authCode: resolveStore(config.stores?.authCode, createAuthCodeStore, 'authCode', ['save', 'consume']),
-    refresh: resolveStore(config.stores?.refresh, createRefreshStore, 'refresh', [
-      'save',
-      'get',
-      'rotate',
-      'revokeFamily',
-    ]),
+    // Codes and refresh tokens are stored under their digests (stores-digest.js).
+    authCode: digestAuthCodeStore(
+      resolveStore(config.stores?.authCode, createAuthCodeStore, 'authCode', ['save', 'consume']),
+    ),
+    refresh: digestRefreshStore(
+      resolveStore(config.stores?.refresh, createRefreshStore, 'refresh', ['save', 'get', 'rotate', 'revokeFamily']),
+    ),
     par: resolveStore(config.stores?.par, createParStore, 'par', ['save', 'consume']),
     device: resolveStore(config.stores?.device, createDeviceStore, 'device', [
       'save',

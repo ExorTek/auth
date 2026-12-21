@@ -8,6 +8,7 @@
  */
 import { isFunction, isNonEmptyString, isNumber } from '@exortek/shared/predicates';
 
+import { secretDigest } from '../stores-digest.js';
 import { ProtocolError, ServerError } from '../errors.js';
 import { buildAccessResponse, refreshAllowed, mintRefreshToken } from './_issue.js';
 
@@ -30,7 +31,9 @@ export async function deviceCodeGrant(req, ctx) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, 'missing device_code');
   }
 
-  const record = await config.stores.device.getByDeviceCode(deviceCode);
+  // The store only ever sees the digest of the device_code (stores-digest.js).
+  const storeKey = secretDigest(deviceCode);
+  const record = await config.stores.device.getByDeviceCode(storeKey);
   if (!record) {
     // Absent = expired-and-evicted or never issued (RFC 8628 §3.5).
     throw new ServerError(ProtocolError.EXPIRED_TOKEN, 'the device_code is expired or unknown');
@@ -44,10 +47,10 @@ export async function deviceCodeGrant(req, ctx) {
   const now = Date.now();
   const intervalMs = isNumber(config.deviceInterval) ? config.deviceInterval * 1000 : DEFAULT_INTERVAL_MS;
   if (isNumber(record.lastPolledAt) && now - record.lastPolledAt < intervalMs) {
-    await config.stores.device.update(deviceCode, { lastPolledAt: now });
+    await config.stores.device.update(storeKey, { lastPolledAt: now });
     throw new ServerError(ProtocolError.SLOW_DOWN, 'polling too fast; increase the interval by 5 seconds');
   }
-  await config.stores.device.update(deviceCode, { lastPolledAt: now });
+  await config.stores.device.update(storeKey, { lastPolledAt: now });
 
   if (record.status === 'denied') {
     throw new ServerError(ProtocolError.ACCESS_DENIED, 'the user denied the device authorization request');
@@ -69,11 +72,11 @@ export async function deviceCodeGrant(req, ctx) {
   // The built-in stores do it atomically, so two concurrent polls of an
   // approved code cannot both get tokens.
   if (isFunction(config.stores.device.redeem)) {
-    if (!(await config.stores.device.redeem(deviceCode))) {
+    if (!(await config.stores.device.redeem(storeKey))) {
       throw new ServerError(ProtocolError.INVALID_GRANT, 'the device_code has already been used');
     }
   } else {
-    await config.stores.device.update(deviceCode, { status: 'redeemed' });
+    await config.stores.device.update(storeKey, { status: 'redeemed' });
   }
 
   const body = await buildAccessResponse(config, {

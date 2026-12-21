@@ -144,3 +144,84 @@ test('concurrent redemption of one code mints exactly one token set', async () =
   const results = await Promise.all([redeemCode(server, flow), redeemCode(server, flow), redeemCode(server, flow)]);
   assert.equal(results.filter(r => r.status === 200).length, 1);
 });
+
+// DIGESTS AT REST
+
+import { createHash } from 'node:crypto';
+import { createAuthCodeStore, createRefreshStore, createDeviceStore } from '../src/server/stores.js';
+
+const digest = value => createHash('sha256').update(value).digest('base64url');
+
+/** Wrap a store so every string argument / record field it sees is logged. */
+function spy(store, log) {
+  return new Proxy(store, {
+    get(target, prop) {
+      const fn = target[prop];
+      if (typeof fn !== 'function') {
+        return fn;
+      }
+      return (...args) => {
+        log.push(JSON.stringify(args));
+        return fn.apply(target, args);
+      };
+    },
+  });
+}
+
+test('authorization code and refresh token reach the stores only as digests', async () => {
+  const log = [];
+  const { server } = buildServer({
+    stores: { authCode: spy(createAuthCodeStore(), log), refresh: spy(createRefreshStore(), log) },
+  });
+  const flow = await getAuthorizationCode(server, { scope: 'read' });
+  const tokens = body(await redeemCode(server, flow));
+  const refreshed = body(
+    await server.token(post({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, ...CREDS })),
+  );
+
+  const seen = log.join('\n');
+  for (const secret of [flow.code, tokens.refresh_token, refreshed.refresh_token]) {
+    assert.ok(secret);
+    assert.equal(seen.includes(secret), false, 'a raw secret reached a store');
+  }
+  assert.ok(seen.includes(digest(flow.code)));
+  assert.ok(seen.includes(digest(tokens.refresh_token)));
+  // The rotation still works end to end.
+  assert.ok(refreshed.access_token);
+});
+
+test('device_code reaches the store only as a digest, and the flow still completes', async () => {
+  const log = [];
+  const { server } = buildServer({
+    grants: ['urn:ietf:params:oauth:grant-type:device_code'],
+    clients: [
+      {
+        clientId: 'tv',
+        clientSecret: 's3cret-value-strong',
+        tokenEndpointAuthMethod: 'client_secret_post',
+        redirectUris: ['https://tv.example.com/cb'],
+        grantTypes: ['urn:ietf:params:oauth:grant-type:device_code'],
+        scope: ['read'],
+      },
+    ],
+    stores: { device: spy(createDeviceStore(), log) },
+  });
+  const started = body(
+    await server.deviceAuthorization(post({ client_id: 'tv', client_secret: 's3cret-value-strong', scope: 'read' })),
+  );
+  assert.equal(log.join('\n').includes(started.device_code), false);
+  assert.ok(log.join('\n').includes(digest(started.device_code)));
+
+  await server.device.approve(started.user_code, { subject: 'user-1' });
+  const grant = () =>
+    server.token(
+      post({
+        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+        device_code: started.device_code,
+        client_id: 'tv',
+        client_secret: 's3cret-value-strong',
+      }),
+    );
+  const res = await grant();
+  assert.equal(res.status, 200);
+});
