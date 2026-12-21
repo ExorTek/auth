@@ -62,3 +62,24 @@ test('normalizePassword rejects an oversized input before normalizing it', () =>
   );
   assert.ok(Date.now() - started < 200);
 });
+
+test('normalizePassword refuses binary input that is not valid UTF-8', () => {
+  for (const bytes of [
+    [0xff, 0x41, 0x42, 0x43],
+    [0xfe, 0x41, 0x42, 0x43],
+    [0xc3, 0x28],
+  ]) {
+    assert.throws(
+      () => normalizePassword(Buffer.from(bytes)),
+      err => err instanceof PasswordError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+    assert.throws(
+      () => normalizePassword(new Uint8Array(bytes)),
+      err => err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+  }
+});
+
+test('normalizePassword still accepts valid multi-byte UTF-8 binary input', () => {
+  assert.deepEqual(normalizePassword(Buffer.from('café', 'utf8')), normalizePassword('café'));
+});
