@@ -362,3 +362,19 @@ test('create: accessExpiresAt equals the exp claim of the access token', async (
   assert.equal(pair.accessExpiresAt.getTime(), payload.exp * 1000);
   store._stop();
 });
+
+// argument guards (JOSE-15)
+test('rotate / revoke: a non-string or empty refresh token is a typed INVALID_ARGUMENT', async () => {
+  const { options, store } = fresh();
+  for (const bad of [undefined, null, 42, {}, '']) {
+    await assert.rejects(
+      rotate(bad, options),
+      err => err instanceof JwtError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+    await assert.rejects(
+      revoke(bad, { store }),
+      err => err instanceof JwtError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+  }
+  store._stop();
+});

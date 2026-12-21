@@ -127,6 +127,7 @@ export async function create(payload, options) {
  */
 export async function rotate(oldRefreshToken, options) {
   _assertCreateOptions(options);
+  assertNonEmptyString(oldRefreshToken, 'rotate.refreshToken');
   const { refresh } = options;
   const detectReuse = options.detectReuse !== false;
   const graceSec = options.reuseWindow !== undefined ? parseDuration(options.reuseWindow) : 0;
@@ -229,6 +230,7 @@ export async function revoke(refreshToken, options) {
   if (options.store == null) {
     throw invalidArgument('revoke.options.store is required');
   }
+  assertNonEmptyString(refreshToken, 'revoke.refreshToken');
   const hashFn = resolveHashFn(options);
   const storeKey = await hashFn(refreshToken);
   await options.store.delete(storeKey);
