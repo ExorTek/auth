@@ -5,6 +5,7 @@
  */
 
 import { isObject, isBytes, isArray, isString, isNumber } from '@exortek/shared/predicates';
+import * as sc from '@exortek/shared/crit';
 import { parseDuration, isAmbiguousBareMs } from '@exortek/shared/duration';
 import { JweError, ErrorCode } from './errors.js';
 import { invalidArgument } from './guards.js';
@@ -167,47 +168,30 @@ export function checkCrit(header, options) {
   if (crit === undefined) {
     return;
   }
-  if (!isArray(crit)) {
-    throw new JweError(ErrorCode.INVALID_HEADER, '"crit" must be an array of header parameter names.');
-  }
-  assertCritShape(/** @type {unknown[]} */ (crit));
-  const known = new Set(options.knownCriticalHeaders ?? []);
-  for (const name of /** @type {string[]} */ (crit)) {
-    if (!known.has(name)) {
-      throw new JweError(
-        ErrorCode.CRIT_UNSUPPORTED,
-        `unsupported critical header parameter "${name}" — pass it in knownCriticalHeaders if you handle it.`,
-      );
-    }
-    if (!(name in header)) {
-      throw new JweError(
-        ErrorCode.INVALID_HEADER,
-        `critical header parameter "${name}" is listed in "crit" but absent.`,
-      );
-    }
+  assertNoSpecDefinedCrit(crit);
+  try {
+    sc.assertVerifySide(crit, header, [], options.knownCriticalHeaders);
+  } catch (err) {
+    const unknownCrit = isObject(err) && 'critName' in err;
+    throw new JweError(
+      unknownCrit ? ErrorCode.CRIT_UNSUPPORTED : ErrorCode.INVALID_HEADER,
+      err instanceof Error ? err.message : String(err),
+    );
   }
 }
 
 /**
- * `crit` shape rules shared by encrypt and decrypt: non-empty, string
- * entries, no duplicates, no spec-defined parameter names.
+ * JWE-specific `crit` rule on top of the shared checks: a spec-defined
+ * parameter is understood by definition and must not be listed.
  *
- * @param {unknown[]} crit
+ * @param {unknown} crit
  */
-export function assertCritShape(crit) {
-  if (crit.length === 0) {
-    throw new JweError(ErrorCode.INVALID_HEADER, '"crit" must not be an empty array.');
+function assertNoSpecDefinedCrit(crit) {
+  if (!isArray(crit)) {
+    return;
   }
-  const seen = new Set();
-  for (const name of crit) {
-    if (!isString(name)) {
-      throw new JweError(ErrorCode.INVALID_HEADER, '"crit" entries must be strings.');
-    }
-    if (seen.has(name)) {
-      throw new JweError(ErrorCode.INVALID_HEADER, `"crit" lists "${name}" more than once.`);
-    }
-    seen.add(name);
-    if (REGISTERED_HEADERS.has(name)) {
+  for (const name of /** @type {unknown[]} */ (crit)) {
+    if (isString(name) && REGISTERED_HEADERS.has(name) && name !== 'crit') {
       throw new JweError(ErrorCode.INVALID_HEADER, `"crit" must not list the spec-defined parameter "${name}".`);
     }
   }
@@ -223,14 +207,11 @@ export function assertCritForEncrypt(header) {
   if (header.crit === undefined) {
     return;
   }
-  if (!isArray(header.crit)) {
-    throw new JweError(ErrorCode.INVALID_HEADER, '"crit" must be an array of header parameter names.');
-  }
-  assertCritShape(/** @type {unknown[]} */ (header.crit));
-  for (const name of /** @type {string[]} */ (header.crit)) {
-    if (!(name in header)) {
-      throw new JweError(ErrorCode.INVALID_HEADER, `"crit" lists "${name}" but the header has no such member.`);
-    }
+  assertNoSpecDefinedCrit(header.crit);
+  try {
+    sc.assertSignSide(header.crit, header);
+  } catch (err) {
+    throw new JweError(ErrorCode.INVALID_HEADER, err instanceof Error ? err.message : String(err));
   }
 }
 

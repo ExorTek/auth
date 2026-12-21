@@ -94,7 +94,7 @@ test('bare ECDH-ES refuses a non-empty Encrypted Key segment', async () => {
 test('crit: empty, duplicate and spec-defined names are refused on decrypt', async () => {
   const key = randomBytes(32);
   const opts = { alg: ['dir'], enc: ['A256GCM'] };
-  for (const crit of [[], ['x', 'x'], ['enc']]) {
+  for (const crit of [[], ['x', 'x'], ['enc'], ['crit'], 'x', [1]]) {
     const token = forgeDir({ alg: 'dir', enc: 'A256GCM', x: 1, crit }, key);
     await assert.rejects(
       () => decrypt(token, key, { ...opts, knownCriticalHeaders: ['x', 'enc'] }),
