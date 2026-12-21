@@ -81,3 +81,24 @@ test('passphrase: rejects too-small wordlist', () => {
 test('passphrase: two calls produce different output', () => {
   assert.notEqual(passphrase(), passphrase());
 });
+
+test('passphrase: wordList with an empty or non-string word → INVALID_ARGUMENT, not a TypeError', () => {
+  const base = Array.from({ length: 200 }, (_, i) => `word${i}`);
+  for (const bad of ['', 42, null, undefined]) {
+    const list = [...base];
+    list[5] = bad;
+    assert.throws(
+      () => passphrase({ wordList: list, capitalize: true }),
+      err => err.name === 'PasswordError' && err.code === 'INVALID_ARGUMENT',
+    );
+  }
+});
+
+test('passphrase: wordList with duplicate words is rejected', () => {
+  const list = Array.from({ length: 200 }, (_, i) => `word${i}`);
+  list[10] = list[11];
+  assert.throws(
+    () => passphrase({ wordList: list }),
+    err => err.code === 'INVALID_ARGUMENT',
+  );
+});

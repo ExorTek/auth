@@ -366,6 +366,17 @@ export function passphrase(options = {}) {
       `passphrase.options.wordList must be an array of ≥ 128 words; got ${isArray(list) ? list.length : typeof list}`,
     );
   }
+  // Every word must be a non-empty string, and the list unique: an empty entry
+  // crashes capitalize with a raw TypeError, and duplicates silently shrink
+  // the entropy the caller computed from `list.length`.
+  if (options.wordList !== undefined) {
+    if (!list.every(w => typeof w === 'string' && w.length > 0)) {
+      throw invalidArgument('passphrase.options.wordList must contain only non-empty strings');
+    }
+    if (new Set(list).size !== list.length) {
+      throw invalidArgument('passphrase.options.wordList must not contain duplicate words');
+    }
+  }
   const capitalize = options.capitalize === true;
   const indices = sampleUint16Indices(list.length, count);
   const words = indices.map(idx => {
