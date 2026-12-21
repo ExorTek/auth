@@ -234,6 +234,9 @@ export async function decryptJson(jwe, key, options) {
   /** @type {Record<string, unknown> | undefined} */
   let matchedUnprotected;
 
+  /** @type {{ error: unknown } | undefined} */
+  let resolverFailure;
+
   for (const recipient of recipientList) {
     const perRecipient = recipient.header ?? {};
     // RFC 7516 §7.2.1: protected, shared-unprotected and per-recipient
@@ -262,13 +265,25 @@ export async function decryptJson(jwe, key, options) {
       const alg = lookupAlg(/** @type {string} */ (header.alg));
       const enc = lookupEnc(/** @type {string} */ (header.enc));
       const encryptedKey = recipient.encrypted_key ? b64uDecode(recipient.encrypted_key) : Buffer.alloc(0);
-      const recipientKey = await resolveKey(key, header, alg.alg);
+      let recipientKey;
+      try {
+        recipientKey = await resolveKey(key, header, alg.alg);
+      } catch (err) {
+        // A resolver outage must not look like a wrong key.
+        if (!(err instanceof JweError)) {
+          resolverFailure = { error: err };
+        }
+        throw err;
+      }
       cek = unwrapCek(alg, enc, recipientKey, header, encryptedKey);
       matchedHeader = header;
       matchedUnprotected = { ...sharedUnprotected, ...perRecipient };
       matchedEnc = enc;
       break;
     } catch (err) {
+      if (resolverFailure) {
+        throw resolverFailure.error;
+      }
       lastError = err;
     }
   }

@@ -141,3 +141,41 @@ test('encryptJson refuses a header set both shared and per recipient', async () 
     isCode(ErrorCode.INVALID_ARGUMENT),
   );
 });
+
+test('decryptJson rethrows a non-JweError resolver failure instead of KEY_NOT_FOUND', async () => {
+  const jwe = await encryptJson(
+    PAYLOAD,
+    [
+      { key: rsa.publicKey, alg: 'RSA-OAEP-256' },
+      { key: ec.publicKey, alg: 'ECDH-ES+A256KW' },
+    ],
+    { enc: 'A256GCM' },
+  );
+  const outage = new Error('key store down');
+  await assert.rejects(
+    decryptJson(
+      jwe,
+      async () => {
+        throw outage;
+      },
+      { alg: ['RSA-OAEP-256', 'ECDH-ES+A256KW'], enc: ['A256GCM'] },
+    ),
+    err => err === outage,
+  );
+});
+
+test('decryptJson still tries the next recipient when the resolver reports a missing key', async () => {
+  const jwe = await encryptJson(
+    PAYLOAD,
+    [
+      { key: rsa.publicKey, alg: 'RSA-OAEP-256' },
+      { key: ec.publicKey, alg: 'ECDH-ES+A256KW' },
+    ],
+    { enc: 'A256GCM' },
+  );
+  const { payload } = await decryptJson(jwe, async header => (header.alg === 'RSA-OAEP-256' ? null : ec.privateKey), {
+    alg: ['RSA-OAEP-256', 'ECDH-ES+A256KW'],
+    enc: ['A256GCM'],
+  });
+  assert.deepEqual(payload, PAYLOAD);
+});
