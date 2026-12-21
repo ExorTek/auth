@@ -694,3 +694,82 @@ test('jwks_uri host gate: hex-form mapped addresses, trailing dots, NAT64 and 6t
     assert.equal(isPublicHost(host), true, host);
   }
 });
+
+// SINGLE-USE ARTIFACTS
+
+const APP = {
+  clientId: 'app',
+  clientSecret: 's3cret-value-strong',
+  tokenEndpointAuthMethod: 'client_secret_post',
+  redirectUris: ['https://app.example.com/cb'],
+};
+const MALLORY = {
+  clientId: 'mallory',
+  clientSecret: 'mallory-secret-value-strong',
+  tokenEndpointAuthMethod: 'client_secret_post',
+  redirectUris: ['https://mallory.example.com/cb'],
+};
+
+test('authorization code: another client presenting it does not burn it', async () => {
+  const { server } = buildServer({ clients: [APP, MALLORY] });
+  const { code, pkce, redirectUri } = await getAuthorizationCode(server);
+  const attempt = await server.token(
+    post({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: redirectUri,
+      code_verifier: pkce.codeVerifier,
+      client_id: 'mallory',
+      client_secret: 'mallory-secret-value-strong',
+    }),
+  );
+  assert.equal(attempt.status, 400);
+  const real = await server.token(
+    post({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: redirectUri,
+      code_verifier: pkce.codeVerifier,
+      client_id: 'app',
+      client_secret: 's3cret-value-strong',
+    }),
+  );
+  assert.equal(real.status, 200);
+});
+
+test('authorization code: a wrong code_verifier from the right client still burns it', async () => {
+  const { server } = buildServer({ clients: [APP] });
+  const { code, pkce, redirectUri } = await getAuthorizationCode(server);
+  const creds = { client_id: 'app', client_secret: 's3cret-value-strong' };
+  const bad = await server.token(
+    post({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: redirectUri,
+      code_verifier: 'x'.repeat(43),
+      ...creds,
+    }),
+  );
+  assert.equal(bad.status, 400);
+  const retry = await server.token(
+    post({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: redirectUri,
+      code_verifier: pkce.codeVerifier,
+      ...creds,
+    }),
+  );
+  assert.equal(retry.status, 400);
+});
+
+test('PAR: a mismatched client_id does not consume the request_uri', async () => {
+  const { server } = buildServer({ clients: [APP, MALLORY] });
+  const pushed = body(
+    await server.par(post({ client_id: 'app', client_secret: 's3cret-value-strong', ...PKCE_PARAMS })),
+  );
+  const burn = await server.authorize(get('/authorize', { client_id: 'mallory', request_uri: pushed.request_uri }));
+  assert.equal(body(burn).error, 'invalid_request');
+  const real = await server.authorize(get('/authorize', { client_id: 'app', request_uri: pushed.request_uri }));
+  assert.ok(new URL(real.headers.location).searchParams.get('code'));
+});

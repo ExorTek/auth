@@ -165,6 +165,15 @@ async function resolveRequestParams(req, config) {
     if (!isNonEmptyString(src.client_id)) {
       throw new ServerError(ProtocolError.INVALID_REQUEST, 'client_id is required alongside request_uri');
     }
+    // Check the presenting client on a non-destructive read first: the
+    // request_uri travels in the browser URL, so anyone who sees it must not
+    // be able to burn it with a mismatched client_id.
+    if (typeof config.stores.par.peek === 'function') {
+      const peeked = await config.stores.par.peek(requestUri);
+      if (peeked && peeked.client_id !== src.client_id) {
+        throw new ServerError(ProtocolError.INVALID_REQUEST, 'request_uri was pushed by a different client');
+      }
+    }
     const pushed = await config.stores.par.consume(requestUri);
     if (!pushed) {
       throw new ServerError(ProtocolError.INVALID_REQUEST, 'request_uri is unknown, expired, or already used');

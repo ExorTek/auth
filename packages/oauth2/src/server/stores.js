@@ -112,6 +112,10 @@ function createTtlMap({ sweepIntervalMs = 60_000 } = {}) {
  * @typedef {Object} AuthCodeStore
  * @property {(code: string, record: AuthCodeRecord, ttlMs: number) => void | Promise<void>} save
  * @property {(code: string) => (AuthCodeRecord | undefined) | Promise<AuthCodeRecord | undefined>} consume
+ * @property {(code: string) => (AuthCodeRecord | undefined) | Promise<AuthCodeRecord | undefined>} [peek]
+ *   Read without consuming. Optional: when present, the code grant checks the
+ *   presenting client and `redirect_uri` before burning the code, so another
+ *   client cannot invalidate it. Stores without it consume first.
  */
 
 /** @returns {AuthCodeStore} */
@@ -123,6 +127,9 @@ export function createAuthCodeStore() {
     },
     consume(code) {
       return /** @type {AuthCodeRecord | undefined} */ (map.consume(code));
+    },
+    peek(code) {
+      return /** @type {AuthCodeRecord | undefined} */ (map.get(code));
     },
   };
 }
@@ -218,6 +225,9 @@ export function createRefreshStore({ sweepIntervalMs = 60_000 } = {}) {
  * @typedef {Object} ParStore
  * @property {(requestUri: string, params: Record<string, unknown>, ttlMs: number) => void | Promise<void>} save
  * @property {(requestUri: string) => (Record<string, unknown> | undefined) | Promise<Record<string, unknown> | undefined>} consume
+ * @property {(requestUri: string) => (Record<string, unknown> | undefined) | Promise<Record<string, unknown> | undefined>} [peek]
+ *   Read without consuming, so the `client_id` can be checked before the
+ *   single-use `request_uri` is burned. Optional; stores without it consume first.
  */
 
 /** @returns {ParStore} */
@@ -229,6 +239,9 @@ export function createParStore() {
     },
     consume(requestUri) {
       return /** @type {Record<string, unknown> | undefined} */ (map.consume(requestUri));
+    },
+    peek(requestUri) {
+      return /** @type {Record<string, unknown> | undefined} */ (map.get(requestUri));
     },
   };
 }

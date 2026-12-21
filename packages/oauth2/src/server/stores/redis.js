@@ -60,7 +60,7 @@ async function getDel(client, key) {
  *
  * @param {any} client
  * @param {string} prefix
- * @returns {{ save: Function, consume: Function }}
+ * @returns {{ save: Function, consume: Function, peek: Function }}
  */
 function singleUseStore(client, prefix) {
   const helpers = createRedisHelpers(client);
@@ -71,6 +71,9 @@ function singleUseStore(client, prefix) {
     async consume(key) {
       const raw = await getDel(client, prefix + key);
       return helpers.parseRecord(raw) ?? undefined;
+    },
+    async peek(key) {
+      return helpers.parseRecord(await client.get(prefix + key)) ?? undefined;
     },
   };
 }
