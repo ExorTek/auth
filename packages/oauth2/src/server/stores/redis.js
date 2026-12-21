@@ -255,6 +255,14 @@ export function createRedisDeviceStore(client, options = {}) {
         await client.del(uk(existing.userCode));
       }
     },
+    async delete(deviceCode) {
+      const existing = await self.getByDeviceCode(deviceCode);
+      await client.del(dk(deviceCode));
+      await client.del(pk(deviceCode));
+      if (existing) {
+        await client.del(uk(existing.userCode));
+      }
+    },
     // Single redemption across nodes: the first poll to create the redeem
     // claim (SET NX) wins; any concurrent poll resolves false.
     async redeem(deviceCode) {
