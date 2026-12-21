@@ -131,6 +131,10 @@ export function defineClient(config) {
   });
 }
 
+// Two or more dot-separated DNS-style labels, e.g. com.example.app.
+const REVERSE_DOMAIN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+const DENIED_SCHEME_ROOTS = new Set(['javascript', 'data', 'vbscript', 'file', 'blob', 'about']);
+
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /**
@@ -171,7 +175,7 @@ function assertRedirectUri(uri, clientId) {
     throw invalid('http is only allowed for a loopback host');
   }
   // RFC 8252 §7.1: a private-use scheme is a reverse domain name.
-  if (scheme.includes('.')) {
+  if (REVERSE_DOMAIN.test(scheme) && !DENIED_SCHEME_ROOTS.has(scheme.split('.')[0])) {
     return;
   }
   throw invalid(`scheme ${JSON.stringify(scheme)} is not allowed`);

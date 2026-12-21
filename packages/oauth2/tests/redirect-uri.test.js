@@ -32,3 +32,12 @@ test('bad config throws INVALID_ARGUMENT', () => {
   assert.throws(() => resolveRedirectUri('', '/cb', 'google'), isInvalidArg);
   assert.throws(() => resolveRedirectUri('https://app.com', '', 'google'), isInvalidArg);
 });
+
+test('client redirect URI: private-use scheme must be a reverse domain, never a script scheme', async () => {
+  const { defineClient } = await import('../src/server/clients.js');
+  const make = uri => () => defineClient({ clientId: 'c', redirectUris: [uri], tokenEndpointAuthMethod: 'none' });
+  assert.doesNotThrow(make('com.example.app:/cb'));
+  for (const bad of ['javascript.alert:/x', 'data.evil:/x', 'file.x:/x', 'a..b:/x', '.com.x:/x', 'com.:/x']) {
+    assert.throws(make(bad), OAuth2Error, bad);
+  }
+});
