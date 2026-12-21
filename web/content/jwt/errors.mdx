@@ -41,9 +41,9 @@ try {
 | `INVALID_ARGUMENT`         | Bad input shape unrelated to a token (missing options, malformed store, …).             | 400              |
 | `UNSUPPORTED_ALGORITHM`    | `alg` outside our matrix.                                                                | 400              |
 | `MISSING_ALG_ALLOWLIST`    | `verify` called without `options.alg` (or empty / malformed).                            | 400              |
-| `INVALID_TOKEN`            | Malformed compact serialisation.                                                         | 401              |
-| `INVALID_HEADER`           | Header isn't a JSON object, `alg` isn't a string, `crit` malformed.                     | 401              |
-| `INVALID_PAYLOAD`          | Payload isn't a JSON object; NumericDate claim isn't numeric.                            | 401              |
+| `INVALID_TOKEN`            | Not three dot-separated segments, or the signature segment isn't base64url.                                                         | 401              |
+| `INVALID_HEADER`           | Header segment isn't base64url JSON, isn't a JSON object, `alg` isn't a string, `crit` malformed.                     | 401              |
+| `INVALID_PAYLOAD`          | Payload segment isn't base64url JSON, isn't a JSON object; NumericDate claim isn't numeric.                            | 401              |
 | `INVALID_SIGNATURE`        | Signature doesn't match.                                                                 | 401              |
 | `INVALID_KEY`              | Key incompatible with token's alg, short HMAC secret, RSA modulus < 2048.                 | 401              |
 | `ALGORITHM_MISMATCH`       | Token alg not in the caller's allowlist.                                                  | 401              |
