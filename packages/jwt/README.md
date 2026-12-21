@@ -129,7 +129,7 @@ const { accessToken, refreshToken, familyId } = await tokenPair.create(
   { userId: 1, sub: 'user-1' },
   {
     secret: { access: accessSecret, refresh: refreshSecret },
-    access:  { alg: 'ES256', expiresIn: '15m' },
+    access:  { alg: 'ES256', expiresIn: '15m', jwtId: true },  // jwtId puts a jti in every access token
     refresh: { expiresIn: '7d', store },  // opaque by default — random bytes, no alg needed
   },
 )
@@ -154,7 +154,7 @@ await tokenPair.revoke(refreshToken, { store })
 await tokenPair.revokeAll(familyId,   { store })
 ```
 
-`tokenPair.revoke` works on opaque refresh tokens, which are looked up by the hash of the plaintext. A blacklist of signed JWT access tokens is different: key it on `jti`, never on the token string or its hash. ECDSA signatures (`ES256`, `ES384`, `ES512`, `ES256K`) are malleable, so one signed token has two valid serializations.
+`tokenPair.revoke` works on refresh tokens, which are looked up by the hash of the plaintext. A blacklist of signed JWT access tokens is different: set `access.jwtId` so every token carries a `jti`, and key the blacklist on it, never on the token string or its hash. With `refresh.opaque: false` the refresh token is also a signed JWT, but the store lookup still hashes the full plaintext, so revoke and rotate are unaffected. ECDSA signatures (`ES256`, `ES384`, `ES512`, `ES256K`) are malleable, so one signed token has two valid serializations.
 
 ## Modules
 
