@@ -1,44 +1,19 @@
 /**
- * `base64url` codec — RFC 4648 §5. Wraps the shared implementation so
- * failures surface as typed `JwkError` at the JWK boundary. JWK member
- * values that carry raw bytes (`x`, `y`, `d`, `n`, `e`, `k`, and the
- * RSA CRT parameters) are encoded as unpadded base64url; the shared
- * decoder's strict roundtrip check turns malformed input into an error
- * here rather than a wrong-length buffer later.
+ * `base64url` codec — RFC 4648 §5, bound to `JwkError`. JWK members that
+ * carry raw bytes (`x`, `y`, `d`, `n`, `e`, `k`, the RSA CRT parameters)
+ * are unpadded base64url; the shared decoder's strict roundtrip check
+ * turns malformed input into an error here rather than a wrong-length
+ * buffer later.
  */
 
-import * as sb from '@exortek/shared/base64url';
+import { bindBase64url } from '@exortek/shared/base64url';
 import { JwkError, ErrorCode } from './errors.js';
 import { invalidArgument } from './guards.js';
 
-/**
- * Encode a `Buffer` / `Uint8Array` as unpadded base64url.
- *
- * @param {Buffer | Uint8Array} bytes
- * @returns {string}
- */
-export function encode(bytes) {
-  try {
-    return sb.encode(bytes);
-  } catch (err) {
-    throw invalidArgument(err instanceof Error ? err.message : String(err), { cause: err });
-  }
-}
-
-/**
- * Decode an unpadded base64url string into a `Buffer`.
- * Rejects strings containing padding, whitespace, or non-alphabet chars.
- *
- * @param {string} text
- * @returns {Buffer}
- */
-export function decode(text) {
-  try {
-    return sb.decode(text);
-  } catch (err) {
-    throw new JwkError(ErrorCode.INVALID_FORMAT, err instanceof Error ? err.message : String(err));
-  }
-}
+export const { encode, decode } = bindBase64url({
+  onEncodeError: err => invalidArgument(err.message, { cause: err }),
+  onDecodeError: err => new JwkError(ErrorCode.INVALID_FORMAT, err.message, { cause: err }),
+});
 
 /**
  * Assert that `text` is a well-formed unpadded base64url string and
