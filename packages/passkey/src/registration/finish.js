@@ -26,6 +26,8 @@ import { importCoseKey, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
 import { consumePasskeyChallenge } from '../internal/challenge.js';
 import { getVerifier } from '../attestation/index.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
+import { applyMetadata, assertMetadataOptions } from './metadata.js';
+import { COMPROMISED_STATUSES } from '../mds.js';
 import { isString, isArray, isObject } from '@exortek/shared/predicates';
 
 /**
@@ -176,6 +178,14 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
  *   itself never reads more than 64 KiB).
  * @param {number} [params.maxX5c=5]  Most certificates in `attStmt.x5c`.
  * @param {number} [params.maxX5cCertBytes=4096]  Largest single `x5c` certificate.
+ * @param {Record<string, object>} [params.metadata]
+ *   `buildAaguidIndex()` result. When given, the authenticator model is
+ *   looked up by AAGUID: a model with any `rejectStatuses` report is
+ *   refused (`MDS_STATUS_REJECTED`), and the statement's
+ *   `attestationRootCertificates` are added to the trust anchors for the
+ *   attestation format.
+ * @param {string[]} [params.rejectStatuses]  Defaults to `COMPROMISED_STATUSES`.
+ * @param {boolean} [params.requireMetadata=false]  Refuse an AAGUID the metadata does not list.
  * @param {string} [params.challengePrefix]
  * @returns {Promise<{
  *   credential: {
@@ -231,8 +241,12 @@ export async function finish(params) {
     maxAttestationObjectBytes = DEFAULT_MAX_ATTESTATION_OBJECT_BYTES,
     maxX5c = DEFAULT_MAX_X5C,
     maxX5cCertBytes = DEFAULT_MAX_X5C_CERT_BYTES,
+    metadata,
+    rejectStatuses,
+    requireMetadata,
     challengePrefix,
   } = params;
+  assertMetadataOptions({ metadata, rejectStatuses, requireMetadata });
 
   if (!isObject(response) || !response.response) {
     throw new PasskeyError(
@@ -389,12 +403,22 @@ export async function finish(params) {
   const clientDataHash = new Uint8Array(createHash('sha256').update(clientDataJSON).digest());
   const verifier = getVerifier(fmt);
   const fmtNoDash = fmt.replace(/-/g, '');
+  let anchorsForFormat = trustAnchors[fmt] ?? trustAnchors[fmtNoDash];
+  if (metadata !== undefined) {
+    ({ anchors: anchorsForFormat } = applyMetadata({
+      metadata,
+      aaguid: authData.attestedCredentialData.aaguidString,
+      trustAnchors: anchorsForFormat,
+      rejectStatuses: rejectStatuses ?? COMPROMISED_STATUSES,
+      requireMetadata: requireMetadata === true,
+    }));
+  }
   const attestationReport = verifier({
     attStmt,
     authDataBytes,
     clientDataHash,
     attestedCredentialData: authData.attestedCredentialData,
-    trustAnchors: trustAnchors[fmt] ?? trustAnchors[fmtNoDash],
+    trustAnchors: anchorsForFormat,
     ...resolveAttestationOptions(fmt, attestationOptions),
   });
 

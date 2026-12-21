@@ -38,6 +38,10 @@ export const ErrorCode = Object.freeze({
   MDS_BLOB_INVALID: 'MDS_BLOB_INVALID',
   // A genuine but out-of-date blob: past `nextUpdate`, or older than a blob already seen.
   MDS_BLOB_STALE: 'MDS_BLOB_STALE',
+  // FIDO metadata lists the authenticator model as revoked / compromised.
+  MDS_STATUS_REJECTED: 'MDS_STATUS_REJECTED',
+  // `requireMetadata` is set and the authenticator model is not in the metadata.
+  MDS_METADATA_MISSING: 'MDS_METADATA_MISSING',
 
   // Low-level decoding (CBOR / ASN.1 DER)
   DECODE_ERROR: 'DECODE_ERROR',
@@ -69,6 +73,8 @@ export class PasskeyError extends BaseError {
     [ErrorCode.EXTENSION_INVALID]: 400,
     [ErrorCode.MDS_BLOB_INVALID]: 400,
     [ErrorCode.MDS_BLOB_STALE]: 400,
+    [ErrorCode.MDS_STATUS_REJECTED]: 400,
+    [ErrorCode.MDS_METADATA_MISSING]: 400,
     [ErrorCode.DECODE_ERROR]: 400,
   };
   static defaultStatus = 500;
