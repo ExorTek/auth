@@ -25,6 +25,7 @@ export function sliding(config) {
   const limit = config.requests;
   const store = config.store;
   const ns = namespacePrefix(config, 'sliding', `${limit}-${windowMs}`);
+  const quota = { limit, window: windowMs / 1000 };
 
   return {
     namespace: ns,
@@ -66,6 +67,7 @@ export function sliding(config) {
         return {
           allowed: false,
           remaining: 0,
+          ...quota,
           reset,
           retryAfter: Math.max(1, Math.ceil(((interpolated - limit) / limit) * (windowMs / 1000))),
         };
@@ -74,6 +76,7 @@ export function sliding(config) {
       return {
         allowed: true,
         remaining: Math.max(0, Math.floor(limit - interpolated)),
+        ...quota,
         reset,
         retryAfter: null,
       };

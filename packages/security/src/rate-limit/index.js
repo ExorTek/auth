@@ -60,6 +60,8 @@ import { withBan } from './with-ban.js';
  * @typedef {object} LimiterResult
  * @property {boolean} allowed
  * @property {number}  remaining
+ * @property {number} [limit]   Requests (or bucket capacity) allowed per `window`.
+ * @property {number} [window]  Quota window in seconds.
  * @property {Date | null} reset
  * @property {number | null} retryAfter
  */

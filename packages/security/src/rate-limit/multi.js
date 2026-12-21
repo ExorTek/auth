@@ -42,6 +42,7 @@ export function multi(config) {
       let strictestRetryAfter = 0;
       let earliestReset = null;
       let minRemaining = Infinity;
+      let tightest = null;
       let anyDenied = false;
 
       for (const r of results) {
@@ -53,6 +54,7 @@ export function multi(config) {
         }
         if (r.remaining < minRemaining) {
           minRemaining = r.remaining;
+          tightest = r;
         }
         if (r.reset && (!earliestReset || r.reset < earliestReset)) {
           earliestReset = r.reset;
@@ -63,6 +65,7 @@ export function multi(config) {
         return {
           allowed: false,
           remaining: 0,
+          ...quotaOf(tightest),
           reset: earliestReset,
           retryAfter: strictestRetryAfter || 1,
         };
@@ -70,9 +73,14 @@ export function multi(config) {
       return {
         allowed: true,
         remaining: minRemaining === Infinity ? 0 : minRemaining,
+        ...quotaOf(tightest),
         reset: earliestReset,
         retryAfter: null,
       };
     },
   };
+}
+
+function quotaOf(result) {
+  return result && result.limit !== undefined ? { limit: result.limit, window: result.window } : {};
 }
