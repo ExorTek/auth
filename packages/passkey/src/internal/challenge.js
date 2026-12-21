@@ -18,6 +18,19 @@ import { PasskeyError, ErrorCode } from '../errors.js';
 import { isString } from '@exortek/shared/predicates';
 
 /**
+ * An owner id is either absent or a non-empty string; the challenge library
+ * refuses '' and this keeps the failure a `PasskeyError`.
+ *
+ * @param {unknown} userId
+ * @param {string} name
+ */
+function assertOwnerId(userId, name) {
+  if (userId !== undefined && !(isString(userId) && userId.length > 0)) {
+    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, `${name} must be a non-empty string when provided`);
+  }
+}
+
+/**
  * Decode a challenge-lib token's payload without verifying the MAC.
  * We only use this at `begin` time — the token was just minted, so
  * we can trust ourselves. Verification happens at `finish` time via
@@ -66,6 +79,7 @@ export function readIssuedJti(token) {
  */
 export async function issuePasskeyChallenge(options) {
   const { secret, store, step, userId, expiresIn = 5 * 60_000, prefix } = options;
+  assertOwnerId(userId, 'userId');
   const challengeToken = await createChallenge({
     secret,
     method: 'passkey',
@@ -96,6 +110,7 @@ export async function issuePasskeyChallenge(options) {
  */
 export async function consumePasskeyChallenge(options) {
   const { challengeToken, challengeBase64UrlFromClient, secret, store, step, userId, prefix } = options;
+  assertOwnerId(userId, 'expectedUserId');
   const result = await verifyChallenge(challengeToken, {
     secret,
     consume: true,

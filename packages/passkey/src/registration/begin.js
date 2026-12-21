@@ -123,10 +123,10 @@ export async function begin(params) {
   if (!rp || !isString(rp.id) || !isString(rp.name)) {
     throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'registration.begin: rp.id and rp.name are required strings');
   }
-  if (!user || !isString(user.id) || !isString(user.name) || !isString(user.displayName)) {
+  if (!user || !isNonEmptyString(user.id) || !isString(user.name) || !isString(user.displayName)) {
     throw new PasskeyError(
       ErrorCode.INVALID_ARGUMENT,
-      'registration.begin: user.id / .name / .displayName are required strings',
+      'registration.begin: user.id is a required non-empty string; user.name / .displayName are required strings',
     );
   }
   if (!params.challengeSecret) {

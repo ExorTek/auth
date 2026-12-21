@@ -556,3 +556,12 @@ describe('authentication.finish with a JSON-stored credential', () => {
     );
   });
 });
+
+describe('empty owner ids', () => {
+  test('authentication.begin with userId "" is a PasskeyError', async () => {
+    await assert.rejects(
+      authBegin({ rpId: RP_ID, challengeSecret: SECRET, challengeStore: memoryIncrStore(), userId: '' }),
+      err => err instanceof PasskeyError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+  });
+});

@@ -263,3 +263,24 @@ test('a full memory store reports store_full and keeps serving known tokens', as
     store._stop();
   }
 });
+
+test('an empty userId / method / step / nextStep is refused, never silently dropped', async () => {
+  for (const field of ['userId', 'method', 'step', 'nextStep']) {
+    await assert.rejects(
+      createChallenge({ secret: SECRET, expiresIn: '5m', [field]: '' }),
+      err => err.code === 'INVALID_ARGUMENT' && err.message.includes(field),
+      field,
+    );
+  }
+});
+
+test('an empty expected* option is a programmer error, not a silent mismatch', async () => {
+  const token = await createChallenge({ secret: SECRET, expiresIn: '5m', userId: 'u1' });
+  for (const field of ['expectedUserId', 'expectedMethod', 'expectedStep', 'expectedNextStep']) {
+    await assert.rejects(
+      verifyChallenge(token, { secret: SECRET, [field]: '' }),
+      err => err.code === 'INVALID_ARGUMENT' && err.message.includes(field),
+      field,
+    );
+  }
+});
