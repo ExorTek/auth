@@ -13,6 +13,8 @@ import { isArray, isObject, isString } from '@exortek/shared/predicates';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { lookup as lookupEnc } from './internal/encryptions.js';
 import { wrapCek, unwrapCek } from './internal/keymgmt.js';
+import { requireAllowlist } from './internal/allowlist.js';
+import { optionalBytes } from './internal/bytes.js';
 import { resolveKey } from './internal/resolver.js';
 import { contentEncrypt, contentDecrypt } from './internal/content.js';
 import {
@@ -67,26 +69,6 @@ import { JweError, ErrorCode } from './internal/errors.js';
  */
 
 /**
- * @param {unknown} value
- * @returns {Buffer}
- */
-function toBytes(value) {
-  if (value === undefined || value === null) {
-    return Buffer.alloc(0);
-  }
-  if (Buffer.isBuffer(value)) {
-    return value;
-  }
-  if (value instanceof Uint8Array) {
-    return Buffer.from(value);
-  }
-  if (typeof value === 'string') {
-    return Buffer.from(value, 'utf8');
-  }
-  throw new JweError(ErrorCode.INVALID_ARGUMENT, 'aad must be a string, Buffer, or Uint8Array.');
-}
-
-/**
  * @param {string} encodedProtected
  * @param {string} [encodedAad]
  * @returns {Buffer}
@@ -118,7 +100,7 @@ export async function encryptJson(payload, recipients, options) {
   const protectedHeader = { ...(options.header ?? {}), enc: options.enc };
   assertCritForEncrypt(protectedHeader);
   const encodedProtected = b64uEncodeJson(protectedHeader);
-  const encodedAad = options.aad === undefined ? undefined : b64uEncode(toBytes(options.aad));
+  const encodedAad = options.aad === undefined ? undefined : b64uEncode(optionalBytes(options.aad, 'aad'));
   const aad = buildAad(encodedProtected, encodedAad);
 
   const sharedCek = recipients.length > 1 ? randomBytes(enc.cekBytes) : undefined;
@@ -185,8 +167,8 @@ const DEFAULT_MAX_RECIPIENTS = 8;
 export async function decryptJson(jwe, key, options) {
   assertObject(options, 'decryptJson.options');
   resolveClockTolerance(options);
-  const algAllowlist = requireAllowlist(options.alg, ErrorCode.MISSING_ALG_ALLOWLIST, 'alg');
-  const encAllowlist = requireAllowlist(options.enc, ErrorCode.MISSING_ENC_ALLOWLIST, 'enc');
+  const algAllowlist = requireAllowlist(options.alg, ErrorCode.MISSING_ALG_ALLOWLIST, 'alg', 'decryptJson');
+  const encAllowlist = requireAllowlist(options.enc, ErrorCode.MISSING_ENC_ALLOWLIST, 'enc', 'decryptJson');
   if (!isObject(jwe) || !isString(jwe.protected)) {
     throw new JweError(ErrorCode.INVALID_TOKEN, 'decryptJson: expected a JWE JSON object with a "protected" member.');
   }
@@ -345,17 +327,4 @@ function normalizeRecipients(jwe) {
       encrypted_key: isString(jwe.encrypted_key) ? /** @type {string} */ (jwe.encrypted_key) : undefined,
     },
   ];
-}
-
-/**
- * @param {unknown} allowlist
- * @param {string} code
- * @param {string} label
- * @returns {string[]}
- */
-function requireAllowlist(allowlist, code, label) {
-  if (!isArray(allowlist) || allowlist.length === 0 || !allowlist.every(isString)) {
-    throw new JweError(code, `decryptJson requires a non-empty options.${label} allowlist (string[]).`);
-  }
-  return /** @type {string[]} */ (allowlist);
 }

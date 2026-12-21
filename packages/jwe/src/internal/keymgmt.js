@@ -12,6 +12,7 @@
  *     the protected header as `epk`.
  */
 
+import { optionalBytes } from './bytes.js';
 import {
   randomBytes,
   generateKeyPairSync,
@@ -40,28 +41,6 @@ import { JweError, ErrorCode, decryptionFailed } from './errors.js';
 
 /** JOSE curve name → OpenSSL named curve. */
 const EC_CURVES = { 'P-256': 'prime256v1', 'P-384': 'secp384r1', 'P-521': 'secp521r1' };
-
-/**
- * Coerce an optional `apu` / `apv` input into a byte buffer.
- *
- * @param {unknown} value
- * @returns {Buffer}
- */
-function optionalBytes(value) {
-  if (value === undefined || value === null) {
-    return Buffer.alloc(0);
-  }
-  if (Buffer.isBuffer(value)) {
-    return value;
-  }
-  if (value instanceof Uint8Array) {
-    return Buffer.from(value);
-  }
-  if (typeof value === 'string') {
-    return Buffer.from(value, 'utf8');
-  }
-  throw new JweError(ErrorCode.INVALID_ARGUMENT, 'apu / apv must be a string, Buffer, or Uint8Array.');
-}
 
 /**
  * The wrap output: the CEK plus the Encrypted Key segment and any
@@ -110,8 +89,8 @@ export function wrapCek(alg, enc, key, options = {}, sharedCek) {
     }
     case 'ecdh': {
       const recipient = normalizePublicKey(key);
-      const apu = optionalBytes(options.apu);
-      const apv = optionalBytes(options.apv);
+      const apu = optionalBytes(options.apu, 'apu');
+      const apv = optionalBytes(options.apv, 'apv');
       const { z, epk } = ecdhAgreeSender(recipient);
       const header = /** @type {Record<string, unknown>} */ ({ epk });
       if (apu.length) {

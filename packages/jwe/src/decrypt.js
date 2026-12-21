@@ -8,10 +8,11 @@
  * {@link ErrorCode.DECRYPTION_FAILED} so nothing leaks to an attacker.
  */
 
-import { isArray, isString } from '@exortek/shared/predicates';
+import { isString } from '@exortek/shared/predicates';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { lookup as lookupEnc } from './internal/encryptions.js';
 import { unwrapCek } from './internal/keymgmt.js';
+import { requireAllowlist } from './internal/allowlist.js';
 import { resolveKey } from './internal/resolver.js';
 import { contentDecrypt } from './internal/content.js';
 import {
@@ -66,8 +67,8 @@ import { JweError, ErrorCode } from './internal/errors.js';
 export async function decrypt(token, key, options) {
   assertObject(options, 'decrypt.options');
   resolveClockTolerance(options);
-  const algAllowlist = requireAllowlist(options.alg, ErrorCode.MISSING_ALG_ALLOWLIST, 'alg');
-  const encAllowlist = requireAllowlist(options.enc, ErrorCode.MISSING_ENC_ALLOWLIST, 'enc');
+  const algAllowlist = requireAllowlist(options.alg, ErrorCode.MISSING_ALG_ALLOWLIST, 'alg', 'decrypt');
+  const encAllowlist = requireAllowlist(options.enc, ErrorCode.MISSING_ENC_ALLOWLIST, 'enc', 'decrypt');
 
   const maxTokenSize = options.maxTokenSize ?? 8192;
   if (typeof token === 'string' && token.length > maxTokenSize) {
@@ -105,17 +106,4 @@ export async function decrypt(token, key, options) {
   enforceExpiry(payload, options);
 
   return { protectedHeader: header, payload };
-}
-
-/**
- * @param {unknown} allowlist
- * @param {string} code
- * @param {string} label
- * @returns {string[]}
- */
-function requireAllowlist(allowlist, code, label) {
-  if (!isArray(allowlist) || allowlist.length === 0 || !allowlist.every(isString)) {
-    throw new JweError(code, `decrypt requires a non-empty options.${label} allowlist (string[]).`);
-  }
-  return /** @type {string[]} */ (allowlist);
 }
