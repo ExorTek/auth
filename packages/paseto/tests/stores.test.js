@@ -7,6 +7,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import {
+  createEvalClients,
+  createIoredisStringClient,
+  createNodeRedisStringClient,
+} from '@exortek/shared/test-helpers/redis-mocks';
 import { createStore, createMemoryStore } from '../src/stores.js';
 import { PasetoError, ErrorCode } from '../src/index.js';
 
@@ -55,24 +60,7 @@ test('memory: markUsed stamps usedAt once (CAS semantics)', async () => {
 // redis — mock clients
 
 test('redis: ioredis-style client uses positional EX', async () => {
-  const setCalls = [];
-  const client = {
-    async set(key, value, ...rest) {
-      setCalls.push({ key, value, rest });
-    },
-    async exists(key) {
-      return setCalls.some(c => c.key === key) ? 1 : 0;
-    },
-    async get(key) {
-      const c = setCalls.find(x => x.key === key);
-      return c ? c.value : null;
-    },
-    async del() {},
-    async scan() {
-      return ['0', []];
-    },
-  };
-  Object.defineProperty(client.constructor, 'name', { value: 'Redis' });
+  const { client, setCalls } = createIoredisStringClient();
 
   const store = createStore('redis', { client, keyPrefix: 'test:' });
   await store.add('key1', NOW() + 60, { familyId: 'F1' });
@@ -82,46 +70,28 @@ test('redis: ioredis-style client uses positional EX', async () => {
 });
 
 test('redis: node-redis-style client uses options-object EX', async () => {
-  const setCalls = [];
-  class NodeRedisClient {
-    async set(key, value, opts) {
-      setCalls.push({ key, value, opts });
-    }
-    async get() {
-      return null;
-    }
-    async del() {}
-  }
-  const store = createStore('redis', { client: new NodeRedisClient(), keyPrefix: 'test:' });
+  const { client, setCalls } = createNodeRedisStringClient();
+  const store = createStore('redis', { client, keyPrefix: 'test:' });
   await store.add('k2', NOW() + 60);
   assert.equal(setCalls[0].opts.EX > 0, true);
 });
 
 test('redis: markUsed dispatches the right EVAL form per dialect', async () => {
+  const { ioredis, nodeRedis } = createEvalClients({
+    ioredis: arg => [1, JSON.stringify({ usedAt: Number(arg), expiresAt: 1 })],
+    nodeRedis: () => [0, JSON.stringify({ usedAt: 7, expiresAt: 1 })],
+  });
+
   // ioredis — positional args
-  const io = {
-    async eval(script, numkeys, key, arg) {
-      this.call = { numkeys, key, arg };
-      return [1, JSON.stringify({ usedAt: Number(arg), expiresAt: 1 })];
-    },
-  };
-  Object.defineProperty(io.constructor, 'name', { value: 'Redis' });
-  const ioStore = createStore('redis', { client: io, keyPrefix: 't:' });
+  const ioStore = createStore('redis', { client: ioredis, keyPrefix: 't:' });
   const ioRes = await ioStore.markUsed('k', 42);
-  assert.deepEqual(io.call, { numkeys: 1, key: 't:k', arg: '42' });
+  assert.deepEqual(ioredis.call, { numkeys: 1, key: 't:k', arg: '42' });
   assert.equal(ioRes.swapped, true);
 
   // node-redis — options object { keys, arguments }
-  class NodeRedisClient {
-    async eval(script, opts) {
-      this.call = opts;
-      return [0, JSON.stringify({ usedAt: 7, expiresAt: 1 })];
-    }
-  }
-  const nr = new NodeRedisClient();
-  const nrStore = createStore('redis', { client: nr, keyPrefix: 't:' });
+  const nrStore = createStore('redis', { client: nodeRedis, keyPrefix: 't:' });
   const nrRes = await nrStore.markUsed('k', 42);
-  assert.deepEqual(nr.call, { keys: ['t:k'], arguments: ['42'] });
+  assert.deepEqual(nodeRedis.call, { keys: ['t:k'], arguments: ['42'] });
   assert.equal(nrRes.swapped, false);
   assert.equal(nrRes.record.metadata.usedAt, 7);
 });
