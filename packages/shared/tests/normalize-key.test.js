@@ -157,3 +157,72 @@ test('createImportCache: reuses an import per input + tag, never caches failures
   cache.string('pem', 't', build); // evicted by the 2-entry bound
   assert.equal(builds, before + 1);
 });
+
+describe('JOSE-16: ECDSA curve on KeyObject / PEM keys', () => {
+  const CURVES = { 'P-256': 'prime256v1', 'P-384': 'secp384r1', 'P-521': 'secp521r1', secp256k1: 'secp256k1' };
+  const ECTABLE = {
+    ES256: { family: 'ECDSA', kty: 'EC', curve: 'P-256' },
+    ES384: { family: 'ECDSA', kty: 'EC', curve: 'P-384' },
+    ES512: { family: 'ECDSA', kty: 'EC', curve: 'P-521' },
+    ES256K: { family: 'ECDSA', kty: 'EC', curve: 'secp256k1' },
+  };
+  const NN = createKeyNormalizer({
+    ErrorClass: TestError,
+    ErrorCode,
+    lookupAlg: alg => ECTABLE[alg],
+  });
+
+  for (const [alg, meta] of Object.entries(ECTABLE)) {
+    for (const [crv, namedCurve] of Object.entries(CURVES)) {
+      const ok = crv === meta.curve;
+      test(`${alg} + ${crv} KeyObject ${ok ? 'accepted' : 'rejected'}`, async () => {
+        const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve });
+        for (const [key, dir] of [
+          [privateKey, 'sign'],
+          [publicKey, 'verify'],
+        ]) {
+          const run = NN.normalizeKey(key, alg, dir);
+          if (ok) {
+            assert.ok((await run) instanceof KeyObject);
+          } else {
+            await assert.rejects(run, err => err.code === 'INVALID_KEY' && /curve/.test(err.message));
+          }
+        }
+      });
+    }
+  }
+});
+
+describe('JOSE-15: EdDSA JWK curve', () => {
+  test('an X25519 OKP JWK is refused for EdDSA with INVALID_KEY', async () => {
+    const jwk = generateKeyPairSync('x25519').publicKey.export({ format: 'jwk' });
+    await assert.rejects(
+      N.normalizeKey(jwk, 'EdDSA', 'verify'),
+      err => err.code === 'INVALID_KEY' && /crv/.test(err.message),
+    );
+  });
+  test('Ed25519 and Ed448 JWKs are accepted', async () => {
+    for (const type of ['ed25519', 'ed448']) {
+      const jwk = generateKeyPairSync(type).publicKey.export({ format: 'jwk' });
+      assert.ok((await N.normalizeKey(jwk, 'EdDSA', 'verify')) instanceof KeyObject);
+    }
+  });
+});
+
+describe('JOSE-08: import cache follows in-place JWK mutation', () => {
+  test('rotating the secret in place stops the old one verifying', async () => {
+    const a = createSecretKey(Buffer.alloc(32, 1)).export({ format: 'jwk' });
+    const b = createSecretKey(Buffer.alloc(32, 2)).export({ format: 'jwk' });
+    const jwk = { ...a };
+    const first = await N.normalizeKey(jwk, 'HS256', 'verify');
+    jwk.k = b.k;
+    const second = await N.normalizeKey(jwk, 'HS256', 'verify');
+    assert.notEqual(second, first);
+    assert.ok(second.export().equals(Buffer.alloc(32, 2)));
+  });
+  test('an unchanged JWK still hits the cache', async () => {
+    const jwk = createSecretKey(Buffer.alloc(32, 3)).export({ format: 'jwk' });
+    jwk.kty = 'oct';
+    assert.equal(await N.normalizeKey(jwk, 'HS256', 'verify'), await N.normalizeKey(jwk, 'HS256', 'verify'));
+  });
+});
