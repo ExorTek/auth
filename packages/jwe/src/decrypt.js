@@ -12,6 +12,7 @@ import { isArray, isString } from '@exortek/shared/predicates';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { lookup as lookupEnc } from './internal/encryptions.js';
 import { unwrapCek } from './internal/keymgmt.js';
+import { resolveKey } from './internal/resolver.js';
 import { contentDecrypt } from './internal/content.js';
 import {
   assertHeaderObject,
@@ -27,6 +28,7 @@ import { JweError, ErrorCode } from './internal/errors.js';
 
 /**
  * @typedef {import('./internal/keys.js').KeyInput} KeyInput
+ * @typedef {import('./internal/resolver.js').DecryptKey} DecryptKey
  */
 
 /**
@@ -53,8 +55,11 @@ import { JweError, ErrorCode } from './internal/errors.js';
  * Decrypt a compact JWE.
  *
  * @param {string} token
- * @param {KeyInput} key  The recipient key — a private key / JWK for
- *   RSA-OAEP and ECDH-ES, symmetric key material for AES-KW and `dir`.
+ * @param {DecryptKey} key  The recipient key — a private key / JWK for
+ *   RSA-OAEP and ECDH-ES, symmetric key material for AES-KW and `dir`. Also
+ *   accepted: an array of JWKs (matched on the token's `kid`), an array of
+ *   `{ kid, key }` entries, or `(header) => key` (sync or async). A key that
+ *   cannot be selected raises {@link ErrorCode.KEY_NOT_FOUND}.
  * @param {DecryptOptions} options
  * @returns {Promise<DecryptResult>}
  */
@@ -90,7 +95,8 @@ export async function decrypt(token, key, options) {
   const enc = lookupEnc(/** @type {string} */ (header.enc));
 
   const encryptedKey = encKey === '' ? Buffer.alloc(0) : b64uDecode(encKey);
-  const cek = unwrapCek(alg, enc, key, header, encryptedKey);
+  const recipientKey = await resolveKey(key, header, alg.alg);
+  const cek = unwrapCek(alg, enc, recipientKey, header, encryptedKey);
 
   const aad = Buffer.from(encHeader, 'ascii');
   const plaintext = contentDecrypt(enc, cek, b64uDecode(encIv), b64uDecode(encCiphertext), b64uDecode(encTag), aad);
