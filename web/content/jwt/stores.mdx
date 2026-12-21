@@ -52,11 +52,13 @@ createStore('memory', {
 </Callout>
 
 <Callout type="warning">
-  Key a revocation blacklist on `jti` (or the refresh family id), never on
-  the token string or a hash of it. ECDSA signatures are malleable: the
-  twin `(r, n - s)` verifies for the same header and payload, so one token
-  has two valid serializations and a hash-keyed entry is bypassed by
-  flipping `s`.
+  This applies to a blacklist of signed JWTs, not to `tokenPair`. Refresh
+  tokens are opaque and are looked up by the hash of the plaintext, which
+  is correct. For signed access tokens, key the blacklist on `jti`, never
+  on the token string or a hash of it. ECDSA signatures (`ES256`, `ES384`,
+  `ES512`, `ES256K`) are malleable: the twin `(r, n - s)` verifies for the
+  same header and payload, so one token has two valid serializations and a
+  hash-keyed entry is bypassed by flipping `s`.
 </Callout>
 
 ## `redis` — native TTL

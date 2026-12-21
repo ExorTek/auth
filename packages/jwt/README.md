@@ -154,7 +154,7 @@ await tokenPair.revoke(refreshToken, { store })
 await tokenPair.revokeAll(familyId,   { store })
 ```
 
-Revoke by `jti` or family id, never by the token string or its hash: ECDSA signatures are malleable, so one token has two valid serializations.
+`tokenPair.revoke` works on opaque refresh tokens, which are looked up by the hash of the plaintext. A blacklist of signed JWT access tokens is different: key it on `jti`, never on the token string or its hash. ECDSA signatures (`ES256`, `ES384`, `ES512`, `ES256K`) are malleable, so one signed token has two valid serializations.
 
 ## Modules
 
