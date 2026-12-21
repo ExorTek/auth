@@ -53,6 +53,8 @@ export const WarningCode = Object.freeze({
  * @property {string[]} [defaultScopes]
  * @property {boolean} [autoOpenidScope]        prepend `openid` for OIDC (default true; Apple sets false)
  * @property {string[]} [idTokenAlgs]
+ * @property {boolean} [requireAtHash]          refuse an id_token without `at_hash` when an access token was issued (default false)
+ * @property {string|number} [idTokenMaxAge]    refuse an id_token whose `iat` is older than this (default unbounded)
  * @property {import('@exortek/jwks').RemoteJWKSOptions} [jwksOptions]  forwarded to the JWKS resolver
  * @property {'post'|'basic'} [clientAuth]                   client authentication at the token endpoint (default `post`)
  * @property {Record<string,string>} [authorizationParams]  extra static auth-request params
@@ -270,14 +272,6 @@ export async function handleCallback(provider, opts) {
   /** @type {Warning[]} */
   const warnings = [];
 
-  // the provider bounced back an error, not a code.
-  if (isNonEmptyString(query.error)) {
-    const desc = isNonEmptyString(query.error_description) ? `: ${query.error_description}` : '';
-    throw new OAuth2Error(ErrorCode.PROVIDER_ERROR, `${provider.id} returned ${query.error}${desc}`, {
-      details: { error: query.error, error_description: query.error_description },
-    });
-  }
-
   if (!isObject(session) || !isNonEmptyString(session.state)) {
     throw new OAuth2Error(ErrorCode.MISSING_STATE, 'callback has no flow session to validate against');
   }
@@ -294,6 +288,16 @@ export async function handleCallback(provider, opts) {
   // CSRF: state generated and verified, constant-time.
   if (!isNonEmptyString(query.state) || !safeEqual(query.state, session.state)) {
     throw new OAuth2Error(ErrorCode.STATE_MISMATCH, 'callback `state` does not match the flow session');
+  }
+
+  // The provider bounced back an error, not a code. Only interpreted once
+  // the callback is proven to belong to this flow, so a forged cross-site
+  // link cannot plant text in the victim's error; the free-text description
+  // stays in `details`, out of `message`.
+  if (isNonEmptyString(query.error)) {
+    throw new OAuth2Error(ErrorCode.PROVIDER_ERROR, `${provider.id} returned ${query.error}`, {
+      details: { error: query.error, error_description: query.error_description },
+    });
   }
 
   // the same user who started the flow must finish it.
@@ -375,6 +379,11 @@ export async function handleCallback(provider, opts) {
     if (!isNonEmptyString(ep.jwksUri)) {
       throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `provider ${provider.id} is OIDC but has no jwks_uri`);
     }
+    // The nonce is minted at flow start; a session without one was tampered
+    // with or came from a client-held store, so replay protection is gone.
+    if (!isNonEmptyString(session.nonce)) {
+      throw new OAuth2Error(ErrorCode.NONCE_MISMATCH, 'flow session carries no nonce to bind the id_token to');
+    }
     provider._jwks ??= createJwksResolver(ep.jwksUri, provider.def.jwksOptions);
     const verified = await verifyIdToken(tokens.id_token, {
       jwks: provider._jwks,
@@ -383,6 +392,8 @@ export async function handleCallback(provider, opts) {
       nonce: session.nonce,
       clockTolerance: opts.clockTolerance,
       algs: provider.def.idTokenAlgs ?? DEFAULT_ID_TOKEN_ALGS,
+      requireAtHash: provider.def.requireAtHash,
+      maxAge: provider.def.idTokenMaxAge,
       accessToken: isNonEmptyString(tokens.access_token) ? tokens.access_token : undefined,
       code: query.code,
     });
@@ -503,13 +514,27 @@ export function applyClientAuth(provider, params) {
   const headers = {};
   if (isNonEmptyString(provider.clientSecret)) {
     if (provider.def.clientAuth === 'basic') {
-      const creds = Buffer.from(`${provider.clientId}:${provider.clientSecret}`).toString('base64');
+      const creds = Buffer.from(`${formEncode(provider.clientId)}:${formEncode(provider.clientSecret)}`).toString(
+        'base64',
+      );
       headers.authorization = `Basic ${creds}`;
     } else {
       out.client_secret = provider.clientSecret;
     }
   }
   return { params: out, headers };
+}
+
+/**
+ * application/x-www-form-urlencoded encoding of a credential (RFC 6749 §2.3.1).
+ *
+ * @param {string} value
+ * @returns {string}
+ */
+function formEncode(value) {
+  return encodeURIComponent(value)
+    .replace(/%20/g, '+')
+    .replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
 /**

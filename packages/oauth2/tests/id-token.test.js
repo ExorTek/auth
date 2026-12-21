@@ -116,3 +116,36 @@ test('at_hash binds the access token when present', async () => {
     },
   );
 });
+
+test('azp, when present, must equal the client id even for a single audience', async () => {
+  const bad = await signer.mint({ ...base(), azp: 'other' }, { expiresIn: '5m' });
+  await assert.rejects(verifyIdToken(bad, { jwks, issuer: as.issuer, clientId: CLIENT_ID }), err => {
+    assert.equal(err.code, ErrorCode.AUDIENCE_MISMATCH);
+    return true;
+  });
+  const good = await signer.mint({ ...base(), azp: CLIENT_ID }, { expiresIn: '5m' });
+  assert.equal((await verifyIdToken(good, { jwks, issuer: as.issuer, clientId: CLIENT_ID })).sub, 'user-1');
+});
+
+test('requireAtHash: a token without at_hash is refused when an access token exists', async () => {
+  const idToken = await signer.mint(base(), { expiresIn: '5m' });
+  const opts = { jwks, issuer: as.issuer, clientId: CLIENT_ID, accessToken: 'at' };
+  assert.equal((await verifyIdToken(idToken, opts)).sub, 'user-1'); // default: lenient
+  await assert.rejects(verifyIdToken(idToken, { ...opts, requireAtHash: true }), err => {
+    assert.equal(err.code, ErrorCode.ID_TOKEN_INVALID);
+    assert.match(err.message, /at_hash/);
+    return true;
+  });
+});
+
+test('maxAge: an id_token issued longer ago than maxAge + tolerance is refused', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const idToken = await signer.mint({ ...base(), iat: now - 3600, exp: now + 300 });
+  const opts = { jwks, issuer: as.issuer, clientId: CLIENT_ID };
+  assert.equal((await verifyIdToken(idToken, opts)).sub, 'user-1'); // default: unbounded
+  await assert.rejects(verifyIdToken(idToken, { ...opts, maxAge: '10m' }), err => {
+    assert.equal(err.code, ErrorCode.ID_TOKEN_INVALID);
+    return true;
+  });
+  assert.equal((await verifyIdToken(idToken, { ...opts, maxAge: '2h' })).sub, 'user-1');
+});
