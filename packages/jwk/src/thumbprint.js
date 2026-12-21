@@ -71,7 +71,7 @@ export async function matches(a, b, digest = 'sha256') {
  * @param {string} digest
  */
 function _assertDigest(digest) {
-  if (!(digest in DIGEST_URI_LABEL)) {
+  if (typeof digest !== 'string' || !Object.hasOwn(DIGEST_URI_LABEL, digest)) {
     throw new JwkError(
       ErrorCode.UNSUPPORTED_ALGORITHM,
       `thumbprint: unsupported digest ${JSON.stringify(digest)} — expected one of ${Object.keys(DIGEST_URI_LABEL).join(', ')}`,

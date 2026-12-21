@@ -21,6 +21,23 @@ import { tokenHash } from '../../internal/id-token.js';
 
 const DEFAULT_EXPIRES_IN = '10m';
 
+// An id_token is verified by relying parties that hold only the public JWKS,
+// so it is always signed asymmetrically; a shared HMAC secret would have to
+// be handed to every client (OIDC Core §10.1) and never fits.
+const ASYMMETRIC_ALGS = Object.freeze([
+  'RS256',
+  'RS384',
+  'RS512',
+  'PS256',
+  'PS384',
+  'PS512',
+  'ES256',
+  'ES384',
+  'ES512',
+  'ES256K',
+  'EdDSA',
+]);
+
 /**
  * @typedef {Object} IdTokenSignerConfig
  * @property {import('node:crypto').KeyObject | string | Uint8Array} signingKey  private (asymmetric) signing key
@@ -46,6 +63,12 @@ export function createIdTokenSigner(config) {
     throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'oidc.idToken requires a config object');
   }
   const alg = requireNonEmptyString(config.alg, 'oidc.idToken.alg');
+  if (!ASYMMETRIC_ALGS.includes(alg)) {
+    throw new OAuth2Error(
+      ErrorCode.INVALID_ARGUMENT,
+      `oidc.idToken.alg must be an asymmetric JWS algorithm (${ASYMMETRIC_ALGS.join(', ')}); got ${JSON.stringify(alg)}`,
+    );
+  }
   if (isNullish(config.signingKey)) {
     throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'oidc.idToken requires a signingKey');
   }

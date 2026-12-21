@@ -42,7 +42,8 @@ import { KeyObject, createPrivateKey, createPublicKey, createSecretKey } from 'n
  * string on every request doesn't re-parse it each time (~35 % of an
  * ES256 verify). Only successful imports are cached, per alg + direction
  * (the validation differs between them). JWK objects are keyed by
- * identity in a WeakMap — treat key inputs as immutable; PEM strings live
+ * identity in a WeakMap, tagged with a fingerprint of the key-bearing
+ * members so an in-place mutation re-imports; PEM strings live
  * in a small bounded map.
  */
 export function createImportCache({ maxStrings = 256 } = {}) {
@@ -93,6 +94,30 @@ export function createImportCache({ maxStrings = 256 } = {}) {
       return key;
     },
   };
+}
+
+/** JWK `crv` → node:crypto `namedCurve`, for the ECDSA curve binding of KeyObject / PEM keys. */
+const NODE_CURVE = Object.freeze({
+  'P-256': 'prime256v1',
+  'P-384': 'secp384r1',
+  'P-521': 'secp521r1',
+  secp256k1: 'secp256k1',
+});
+
+/** The OKP curves EdDSA signs with (RFC 8037); X25519 / X448 are key agreement only. */
+const EDDSA_CURVES = Object.freeze(['Ed25519', 'Ed448']);
+
+/**
+ * Cache tag fingerprint of the key-bearing members, so a JWK mutated in
+ * place (a hot-reloaded secret) is re-imported instead of served stale.
+ *
+ * @param {Record<string, unknown>} jwk
+ * @returns {string}
+ */
+function jwkFingerprint(jwk) {
+  return [jwk.kty, jwk.crv, jwk.k, jwk.n, jwk.e, jwk.x, jwk.y, jwk.d]
+    .map(v => (typeof v === 'string' ? v : ''))
+    .join('.');
 }
 
 export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
@@ -154,6 +179,18 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
         ErrorCode.INVALID_KEY,
         `alg ${alg} expects key type ${expected.join(' | ')}; got ${nodeType}`,
       );
+    }
+    // RFC 7518 §3.4: ES256 is P-256 only, and ES256K shares its hash and
+    // signature size, so only the curve itself tells them apart. The JWK
+    // path checks `crv`; this is the same binding for KeyObject / PEM keys.
+    if (meta.family === 'ECDSA' && meta.curve) {
+      const namedCurve = key.asymmetricKeyDetails?.namedCurve;
+      if (namedCurve !== NODE_CURVE[/** @type {keyof typeof NODE_CURVE} */ (meta.curve)]) {
+        throw new ErrorClass(
+          ErrorCode.INVALID_KEY,
+          `alg ${alg} expects curve ${meta.curve}; got ${namedCurve ?? 'an unknown curve'}`,
+        );
+      }
     }
   }
 
@@ -244,6 +281,12 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
         `alg ${alg} expects JWK crv=${meta.curve}; got ${JSON.stringify(jwk.crv)}`,
       );
     }
+    if (meta.family === 'EdDSA' && !EDDSA_CURVES.includes(/** @type {string} */ (jwk.crv))) {
+      throw new ErrorClass(
+        ErrorCode.INVALID_KEY,
+        `alg ${alg} expects JWK crv ${EDDSA_CURVES.join(' | ')}; got ${JSON.stringify(jwk.crv)}`,
+      );
+    }
     if (meta.kty === 'oct') {
       if (typeof jwk.k !== 'string') {
         throw new ErrorClass(ErrorCode.INVALID_KEY, `alg ${alg}: JWK oct requires string "k"`);
@@ -302,8 +345,10 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
       return fromBytes(/** @type {Buffer | Uint8Array} */ (key), meta, alg);
     }
     if (key && typeof key === 'object' && 'kty' in /** @type {any} */ (key)) {
-      return imports.object(/** @type {object} */ (key), `${alg}:${direction}`, () =>
-        fromJwk(/** @type {Record<string, unknown>} */ (key), meta, direction, alg),
+      return imports.object(
+        /** @type {object} */ (key),
+        `${alg}:${direction}:${jwkFingerprint(/** @type {any} */ (key))}`,
+        () => fromJwk(/** @type {Record<string, unknown>} */ (key), meta, direction, alg),
       );
     }
     return null;

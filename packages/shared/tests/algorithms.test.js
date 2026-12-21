@@ -94,3 +94,18 @@ test('EdDSA (Ed25519) round-trip via factory', async () => {
   const sig = await meta.sign(privateKey, Buffer.from('m'));
   assert.equal(await meta.verify(publicKey, Buffer.from('m'), sig), true);
 });
+
+test('lookup: inherited Object.prototype names are not algorithms', () => {
+  const r = jwtLikeRegistry();
+  for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+    assert.throws(() => r.lookup(name), /unsupported alg/, name);
+  }
+});
+
+test('verify: a key node:crypto cannot use for the alg is a failed verification, not a raw error', async () => {
+  const x25519 = generateKeyPairSync('x25519');
+  const sig = Buffer.alloc(64);
+  assert.equal(await eddsa().verify(x25519.publicKey, Buffer.from('m'), sig), false);
+  const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  assert.equal(await ecdsa('ES256', 'sha256', 'P-256').verify(rsa.publicKey, Buffer.from('m'), sig), false);
+});

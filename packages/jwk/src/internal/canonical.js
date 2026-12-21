@@ -39,7 +39,9 @@ export const REQUIRED_MEMBERS = Object.freeze({
 export function canonicalise(jwk) {
   assertObject(jwk, 'canonicalise.jwk');
   const kty = /** @type {string} */ (jwk.kty);
-  const members = REQUIRED_MEMBERS[/** @type {keyof typeof REQUIRED_MEMBERS} */ (kty)];
+  const members = Object.hasOwn(REQUIRED_MEMBERS, kty)
+    ? REQUIRED_MEMBERS[/** @type {keyof typeof REQUIRED_MEMBERS} */ (kty)]
+    : undefined;
   if (!members) {
     throw new JwkError(
       ErrorCode.UNSUPPORTED_KTY,
