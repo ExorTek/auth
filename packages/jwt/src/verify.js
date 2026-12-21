@@ -10,6 +10,7 @@
  */
 
 import { isArray, isObject, isString } from '@exortek/shared/predicates';
+import { DEFAULT_MAX_TOKEN_SIZE, assertTokenSize } from '@exortek/shared/token-size';
 
 import { JwtError, ErrorCode } from './internal/errors.js';
 import { lookup as lookupAlg } from './internal/algorithms.js';
@@ -35,8 +36,6 @@ import { validateClaims } from './claims.js';
  * @property {Record<string, unknown>} payload
  * @property {string | undefined} kid
  */
-
-const DEFAULT_MAX_TOKEN_SIZE = 8192;
 
 /**
  * @param {string} token
@@ -76,7 +75,7 @@ export async function peek(token, keyish, options) {
  */
 async function _verifySignature(token, keyish, options) {
   const allowlist = _requireAllowlist(options);
-  _sizeCheck(token, options?.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE);
+  assertTokenSize(token, options?.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE, tokenTooLarge);
 
   const { encHeader, encPayload, encSig } = _splitCompact(token);
   const header = /** @type {Record<string, unknown>} */ (b64uDecodeJson(encHeader, 'header'));
@@ -127,18 +126,11 @@ function _requireAllowlist(options) {
 }
 
 /**
- * @param {string} token
+ * @param {number} bytes
  * @param {number} max
  */
-function _sizeCheck(token, max) {
-  if (typeof token !== 'string') {
-    return;
-  }
-  const bytes = Buffer.byteLength(token, 'utf8');
-  if (bytes > max) {
-    throw new JwtError(ErrorCode.TOKEN_TOO_LARGE, `verify: token is ${bytes} bytes, exceeds maxTokenSize=${max}`);
-  }
-}
+const tokenTooLarge = (bytes, max) =>
+  new JwtError(ErrorCode.TOKEN_TOO_LARGE, `verify: token is ${bytes} bytes, exceeds maxTokenSize=${max}`);
 
 /**
  * @param {Record<string, unknown>} header

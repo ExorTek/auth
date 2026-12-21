@@ -30,6 +30,7 @@
     "./algorithms": "./src/algorithms.js",
     "./asserts": "./src/asserts.js",
     "./crit": "./src/crit.js",
+    "./token-size": "./src/token-size.js",
     "./ecdsa": "./src/ecdsa.js",
     "./incr-store": "./src/incr-store.js",
     "./bounded-map": "./src/bounded-map.js",

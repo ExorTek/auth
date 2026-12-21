@@ -214,3 +214,12 @@ test('a non-numeric exp claim is rejected, not skipped', async () => {
     await assert.rejects(() => decrypt(token, key, opts), isCode(ErrorCode.INVALID_PAYLOAD), JSON.stringify(exp));
   }
 });
+
+test('compact size limit counts UTF-8 bytes, not characters', async () => {
+  const key = randomBytes(32);
+  const token = 'é'.repeat(100);
+  await assert.rejects(
+    () => decrypt(token, key, { alg: ['dir'], enc: ['A256GCM'], maxTokenSize: 150 }),
+    isCode(ErrorCode.TOKEN_TOO_LARGE),
+  );
+});

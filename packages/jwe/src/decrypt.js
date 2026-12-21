@@ -9,6 +9,7 @@
  */
 
 import { isString } from '@exortek/shared/predicates';
+import { DEFAULT_MAX_TOKEN_SIZE, assertTokenSize } from '@exortek/shared/token-size';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { lookup as lookupEnc } from './internal/encryptions.js';
 import { unwrapCek } from './internal/keymgmt.js';
@@ -70,10 +71,11 @@ export async function decrypt(token, key, options) {
   const algAllowlist = requireAllowlist(options.alg, ErrorCode.MISSING_ALG_ALLOWLIST, 'alg', 'decrypt');
   const encAllowlist = requireAllowlist(options.enc, ErrorCode.MISSING_ENC_ALLOWLIST, 'enc', 'decrypt');
 
-  const maxTokenSize = options.maxTokenSize ?? 8192;
-  if (typeof token === 'string' && token.length > maxTokenSize) {
-    throw new JweError(ErrorCode.TOKEN_TOO_LARGE, `token is ${token.length} chars, over the ${maxTokenSize} limit.`);
-  }
+  assertTokenSize(
+    token,
+    options.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE,
+    (bytes, max) => new JweError(ErrorCode.TOKEN_TOO_LARGE, `token is ${bytes} bytes, over the ${max} limit.`),
+  );
 
   const { encHeader, encKey, encIv, encCiphertext, encTag } = _splitCompact(token);
   const header = assertHeaderObject(b64uDecodeJson(encHeader));
