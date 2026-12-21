@@ -178,7 +178,7 @@ function _validateByKty(j, kty) {
 /** @param {Record<string, unknown>} j */
 function _validateEC(j) {
   const crv = j.crv;
-  if (typeof crv !== 'string' || !(crv in EC_CURVES)) {
+  if (typeof crv !== 'string' || !Object.hasOwn(EC_CURVES, crv)) {
     throw new JwkError(
       ErrorCode.UNSUPPORTED_CURVE,
       `validate: EC \`crv\` must be one of ${Object.keys(EC_CURVES).join(' | ')}, got ${JSON.stringify(crv)}`,
@@ -239,7 +239,7 @@ function _validateOct(j) {
 /** @param {Record<string, unknown>} j */
 function _validateOKP(j) {
   const crv = j.crv;
-  if (typeof crv !== 'string' || !(crv in OKP_CURVES)) {
+  if (typeof crv !== 'string' || !Object.hasOwn(OKP_CURVES, crv)) {
     throw new JwkError(
       ErrorCode.UNSUPPORTED_CURVE,
       `validate: OKP \`crv\` must be one of ${Object.keys(OKP_CURVES).join(' | ')}, got ${JSON.stringify(crv)}`,
