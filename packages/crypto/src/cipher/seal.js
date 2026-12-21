@@ -230,6 +230,11 @@ export function unseal(token, secret, options) {
 
   // Expiry is inside the AAD, so we only trust it after auth succeeds.
   const now = options?.now ?? Date.now();
+  // A NaN / string / -Infinity `now` makes `now > expiresAt` false for every
+  // token, so expiry would silently stop being enforced.
+  if (typeof now !== 'number' || !Number.isFinite(now)) {
+    throw invalidArgument(`options.now must be a finite number of milliseconds; got ${_describe(now)}`);
+  }
   const skew = options?.clockSkew ?? 0;
   // NaN / Infinity / negative would turn the expiry comparison into a
   // no-op (`now - NaN > exp` is always false) and never expire a token.

@@ -289,3 +289,21 @@ describe('unseal — clockSkew', () => {
     );
   });
 });
+
+describe('unseal — now', () => {
+  it('rejects a non-finite or non-numeric now instead of disabling expiry', () => {
+    const secret = 'k'.repeat(32);
+    const token = seal({ a: 1 }, secret, { ttl: 1, now: 0 });
+    for (const now of [NaN, -Infinity, Infinity, '9999999999999', {}]) {
+      assert.throws(
+        () => unseal(token, secret, { now }),
+        err => err.code === ErrorCode.INVALID_ARGUMENT,
+        String(now),
+      );
+    }
+    assert.throws(
+      () => unseal(token, secret, { now: 5_000 }),
+      err => err.code === ErrorCode.TOKEN_EXPIRED,
+    );
+  });
+});
