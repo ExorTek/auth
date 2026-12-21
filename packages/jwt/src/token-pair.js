@@ -24,6 +24,10 @@ import { sign } from './sign.js';
 // for the same key don't both observe usedAt:null.
 const _rotateLock = createKeyMutex();
 
+// The grace window re-accepts a spent refresh token, so it stays a network-race
+// allowance, not a replay window.
+const MAX_REUSE_WINDOW_SEC = 60;
+
 /**
  * @typedef {import('./internal/keys.js').KeyInput} KeyInput
  * @typedef {import('./internal/memory-store.js').Store} Store
@@ -62,7 +66,7 @@ const _rotateLock = createKeyMutex();
  * @property {SignOptions} access
  * @property {RefreshOptions} refresh
  * @property {boolean} [detectReuse]                                     Default true.
- * @property {number | string} [reuseWindow]                             grace for network races; seconds for a bare number, or a duration string such as "5s". Default 0.
+ * @property {number | string} [reuseWindow]                             grace for network races; seconds for a bare number, or a duration string such as "5s". Default 0, at most 60.
  * @property {Record<string, unknown>} [payload]                         Override stored payload for the new access token.
  *
  * @typedef {Object} RevokeOptions
@@ -131,6 +135,11 @@ export async function rotate(oldRefreshToken, options) {
   const { refresh } = options;
   const detectReuse = options.detectReuse !== false;
   const graceSec = options.reuseWindow !== undefined ? parseDuration(options.reuseWindow) : 0;
+  if (graceSec > MAX_REUSE_WINDOW_SEC) {
+    throw invalidArgument(
+      `rotate.options.reuseWindow must be at most ${MAX_REUSE_WINDOW_SEC} seconds; got ${graceSec}`,
+    );
+  }
 
   const hashFn = resolveHashFn(refresh);
   const storeKey = await hashFn(oldRefreshToken);

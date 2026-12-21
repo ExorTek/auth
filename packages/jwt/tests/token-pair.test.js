@@ -378,3 +378,18 @@ test('rotate / revoke: a non-string or empty refresh token is a typed INVALID_AR
   }
   store._stop();
 });
+
+// reuseWindow cap (JOSE-07)
+test('rotate: reuseWindow above 60 seconds is refused', async () => {
+  const { options, store } = fresh();
+  const pair = await create({ sub: 'u1' }, options);
+  for (const bad of [61, 5000, '2m', '1h']) {
+    await assert.rejects(
+      rotate(pair.refreshToken, { ...options, reuseWindow: bad }),
+      err => err instanceof JwtError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+  }
+  // refused before the token is touched: it still rotates
+  await rotate(pair.refreshToken, { ...options, reuseWindow: 60 });
+  store._stop();
+});
