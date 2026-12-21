@@ -7,15 +7,19 @@
 import { random } from '@exortek/crypto';
 import { assertObject, assertNonEmptyString, assertPositiveInt, invalidArgument } from './internal/guards.js';
 
+// No prototype: `'toString' in GENERATORS` must be false, or a configured
+// format of `'toString'` would mint the constant string "[object Object]".
 /** @type {Record<string, (n: number) => string>} */
-const GENERATORS = {
-  hex: bytes => random.hex(bytes),
-  base64url: bytes => random.base64url(bytes),
-  base58: bytes => random.base58(bytes),
-  crockford: bytes => random.crockford(bytes),
-  uuid4: () => random.uuid4(),
-  alphanumeric: length => random.alphanumeric(length),
-};
+const GENERATORS = Object.freeze(
+  Object.assign(Object.create(null), {
+    hex: bytes => random.hex(bytes),
+    base64url: bytes => random.base64url(bytes),
+    base58: bytes => random.base58(bytes),
+    crockford: bytes => random.crockford(bytes),
+    uuid4: () => random.uuid4(),
+    alphanumeric: length => random.alphanumeric(length),
+  }),
+);
 
 // An opaque token IS the credential, so its unpredictable part must carry
 // at least 128 bits. `ulid` and `uuid7` are deliberately not offered: they
@@ -91,13 +95,13 @@ export function generate(options) {
     }
   }
 
-  if (format in GENERATORS) {
+  if (Object.hasOwn(GENERATORS, format)) {
     const n = format === 'alphanumeric' ? (length ?? bytes) : bytes;
     assertEntropy(format, n);
     return GENERATORS[format](n);
   }
 
-  const entropyGenerator = GENERATORS[generator];
+  const entropyGenerator = Object.hasOwn(GENERATORS, generator) ? GENERATORS[generator] : undefined;
   if (!entropyGenerator) {
     throw invalidArgument(
       `generate: unsupported generator ${JSON.stringify(generator)}. Expected one of: ${Object.keys(GENERATORS).join(', ')}`,

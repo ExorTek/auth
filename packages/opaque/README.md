@@ -119,7 +119,7 @@ verify(token: string, {
 >
 ```
 
-Never throws for a bad token — unknown, malformed, expired, and revoked all collapse to `{ valid: false, reason: 'not_found' }` (expiry and revocation are the store's job; see [Stores](#stores)).
+Never throws for a bad token — unknown, malformed, expired, and revoked all collapse to `{ valid: false, reason: 'not_found' }` (`create` records the expiry inside the stored record and `verify` enforces it, so a store that ignores `expiresIn` cannot resurrect an expired token).
 
 ### `revoke(token, options)`
 
@@ -199,7 +199,7 @@ See `@exortek/opaque/examples/express-server.js` and `fastify-server.js` for a r
 
 `@exortek/opaque/stores` ships two implementations. Any object matching the `OpaqueStore` interface works.
 
-- **`memoryStore(options?)`** — in-process `Map`, lazy expiry check on `get` plus a background sweep (`sweepMs`, default 60000). Not cluster-safe. Fine for dev / single-node prod / tests.
+- **`memoryStore(options?)`** — in-process, lazy expiry check on `get` plus a background sweep (`sweepMs`, default 60000). Records are copied in and out. At `maxEntries` (default 100000) expired entries are dropped first; if it is still full of live tokens, `set` throws `STORE_FULL` (branch on `err.code`) rather than evicting one. Not cluster-safe. Fine for dev / single-node prod / tests.
 - **`redisStore(client, options?)`** — one key per token (`<keyPrefix><hash>`), native Redis `PX` TTL. Cluster-safe. Works with `ioredis`, `node-redis@4+`, `@upstash/redis`. `options.keyPrefix` defaults to `'opaque:'`.
 - **`customStore(impl)`** — wrap your own DB-backed implementation. Validates `set`/`get`/`delete` exist at construction time and wraps sync return values in a Promise.
 

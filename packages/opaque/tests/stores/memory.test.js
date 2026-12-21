@@ -51,13 +51,12 @@ describe('memoryStore', () => {
 });
 
 describe('memoryStore — bounded', () => {
-  test('evicts the oldest entry beyond maxEntries', async () => {
+  test('refuses a new key beyond maxEntries rather than evicting a live one', async () => {
     const store = memoryStore({ maxEntries: 2 });
     await store.set('a', {});
     await store.set('b', {});
-    await store.set('c', {});
-    assert.equal(await store.get('a'), null);
-    assert.ok(await store.get('c'));
-    store._stop?.();
+    await assert.rejects(store.set('c', {}), err => err.code === 'STORE_FULL');
+    assert.ok(await store.get('a'));
+    store.stop();
   });
 });
