@@ -8,7 +8,7 @@
  * Subpath entry point (`@exortek/jwt/token-pair`).
  */
 
-import { KeyObject, randomBytes } from 'node:crypto';
+import { createPublicKey, randomBytes } from 'node:crypto';
 
 import { isFunction, isInteger, isNumber, isString } from '@exortek/shared/predicates';
 
@@ -17,6 +17,7 @@ import { assertNonEmptyString, assertObject, invalidArgument } from './internal/
 import { parseDuration } from './internal/duration.js';
 import { resolveHashFn, resolveEncoding, randomBuffer } from './internal/polymorphic.js';
 import { createKeyMutex } from './internal/mutex.js';
+import { normalizeKey } from './internal/keys.js';
 import { sign } from './sign.js';
 
 // Fallback for stores without atomic markUsed — serialises the
@@ -84,7 +85,7 @@ const MIN_REFRESH_TOKEN_BYTES = 16;
  * @returns {Promise<CreateResult>}
  */
 export async function create(payload, options) {
-  _assertCreateOptions(options);
+  await _assertCreateOptions(options);
   const { secret, access, refresh } = options;
   const familyId = options.familyId || randomBytes(8).toString('hex');
 
@@ -133,7 +134,7 @@ export async function create(payload, options) {
  * @returns {Promise<CreateResult>}
  */
 export async function rotate(oldRefreshToken, options) {
-  _assertCreateOptions(options);
+  await _assertCreateOptions(options);
   assertNonEmptyString(oldRefreshToken, 'rotate.refreshToken');
   const { refresh } = options;
   const detectReuse = options.detectReuse !== false;
@@ -270,7 +271,7 @@ export const tokenPair = Object.freeze({ create, rotate, revoke, revokeAll });
 /**
  * @param {CreateOptions | RotateOptions} options
  */
-function _assertCreateOptions(options) {
+async function _assertCreateOptions(options) {
   assertObject(options, 'tokenPair.options');
   if (!options.secret || options.secret.access === undefined || options.secret.refresh === undefined) {
     throw invalidArgument('tokenPair.options.secret must be { access, refresh } (both required)');
@@ -294,7 +295,10 @@ function _assertCreateOptions(options) {
   }
   // A signed refresh token under the access key is also a valid access
   // token to any verifier holding that key — the two must not share one.
-  if (options.refresh.opaque === false && sameKey(options.secret.access, options.secret.refresh)) {
+  if (
+    options.refresh.opaque === false &&
+    (await sameKey(options.secret.access, options.access.alg, options.secret.refresh, options.refresh.alg))
+  ) {
     throw invalidArgument(
       'tokenPair.options.secret.refresh must differ from secret.access when refresh.opaque is false',
     );
@@ -308,29 +312,22 @@ function _assertCreateOptions(options) {
 }
 
 /**
- * Whether two key inputs are the same key material.
+ * Whether two key inputs are the same key material, whatever shape each
+ * arrives in (string, Buffer, KeyObject, JWK in any member order). Both are
+ * normalised first; asymmetric keys compare by their public half.
  *
- * @param {unknown} a
- * @param {unknown} b
- * @returns {boolean}
+ * @param {KeyInput} a
+ * @param {string} algA
+ * @param {KeyInput} b
+ * @param {string} algB
+ * @returns {Promise<boolean>}
  */
-function sameKey(a, b) {
-  if (a === b) {
-    return true;
+async function sameKey(a, algA, b, algB) {
+  const [x, y] = await Promise.all([normalizeKey(a, algA, 'sign'), normalizeKey(b, algB, 'sign')]);
+  if (x.type === 'secret' || y.type === 'secret') {
+    return x.type === y.type && x.equals(y);
   }
-  if (a instanceof KeyObject && b instanceof KeyObject) {
-    return a.equals(b);
-  }
-  const bytes = v => (isString(v) ? Buffer.from(v, 'utf8') : v instanceof Uint8Array ? Buffer.from(v) : null);
-  const x = bytes(a);
-  const y = bytes(b);
-  if (x && y) {
-    return x.equals(y);
-  }
-  if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object') {
-    return JSON.stringify(a) === JSON.stringify(b);
-  }
-  return false;
+  return createPublicKey(x).equals(createPublicKey(y));
 }
 
 /**

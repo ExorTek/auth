@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createSecretKey, generateKeyPairSync } from 'node:crypto';
 
 import { tokenPair, create, rotate, revoke, revokeAll } from '../src/token-pair.js';
 import { createStore } from '../src/stores.js';
@@ -410,4 +410,50 @@ test('create: refresh.tokenSize below 16 bytes or non-integer is refused', async
   options.refresh.tokenSize = 16;
   assert.ok((await create({ sub: 'u1' }, options)).refreshToken);
   store._stop();
+});
+
+// same-key guard (JOSE-12)
+test('create: a signed refresh under the access key is refused whatever shape the key takes', async () => {
+  const raw = randomBytes(32);
+  const oct = (extra = {}) => ({ kty: 'oct', k: raw.toString('base64url'), ...extra });
+  const shapes = [
+    ['string vs KeyObject', raw.toString('latin1'), createSecretKey(Buffer.from(raw.toString('latin1'), 'utf8'))],
+    ['Buffer vs KeyObject', raw, createSecretKey(raw)],
+    ['Buffer vs JWK', raw, oct()],
+    ['KeyObject vs JWK', createSecretKey(raw), oct()],
+    [
+      'JWK vs JWK with another member order and kid',
+      oct({ kid: 'a' }),
+      { kid: 'b', k: raw.toString('base64url'), kty: 'oct' },
+    ],
+  ];
+  for (const [name, access, refresh] of shapes) {
+    const { options, store } = fresh();
+    options.secret = { access, refresh };
+    options.refresh.opaque = false;
+    await assert.rejects(
+      create({ sub: 'u1' }, options),
+      err => err instanceof JwtError && err.code === ErrorCode.INVALID_ARGUMENT,
+      name,
+    );
+    store._stop();
+  }
+});
+
+test('create: the same asymmetric key as a KeyObject and as a JWK is refused, distinct keys pass', async () => {
+  const a = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const b = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const make = (access, refresh) => {
+    const { options, store } = fresh();
+    options.secret = { access, refresh };
+    options.access.alg = 'ES256';
+    options.refresh = { ...options.refresh, alg: 'ES256', opaque: false };
+    return { options, store };
+  };
+  const same = make(a.privateKey, a.privateKey.export({ format: 'jwk' }));
+  await assert.rejects(create({ sub: 'u1' }, same.options), err => err.code === ErrorCode.INVALID_ARGUMENT);
+  same.store._stop();
+  const distinct = make(a.privateKey, b.privateKey);
+  assert.ok((await create({ sub: 'u1' }, distinct.options)).refreshToken);
+  distinct.store._stop();
 });
