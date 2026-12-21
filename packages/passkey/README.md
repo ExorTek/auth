@@ -151,6 +151,8 @@ All seven WebAuthn L3 formats verified out of the box:
 | `android-safetynet`  | §8.5         | JWS RS256, `attest.android.com` leaf CN, CTS + timestamp checks           |
 | `tpm`                | §8.3         | TPM 2.0 TPMT_PUBLIC + TPMS_ATTEST parsing, AIK cert profile               |
 
+`attestation.verified` is `true` only when a certificate chain verified to one of your `trustAnchors`; `none`, packed self and unanchored attestation report `false`. `attestation.trustPath` keeps the detail (`'trust-anchor'`, `'no-anchor'`, `'self'`).
+
 The client picks the `fmt` it sends, so `registration.finish` only runs verifiers you opted into: `none`, plus any format you configured through `trustAnchors` or `attestationOptions`. Pass `allowedAttestationFormats: ['packed']` (or any list) to accept others, for example packed self attestation. It also bounds untrusted input: `maxAttestationObjectBytes` (64 KiB), `maxX5c` (5 certificates) and `maxX5cCertBytes` (4 KiB per certificate).
 
 Trust-anchor chain verification carries the GHSA-6hxq-p678-4hr2 fix — a self-signed cert inside `x5c` cannot bypass RP-supplied anchors. Bundled default root CAs are not shipped in 1.0.0 (vendor rotation makes pinning risky); pass `trustAnchors` per format if you want the chain check to enforce.
