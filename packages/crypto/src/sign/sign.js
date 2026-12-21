@@ -67,7 +67,18 @@ export function sign(data, privateKey, options) {
   const dataBuf = toBuffer(data, 'data');
   const keyInput = _keyInput(privateKey, spec);
 
-  const signature = crypto.sign(spec.hash, dataBuf, keyInput);
+  let signature;
+  try {
+    signature = crypto.sign(spec.hash, dataBuf, keyInput);
+  } catch (err) {
+    // The key passed the type/curve/size binding but OpenSSL still refuses it,
+    // e.g. an RSA-PSS key whose own parameters restrict it to another digest.
+    throw new CryptoError(
+      ErrorCode.INVALID_KEY,
+      `privateKey cannot sign with algo '${options.algo}': ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
+    );
+  }
   return encoding === 'buffer' ? signature : signature.toString(encoding);
 }
 
