@@ -16,13 +16,14 @@
  */
 import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '@exortek/shared/cookie';
 import { isFunction, isObject } from '@exortek/shared/predicates';
+import { sealFlowSession, openFlowSession } from '@exortek/oauth2';
 
-const DEFAULT_COOKIE = 'oidc_flow';
+import { resolveFlowCookie } from './flow-cookie.js';
 
 /**
  * @typedef {object} OidcLoginConfig
  * @property {ReturnType<import('./index.js').createClient>} client
- * @property {{ name?: string, path?: string, maxAge?: number, secure?: boolean, sameSite?: string }} [cookie]
+ * @property {{ secret: string, seal?: 'sign' | 'jwe', name?: string, path?: string, maxAge?: number, secure?: boolean, sameSite?: string }} cookie  `secret` seals the flow session; the default name is `__Host-oidc_flow` when Secure and Path=/.
  * @property {(ctx: object) => unknown} [onSuccess]  called with `{ req, res, ...result }`; default 204.
  * @property {(ctx: { req: any, res: any, error: unknown }) => unknown} [onError]  default `next(error)`.
  * @property {(req: any) => object} [authorizeOptions]  per-request options passed to `client.authorize`.
@@ -40,21 +41,18 @@ export function oidcLogin(config) {
     throw new TypeError('oidcLogin requires { client } from createClient()');
   }
   const client = config.client;
-  const cookieName = config.cookie?.name ?? DEFAULT_COOKIE;
-  const cookieOptions = {
-    httpOnly: true,
-    sameSite: config.cookie?.sameSite ?? 'lax',
-    secure: config.cookie?.secure ?? true,
-    path: config.cookie?.path ?? '/',
-    maxAge: config.cookie?.maxAge ?? 600,
-  };
+  const { name: cookieName, options: cookieOptions, secret, seal } = resolveFlowCookie(config.cookie, 'oidcLogin');
+  const clear = res => res.setHeader('Set-Cookie', serialiseDeleteCookie(cookieName, { path: cookieOptions.path }));
 
   return {
     async start(req, res, next) {
       try {
         const options = isFunction(config.authorizeOptions) ? config.authorizeOptions(req) : {};
         const { url, session } = await client.authorize(options);
-        res.setHeader('Set-Cookie', serialiseCookie(cookieName, session, cookieOptions));
+        res.setHeader(
+          'Set-Cookie',
+          serialiseCookie(cookieName, await sealFlowSession(session, { secret, seal }), cookieOptions),
+        );
         res.redirect(url);
       } catch (err) {
         onError(config, req, res, err, next);
@@ -63,14 +61,19 @@ export function oidcLogin(config) {
 
     async callback(req, res, next) {
       try {
-        const session = parseCookies(req.headers.cookie)[cookieName];
+        const carried = parseCookies(req.headers.cookie)[cookieName];
+        const session = await openFlowSession(carried, { secret, seal });
+        if (!session) {
+          throw new TypeError('missing or tampered flow cookie');
+        }
         const result = await client.handleCallback(req.query, { session });
-        res.setHeader('Set-Cookie', serialiseDeleteCookie(cookieName, { path: cookieOptions.path }));
+        clear(res);
         if (isFunction(config.onSuccess)) {
           return config.onSuccess({ req, res, ...result });
         }
         res.status(204).end();
       } catch (err) {
+        clear(res);
         onError(config, req, res, err, next);
       }
     },

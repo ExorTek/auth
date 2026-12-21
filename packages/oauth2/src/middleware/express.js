@@ -92,6 +92,9 @@ function webCallback(cfg) {
       }
       handoff(cfg, req, res, result, next);
     } catch (err) {
+      if (cfg.failureClearCookie) {
+        res.setHeader('Set-Cookie', serialiseDeleteCookie(cfg.failureClearCookie, { path: cfg.cookieOptions.path }));
+      }
       onError(cfg, req, res, err, next);
     }
   };

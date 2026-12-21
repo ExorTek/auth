@@ -7,6 +7,7 @@ import { createClient, createProvider } from '../src/index.js';
 import { mountOidcProvider } from '../src/provider/express.js';
 import { oidcProviderPlugin } from '../src/provider/fastify.js';
 import { oidcLoginPlugin } from '../src/client/fastify.js';
+import { oidcLogin } from '../src/client/express.js';
 import { makeSigner, startStubAS } from './helpers/oidc.js';
 
 const ISSUER = 'https://auth.example.com';
@@ -108,7 +109,7 @@ describe('client fastify login plugin', () => {
     cleanups.push(() => app.close());
     await app.register(oidcLoginPlugin, {
       client,
-      cookie: { secure: false },
+      cookie: { secure: false, secret: 'oidc-flow-secret-0123456789abcdef-xyz' },
       onSuccess: ({ reply, claims }) => {
         captured = claims;
         reply.status(200).send('ok');
@@ -164,3 +165,43 @@ function cookieValue(setCookie, name) {
   }
   return undefined;
 }
+
+describe('oidc flow cookie hardening', () => {
+  const SECRET = 'oidc-flow-secret-0123456789abcdef-xyz';
+  const fakeClient = {
+    authorize: async () => ({ url: 'https://op.example/auth', session: '{"state":"s","createdAt":1}' }),
+    handleCallback: async () => {
+      throw new Error('callback failed');
+    },
+  };
+
+  it('requires cookie.secret', () => {
+    assert.throws(() => oidcLogin({ client: fakeClient }), /cookie\.secret/);
+    assert.throws(() => oidcLogin({ client: fakeClient, cookie: { secret: 'short' } }), /32 bytes/);
+  });
+
+  it('signs the session, can encrypt it, and uses a __Host- name by default', async () => {
+    const { start } = oidcLogin({ client: fakeClient, cookie: { secret: SECRET } });
+    const res = mockRes();
+    res.redirect = () => {};
+    await start({}, res, () => {});
+    const header = String(res.headers['Set-Cookie']);
+    assert.ok(header.startsWith('__Host-oidc_flow='), header);
+    assert.match(decodeURIComponent(header.split(';')[0]), /\}\.[\w-]{43}$/, 'HMAC signature appended');
+
+    const enc = oidcLogin({ client: fakeClient, cookie: { secret: SECRET, seal: 'jwe' } });
+    const res2 = mockRes();
+    res2.redirect = () => {};
+    await enc.start({}, res2, () => {});
+    assert.ok(!decodeURIComponent(String(res2.headers['Set-Cookie'])).includes('state'), 'ciphertext only');
+  });
+
+  it('rejects a forged cookie and expires it on failure', async () => {
+    const { callback } = oidcLogin({ client: fakeClient, cookie: { secret: SECRET } });
+    const res = mockRes();
+    let failure;
+    await callback({ headers: { cookie: '__Host-oidc_flow=eyJzdGF0ZSI6InMifQ' }, query: {} }, res, e => (failure = e));
+    assert.match(failure.message, /tampered/);
+    assert.match(String(res.headers['Set-Cookie']), /^__Host-oidc_flow=;.*Max-Age=0/i);
+  });
+});

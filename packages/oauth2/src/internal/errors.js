@@ -12,6 +12,7 @@ import { BaseError } from '@exortek/shared/errors';
 export const ErrorCode = Object.freeze({
   // Configuration / argument guards.
   INVALID_ARGUMENT: 'INVALID_ARGUMENT',
+  EMAIL_UNVERIFIED: 'EMAIL_UNVERIFIED',
 
   // Callback validation (OAuth 2.0 Security BCP, RFC 9700). Each is thrown by
   // the flow step that detects the corresponding attack.

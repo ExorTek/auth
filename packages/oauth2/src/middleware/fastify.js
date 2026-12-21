@@ -67,10 +67,19 @@ function webStart(cfg) {
 function webCallback(cfg) {
   return async (request, reply) => {
     const cookies = parseCookies(request.headers.cookie);
-    const { result, clearCookie } = await completeLogin(cfg, request.params.provider, request.query, {
-      cookieValue: cookies[cfg.cookieName],
-      bindingValue: cookies[cfg.bindingCookieName],
-    });
+    let done;
+    try {
+      done = await completeLogin(cfg, request.params.provider, request.query, {
+        cookieValue: cookies[cfg.cookieName],
+        bindingValue: cookies[cfg.bindingCookieName],
+      });
+    } catch (error) {
+      if (cfg.failureClearCookie) {
+        reply.header('set-cookie', serialiseDeleteCookie(cfg.failureClearCookie, { path: cfg.cookieOptions.path }));
+      }
+      throw error;
+    }
+    const { result, clearCookie } = done;
     if (clearCookie) {
       reply.header('set-cookie', serialiseDeleteCookie(clearCookie, { path: cfg.cookieOptions.path }));
     }
