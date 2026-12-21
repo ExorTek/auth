@@ -34,9 +34,10 @@
  *   6. chain verifies against RP-supplied trust anchors (Google
  *      hardware root in prod)
  *
- * The remaining AuthorizationList fields (origin = KM_ORIGIN_GENERATED
- * = 0, purpose includes KM_PURPOSE_SIGN = 2) are not asserted — matching
- * `@simplewebauthn/server`, which also checks only `allApplications`.
+ *   7. origin = KM_ORIGIN_GENERATED (0) and purpose includes
+ *      KM_PURPOSE_SIGN (2) (§8.4 step 4). By default the union of
+ *      softwareEnforced and teeEnforced is read; `requireHardware` reads
+ *      teeEnforced only, so a software-only key is refused.
  */
 
 import { createVerify, verify as verifyRaw } from 'node:crypto';
@@ -45,7 +46,7 @@ import { verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, TAG } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
-import { isArray } from '@exortek/shared/predicates';
+import { isArray, isBoolean } from '@exortek/shared/predicates';
 
 const ANDROID_KEY_OID = '1.3.6.1.4.1.11129.2.1.17';
 
@@ -55,6 +56,11 @@ const ANDROID_KEY_OID = '1.3.6.1.4.1.11129.2.1.17';
 // absent from both the software- and hardware-enforced lists.
 const KM_TAG_ALL_APPLICATIONS = 600;
 const CONTEXT_CLASS = 2;
+// AuthorizationList tags: purpose [1] SET OF INTEGER, origin [702] INTEGER.
+const KM_TAG_PURPOSE = 1;
+const KM_TAG_ORIGIN = 702;
+const KM_PURPOSE_SIGN = 2;
+const KM_ORIGIN_GENERATED = 0;
 
 /**
  * Read and structurally validate the KeyDescription SEQUENCE from the
@@ -131,6 +137,82 @@ function assertNoAllApplications(fields) {
   }
 }
 
+/**
+ * Read an INTEGER out of the `[n] EXPLICIT` wrapper an AuthorizationList
+ * uses for a scalar tag.
+ *
+ * @param {import('../asn1/der.js').Tlv} entry
+ * @returns {number | null}
+ */
+function readExplicitInteger(entry) {
+  const inner = readChildren(entry.contents)[0];
+  if (!inner || (inner.tag !== TAG.INTEGER && inner.tag !== 0x0a)) {
+    return null;
+  }
+  let value = 0;
+  for (const byte of inner.contents) {
+    value = value * 256 + byte;
+  }
+  return value;
+}
+
+/**
+ * WebAuthn L3 §8.4 step 4: the key was generated on the device
+ * (`origin` = KM_ORIGIN_GENERATED) and may sign (`purpose` contains
+ * KM_PURPOSE_SIGN). With `requireHardware` only teeEnforced (index 7) is
+ * read, so a software-only key cannot satisfy the check; otherwise the
+ * union of softwareEnforced (6) and teeEnforced (7) is.
+ *
+ * @param {import('../asn1/der.js').Tlv[]} fields
+ * @param {boolean} requireHardware
+ */
+function assertKeyScope(fields, requireHardware) {
+  const origins = [];
+  const purposes = [];
+  for (const idx of requireHardware ? [7] : [6, 7]) {
+    for (const entry of readChildren(fields[idx].contents)) {
+      if (entry.tagClass !== CONTEXT_CLASS) {
+        continue;
+      }
+      if (entry.tagNumber === KM_TAG_ORIGIN) {
+        origins.push(readExplicitInteger(entry));
+      } else if (entry.tagNumber === KM_TAG_PURPOSE) {
+        const set = readChildren(entry.contents)[0];
+        if (set && set.tag === TAG.SET) {
+          for (const item of readChildren(set.contents)) {
+            purposes.push(readExplicitIntegerValue(item));
+          }
+        }
+      }
+    }
+  }
+  const where = requireHardware ? 'teeEnforced (requireHardware)' : 'the AuthorizationLists';
+  if (origins.length === 0 || origins.some(o => o !== KM_ORIGIN_GENERATED)) {
+    throw new PasskeyError(
+      ErrorCode.ATTESTATION_INVALID,
+      `android-key: KeyDescription origin in ${where} must be KM_ORIGIN_GENERATED (0)`,
+    );
+  }
+  if (!purposes.includes(KM_PURPOSE_SIGN)) {
+    throw new PasskeyError(
+      ErrorCode.ATTESTATION_INVALID,
+      `android-key: KeyDescription purpose in ${where} must include KM_PURPOSE_SIGN (2)`,
+    );
+  }
+}
+
+/** @param {import('../asn1/der.js').Tlv} item @returns {number | null} */
+function readExplicitIntegerValue(item) {
+  if (item.tag !== TAG.INTEGER) {
+    return null;
+  }
+  let value = 0;
+  for (const byte of item.contents) {
+    value = value * 256 + byte;
+  }
+  return value;
+}
+
 function spkiDer(keyObject) {
   return keyObject.export({ format: 'der', type: 'spki' });
 }
@@ -166,6 +248,7 @@ export function verifyAndroidKey({
   trustAnchors,
   allowCriticalExtensions,
   allowWeakCertAlgorithms,
+  requireHardware = false,
 }) {
   if (!(attStmt instanceof Map)) {
     throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'android-key: attStmt is not a CBOR map');
@@ -188,6 +271,9 @@ export function verifyAndroidKey({
     }
   }
 
+  if (!isBoolean(requireHardware)) {
+    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'android-key: requireHardware must be a boolean');
+  }
   const algParams = algorithmForId(alg);
   const chain = x5cRaw.map(der => parseCert(der, 'android-key'));
   const leaf = chain[0];
@@ -221,6 +307,7 @@ export function verifyAndroidKey({
     );
   }
   assertNoAllApplications(keyDescription);
+  assertKeyScope(keyDescription, requireHardware);
 
   // 4. Chain verification.
   let trustPath = 'no-anchor';

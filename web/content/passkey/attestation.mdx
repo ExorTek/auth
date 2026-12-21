@@ -88,6 +88,20 @@ window.
   [`@exortek/passkey/mds`](/passkey/mds).
 </Callout>
 
+## Format-specific checks
+
+`packed` full attestation requires the leaf subject to carry non-empty
+`C`, `O` and `CN` next to `OU=Authenticator Attestation` (WebAuthn §8.2
+step 2.3) and refuses an AAGUID extension marked critical (§8.2.1). A
+vendor whose certificates omit a field can be accepted with
+`attestationOptions: { packed: { requireSubjectFields: false } }`.
+
+`android-key` requires the key description to say `origin =
+KM_ORIGIN_GENERATED` and `purpose` to include `KM_PURPOSE_SIGN` (§8.4
+step 4). The union of the software- and TEE-enforced lists is read; pass
+`attestationOptions: { 'android-key': { requireHardware: true } }` to read
+the TEE list only and refuse a software-only key.
+
 ## SafetyNet-specific dial
 
 `android-safetynet` enforces the Google CTS profile match by default.
