@@ -14,6 +14,9 @@ export const ErrorCode = Object.freeze({
   INVALID_ARGUMENT: 'INVALID_ARGUMENT',
   EMAIL_UNVERIFIED: 'EMAIL_UNVERIFIED',
 
+  // Too many failed user_code attempts from one caller (RFC 8628 §5.1).
+  RATE_LIMITED: 'RATE_LIMITED',
+
   // Callback validation (OAuth 2.0 Security BCP, RFC 9700). Each is thrown by
   // the flow step that detects the corresponding attack.
   MISSING_STATE: 'MISSING_STATE',
@@ -49,6 +52,7 @@ export const ErrorCode = Object.freeze({
 export class OAuth2Error extends BaseError {
   static statuses = {
     [ErrorCode.INVALID_ARGUMENT]: 400,
+    [ErrorCode.RATE_LIMITED]: 429,
     [ErrorCode.MISSING_STATE]: 400,
     [ErrorCode.STATE_MISMATCH]: 400,
     [ErrorCode.ISSUER_MISMATCH]: 400,

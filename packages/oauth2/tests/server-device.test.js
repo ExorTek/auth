@@ -9,6 +9,7 @@ import { generateKeyPairSync } from 'node:crypto';
 
 import { buildServer, post, body, ISSUER } from './helpers/server.js';
 import { createDeviceStore } from '../src/server/stores.js';
+import { ErrorCode, OAuth2Error } from '../src/internal/errors.js';
 
 const DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
 const TV = {
@@ -95,4 +96,58 @@ test('device: a redeemed device_code is deleted, so a replay is expired_token', 
   assert.ok(body(await poll(da.device_code)).access_token);
   assert.equal(await server.device.getByUserCode(da.user_code), undefined);
   assert.equal(body(await poll(da.device_code)).error, 'expired_token');
+});
+
+test('device: failed user_code lookups are limited per caller key', async () => {
+  const { server, start } = deviceServer({ device: { interval: 0, attemptLimit: { max: 3, window: '1h' } } });
+  const da = await start({ scope: 'read' });
+  for (let i = 0; i < 3; i += 1) {
+    assert.equal(await server.device.getByUserCode('BCDF-GHJK', { key: 'ip-1' }), undefined);
+  }
+  // Locked: even the correct code is refused for this key.
+  await assert.rejects(
+    () => server.device.getByUserCode(da.user_code, { key: 'ip-1' }),
+    err => err instanceof OAuth2Error && err.code === ErrorCode.RATE_LIMITED && err.status === 429,
+  );
+  await assert.rejects(
+    () => server.device.approve(da.user_code, { subject: 'u' }, { key: 'ip-1' }),
+    err => err.code === ErrorCode.RATE_LIMITED,
+  );
+  await assert.rejects(
+    () => server.device.deny(da.user_code, { key: 'ip-1' }),
+    err => err.code === ErrorCode.RATE_LIMITED,
+  );
+  // Another caller is unaffected.
+  assert.equal((await server.device.getByUserCode(da.user_code, { key: 'ip-2' }))?.clientId, 'tv');
+});
+
+test('device: a successful lookup does not reset the failure count', async () => {
+  const { server, start } = deviceServer({ device: { interval: 0, attemptLimit: { max: 2, window: '1h' } } });
+  const da = await start();
+  await server.device.getByUserCode('BCDF-GHJK', { key: 'k' });
+  await server.device.getByUserCode(da.user_code, { key: 'k' });
+  await server.device.getByUserCode('BCDF-GHJL', { key: 'k' });
+  await assert.rejects(() => server.device.getByUserCode(da.user_code, { key: 'k' }), /rate|many|attempt/i);
+});
+
+test('device: calls without a key and attemptLimit:false are not limited', async () => {
+  const a = deviceServer({ device: { interval: 0, attemptLimit: { max: 1, window: '1h' } } });
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal(await a.server.device.getByUserCode('BCDF-GHJK'), undefined);
+  }
+  const b = deviceServer({ device: { interval: 0, attemptLimit: false } });
+  for (let i = 0; i < 20; i += 1) {
+    assert.equal(await b.server.device.getByUserCode('BCDF-GHJK', { key: 'k' }), undefined);
+  }
+});
+
+test('device: the failure window expires', async () => {
+  const { server } = deviceServer({ device: { interval: 0, attemptLimit: { max: 1, window: 40 } } });
+  await server.device.getByUserCode('BCDF-GHJK', { key: 'k' });
+  await assert.rejects(
+    () => server.device.getByUserCode('BCDF-GHJK', { key: 'k' }),
+    err => err.code === ErrorCode.RATE_LIMITED,
+  );
+  await new Promise(r => setTimeout(r, 60));
+  assert.equal(await server.device.getByUserCode('BCDF-GHJK', { key: 'k' }), undefined);
 });

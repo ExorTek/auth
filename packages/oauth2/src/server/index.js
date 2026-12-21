@@ -23,6 +23,7 @@ import {
   createParStore,
   createDeviceStore,
   createRevocationStore,
+  createAttemptStore,
   isStoreShaped,
 } from './stores.js';
 import { createMetadataHandler, buildMetadata } from './handlers/metadata.js';
@@ -136,6 +137,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {ReturnType<typeof createRefreshStore>} refresh
  * @property {ReturnType<typeof createParStore>} par
  * @property {ReturnType<typeof createDeviceStore>} device
+ * @property {ReturnType<typeof createAttemptStore>} [attempts]  failed user_code lookups per caller key
  * @property {ReturnType<typeof createRevocationStore>} revocation  access-token deny-list (`jti:` / `fid:` keys)
  * @property {import('./security/replay.js').ReplayStore} [replay]  IncrStore-shaped (`incr(key, ttlMs)`) — shares DPoP / client-assertion / request-object jti replay checks across nodes
  *
@@ -190,6 +192,7 @@ export function createServer(config) {
       'getByUserCode',
       'update',
     ]),
+    attempts: resolveStore(config.stores?.attempts, createAttemptStore, 'attempts', ['incr', 'peek']),
     revocation: resolveStore(config.stores?.revocation, createRevocationStore, 'revocation', ['revoke', 'isRevoked']),
   };
 
@@ -258,6 +261,7 @@ export function createServer(config) {
     jarm: isObject(config.jarm) && config.jarm.signingKey !== undefined ? config.jarm : undefined,
     deviceCodeTtlMs: config.device?.ttl !== undefined ? parseDuration(config.device.ttl) : undefined,
     deviceInterval: config.device?.interval,
+    deviceAttemptLimit: resolveAttemptLimit(config.device?.attemptLimit),
     deviceVerificationUri: config.device?.verificationUri,
     // Dynamic client registration (RFC 7591) is opt-in; enabled when a
     // `registration` config is present AND the registry can persist.
@@ -338,6 +342,25 @@ function resolveStore(injected, makeDefault, name, methods) {
  * @param {Partial<Endpoints>} [overrides]
  * @returns {Endpoints}
  */
+/**
+ * `device.attemptLimit`: failed user_code lookups allowed per caller key
+ * within a window (RFC 8628 §5.1). On by default; `false` turns it off.
+ *
+ * @param {unknown} option
+ * @returns {{ max: number, windowMs: number } | undefined}
+ */
+function resolveAttemptLimit(option) {
+  if (option === false) {
+    return undefined;
+  }
+  const o = isObject(option) ? option : {};
+  const max = o.max ?? 5;
+  if (!Number.isInteger(max) || max < 1) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'device.attemptLimit.max must be a positive integer');
+  }
+  return { max, windowMs: parseDuration(o.window ?? '15m') };
+}
+
 function resolveEndpoints(issuer, overrides = {}) {
   const base = issuer.replace(/\/$/, '');
   return {
