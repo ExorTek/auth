@@ -160,6 +160,40 @@ describe('createRedisRecordStore', () => {
     assert.deepEqual(await client.smembers('ak:u:u1'), ['k1']);
   });
 
+  test('the index set expires with its records and is never shortened', async () => {
+    const ttls = new Map();
+    const client = createFakeRedisClient({
+      async pttl(key) {
+        return ttls.get(key) ?? -1;
+      },
+      async pexpire(key, ms) {
+        ttls.set(key, ms);
+      },
+    });
+    const store = createRedisRecordStore(client, { idField: 'id', indexField: 'email', keyPrefix: 'ml:', ttl: true });
+    await store.put({ id: 'a', email: 'x@y.z' }, 60_000);
+    assert.equal(ttls.get('ml:u:x@y.z'), 60_000);
+    await store.put({ id: 'b', email: 'x@y.z' }, 10_000);
+    assert.equal(ttls.get('ml:u:x@y.z'), 60_000, 'a shorter record must not shorten the index');
+    await store.put({ id: 'c', email: 'x@y.z' }, 120_000);
+    assert.equal(ttls.get('ml:u:x@y.z'), 120_000);
+  });
+
+  test('without ttl the index set is left alone', async () => {
+    const ttls = new Map();
+    const client = createFakeRedisClient({
+      async pttl() {
+        return -1;
+      },
+      async pexpire(key, ms) {
+        ttls.set(key, ms);
+      },
+    });
+    const store = createRedisRecordStore(client, { idField: 'id', indexField: 'email', keyPrefix: 'ak:' });
+    await store.put({ id: 'a', email: 'x@y.z' });
+    assert.equal(ttls.size, 0);
+  });
+
   test('put + getById with tombstones', async () => {
     const client = createFakeRedisClient();
     const store = createRedisRecordStore(client, {

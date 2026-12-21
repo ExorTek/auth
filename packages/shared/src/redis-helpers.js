@@ -65,12 +65,21 @@ export function evalScript(client, script, keys, args, dialect = detectDialect(c
     : client.eval(script, { keys, arguments: args });
 }
 
+const EXPIRE_AT_LEAST_SCRIPT = `
+local current = redis.call('PTTL', KEYS[1])
+if current < tonumber(ARGV[1]) then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+return 1
+`;
+
 /**
  * @param {object} client  A Redis-compatible client instance.
  * @returns {{
  *   mget: (keys: string[]) => Promise<(string|null)[]>,
  *   sadd: (key: string, member: string) => Promise<any>,
  *   srem: (key: string, member: string) => Promise<any>,
+ *   expireAtLeast: (key: string, ttlMs: number) => Promise<void>,
  *   smembers: (key: string) => Promise<string[]>,
  *   setWithTTL: (key: string, value: string, ttlMs: number) => Promise<void>,
  *   setPlain: (key: string, value: string) => Promise<void>,
@@ -116,6 +125,25 @@ export function createRedisHelpers(client) {
         return client.sRem(key, member);
       }
       return null;
+    },
+
+    // Give `key` a lifetime of at least `ttlMs`, never shortening one it
+    // already has. An index set that outlives every record it points at is
+    // pure Redis growth, but one that expires early would orphan live records.
+    async expireAtLeast(key, ttlMs) {
+      const px = Math.max(1, Math.ceil(ttlMs));
+      if (isFunction(client.eval)) {
+        await evalScript(client, EXPIRE_AT_LEAST_SCRIPT, [key], [String(px)], dialect);
+        return;
+      }
+      const pttl = isFunction(client.pttl) ? client.pttl.bind(client) : client.pTTL?.bind(client);
+      const pexpire = isFunction(client.pexpire) ? client.pexpire.bind(client) : client.pExpire?.bind(client);
+      if (pttl && pexpire) {
+        const current = await pttl(key);
+        if (current < px) {
+          await pexpire(key, px);
+        }
+      }
     },
 
     async smembers(key) {

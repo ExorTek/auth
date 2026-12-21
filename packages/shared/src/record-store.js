@@ -162,7 +162,7 @@ export function createMemoryRecordStore(config) {
  *   writeRecord: (record: object, ttlMs?: number) => Promise<void>,
  *   writeTombstone: (id: string, data: object, ttlMs?: number) => Promise<void>,
  *   fetchIndexRecords: (indexValue: string) => Promise<[string, object|null][]>,
- *   indexAdd: (indexValue: string, id: string) => Promise<void>,
+ *   indexAdd: (indexValue: string, id: string, ttlMs?: number) => Promise<void>,
  *   indexRemove: (indexValue: string, id: string) => Promise<void>,
  *   helpers: ReturnType<typeof createRedisHelpers>,
  * }}
@@ -240,8 +240,13 @@ export function createRedisRecordStore(client, config) {
     }
   }
 
-  async function indexAdd(indexValue, id) {
+  // With `ttl` on, the index set lives as long as the longest-lived record it
+  // lists; stale entries are pruned lazily, but the set itself must expire.
+  async function indexAdd(indexValue, id, ttlMs) {
     await helpers.sadd(ik(indexValue), id);
+    if (ttl && ttlMs !== undefined) {
+      await helpers.expireAtLeast(ik(indexValue), ttlMs);
+    }
   }
 
   async function indexRemove(indexValue, id) {
@@ -284,7 +289,7 @@ export function createRedisRecordStore(client, config) {
     async put(record, ttlMs) {
       await writeRecord(record, ttlMs);
       if (isString(record[indexField])) {
-        await indexAdd(record[indexField], record[idField]);
+        await indexAdd(record[indexField], record[idField], ttlMs);
       }
     },
 
@@ -305,7 +310,7 @@ export function createRedisRecordStore(client, config) {
           await indexRemove(oldIndex, id);
         }
         if (isString(next[indexField])) {
-          await indexAdd(next[indexField], id);
+          await indexAdd(next[indexField], id, ttlMs);
         }
       }
       return next;
