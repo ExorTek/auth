@@ -15,6 +15,7 @@
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 
+import { serverError } from '../internal/http-io.js';
 import { pathOf, providerRoutes } from './routes.js';
 
 /**
@@ -24,12 +25,17 @@ import { pathOf, providerRoutes } from './routes.js';
  */
 export function adapt(handler) {
   return async function oidcFastifyRoute(request, reply) {
-    const out = await handler({
-      method: request.method,
-      url: request.url,
-      headers: request.headers,
-      query: request.query,
-    });
+    let out;
+    try {
+      out = await handler({
+        method: request.method,
+        url: request.url,
+        headers: request.headers,
+        query: request.query,
+      });
+    } catch {
+      out = serverError();
+    }
     reply.status(out.status);
     for (const [name, value] of Object.entries(out.headers)) {
       reply.header(name, value);

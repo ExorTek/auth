@@ -99,3 +99,36 @@ test('fastify: the server plugin registers routes and drives one end-to-end', as
 test('fastify: the server plugin requires a { server }', async () => {
   await assert.rejects(() => oauth2ServerPlugin({ route() {} }, {}), /createServer/);
 });
+
+function openidRoutes(server, options) {
+  const paths = [];
+  const app = {};
+  for (const m of ['get', 'post']) {
+    app[m] = p => paths.push(p);
+  }
+  mountOAuth2Server(app, server, options);
+  return paths.filter(p => p.endsWith('openid-configuration'));
+}
+
+test('express: a single owner serves openid-configuration', () => {
+  const { server } = buildServer();
+  server._config.oidcEnabled = true;
+  assert.equal(openidRoutes(server).length, 1, 'OP serves it by default');
+  assert.equal(openidRoutes(server, { openidConfiguration: false }).length, 0, 'explicit opt-out');
+  server._config.oidcDiscoveryClaimed = true;
+  assert.equal(openidRoutes(server).length, 0, 'a provider that claimed the path owns it');
+  assert.equal(openidRoutes(server, { openidConfiguration: true }).length, 1, 'explicit opt-in wins');
+});
+
+test('fastify: a claimed discovery path is not registered twice', async () => {
+  const { default: Fastify } = await import('fastify');
+  const { server } = buildServer();
+  server._config.oidcEnabled = true;
+  server._config.oidcDiscoveryClaimed = true;
+  const app = Fastify();
+  await app.register(oauth2ServerPlugin, { server });
+  await app.ready();
+  const res = await app.inject({ method: 'GET', url: '/.well-known/openid-configuration' });
+  assert.equal(res.statusCode, 404);
+  await app.close();
+});

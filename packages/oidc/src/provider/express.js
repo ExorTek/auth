@@ -13,6 +13,7 @@
  * from Express's native `req`/`res`, and mounts each endpoint at the path the
  * discovery document advertises.
  */
+import { serverError } from '../internal/http-io.js';
 import { pathOf, providerRoutes } from './routes.js';
 
 /**
@@ -23,12 +24,19 @@ import { pathOf, providerRoutes } from './routes.js';
  */
 export function expressHandler(handler) {
   return async function oidcExpressHandler(req, res) {
-    const out = await handler({
-      method: req.method,
-      url: req.originalUrl ?? req.url,
-      headers: req.headers,
-      query: req.query,
-    });
+    // An unexpected throw is masked as `server_error` at the boundary rather
+    // than escaping as an unhandled rejection (Express 4 does not catch it).
+    let out;
+    try {
+      out = await handler({
+        method: req.method,
+        url: req.originalUrl ?? req.url,
+        headers: req.headers,
+        query: req.query,
+      });
+    } catch {
+      out = serverError();
+    }
     res.status(out.status);
     for (const [name, value] of Object.entries(out.headers)) {
       res.setHeader(name, value);

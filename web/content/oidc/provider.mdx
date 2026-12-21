@@ -45,7 +45,7 @@ const provider = createProvider({
 | `endpoints` | object | Advertised endpoint URLs/paths; `authorization` + `token` required. |
 | `claims` | `{ supported?, id_token?, userinfo? }` | Claim policy. |
 | `scopes` | `string[]?` | Advertised scopes (default `openid`/`profile`/`email`). |
-| `userinfo` | `{ resolve }` | `accessToken → { sub, scope, claims }`. Enables the UserInfo endpoint. |
+| `userinfo` | `{ resolve, cors? }` | `accessToken → { sub, scope, claims }`. Enables the UserInfo endpoint (GET and POST). `cors` is an array of exact origins allowed to call it from a browser; no CORS header otherwise. |
 | `logout` | `{ postLogoutRedirectUris?, onLogout?, allowUnauthenticated? }` | See [RP-Initiated Logout](/oidc/logout). |
 | `session` | `{ cookieName? }` | See [Session Management](/oidc/session). |
 

@@ -27,7 +27,7 @@ import { htmlResponse, jsonResponse, normalizeRequest, redirectResponse } from '
 
 const DEFAULT_SCOPES = ['openid', 'profile', 'email'];
 const DEFAULT_CLAIMS_SUPPORTED = ['sub', 'iss', 'aud', 'exp', 'iat', 'auth_time', 'nonce'];
-const DEFAULT_HINT_MAX_AGE = '30d';
+const DEFAULT_HINT_MAX_AGE = '1d';
 
 /**
  * @typedef {object} OidcProviderConfig
@@ -39,7 +39,7 @@ const DEFAULT_HINT_MAX_AGE = '30d';
  * @property {{ supported?: string[], id_token?: string[], userinfo?: string[] }} [claims]  claim policy.
  * @property {string[]} [scopes]                    advertised scopes (default openid/profile/email).
  * @property {string[]} [authMethods]              token_endpoint_auth_methods_supported.
- * @property {{ resolve: (accessToken: string) => (Promise<{ sub: string, scope?: string|string[], claims?: Record<string, unknown> } | null> | { sub: string, scope?: string|string[], claims?: Record<string, unknown> } | null) }} [userinfo]  access-token resolver for the UserInfo endpoint.
+ * @property {{ cors?: string[], resolve: (accessToken: string) => (Promise<{ sub: string, scope?: string|string[], claims?: Record<string, unknown> } | null> | { sub: string, scope?: string|string[], claims?: Record<string, unknown> } | null) }} [userinfo]  access-token resolver for the UserInfo endpoint; `cors` lists the exact browser origins allowed to call it from a SPA.
  * @property {{ postLogoutRedirectUris?: string[] | Record<string, string[]>, idTokenHintMaxAge?: string | number, allowUnauthenticated?: boolean, onLogout?: (ctx: { sub?: string, clientId?: string, idTokenHint?: string, hintVerified: boolean, req: object }) => unknown }} [logout]
  *   RP-Initiated Logout policy. `postLogoutRedirectUris` is one list for every client, or a map
  *   client_id → URIs (the client is identified by the verified hint's `aud`). `onLogout` receives a
@@ -95,6 +95,11 @@ export function createProvider(config) {
     invalidArgument('createProvider(config): `claims` must be an object when provided.');
   }
 
+  const corsOrigins = config.userinfo?.cors;
+  if (corsOrigins !== undefined && !(isArray(corsOrigins) && corsOrigins.every(isNonEmptyString))) {
+    invalidArgument('createProvider(config): `userinfo.cors` must be an array of origin strings.');
+  }
+
   const claimsPolicy = config.claims ?? {};
   const scopes = isArray(config.scopes) ? config.scopes : DEFAULT_SCOPES;
 
@@ -135,6 +140,12 @@ export function createProvider(config) {
     base: serverDoc,
   });
 
+  // One owner for `/.well-known/openid-configuration`: this provider's
+  // document extends the server's, so the server's own adapters stand down.
+  if (config.server && isObject(config.server._config)) {
+    config.server._config.oidcDiscoveryClaimed = true;
+  }
+
   const publicJwks = normalizeJwks(config.jwks);
 
   const idTokenSigner = createIdTokenSigner({
@@ -147,6 +158,8 @@ export function createProvider(config) {
   return {
     issuer,
     idTokenSigner,
+    /** Whether UserInfo answers CORS (adapters then also route the preflight). */
+    userinfoCors: isArray(corsOrigins) && corsOrigins.length > 0,
 
     /** The assembled discovery document (also served by `discoveryHandler`). */
     metadata() {
@@ -179,8 +192,34 @@ export function createProvider(config) {
         invalidArgument('userinfoHandler(): config.userinfo.resolve must be a function.');
       }
       const resolve = config.userinfo.resolve;
+      const origins = isArray(corsOrigins) ? corsOrigins : [];
       return async raw => {
         const req = normalizeRequest(raw);
+        const allowed = origins.includes(req.header('origin') ?? '') ? req.header('origin') : undefined;
+        const res = await userinfo(req);
+        return allowed ? withCors(res, allowed) : res;
+      };
+
+      async function userinfo(req) {
+        if (req.method === 'OPTIONS') {
+          return {
+            status: 204,
+            headers: {
+              'access-control-allow-methods': 'GET, POST',
+              'access-control-allow-headers': 'Authorization, Content-Type',
+              'access-control-max-age': '600',
+              'cache-control': 'no-store',
+            },
+            body: '',
+          };
+        }
+        if (req.method !== 'GET' && req.method !== 'POST') {
+          return jsonResponse(
+            405,
+            { error: 'invalid_request', error_description: 'UserInfo accepts GET and POST' },
+            { allow: 'GET, POST, OPTIONS', 'cache-control': 'no-store' },
+          );
+        }
         const token = bearerToken(req);
         if (!token) {
           return unauthorized('invalid_request', 'a Bearer access token is required');
@@ -197,7 +236,7 @@ export function createProvider(config) {
         const grantedScopes = toScopeArray(resolved.scope);
         const body = buildUserInfo(resolved.sub, resolved.claims ?? {}, grantedScopes, claimsPolicy.userinfo);
         return jsonResponse(200, body, { 'cache-control': 'no-store', pragma: 'no-cache' });
-      };
+      }
     },
 
     /**
@@ -349,6 +388,17 @@ function bearerToken(req) {
   // Header only: a token in the query string (RFC 6750 §2.3) ends up in
   // access logs, browser history and Referer headers.
   return undefined;
+}
+
+/**
+ * Add CORS headers for an allowed origin; the preflight (OPTIONS) response
+ * for a disallowed origin simply carries none.
+ *
+ * @param {import('../internal/http-io.js').OidcResponse} res
+ * @param {string} origin
+ */
+function withCors(res, origin) {
+  return { ...res, headers: { ...res.headers, 'access-control-allow-origin': origin, vary: 'Origin' } };
 }
 
 /** @param {string|string[]|undefined} scope */

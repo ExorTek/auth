@@ -179,6 +179,37 @@ describe('provider.endSessionHandler — id_token_hint verification', () => {
     assert.equal(seen[0].clientId, CLIENT_ID);
   });
 
+  it('defaults idTokenHintMaxAge to one day: a 2-day-old hint no longer logs anyone out', async () => {
+    const { provider, signer, seen } = await providerWith({});
+    const now = Math.floor(Date.now() / 1000);
+    const old = await signer.mint({
+      iss: ISSUER,
+      sub: 'user-1',
+      aud: CLIENT_ID,
+      iat: now - 3 * 86400,
+      exp: now - 2 * 86400,
+    });
+    await provider.endSessionHandler()({ query: { id_token_hint: old } });
+    assert.equal(seen.length, 0);
+    const recent = await signer.mint({ iss: ISSUER, sub: 'user-1', aud: CLIENT_ID, iat: now - 7200, exp: now - 3600 });
+    await provider.endSessionHandler()({ query: { id_token_hint: recent } });
+    assert.equal(seen.length, 1);
+  });
+
+  it('idTokenHintMaxAge can still be raised explicitly', async () => {
+    const { provider, signer, seen } = await providerWith({ idTokenHintMaxAge: '30d' });
+    const now = Math.floor(Date.now() / 1000);
+    const old = await signer.mint({
+      iss: ISSUER,
+      sub: 'user-1',
+      aud: CLIENT_ID,
+      iat: now - 3 * 86400,
+      exp: now - 2 * 86400,
+    });
+    await provider.endSessionHandler()({ query: { id_token_hint: old } });
+    assert.equal(seen.length, 1);
+  });
+
   it('client_id must match the hint audience', async () => {
     const { provider, signer } = await providerWith({});
     const hint = await signer.mint({ iss: ISSUER, sub: 'user-1', aud: CLIENT_ID });
