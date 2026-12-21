@@ -15,7 +15,6 @@ const TAG_LENGTH = 16;
 const HEADER_LENGTH = SALT_LENGTH + IV_LENGTH + TAG_LENGTH;
 
 // KDF defaults — OWASP 2023 for PBKDF2-SHA512.
-const DEFAULT_ITERATIONS = 210_000;
 const DEFAULT_KDF_DIGEST = 'sha512';
 // OWASP Password Storage Cheat Sheet floors for PBKDF2 per digest. New
 // tokens may not be minted below them; decryption still honours whatever
@@ -24,7 +23,7 @@ const MIN_ITERATIONS = Object.freeze({ sha256: 600_000, sha384: 600_000, sha512:
 
 /**
  * @typedef {object} PassphraseOptions
- * @property {number}                             [iterations=210000] PBKDF2 iterations. Higher = safer + slower.
+ * @property {number}                             [iterations] PBKDF2 iterations. Defaults to the digest's floor (210000 for sha512, 600000 for sha256/sha384). Higher = safer + slower.
  * @property {'sha256' | 'sha384' | 'sha512'}     [kdf='sha512']      Underlying PBKDF2 hash.
  * @property {'hex' | 'base64url'}                [encoding='base64url'] Token output encoding.
  *
@@ -75,9 +74,9 @@ export async function encryptWithPassphrase(data, passphrase, options) {
   assertBytesOrString(passphrase, 'passphrase');
   assertOptionalObject(options, 'options');
 
-  const iterations = options?.iterations ?? DEFAULT_ITERATIONS;
   const kdf = options?.kdf ?? DEFAULT_KDF_DIGEST;
   const floor = MIN_ITERATIONS[/** @type {keyof typeof MIN_ITERATIONS} */ (kdf)] ?? MIN_ITERATIONS.sha256;
+  const iterations = options?.iterations ?? floor;
   if (!Number.isSafeInteger(iterations) || iterations < floor) {
     throw new CryptoError(
       ErrorCode.INVALID_ARGUMENT,
@@ -115,7 +114,7 @@ export async function encryptWithPassphrase(data, passphrase, options) {
  * AES-256-GCM.
  *
  * The `iterations` and `kdf` MUST match what was used at encryption
- * (defaults: 210,000 iterations, SHA-512). If you passed custom values
+ * (defaults: SHA-512 with 210,000 iterations; 600,000 for sha256/sha384). If you passed custom values
  * to {@link encryptWithPassphrase}, pass the same here.
  *
  * @param {string}            token
@@ -144,8 +143,9 @@ export async function decryptWithPassphrase(token, passphrase, options) {
   assertBytesOrString(passphrase, 'passphrase');
   assertOptionalObject(options, 'options');
 
-  const iterations = options?.iterations ?? DEFAULT_ITERATIONS;
   const kdf = options?.kdf ?? DEFAULT_KDF_DIGEST;
+  const iterations =
+    options?.iterations ?? MIN_ITERATIONS[/** @type {keyof typeof MIN_ITERATIONS} */ (kdf)] ?? MIN_ITERATIONS.sha256;
   const encoding = options?.encoding ?? 'base64url';
   if (encoding !== 'hex' && encoding !== 'base64url') {
     throw new CryptoError(
