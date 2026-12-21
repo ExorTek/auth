@@ -33,7 +33,9 @@ registration.begin({
 ```
 
 Store `challengeToken` on the server (session, encrypted cookie) so
-you can pass it to `finish`. The browser only sees `options`.
+you can pass it to `finish`. The browser only sees `options`. The token is
+signed, not encrypted — its payload (including the user id) is readable by
+whoever holds it, so never put it in a plain client-readable cookie.
 
 ## `registration.finish(params)`
 

@@ -51,8 +51,8 @@ app.post('/passkey/register/begin', async (req, res) => {
     authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
     hints: ['client-device'],
   });
-  // Store challengeToken somewhere the client will hand back
-  // (server-side session, encrypted cookie, whatever).
+  // Keep challengeToken server-side (session) or in an encrypted cookie. It is
+  // signed, not encrypted: whoever holds it can read the user id inside.
   req.session.passkey = { challengeToken };
   res.json(options);
 });
