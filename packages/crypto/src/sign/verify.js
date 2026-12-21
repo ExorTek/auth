@@ -3,7 +3,7 @@ import { assertBytesOrString, assertEncoding, assertObject } from '../internal/g
 import { assertKeyObject } from '../internal/validate.js';
 import { toBuffer } from '../internal/bytes.js';
 import { decodeStrict } from '../internal/strict-decode.js';
-import { _resolveSpec, _keyInput } from './sign.js';
+import { _resolveSpec, _keyInput, assertKeyMatchesSpec } from './sign.js';
 import { isString } from '@exortek/shared/predicates';
 
 /**
@@ -46,6 +46,7 @@ export function verify(data, signature, publicKey, options) {
   assertObject(options, 'options');
   const spec = _resolveSpec(options);
   assertKeyObject(publicKey, 'public', 'publicKey');
+  assertKeyMatchesSpec(publicKey, spec, options.algo, 'publicKey');
 
   const encoding = options.encoding ?? 'base64url';
   if (isString(signature)) {
