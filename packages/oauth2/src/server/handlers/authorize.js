@@ -99,6 +99,10 @@ export function createAuthorizeHandler(config) {
         acrValues: oidc?.acrValues ?? [],
         loginHint: oidc?.loginHint,
         idTokenHint: oidc?.idTokenHint,
+        uiLocales: oidc?.uiLocales ?? [],
+        claimsLocales: oidc?.claimsLocales ?? [],
+        display: oidc?.display,
+        claims: oidc?.claims,
       });
       // "Needs interaction": the host sends the user to log in / consent and
       // sends them back to this same URL. The pushed request or request object
@@ -187,13 +191,59 @@ function parseOidcParams(params, state) {
     }
     maxAge = Number(params.max_age);
   }
+  let display;
+  if (params.display !== undefined) {
+    if (!OIDC_DISPLAY.includes(params.display)) {
+      throw fail('display must be one of page, popup, touch or wap');
+    }
+    display = params.display;
+  }
+  let claims;
+  if (params.claims !== undefined) {
+    claims = parseClaimsParam(params.claims, fail);
+  }
   return {
     prompt,
     maxAge,
-    acrValues: isNonEmptyString(params.acr_values) ? params.acr_values.split(' ').filter(Boolean) : [],
+    acrValues: splitList(params.acr_values),
     loginHint: isNonEmptyString(params.login_hint) ? params.login_hint : undefined,
     idTokenHint: isNonEmptyString(params.id_token_hint) ? params.id_token_hint : undefined,
+    uiLocales: splitList(params.ui_locales),
+    claimsLocales: splitList(params.claims_locales),
+    display,
+    claims,
   };
+}
+
+const OIDC_DISPLAY = ['page', 'popup', 'touch', 'wap'];
+
+/**
+ * @param {unknown} value
+ * @returns {string[]}
+ */
+function splitList(value) {
+  return isNonEmptyString(value) ? value.split(' ').filter(Boolean) : [];
+}
+
+/**
+ * OIDC Core §5.5: `claims` is a JSON object. It is handed to the host as
+ * parsed; the server does not act on it.
+ *
+ * @param {unknown} raw
+ * @param {(message: string) => Error} fail
+ * @returns {Record<string, unknown>}
+ */
+function parseClaimsParam(raw, fail) {
+  let parsed;
+  try {
+    parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  } catch {
+    throw fail('claims must be valid JSON');
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw fail('claims must be a JSON object');
+  }
+  return /** @type {Record<string, unknown>} */ (parsed);
 }
 
 /**

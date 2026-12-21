@@ -121,6 +121,49 @@ test('the hook receives the OIDC request parameters', async () => {
   assert.equal(seen.clientId, 'app');
 });
 
+test('the hook receives ui_locales, claims_locales, display and claims', async () => {
+  let seen;
+  const { server } = oidcServer((_req, ctx) => {
+    seen = ctx;
+    return { subject: 'u', authTime: NOW() };
+  });
+  const claims = { id_token: { acr: { essential: true, values: ['urn:a'] } } };
+  await getAuthorizationCode(server, {
+    scope: 'openid',
+    extra: {
+      ui_locales: 'tr-TR en',
+      claims_locales: 'tr en',
+      display: 'popup',
+      claims: JSON.stringify(claims),
+    },
+  });
+  assert.deepEqual(seen.uiLocales, ['tr-TR', 'en']);
+  assert.deepEqual(seen.claimsLocales, ['tr', 'en']);
+  assert.equal(seen.display, 'popup');
+  assert.deepEqual(seen.claims, claims);
+});
+
+test('the hook gets empty defaults when those parameters are absent', async () => {
+  let seen;
+  const { server } = oidcServer((_req, ctx) => {
+    seen = ctx;
+    return { subject: 'u', authTime: NOW() };
+  });
+  await getAuthorizationCode(server, { scope: 'openid' });
+  assert.deepEqual(seen.uiLocales, []);
+  assert.deepEqual(seen.claimsLocales, []);
+  assert.equal(seen.display, undefined);
+  assert.equal(seen.claims, undefined);
+});
+
+test('a malformed display or claims is invalid_request', async () => {
+  const { server } = oidcServer(() => ({ subject: 'u', authTime: NOW() }));
+  for (const extra of [{ display: 'fullscreen' }, { claims: 'not json' }, { claims: '[1]' }, { claims: '"x"' }]) {
+    const { res } = await getAuthorizationCode(server, { scope: 'openid', extra });
+    assert.equal(errorOf(res), 'invalid_request', JSON.stringify(extra));
+  }
+});
+
 test('non-openid requests ignore prompt and max_age enforcement', async () => {
   const { server } = oidcServer(() => ({ subject: 'u', authTime: NOW() - 9999 }));
   const { code } = await getAuthorizationCode(server, { scope: 'read', extra: { max_age: '1' } });
