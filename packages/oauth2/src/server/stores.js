@@ -106,6 +106,9 @@ function createTtlMap({ sweepIntervalMs = 60_000, maxKeys = DEFAULT_MAX_KEYS } =
  * @property {string} [nonce]
  * @property {string} [subject]
  * @property {number} [authTime]             unix seconds of the authentication event → OIDC `auth_time`
+ * @property {string} [acr]                 authentication context class reference → id_token `acr`
+ * @property {string[]} [amr]               authentication methods references → id_token `amr`
+ * @property {string} [sid]                 session identifier → id_token `sid`
  * @property {string} [resource]
  * @property {unknown} [authorizationDetails]
  * @property {string} [dpopJkt]              DPoP `jkt` bound at the authorize step (RFC 9449 §10)

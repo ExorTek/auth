@@ -80,7 +80,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {import('./clients.js').ClientConfig[] | import('./clients.js').ClientRegistry} clients
  * @property {{ issue: Function, introspect: Function }} tokens   an issuer strategy (jwtIssuer / pasetoIssuer)
  * @property {string} [jwksUri]                    where the AS publishes its signing JWKS (advertised only)
- * @property {(req: import('./request.js').ServerRequest) => (UserAuthn | null) | Promise<UserAuthn | null>} authenticateUser
+ * @property {(req: import('./request.js').ServerRequest, ctx: AuthenticateContext) => (UserAuthn | InteractionResult | null) | Promise<UserAuthn | InteractionResult | null>} authenticateUser
  * @property {string[]} [grants]                   allowed grant types (default code + refresh + client_credentials)
  * @property {string[]} [scopes]                   supported scopes (advertised; also the escalation ceiling)
  * @property {Partial<Endpoints>} [endpoints]      override the endpoint URLs advertised in metadata
@@ -106,7 +106,22 @@ const DEFAULT_REFRESH_TTL = '30d';
  *
  * @typedef {Object} UserAuthn
  * @property {string} subject                      resource-owner identifier → `sub`
- * @property {number} [authTime]                   unix seconds of the authentication event (`auth_time`)
+ * @property {number} [authTime]                   unix seconds of the authentication event (`auth_time`); required when the request carried `max_age`
+ * @property {string} [acr]                        authentication context class reference (id_token `acr`)
+ * @property {string[]} [amr]                      authentication methods references (id_token `amr`)
+ * @property {string} [sid]                        session identifier (id_token `sid`)
+ *
+ * @typedef {Object} InteractionResult
+ * @property {import('./response.js').ServerResponse} response  send the user to log in / consent; the request is kept for the return trip
+ *
+ * @typedef {Object} AuthenticateContext
+ * @property {string} clientId
+ * @property {string[]} scope                      requested scope
+ * @property {string[]} prompt                     OIDC `prompt` values (`openid` requests only)
+ * @property {number} [maxAge]                     OIDC `max_age` in seconds; the server rejects an older `authTime`
+ * @property {string[]} acrValues                  OIDC `acr_values`, in preference order
+ * @property {string} [loginHint]
+ * @property {string} [idTokenHint]
  *
  * @typedef {Object} Endpoints
  * @property {string} authorization
