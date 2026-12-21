@@ -4,7 +4,7 @@ import { PasswordError, ErrorCode } from './errors.js';
 import { strength } from './strength.js';
 
 /**
- * @typedef {'too-short' | 'too-long' | 'missing-class' | 'contains-user-info' | 'in-deny-list' | 'below-min-strength'} PolicyViolation
+ * @typedef {'too-short' | 'too-long' | 'whitespace-only' | 'control-characters' | 'missing-class' | 'contains-user-info' | 'in-deny-list' | 'below-min-strength'} PolicyViolation
  */
 
 /**
@@ -22,8 +22,10 @@ import { strength } from './strength.js';
  *   Character count after Unicode normalization. NIST SP 800-63B floor
  *   is 8; OWASP prefers 12 for interactive users.
  * @property {number} [maxLength=1024]
- *   Absolute upper bound. See `normalize.js` — memory-hard KDFs turn
- *   huge passwords into DoS surfaces.
+ *   Absolute upper bound, in UTF-8 **bytes** of the normalised password —
+ *   the unit `hash()` caps, so a password the policy accepts is one
+ *   `hash()` accepts. Memory-hard KDFs turn huge passwords into DoS
+ *   surfaces. `minLength` stays a character count.
  * @property {Array<'lower' | 'upper' | 'digit' | 'symbol'>} [requireClasses]
  *   Character classes the password MUST contain at least one of.
  *   Prefer just leaning on `requireMinScore` — NIST-2020 explicitly
@@ -73,8 +75,17 @@ export function policy(password, rules = {}) {
   if (normalized.length < minLength) {
     violations.push('too-short');
   }
-  if (normalized.length > maxLength) {
+  if (Buffer.byteLength(normalized, 'utf8') > maxLength) {
     violations.push('too-long');
+  }
+  // A run of spaces is not a secret, and hash() refuses NUL (other hash
+  // implementations silently truncate at it); the rest of the C0/C1 range
+  // is never typed on purpose.
+  if (/^\s+$/u.test(normalized)) {
+    violations.push('whitespace-only');
+  }
+  if (/\p{Cc}/u.test(normalized)) {
+    violations.push('control-characters');
   }
 
   if (isArray(rules.requireClasses) && rules.requireClasses.length > 0) {

@@ -66,3 +66,37 @@ test('assertPolicy: throws with details on violation', () => {
 test('assertPolicy: passes silently on valid password', () => {
   assert.doesNotThrow(() => assertPolicy('SomeReasonableP@ss1'));
 });
+
+test('policy: whitespace-only passwords are flagged', () => {
+  const r = policy(' '.repeat(12));
+  assert.equal(r.valid, false);
+  assert.ok(r.violations.includes('whitespace-only'));
+  assert.ok(
+    r.violations.includes('whitespace-only') && !policy('a  b  c  d  e  f').violations.includes('whitespace-only'),
+  );
+});
+
+test('policy: control characters (NUL, newline, tab) are flagged', () => {
+  for (const pw of ['abcdefgh\u0000ijkl', 'abcdefgh\nijkl', 'abcdefgh\tijkl', 'abcdefgh\u007fijkl']) {
+    const r = policy(pw);
+    assert.ok(r.violations.includes('control-characters'), JSON.stringify(pw));
+    assert.equal(r.valid, false);
+  }
+  assert.equal(policy('plain printable passphrase').violations.includes('control-characters'), false);
+});
+
+test('policy: maxLength is measured in UTF-8 bytes, matching what hash() accepts', () => {
+  // 1024 two-byte characters pass a character count of 1024 but are 2048 bytes.
+  const wide = 'é'.repeat(1024);
+  assert.ok(policy(wide).violations.includes('too-long'));
+  assert.equal(policy('é'.repeat(512)).violations.includes('too-long'), false);
+  assert.ok(policy('é'.repeat(20), { maxLength: 30 }).violations.includes('too-long'));
+});
+
+test('policy: anything policy() accepts, hash() accepts', async () => {
+  const { pbkdf2 } = await import('../src/index.js');
+  for (const pw of ['é'.repeat(512), 'correct horse battery staple']) {
+    assert.equal(policy(pw).valid, true);
+    await assert.doesNotReject(pbkdf2.hash(pw, { iterations: 1000 }));
+  }
+});
