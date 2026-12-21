@@ -229,7 +229,7 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
   // use sees count > 1 and is rejected. This closes the TOCTOU window a
   // separate get-then-set would leave open under concurrency.
   if (options.replay) {
-    const key = replayKey(options.replay.key, secret, matched);
+    const key = replayKey(options.replay.key, secret, matched, options);
     // TTL: until the matched counter leaves the acceptance window, i.e.
     // until the window centre passes `matched + window`. Measured from the
     // matched counter, not from now: a code matched ahead of the centre
@@ -249,9 +249,13 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
 // Namespace the store key by a *hashed* secret so we never write the
 // raw secret to a shared store. The counter alone would collide across
 // users; the caller's `key` disambiguates them.
-function replayKey(callerKey, secret, counter) {
+function replayKey(callerKey, secret, counter, options) {
   // Hash the decoded key bytes, not the spelling: lowercase, spaced and
   // padded forms of one base32 secret must land on the same marker.
-  const digest = createHash('sha256').update(decodeSecret(secret)).digest('hex').slice(0, 16);
+  const key = decodeSecret(secret, {
+    encoding: options.encoding,
+    minBytes: options.minSecretBytes,
+  });
+  const digest = createHash('sha256').update(key).digest('hex').slice(0, 16);
   return `otp:used:${callerKey}:${digest}:${counter}`;
 }
