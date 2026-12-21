@@ -657,3 +657,40 @@ test('a client key resolver that throws is invalid_request for a request object'
   };
   await assert.rejects(verifyRequestObject(jwt, 'c1', config), err => err.code === 'invalid_request');
 });
+
+test('jwks_uri host gate: hex-form mapped addresses, trailing dots, NAT64 and 6to4 are refused', async () => {
+  const { isPublicHost } = await import('../src/server/security/client-keys.js');
+  for (const host of [
+    // what WHATWG URL turns [::ffff:127.0.0.1] / [::ffff:169.254.169.254] into
+    '[::ffff:7f00:1]',
+    '[::ffff:a9fe:a9fe]',
+    '[::ffff:a00:1]',
+    'localhost.',
+    'api.localhost.',
+    'db.internal.',
+    '127.0.0.1.',
+    '[64:ff9b::7f00:1]',
+    '[64:ff9b::a9fe:a9fe]',
+    '[2002:7f00:1::]',
+    '[2002:a9fe:a9fe::1]',
+    '[::127.0.0.1]',
+    '[::7f00:1]',
+    '[0:0:0:0:0:0:0:1]',
+    '[fe80::1%25eth0]',
+    '[2001:db8::1]',
+    '192.0.0.8',
+    '198.18.0.1',
+  ]) {
+    assert.equal(isPublicHost(host), false, host);
+  }
+  for (const host of [
+    '[::ffff:808:808]',
+    '[64:ff9b::808:808]',
+    '[2002:808:808::1]',
+    'keys.example.com.',
+    '8.8.8.8',
+    '[2606:4700::1111]',
+  ]) {
+    assert.equal(isPublicHost(host), true, host);
+  }
+});

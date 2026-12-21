@@ -123,30 +123,95 @@ async function inlineResolver(keys) {
  * @returns {boolean}
  */
 export function isPublicHost(hostname) {
-  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  // One trailing dot names the same host (`localhost.`); a zone id
+  // (`fe80::1%eth0`) never changes which network it is.
+  const host = hostname
+    .replace(/^\[|\]$/g, '')
+    .toLowerCase()
+    .replace(/\.$/, '')
+    .replace(/%.*$/, '');
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
     return false;
   }
   const family = isIP(host);
   if (family === 4) {
-    const [a, b] = host.split('.').map(Number);
-    return !(
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      a >= 224
-    );
+    return isPublicIPv4(host.split('.').map(Number));
   }
   if (family === 6) {
-    const mapped = host.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) {
-      return isPublicHost(mapped[1]);
-    }
-    return !(host === '::' || host === '::1' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host) || /^ff/.test(host));
+    return isPublicIPv6(ipv6Bytes(host));
   }
   return true;
+}
+
+/** @param {number[]} o four octets @returns {boolean} */
+function isPublicIPv4([a, b, c]) {
+  return !(
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 192 && b === 0 && c === 0) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    a >= 224
+  );
+}
+
+/**
+ * Judge an IPv6 address from its 16 bytes, so every spelling of the same
+ * address (dotted or hex mapped form, expanded zeros) gets the same answer.
+ * Transition formats that embed an IPv4 address (mapped, compatible, NAT64,
+ * 6to4) are judged by the embedded address.
+ *
+ * @param {number[]} b
+ * @returns {boolean}
+ */
+function isPublicIPv6(b) {
+  const zeros = n => b.slice(0, n).every(x => x === 0);
+  if (zeros(15) && (b[15] === 0 || b[15] === 1)) {
+    return false; // :: and ::1
+  }
+  if (zeros(10) && b[10] === 0xff && b[11] === 0xff) {
+    return isPublicIPv4(b.slice(12)); // ::ffff:0:0/96 mapped
+  }
+  if (zeros(12)) {
+    return isPublicIPv4(b.slice(12)); // ::/96 compatible
+  }
+  if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && b.slice(4, 12).every(x => x === 0)) {
+    return isPublicIPv4(b.slice(12)); // 64:ff9b::/96 NAT64
+  }
+  if (b[0] === 0x20 && b[1] === 0x02) {
+    return isPublicIPv4(b.slice(2, 6)); // 2002::/16 6to4
+  }
+  if (b[0] === 0x20 && b[1] === 0x01 && ((b[2] === 0x00 && b[3] === 0x00) || (b[2] === 0x0d && b[3] === 0xb8))) {
+    return false; // Teredo and documentation
+  }
+  return !((b[0] & 0xfe) === 0xfc || (b[0] === 0xfe && (b[1] & 0xc0) === 0x80) || b[0] === 0xff);
+}
+
+/**
+ * Expand a valid IPv6 literal (compressed, with an optional dotted-quad
+ * tail) to 16 bytes.
+ *
+ * @param {string} host
+ * @returns {number[]}
+ */
+function ipv6Bytes(host) {
+  let text = host;
+  const tail = text.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (tail) {
+    const hex = n => Number(n).toString(16).padStart(2, '0');
+    text = `${text.slice(0, tail.index)}${hex(tail[1])}${hex(tail[2])}:${hex(tail[3])}${hex(tail[4])}`;
+  }
+  const [head, rest] = text.split('::');
+  const left = head === '' ? [] : head.split(':');
+  const right = rest === undefined || rest === '' ? [] : rest.split(':');
+  const missing = 8 - left.length - right.length;
+  const groups = rest === undefined ? left : [...left, ...Array(missing).fill('0'), ...right];
+  return groups.flatMap(g => {
+    const n = parseInt(g, 16);
+    return [n >> 8, n & 0xff];
+  });
 }
