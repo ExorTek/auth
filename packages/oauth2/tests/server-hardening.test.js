@@ -867,3 +867,31 @@ test('the replay cache refuses a new id at its cap rather than forgetting a live
   );
   assert.equal(cache.seen('a'), true, 'a is still remembered');
 });
+
+test('client assertion jti replay is scoped per client', async () => {
+  const { assertionClient } = await import('./helpers/server.js');
+  const a = await assertionClient('pk-a');
+  const b = await assertionClient('pk-b');
+  const mk = (clientId, pk) => ({
+    clientId,
+    tokenEndpointAuthMethod: 'private_key_jwt',
+    jwks: { keys: [pk.jwk] },
+    redirectUris: ['https://x.example.com/cb'],
+    grantTypes: ['client_credentials'],
+    scope: ['read'],
+  });
+  const { server } = buildServer({ clients: [mk('pk-a', a), mk('pk-b', b)], grants: ['client_credentials'] });
+  const call = async pk =>
+    server.token(
+      post({
+        grant_type: 'client_credentials',
+        client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+        client_assertion: await pk.assertion('shared-jti'),
+      }),
+    );
+  assert.equal((await call(a)).status, 200);
+  // Same jti from a different client is not a replay.
+  assert.equal((await call(b)).status, 200);
+  // Same client, same jti is still a replay.
+  assert.equal((await call(a)).status, 401);
+});
