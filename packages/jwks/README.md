@@ -193,6 +193,28 @@ import { JwksError, ErrorCode } from '@exortek/jwks';
 
 Branch on `err.code`, never on the message.
 
+`@exortek/jwt` `verify` does not wrap what a resolver throws. A `JwksError`
+raised while resolving the key (`KID_NOT_FOUND`, `ALG_MISMATCH`, `FETCH_FAILED`)
+surfaces from `verify` as a `JwksError`; token failures stay `JwtError`. Check
+both classes and branch on `err.code`:
+
+```js
+import { JwtError } from '@exortek/jwt';
+import { JwksError } from '@exortek/jwks';
+
+try {
+  await verify(token, resolver, { alg: ['ES256'] });
+} catch (err) {
+  if (err instanceof JwksError) {
+    // KID_NOT_FOUND, ALG_MISMATCH, FETCH_FAILED — key lookup failed
+  } else if (err instanceof JwtError) {
+    // INVALID_SIGNATURE, TOKEN_EXPIRED, … — the token itself was rejected
+  } else {
+    throw err;
+  }
+}
+```
+
 ## When to reach for something else
 
 - **You need to generate/import/export individual JWK key pairs.** Use `@exortek/jwk`.
