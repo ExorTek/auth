@@ -60,7 +60,8 @@ export function createTokenPair(binding) {
   const reused = () =>
     new ErrorClass(codes.REFRESH_REUSED, 'rotate: refresh token family was revoked (reuse detected, RFC 6749 §10.4)');
 
-  const tombstoneExpiry = refresh => Math.floor(Date.now() / 1000) + Math.floor(parseDurationSeconds(refresh.expiresIn));
+  const tombstoneExpiry = refresh =>
+    Math.floor(Date.now() / 1000) + Math.floor(parseDurationSeconds(refresh.expiresIn));
 
   // The successor is sealed under a key derived from the spent refresh token, so
   // only its holder can read it and a store leak reveals no live token.
