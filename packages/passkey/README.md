@@ -73,7 +73,7 @@ app.post('/passkey/register/finish', async (req, res) => {
   await db.passkeys.insert({
     userId: req.user.id,
     credentialId: credential.id,
-    publicKeyCose: [...credential.publicKeyCose.entries()], // serialisable Map
+    publicKey: credential.publicKeyBase64Url, // the COSE key as a string — safe for any column or JSON
     algorithm: credential.algorithm,
     counter: credential.counter,
     transports: credential.transports,
@@ -104,7 +104,7 @@ app.post('/passkey/login/finish', async (req, res) => {
     id: row.credentialId, // must equal the assertion's credential id
     userId: row.userId, // the owner — checked when you pass expectedUserId
     userHandle: row.userHandle, // saved from registration.finish's `userHandle`
-    publicKeyCose: new Map(row.publicKeyCose),
+    publicKeyBase64Url: row.publicKey,
     algorithm: row.algorithm,
     counter: row.counter,
   };
