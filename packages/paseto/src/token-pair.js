@@ -11,30 +11,15 @@
  * separate relying party must verify it).
  */
 
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
-
-import { resolveHashFn, resolveEncoding, randomBuffer } from '@exortek/shared/resolve';
-import { isFunction, isNumber, isString, isInteger, isNullish } from '@exortek/shared/predicates';
+import { createTokenPair } from '@exortek/shared/token-pair';
+import { isFunction, isNullish } from '@exortek/shared/predicates';
 
 import { PasetoError, ErrorCode } from './internal/errors.js';
 import { assertNonEmptyString, assertObject, invalidArgument } from './internal/guards.js';
 import { parseDurationSeconds } from './internal/duration.js';
-import { createKeyMutex } from './internal/mutex.js';
 import { encrypt } from './local.js';
 import { sign } from './public.js';
 import { PasetoKey } from './key.js';
-
-// Fallback for stores without atomic markUsed — serialises the
-// get→check→add sequence in-process so two concurrent rotate calls for
-// the same key don't both observe usedAt:null.
-const _rotateLock = createKeyMutex();
-
-// The grace window re-accepts a spent refresh token, so it stays a network-race
-// allowance, not a replay window.
-const MAX_REUSE_WINDOW_SEC = 60;
-
-// 128 bits: below this an opaque refresh token is guessable.
-const MIN_REFRESH_TOKEN_BYTES = 16;
 
 /**
  * @typedef {import('./internal/memory-store.js').Store} Store
@@ -85,8 +70,8 @@ const MIN_REFRESH_TOKEN_BYTES = 16;
  * @property {Record<string, unknown>} [payload]      override stored payload
  */
 
-/** Mint the access token in the requested purpose. */
-function mintAccess(payload, secret, access) {
+/** Mint a token in the requested purpose. */
+function mintToken(payload, secret, access) {
   const { purpose = 'local', ...opts } = access;
   if (purpose === 'public') {
     return sign(payload, secret, opts);
@@ -97,44 +82,34 @@ function mintAccess(payload, secret, access) {
   throw invalidArgument(`access.purpose must be 'local' or 'public', got ${JSON.stringify(purpose)}`);
 }
 
+const pair = createTokenPair({
+  ErrorClass: PasetoError,
+  codes: { REVOKED: ErrorCode.REVOKED, REFRESH_REUSED: ErrorCode.REFRESH_REUSED },
+  guards: { assertObject, assertNonEmptyString, invalidArgument },
+  graceLabel: 'exortek-paseto-grace-successor',
+  assertFormatOptions: _assertCreateOptions,
+  // Token-pair durations are seconds (a bare number means seconds), while
+  // encrypt/sign read a bare number as milliseconds — hand them an explicit
+  // unit so the token's `exp` matches accessExpiresAt.
+  mintAccess(payload, secret, access) {
+    const ttl = Math.floor(parseDurationSeconds(access.expiresIn));
+    const expiresAt = new Date((Math.floor(Date.now() / 1000) + ttl) * 1000);
+    return { token: mintToken(payload, secret, { ...access, expiresIn: `${ttl}s` }), expiresAt };
+  },
+  mintSignedRefresh(payload, secret, refresh, expiresInSec) {
+    return mintToken({ ...payload, kind: 'refresh' }, secret, {
+      purpose: refresh.purpose ?? 'local',
+      expiresIn: `${expiresInSec}s`,
+    });
+  },
+});
+
 /**
  * @param {Record<string, unknown>} payload
  * @param {CreateOptions} options
  * @returns {Promise<CreateResult>}
  */
-export async function create(payload, options) {
-  _assertCreateOptions(options);
-  const { secret, access, refresh } = options;
-  const familyId = options.familyId || randomBytes(8).toString('hex');
-
-  const now = Math.floor(Date.now() / 1000);
-  const accessExpiresAtSec = now + Math.floor(parseDurationSeconds(access.expiresIn));
-  const refreshExpiresAtSec = now + Math.floor(parseDurationSeconds(refresh.expiresIn));
-
-  // Token-pair durations are seconds (a bare number means seconds), while
-  // encrypt/sign read a bare number as milliseconds — hand them an explicit
-  // unit so the token's `exp` matches accessExpiresAt.
-  const accessToken = mintAccess(payload, secret.access, {
-    ...access,
-    expiresIn: `${accessExpiresAtSec - now}s`,
-  });
-  const { plaintext: refreshPlaintext, storeKey: refreshStoreKey } = await _generateRefresh(
-    refresh,
-    payload,
-    secret.refresh,
-    refreshExpiresAtSec,
-  );
-
-  await refresh.store.add(refreshStoreKey, refreshExpiresAtSec, { familyId, payload, usedAt: null });
-
-  return {
-    accessToken,
-    refreshToken: refreshPlaintext,
-    accessExpiresAt: new Date(accessExpiresAtSec * 1000),
-    refreshExpiresAt: new Date(refreshExpiresAtSec * 1000),
-    familyId,
-  };
-}
+export const create = pair.create;
 
 /**
  * Rotate a refresh token — issue a fresh pair and consume the old
@@ -147,214 +122,21 @@ export async function create(payload, options) {
  * @param {RotateOptions} options
  * @returns {Promise<CreateResult>}
  */
-export async function rotate(oldRefreshToken, options) {
-  _assertCreateOptions(options);
-  assertNonEmptyString(oldRefreshToken, 'rotate.refreshToken');
-  const { refresh } = options;
-  const detectReuse = options.detectReuse !== false;
-  const graceSec = options.reuseWindow !== undefined ? parseDurationSeconds(options.reuseWindow) : 0;
-  if (graceSec > MAX_REUSE_WINDOW_SEC) {
-    throw invalidArgument(
-      `rotate.options.reuseWindow must be at most ${MAX_REUSE_WINDOW_SEC} seconds; got ${graceSec}`,
-    );
-  }
-
-  const hashFn = resolveHashFn(refresh, invalidArgument);
-  const storeKey = await hashFn(oldRefreshToken);
-  const hasAtomicMarkUsed = isFunction(refresh.store.markUsed);
-
-  const doRotate = async () => {
-    const nowSec = Math.floor(Date.now() / 1000);
-    let record;
-    let isReplay;
-
-    if (hasAtomicMarkUsed) {
-      const cas = await refresh.store.markUsed(storeKey, nowSec);
-      if (!cas) {
-        throw new PasetoError(
-          ErrorCode.REVOKED,
-          'rotate: refresh token is unknown or already revoked (family may have been invalidated)',
-        );
-      }
-      record = cas.record;
-      isReplay = !cas.swapped;
-    } else {
-      record = await refresh.store.get(storeKey);
-      if (!record) {
-        throw new PasetoError(
-          ErrorCode.REVOKED,
-          'rotate: refresh token is unknown or already revoked (family may have been invalidated)',
-        );
-      }
-      const meta = record.metadata || {};
-      isReplay = isNumber(meta.usedAt);
-      if (!isReplay) {
-        await refresh.store.add(storeKey, record.expiresAt, { ...meta, usedAt: nowSec });
-      }
-    }
-
-    const meta = record.metadata || {};
-
-    if (isReplay) {
-      const ageSec = nowSec - meta.usedAt;
-      const outsideGrace = graceSec === 0 ? true : ageSec > graceSec;
-      if (detectReuse && outsideGrace) {
-        if (isString(meta.familyId)) {
-          // Tombstone first, so a concurrent rotation that is still minting
-          // its child token sees the revoked family and discards it.
-          await refresh.store.add(_tombstoneKey(meta.familyId), _tombstoneExpiry(refresh), { revoked: true });
-          await refresh.store.deleteAll({ familyId: meta.familyId });
-        } else {
-          await refresh.store.delete(storeKey);
-        }
-        throw new PasetoError(
-          ErrorCode.REFRESH_REUSED,
-          `rotate: refresh token reuse detected (used ${ageSec}s ago, outside ${graceSec}s grace) — family revoked (RFC 6749 §10.4)`,
-        );
-      }
-      if (detectReuse) {
-        return _graceReplay(oldRefreshToken, meta, options);
-      }
-    }
-
-    const payload = /** @type {Record<string, unknown>} */ (options.payload || meta.payload || {});
-    const familyId = isString(meta.familyId) ? meta.familyId : undefined;
-
-    if (familyId && (await refresh.store.has(_tombstoneKey(familyId)))) {
-      throw _reused();
-    }
-    const pair = await create(payload, { ...options, familyId });
-    if (familyId && (await refresh.store.has(_tombstoneKey(familyId)))) {
-      await refresh.store.deleteAll({ familyId });
-      throw _reused();
-    }
-    if (graceSec > 0) {
-      // Keep the successor (sealed to the parent token) so a replay inside the
-      // grace window gets this same pair back, not a second lineage.
-      await refresh.store.add(storeKey, record.expiresAt, {
-        ...meta,
-        usedAt: isNumber(meta.usedAt) ? meta.usedAt : nowSec,
-        successor: _sealSuccessor(oldRefreshToken, pair.refreshToken, pair.refreshExpiresAt),
-      });
-    }
-    return pair;
-  };
-
-  if (hasAtomicMarkUsed) {
-    return doRotate();
-  }
-  return _rotateLock.withLock(storeKey, doRotate);
-}
-
-/**
- * Answer a replay inside the grace window: the recorded successor refresh token
- * plus a fresh access token. No new refresh record is minted.
- *
- * @param {string} oldRefreshToken
- * @param {Record<string, any>} meta
- * @param {RotateOptions} options
- * @returns {Promise<CreateResult>}
- */
-async function _graceReplay(oldRefreshToken, meta, options) {
-  const successor = isString(meta.successor) ? _unsealSuccessor(oldRefreshToken, meta.successor) : null;
-  if (successor === null) {
-    // The first rotation has not finished recording its successor yet (or the
-    // record predates this field): no second lineage may be minted for it.
-    throw new PasetoError(ErrorCode.REVOKED, 'rotate: refresh token was just rotated; retry with the new token');
-  }
-  if (isString(meta.familyId) && (await options.refresh.store.has(_tombstoneKey(meta.familyId)))) {
-    throw _reused();
-  }
-  const payload = /** @type {Record<string, unknown>} */ (options.payload || meta.payload || {});
-  const now = Math.floor(Date.now() / 1000);
-  const accessTtl = Math.floor(parseDurationSeconds(options.access.expiresIn));
-  const accessToken = mintAccess(payload, options.secret.access, { ...options.access, expiresIn: `${accessTtl}s` });
-  return {
-    accessToken,
-    refreshToken: successor.token,
-    accessExpiresAt: new Date((now + accessTtl) * 1000),
-    refreshExpiresAt: new Date(successor.expiresAtSec * 1000),
-    familyId: /** @type {string} */ (meta.familyId),
-  };
-}
-
-// The successor is sealed under a key derived from the spent refresh token, so
-// only its holder can read it and a store leak reveals no live token.
-const _successorKey = oldToken => Buffer.from(hkdfSync('sha256', oldToken, '', 'exortek-paseto-grace-successor', 32));
-
-/**
- * @param {string} oldToken
- * @param {string} token
- * @param {Date} expiresAt
- * @returns {string}
- */
-function _sealSuccessor(oldToken, token, expiresAt) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', _successorKey(oldToken), iv);
-  const body = JSON.stringify({ t: token, e: Math.floor(expiresAt.getTime() / 1000) });
-  const ct = Buffer.concat([cipher.update(body, 'utf8'), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), ct]).toString('base64url');
-}
-
-/**
- * @param {string} oldToken
- * @param {string} sealed
- * @returns {{ token: string, expiresAtSec: number } | null}
- */
-function _unsealSuccessor(oldToken, sealed) {
-  try {
-    const raw = Buffer.from(sealed, 'base64url');
-    const decipher = createDecipheriv('aes-256-gcm', _successorKey(oldToken), raw.subarray(0, 12));
-    decipher.setAuthTag(raw.subarray(12, 28));
-    const body = JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8'));
-    return isString(body.t) && isNumber(body.e) ? { token: body.t, expiresAtSec: body.e } : null;
-  } catch {
-    return null;
-  }
-}
-
-// A revoked family leaves a tombstone (no familyId metadata, so deleteAll
-// for the family never removes it) until the longest-lived refresh expires.
-const _tombstoneKey = familyId => `fam-revoked:${familyId}`;
-
-/** @param {RefreshOptions} refresh */
-const _tombstoneExpiry = refresh => Math.floor(Date.now() / 1000) + Math.floor(parseDurationSeconds(refresh.expiresIn));
-
-const _reused = () =>
-  new PasetoError(
-    ErrorCode.REFRESH_REUSED,
-    'rotate: refresh token family was revoked (reuse detected, RFC 6749 §10.4)',
-  );
+export const rotate = pair.rotate;
 
 /**
  * @param {string} refreshToken
  * @param {{ store: Store, hashAlgo?: string, hashFn?: (pt: string) => string | Promise<string> }} options
  * @returns {Promise<void>}
  */
-export async function revoke(refreshToken, options) {
-  assertObject(options, 'revoke.options');
-  if (options.store == null) {
-    throw invalidArgument('revoke.options.store is required');
-  }
-  assertNonEmptyString(refreshToken, 'revoke.refreshToken');
-  const hashFn = resolveHashFn(options, invalidArgument);
-  const storeKey = await hashFn(refreshToken);
-  await options.store.delete(storeKey);
-}
+export const revoke = pair.revoke;
 
 /**
  * @param {string} familyId
  * @param {{ store: Store }} options
  * @returns {Promise<number>} count of revoked records
  */
-export async function revokeAll(familyId, options) {
-  assertObject(options, 'revokeAll.options');
-  if (options.store == null) {
-    throw invalidArgument('revokeAll.options.store is required');
-  }
-  assertNonEmptyString(familyId, 'revokeAll.familyId');
-  return options.store.deleteAll({ familyId });
-}
+export const revokeAll = pair.revokeAll;
 
 /**
  * Bundled namespace matching the ARCHITECTURE example.
@@ -401,45 +183,4 @@ function sameKey(a, b) {
     return true;
   }
   return a instanceof PasetoKey && b instanceof PasetoKey && a.export().equals(b.export());
-}
-
-/**
- * Produce `{ plaintext, storeKey }` for a refresh token. Custom
- * `refresh.generate` wins; otherwise mint random bytes (opaque default)
- * or a PASETO refresh token (`opaque: false`), then hash for storage.
- *
- * @param {RefreshOptions} refresh
- * @param {Record<string, unknown>} payload
- * @param {PasetoKey} [secret]
- * @param {number} expiresAtSec
- * @returns {Promise<{ plaintext: string, storeKey: string }>}
- */
-async function _generateRefresh(refresh, payload, secret, expiresAtSec) {
-  if (isFunction(refresh.generate)) {
-    const result = await refresh.generate();
-    if (isNullish(result) || !isString(result.plaintext) || !isString(result.storeKey)) {
-      throw invalidArgument('refresh.generate: must return { plaintext, storeKey } strings');
-    }
-    return result;
-  }
-
-  let plaintext;
-  if (refresh.opaque === false) {
-    const expiresIn = expiresAtSec - Math.floor(Date.now() / 1000);
-    plaintext = mintAccess({ ...payload, kind: 'refresh' }, secret, {
-      purpose: refresh.purpose ?? 'local',
-      expiresIn: `${expiresIn}s`,
-    });
-  } else {
-    const size = refresh.tokenSize ?? 32;
-    if (!isInteger(size) || size < MIN_REFRESH_TOKEN_BYTES) {
-      throw invalidArgument(`refresh.tokenSize must be an integer of at least ${MIN_REFRESH_TOKEN_BYTES} bytes`);
-    }
-    const encoder = resolveEncoding(refresh.encoding, invalidArgument);
-    plaintext = encoder(randomBuffer(size));
-  }
-
-  const hashFn = resolveHashFn(refresh, invalidArgument);
-  const storeKey = await hashFn(plaintext);
-  return { plaintext, storeKey };
 }
