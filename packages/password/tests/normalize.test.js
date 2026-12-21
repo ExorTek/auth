@@ -83,3 +83,9 @@ test('normalizePassword refuses binary input that is not valid UTF-8', () => {
 test('normalizePassword still accepts valid multi-byte UTF-8 binary input', () => {
   assert.deepEqual(normalizePassword(Buffer.from('café', 'utf8')), normalizePassword('café'));
 });
+
+test('normalize.js source holds no raw 0x00 byte (NUL is written as an escape)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../src/internal/normalize.js', import.meta.url));
+  assert.equal(src.includes(0), false);
+});
