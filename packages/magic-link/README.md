@@ -92,7 +92,8 @@ createMagicLink({
   secret:      string | Buffer | Uint8Array,   // ≥ 32 bytes
   email:       string,
   baseUrl:     string,                          // where /auth/verify lives
-  expiresIn:   string | number,                 // '15m' / '1h' / ms
+  expiresIn:   string | number,                 // '15m' / '1h' / ms — a bare number is MILLISECONDS
+  maxExpiresIn?: string | number,               // ceiling for expiresIn, default '24h'
 
   redirectTo?: string,                          // same-origin path, stored in the record, not the URL
   allowedRedirectOrigins?: string[],            // exact origins an absolute redirectTo may use

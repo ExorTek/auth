@@ -94,3 +94,16 @@ test('redirectTo still round-trips through verify', async () => {
     store._stop();
   }
 });
+
+test('expiresIn: refuses more than 24h unless maxExpiresIn raises the ceiling', async () => {
+  await assert.rejects(create({ expiresIn: '365d' }), invalid);
+  await assert.rejects(create({ expiresIn: '25h' }), invalid);
+  await assert.doesNotReject(create({ expiresIn: '24h' }));
+  await assert.doesNotReject(create({ expiresIn: '7d', maxExpiresIn: '7d' }));
+  await assert.rejects(create({ expiresIn: '8d', maxExpiresIn: '7d' }), invalid);
+});
+
+test('maxExpiresIn must be a positive duration', async () => {
+  await assert.rejects(create({ maxExpiresIn: '0s' }), invalid);
+  await assert.rejects(create({ maxExpiresIn: 'soon' }), invalid);
+});

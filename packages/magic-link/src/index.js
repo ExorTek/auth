@@ -76,41 +76,6 @@ const invalidPrefix = msg => new MagicLinkError(ErrorCode.INVALID_PREFIX, msg);
  *   `localhost` / `127.0.0.1` / `[::1]`, or anywhere with
  *   `allowInsecureBaseUrl`.
  * @property {boolean} [allowInsecureBaseUrl=false]
- * @property {string | number} expiresIn      `'15m'` / `'1h'` / ms integer.
- * @property {string} [redirectTo]       Where the caller wants the user routed after verify.
- * @property {Record<string, unknown>} [metadata]
- */
-
-/**
- * @typedef {object} MagicLinkStore
- * @property {(record: MagicLinkRecord) => Promise<void>} put
- * @property {(id: string) => Promise<MagicLinkRecord | null>} getById
- * @property {(id: string) => Promise<boolean>} consume
- *   Atomic compare-and-set. Returns `true` when this call marked the
- *   record consumed for the first time; `false` on every subsequent
- *   call (including when the record doesn't exist / already consumed).
- * @property {(email: string, ttlMs: number, hint?: { limit?: number }) => Promise<{ count: number }>} [incrRate]
- *   Optional per-email rate-limit counter. First call for a fresh
- *   key returns `{ count: 1 }`; subsequent calls before expiry return
- *   the incremented count. Required only when the caller opts in via
- *   `maxPerEmail`. `hint.limit` is that cap: a bounded store may protect a
- *   counter past it from eviction and ignore the hint otherwise.
- * @property {(email: string) => Promise<MagicLinkRecord[]>} [listByEmail]
- * @property {(email: string) => Promise<number>} [revokeByEmail]
- */
-
-/**
- * @typedef {object} CreateMagicLinkOptions
- * @property {string | Buffer | Uint8Array} secret
- *   HMAC-SHA256 secret. **≥ 32 bytes.** A string is interpreted as UTF-8.
- * @property {string} email
- * @property {string} baseUrl
- *   The URL your `/auth/verify` route lives at. The returned `url`
- *   appends `?token=<token>` (or `&token=` if `baseUrl` already has a
- *   query string). Must be `https:`; plain `http:` is accepted for
- *   `localhost` / `127.0.0.1` / `[::1]`, or anywhere with
- *   `allowInsecureBaseUrl`.
- * @property {boolean} [allowInsecureBaseUrl=false]
  * @property {string | number} expiresIn
  *   `'15m'` / `'1h'` / a number of **milliseconds** (`900` is 0.9 s, not 15
  *   minutes; `seal` in `@exortek/crypto` reads a bare number as seconds).
@@ -217,6 +182,15 @@ export async function createMagicLink(options) {
   const email = _requireEmail(options.email, 'createMagicLink.options.email');
   const baseUrl = _requireBaseUrl(options.baseUrl, options.allowInsecureBaseUrl === true);
   const ttlMs = _requireDuration(options.expiresIn, 'createMagicLink.options.expiresIn');
+  const maxTtlMs = _requireDuration(
+    options.maxExpiresIn ?? DEFAULT_MAX_EXPIRES_IN,
+    'createMagicLink.options.maxExpiresIn',
+  );
+  if (ttlMs > maxTtlMs) {
+    throw invalidArgument(
+      `createMagicLink.options.expiresIn is ${ttlMs}ms, above maxExpiresIn (${maxTtlMs}ms). A bare number means milliseconds; raise maxExpiresIn if a longer link is intended.`,
+    );
+  }
   _assertStore(options.store, 'createMagicLink.options.store');
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
@@ -545,6 +519,7 @@ async function _applyRateLimit(config, email, store, name) {
   }
 }
 
+const DEFAULT_MAX_EXPIRES_IN = '24h';
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 function _sameDigest(a, b) {
