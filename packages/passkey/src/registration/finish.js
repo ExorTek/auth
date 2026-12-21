@@ -417,8 +417,6 @@ export async function finish(params) {
       metadata,
       aaguid: authData.attestedCredentialData.aaguidString,
       trustAnchors: anchorsForFormat,
-      allowCriticalExtensions,
-      allowWeakCertAlgorithms,
       rejectStatuses: rejectStatuses ?? COMPROMISED_STATUSES,
       requireMetadata: requireMetadata === true,
     }));
@@ -429,6 +427,8 @@ export async function finish(params) {
     clientDataHash,
     attestedCredentialData: authData.attestedCredentialData,
     trustAnchors: anchorsForFormat,
+    allowCriticalExtensions,
+    allowWeakCertAlgorithms,
     ...resolveAttestationOptions(fmt, attestationOptions),
   });
 
