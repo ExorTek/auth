@@ -166,3 +166,16 @@ test('a JWE with zip is rejected instead of returning deflated bytes', async () 
   const token = await encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', header: { zip: 'DEF' } });
   await assert.rejects(decrypt(token, key, { alg: ['dir'], enc: ['A256GCM'] }), err => err.code === 'INVALID_HEADER');
 });
+
+test('a small bare-number expiresIn is refused as ambiguous', async () => {
+  const key = randomBytes(32);
+  for (const expiresIn of [900, 1, 999, '900']) {
+    await assert.rejects(
+      () => encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', expiresIn }),
+      isCode(ErrorCode.INVALID_ARGUMENT),
+      String(expiresIn),
+    );
+  }
+  const token = await encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', expiresIn: '1h' });
+  assert.ok(token);
+});

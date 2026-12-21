@@ -89,6 +89,8 @@ const { header, payload } = await verify(token, secret, {
 })
 ```
 
+> **Durations.** A bare number is **seconds** in this package. `@exortek/jwe` and `@exortek/paseto` read a bare number as milliseconds, so always pass a unit (`'15m'`) when you move between them.
+
 PEM / X.509 cert input (`fs.readFileSync` friendly):
 
 ```js

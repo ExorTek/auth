@@ -68,6 +68,8 @@ const { payload, protectedHeader } = await jwe.decrypt(token, recipientPrivateKe
   alg: ['ECDH-ES+A256KW'],
   enc: ['A256GCM'],
 });
+
+> **Durations.** Pass `expiresIn` with a unit (`'1h'`, `'30s'`). A bare number is milliseconds in this package (seconds in `@exortek/jwt`), so a bare number from 1 to 999 is refused with `INVALID_ARGUMENT` instead of minting a token that lives for a fraction of a second. `clockTolerance` is in seconds.
 ```
 
 Payloads may be a JSON-serialisable value, a string, or raw bytes

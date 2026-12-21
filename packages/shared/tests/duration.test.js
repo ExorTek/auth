@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseDuration } from '../src/duration.js';
+import { parseDuration, isAmbiguousBareMs } from '../src/duration.js';
 
 test('bare number is milliseconds (Node standard)', () => {
   assert.equal(parseDuration(0), 0);
@@ -81,4 +81,15 @@ test('rejects Object.prototype member names as units', () => {
   for (const unit of ['constructor', 'hasOwnProperty', 'toString', 'valueOf']) {
     assert.throws(() => parseDuration(`1${unit}`), /unknown time unit/, unit);
   }
+});
+
+test('isAmbiguousBareMs flags small unit-less values only', () => {
+  for (const v of [1, 900, 999, -5, 3600, '900', ' 1 ', '0.5']) {
+    assert.equal(isAmbiguousBareMs(v), v !== 3600, String(v));
+  }
+  for (const v of [0, 1000, 3_600_000, '1000', '3600s', '15m', '500ms', '0']) {
+    assert.equal(isAmbiguousBareMs(v), false, String(v));
+  }
+  assert.equal(isAmbiguousBareMs(undefined), false);
+  assert.equal(isAmbiguousBareMs(NaN), false);
 });

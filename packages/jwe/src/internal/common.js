@@ -5,8 +5,9 @@
  */
 
 import { isObject, isBytes, isArray, isString, isNumber } from '@exortek/shared/predicates';
-import { parseDuration } from '@exortek/shared/duration';
+import { parseDuration, isAmbiguousBareMs } from '@exortek/shared/duration';
 import { JweError, ErrorCode } from './errors.js';
+import { invalidArgument } from './guards.js';
 
 /** Header parameters this package understands and processes itself. */
 const UNDERSTOOD_HEADERS = new Set(['alg', 'enc', 'epk', 'apu', 'apv', 'kid', 'crit']);
@@ -37,6 +38,11 @@ export function encodePlaintext(payload, options) {
 
   let value = payload;
   if (options.expiresIn !== undefined && isPlainObject(payload)) {
+    if (isAmbiguousBareMs(options.expiresIn)) {
+      throw invalidArgument(
+        `encrypt.options.expiresIn: ${JSON.stringify(options.expiresIn)} is ambiguous — a bare number is milliseconds here; pass a unit such as '1h' or '30s'`,
+      );
+    }
     const exp = Math.floor((Date.now() + parseDuration(options.expiresIn)) / 1000);
     value = { .../** @type {Record<string, unknown>} */ (payload), exp };
   }

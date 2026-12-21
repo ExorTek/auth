@@ -94,6 +94,8 @@ const data = decrypt(token, key, {
 // → { userId: 1, role: 'admin', iat: '…', exp: '…', iss: 'api.myapp.com' }
 ```
 
+> **Durations.** `expiresIn`, `notBefore` and `clockTolerance` take a unit (`'1h'`, `'30s'`). A bare number is milliseconds here (seconds in `@exortek/jwt`), so a bare number from 1 to 999 is refused with `INVALID_ARGUMENT`. Token-pair options are always seconds.
+
 ### `v4.public` — asymmetric (signed)
 
 When a relying party other than the issuer must verify the token.
