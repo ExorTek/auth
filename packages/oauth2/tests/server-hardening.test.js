@@ -791,6 +791,43 @@ test('authorize: an unknown client and a wrong redirect_uri are indistinguishabl
   assert.deepEqual(body(unknown), body(badUri));
 });
 
+test('token / introspect / revoke: an unknown client and a wrong secret are indistinguishable', async () => {
+  const known = [
+    { clientId: 'post-app', clientSecret: 's3cret-value-strong', tokenEndpointAuthMethod: 'client_secret_post' },
+    { clientId: 'basic-app', clientSecret: 's3cret-value-strong', tokenEndpointAuthMethod: 'client_secret_basic' },
+  ].map(c => ({
+    ...c,
+    redirectUris: ['https://app.example.com/cb'],
+    grantTypes: ['client_credentials'],
+    scope: ['read'],
+  }));
+  const { server } = buildServer({ clients: known });
+  const basic = (id, secret) => ({ authorization: `Basic ${Buffer.from(`${id}:${secret}`).toString('base64')}` });
+  const params = { token: 'x', grant_type: 'client_credentials' };
+  const wrong = 'wrong-secret-value';
+
+  for (const endpoint of ['token', 'introspect', 'revoke']) {
+    for (const [via, knownId] of [
+      ['post', 'post-app'],
+      ['basic', 'basic-app'],
+    ]) {
+      const call = id =>
+        server[endpoint](
+          via === 'post' ? post({ ...params, client_id: id, client_secret: wrong }) : post(params, basic(id, wrong)),
+        );
+      const unknown = await call('nope');
+      const bad = await call(knownId);
+      const label = `${endpoint}/${via}`;
+      assert.equal(bad.status, 401, label);
+      assert.equal(unknown.status, bad.status, `${label} status`);
+      assert.deepEqual(unknown.headers, bad.headers, `${label} headers`);
+      assert.deepEqual(body(unknown), body(bad), `${label} body`);
+      assert.equal(body(unknown).error, 'invalid_client');
+      assert.equal(body(unknown).error_description, 'invalid client credentials');
+    }
+  }
+});
+
 test('a custom client registry goes through the defineClient checks', async () => {
   const { resolveRegistry } = await import('../src/server/clients.js');
   const registry = resolveRegistry({
