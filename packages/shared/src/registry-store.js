@@ -7,7 +7,8 @@
  *   has(key)                       → boolean
  *   get(key)                       → StoreRecord | null
  *   delete(key)                    → void
- *   deleteAll(filter)              → number   (metadata-match delete)
+ *   deleteAll(filter)              → number   (metadata-match delete; a
+ *                                    `familyId` filter uses a family index)
  *   markUsed(key, nowSec)          → { swapped, record } | null   (atomic CAS)
  *   size()                         → number   (memory only; Redis throws)
  *   _stop()                        → void
@@ -33,6 +34,7 @@
  * @property {(filter: Record<string, unknown>) => Promise<number>} deleteAll
  * @property {(key: string, nowSec: number) => Promise<MarkUsedResult | null>} [markUsed]
  * @property {() => number} size
+ * @property {number} [maxSize]   memory store only
  * @property {() => void} _stop
  */
 
@@ -40,6 +42,13 @@ import { isObject, isNonEmptyString, isFiniteNumber } from './predicates.js';
 import { createRedisHelpers, detectDialect, evalScript } from './redis-helpers.js';
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+const DEFAULT_MEMORY_MAX_SIZE = 1_000_000;
+
+const familyOf = record => {
+  const id = record.metadata?.familyId;
+  return isNonEmptyString(id) ? id : undefined;
+};
 
 /**
  * @param {new (code: any, message: string, extra?: object) => Error} StoreError
@@ -75,7 +84,12 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
   const opts = options || {};
   const gc = opts.gc || {};
   const strategy = gc.strategy || 'interval';
-  const maxSize = gc.maxSize ?? opts.maxSize ?? Infinity;
+  // An explicit `lru` strategy evicts the oldest record past the cap. Every
+  // other strategy rejects new records once full: evicting a registry entry
+  // silently un-revokes a token or logs a user out, so growth is bounded by
+  // refusing instead.
+  const evicting = strategy === 'lru';
+  const maxSize = gc.maxSize ?? opts.maxSize ?? (evicting ? Infinity : DEFAULT_MEMORY_MAX_SIZE);
   const intervalMs =
     strategy === 'interval' || strategy === 'lru'
       ? Math.max(1000, parseIntervalSeconds(gc.interval ?? '5m') * 1000)
@@ -83,14 +97,56 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
 
   /** @type {Map<string, StoreRecord>} */
   const map = new Map();
+  // familyId → keys of its records, so a family revoke is O(family size).
+  /** @type {Map<string, Set<string>>} */
+  const families = new Map();
   /** @type {NodeJS.Timeout | null} */
   let timer = null;
+
+  const unindex = (key, record) => {
+    const fam = record && familyOf(record);
+    if (fam === undefined) {
+      return;
+    }
+    const keys = families.get(fam);
+    if (keys) {
+      keys.delete(key);
+      if (keys.size === 0) {
+        families.delete(fam);
+      }
+    }
+  };
+
+  const put = (key, record) => {
+    const prev = map.get(key);
+    if (prev) {
+      unindex(key, prev);
+    }
+    map.set(key, record);
+    const fam = familyOf(record);
+    if (fam !== undefined) {
+      let keys = families.get(fam);
+      if (!keys) {
+        keys = new Set();
+        families.set(fam, keys);
+      }
+      keys.add(key);
+    }
+  };
+
+  const drop = key => {
+    const prev = map.get(key);
+    if (prev) {
+      unindex(key, prev);
+      map.delete(key);
+    }
+  };
 
   const expiredSweep = () => {
     const t = nowSeconds();
     for (const [k, v] of map) {
       if (v.expiresAt <= t) {
-        map.delete(k);
+        drop(k);
       }
     }
   };
@@ -106,7 +162,7 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       if (oldest === undefined) {
         break;
       }
-      map.delete(oldest);
+      drop(oldest);
     }
   };
 
@@ -141,8 +197,14 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       if (!isFiniteNumber(expiresAt)) {
         throw fail('memory-store.add: expiresAt must be a finite NumericDate');
       }
-      map.set(key, { expiresAt, ...(metadata ? { metadata } : {}) });
-      if (strategy === 'lru') {
+      if (!evicting && !map.has(key) && map.size >= maxSize) {
+        expiredSweep();
+        if (map.size >= maxSize) {
+          throw fail(`memory-store.add: store is full (maxSize ${maxSize}); raise maxSize or use a Redis store`);
+        }
+      }
+      put(key, { expiresAt, ...(metadata ? { metadata } : {}) });
+      if (evicting) {
         enforceCap();
       }
     },
@@ -152,7 +214,7 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
         return false;
       }
       if (record.expiresAt <= nowSeconds()) {
-        map.delete(key);
+        drop(key);
         return false;
       }
       return true;
@@ -163,22 +225,34 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
         return null;
       }
       if (record.expiresAt <= nowSeconds()) {
-        map.delete(key);
+        drop(key);
         return null;
       }
       return record;
     },
     async delete(key) {
-      map.delete(key);
+      drop(key);
     },
     async deleteAll(filter) {
       if (!isObject(filter)) {
         throw fail('memory-store.deleteAll: filter must be an object of metadata key/value pairs');
       }
       let count = 0;
+      const fam = filter.familyId;
+      if (isNonEmptyString(fam)) {
+        // Indexed path: only the family's own records are visited.
+        for (const k of [...(families.get(fam) ?? [])]) {
+          const record = map.get(k);
+          if (record && matches(record, filter)) {
+            drop(k);
+            count++;
+          }
+        }
+        return count;
+      }
       for (const [k, record] of map) {
         if (matches(record, filter)) {
-          map.delete(k);
+          drop(k);
           count++;
         }
       }
@@ -188,7 +262,7 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       const record = map.get(key);
       if (!record || record.expiresAt <= nowSeconds()) {
         if (record) {
-          map.delete(key);
+          drop(key);
         }
         return null;
       }
@@ -197,12 +271,13 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
         return { swapped: false, record };
       }
       const updated = { ...record, metadata: { ...meta, usedAt: markNowSec } };
-      map.set(key, updated);
+      put(key, updated);
       return { swapped: true, record: updated };
     },
     size() {
       return map.size;
     },
+    maxSize,
     _stop() {
       if (timer) {
         clearInterval(timer);
@@ -308,6 +383,69 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
 
   const build = key => `${keyPrefix}${key}`;
   const helpers = createRedisHelpers(client);
+  // Set of the full record keys of one family. The `~fam~` marker keeps it
+  // apart from record keys, which are opaque token ids / hashes.
+  const familyKey = id => `${keyPrefix}~fam~${id}`;
+
+  // The pre-index path: walk every key under the prefix. Still used for
+  // filters without a `familyId` and for families written before the index.
+  const scanDelete = async filter => {
+    // Glob-escape the prefix: a `*`, `?` or `[` in it would otherwise
+    // widen the match to keys outside this store.
+    const pattern = `${keyPrefix.replace(/[*?[\]\\]/g, '\\$&')}*`;
+    // Redis cursors are protocol strings. node-redis typed them as numbers
+    // through v5 but requires a string from v6 on, and the declared peer
+    // range admits v6 — so seed a string for both dialects.
+    let cursor = '0';
+    let count = 0;
+    do {
+      const result =
+        dialect === 'ioredis'
+          ? await client.scan(cursor, 'MATCH', pattern, 'COUNT', 100)
+          : await client.scan(cursor, { MATCH: pattern, COUNT: 100 });
+      const [nextCursor, keys] = dialect === 'ioredis' ? result : [result.cursor, result.keys];
+      cursor = nextCursor;
+      // One MGET and one DEL per SCAN page instead of a round trip per key.
+      const values = await helpers.mget(keys);
+      const doomed = keys.filter((_fullKey, i) => matchesFilter(values[i], filter));
+      if (doomed.length > 0) {
+        count += Number(await client.del(doomed));
+      }
+    } while (String(cursor) !== '0');
+    return count;
+  };
+
+  // Indexed delete for a `familyId` filter. Returns null when the family has
+  // no index (records written before it existed), so the caller can scan.
+  const indexedDelete = async (id, filter) => {
+    const fKey = familyKey(id);
+    const members = await helpers.smembers(fKey);
+    if (!members || members.length === 0) {
+      return null;
+    }
+    const onlyFamily = Object.keys(filter).length === 1;
+    let count = 0;
+    for (let i = 0; i < members.length; i += 500) {
+      const chunk = members.slice(i, i + 500);
+      const values = await helpers.mget(chunk);
+      // The index can hold stale members (expired, deleted, or re-added under
+      // another family); the stored value stays the source of truth.
+      const doomed = chunk.filter((_k, j) => matchesFilter(values[j], filter));
+      if (doomed.length > 0) {
+        count += Number(await client.del(doomed));
+      }
+      if (!onlyFamily) {
+        const gone = chunk.filter((_k, j) => values[j] == null || doomed.includes(chunk[j]));
+        for (const k of gone) {
+          await helpers.srem(fKey, k);
+        }
+      }
+    }
+    if (onlyFamily) {
+      await client.del(fKey);
+    }
+    return count;
+  };
 
   return {
     async add(key, expiresAt, metadata) {
@@ -321,6 +459,13 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
       const payload = JSON.stringify({ expiresAt, metadata: metadata || null });
       const fullKey = build(key);
       try {
+        const fam = familyOf({ metadata });
+        if (fam !== undefined) {
+          // Index first: a crash between the two writes leaves a harmless
+          // stale member, never an unindexed live record.
+          await helpers.sadd(familyKey(fam), fullKey);
+          await helpers.expireAtLeast(familyKey(fam), ttl * 1000);
+        }
         if (dialect === 'ioredis') {
           await client.set(fullKey, payload, 'EX', ttl);
         } else {
@@ -363,36 +508,21 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
       if (!isObject(filter)) {
         throw fail('redis-store.deleteAll: filter must be an object of metadata key/value pairs');
       }
-      // Glob-escape the prefix: a `*`, `?` or `[` in it would otherwise
-      // widen the match to keys outside this store.
-      const pattern = `${keyPrefix.replace(/[*?[\]\\]/g, '\\$&')}*`;
-      // Redis cursors are protocol strings. node-redis typed them as numbers
-      // through v5 but requires a string from v6 on, and the declared peer
-      // range admits v6 — so seed a string for both dialects.
-      let cursor = '0';
-      let count = 0;
       try {
-        do {
-          const result =
-            dialect === 'ioredis'
-              ? await client.scan(cursor, 'MATCH', pattern, 'COUNT', 100)
-              : await client.scan(cursor, { MATCH: pattern, COUNT: 100 });
-          const [nextCursor, keys] = dialect === 'ioredis' ? result : [result.cursor, result.keys];
-          cursor = nextCursor;
-          // One MGET and one DEL per SCAN page instead of a round trip per key.
-          const values = await helpers.mget(keys);
-          const doomed = keys.filter((_fullKey, i) => matchesFilter(values[i], filter));
-          if (doomed.length > 0) {
-            count += Number(await client.del(doomed));
+        const fam = filter.familyId;
+        if (isNonEmptyString(fam)) {
+          const indexed = await indexedDelete(fam, filter);
+          if (indexed !== null) {
+            return indexed;
           }
-        } while (String(cursor) !== '0');
+        }
+        return await scanDelete(filter);
       } catch (err) {
         if (isOwn(err)) {
           throw err;
         }
         throw fail(`redis-store.deleteAll: SCAN/DEL failed — ${err instanceof Error ? err.message : String(err)}`, err);
       }
-      return count;
     },
     async markUsed(key, markNowSec) {
       try {
