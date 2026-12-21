@@ -50,7 +50,11 @@ there; passing one throws `INVALID_ARGUMENT`.
 
 `warnings` from `callback` include `EMAIL_UNVERIFIED` whenever the provider
 did not report the email as verified — including providers that simply omit
-the flag, such as Entra ID. Don't key accounts on an unverified email.
+the flag, such as Entra ID. By default (`security.unverifiedEmail: 'omit'`)
+that address is not returned as `user.email`; it is moved to
+`user.unverifiedEmail`. Use `'warn'` to keep it in `user.email`, or `'reject'`
+to fail the login with `EMAIL_UNVERIFIED`. Don't key accounts on an unverified
+email.
 
 <Callout type="warning">
   The `session` is the CSRF/PKCE binding for the flow. Bind it to the
