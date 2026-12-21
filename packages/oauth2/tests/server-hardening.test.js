@@ -773,3 +773,20 @@ test('PAR: a mismatched client_id does not consume the request_uri', async () =>
   const real = await server.authorize(get('/authorize', { client_id: 'app', request_uri: pushed.request_uri }));
   assert.ok(new URL(real.headers.location).searchParams.get('code'));
 });
+
+// CLIENT ENUMERATION
+
+test('authorize: an unknown client and a wrong redirect_uri are indistinguishable and carry no Basic challenge', async () => {
+  const { server } = buildServer();
+  const pkce = { code_challenge: 'a'.repeat(43), code_challenge_method: 'S256', response_type: 'code' };
+  const unknown = await server.authorize(
+    get('/authorize', { client_id: 'nope', redirect_uri: 'https://app.example.com/cb', ...pkce }),
+  );
+  const badUri = await server.authorize(
+    get('/authorize', { client_id: 'app', redirect_uri: 'https://evil.example.com/cb', ...pkce }),
+  );
+  assert.equal(unknown.status, 400);
+  assert.equal(unknown.headers['www-authenticate'], undefined);
+  assert.equal(unknown.status, badUri.status);
+  assert.deepEqual(body(unknown), body(badUri));
+});

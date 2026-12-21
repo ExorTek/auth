@@ -190,6 +190,8 @@ async function resolveRequestParams(req, config) {
   return { params: { ...src }, fromPar: false };
 }
 
+const UNTRUSTED_CLIENT_MESSAGE = 'client_id or redirect_uri is not valid';
+
 /**
  * @param {string | undefined} clientId
  * @param {Record<string, any>} config
@@ -200,7 +202,10 @@ async function requireClient(clientId, config) {
   }
   const client = await config.registry.getClient(clientId);
   if (!client) {
-    throw new ServerError(ProtocolError.INVALID_CLIENT, `unknown client ${JSON.stringify(clientId)}`);
+    // Same answer as a bad redirect_uri, and no `invalid_client` (which
+    // carries a Basic challenge): the front channel must not reveal which
+    // client ids exist.
+    throw new ServerError(ProtocolError.INVALID_REQUEST, UNTRUSTED_CLIENT_MESSAGE);
   }
   return client;
 }
@@ -219,7 +224,7 @@ function requireRegisteredRedirectUri(redirectUri, client) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, 'missing redirect_uri');
   }
   if (!client.redirectUris.includes(redirectUri)) {
-    throw new ServerError(ProtocolError.INVALID_REQUEST, 'redirect_uri does not match a registered value');
+    throw new ServerError(ProtocolError.INVALID_REQUEST, UNTRUSTED_CLIENT_MESSAGE);
   }
   return redirectUri;
 }

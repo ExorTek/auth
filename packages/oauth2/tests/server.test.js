@@ -95,7 +95,7 @@ test('an unknown client is refused without a redirect', async () => {
   );
   // No trusted redirect_uri → direct JSON error, never a 302.
   assert.notEqual(res.status, 302);
-  assert.equal(body(res).error, 'invalid_client');
+  assert.equal(body(res).error, 'invalid_request');
 });
 
 test('an unregistered redirect_uri is refused without a redirect', async () => {
