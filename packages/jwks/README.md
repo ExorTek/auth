@@ -141,6 +141,10 @@ The returned resolver has `async (header) => KeyObject` signature plus:
 - **`reload()`** — force-clear cache and refetch.
 - **`cachedKids()`** — kid values currently in cache.
 
+#### Key selection
+
+A token with a `kid` selects the key carrying that `kid`; duplicate kids are disambiguated by `alg`. A token without `kid` must declare `alg` and is accepted only when exactly one key in the set is compatible — it is never tried against every key. Keys whose `use` is not `sig`, or whose `key_ops` lacks `verify`, never verify signatures. Ambiguity is refused with `KID_NOT_FOUND`.
+
 #### Caching and kid-miss refetch
 
 On the first call (or after `cacheTtl` expires) the JWKS is fetched. Subsequent resolves hit the in-memory cache. When a `kid` is not in cache, the endpoint is re-fetched once (rate-limited by `cooldownMs`) to handle provider-side key rotation without waiting for TTL expiry.

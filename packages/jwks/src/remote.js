@@ -235,11 +235,20 @@ export function createRemoteJWKS(uri, options = {}) {
       return null;
     }
 
-    const compatible = alg === undefined ? pool : pool.filter(k => (isString(k.alg) ? k.alg === alg : true));
+    // an encryption-only key must never verify a signature
+    const usable = pool.filter(isVerificationKey);
+    if (usable.length === 0) {
+      throw selectionError(
+        header,
+        `key for kid=${JSON.stringify(kid)} is not a signature verification key ("use" / "key_ops")`,
+      );
+    }
+
+    const compatible = alg === undefined ? usable : usable.filter(k => (isString(k.alg) ? k.alg === alg : true));
     if (compatible.length === 0) {
       throw selectionError(
         header,
-        `kid=${JSON.stringify(kid)} found but alg mismatch: key has ${pool.map(k => k.alg).join('/')}, token has ${alg}`,
+        `kid=${JSON.stringify(kid)} found but alg mismatch: key has ${usable.map(k => k.alg).join('/')}, token has ${alg}`,
       );
     }
     if (compatible.length > 1) {
@@ -319,6 +328,23 @@ export function createRemoteJWKS(uri, options = {}) {
   };
 
   return resolver;
+}
+
+/**
+ * RFC 7517 §4.2 / §4.3: `use` must be `sig` and `key_ops` must include
+ * `verify` when present.
+ *
+ * @param {Record<string, unknown>} jwk
+ * @returns {boolean}
+ */
+function isVerificationKey(jwk) {
+  if (jwk.use !== undefined && jwk.use !== 'sig') {
+    return false;
+  }
+  if (jwk.key_ops !== undefined && !(Array.isArray(jwk.key_ops) && jwk.key_ops.includes('verify'))) {
+    return false;
+  }
+  return true;
 }
 
 /**

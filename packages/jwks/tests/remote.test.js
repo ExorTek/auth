@@ -562,3 +562,34 @@ describe('resolver — keys without kid and duplicate kids', () => {
     assert.equal(err.code, ErrorCode.KID_NOT_FOUND);
   });
 });
+
+describe('resolver — use and key_ops', () => {
+  afterEach(() => mock.restoreAll());
+
+  test('an encryption key never verifies signatures', async () => {
+    mockFetch(async () => okResponse(fakeJwksResponse([{ ...SAMPLE_EC_JWK, use: 'enc', alg: undefined }])));
+    const resolver = createRemoteJWKS('https://example.com/jwks');
+    const err = await resolver({ kid: 'k1', alg: 'ES256' }).catch(e => e);
+    assert.ok(err instanceof JwksError);
+    assert.equal(err.code, ErrorCode.KID_NOT_FOUND);
+  });
+
+  test('key_ops without verify is refused', async () => {
+    mockFetch(async () => okResponse(fakeJwksResponse([{ ...SAMPLE_EC_JWK, use: undefined, key_ops: ['encrypt'] }])));
+    const resolver = createRemoteJWKS('https://example.com/jwks');
+    const err = await resolver({ kid: 'k1', alg: 'ES256' }).catch(e => e);
+    assert.equal(err.code, ErrorCode.KID_NOT_FOUND);
+  });
+
+  test('key_ops with verify is accepted', async () => {
+    mockFetch(async () => okResponse(fakeJwksResponse([{ ...SAMPLE_EC_JWK, use: undefined, key_ops: ['verify'] }])));
+    const resolver = createRemoteJWKS('https://example.com/jwks');
+    assert.equal((await resolver({ kid: 'k1', alg: 'ES256' })).type, 'public');
+  });
+
+  test('a key without use or key_ops is still accepted', async () => {
+    mockFetch(async () => okResponse(fakeJwksResponse([{ ...SAMPLE_EC_JWK, use: undefined }])));
+    const resolver = createRemoteJWKS('https://example.com/jwks');
+    assert.equal((await resolver({ kid: 'k1', alg: 'ES256' })).type, 'public');
+  });
+});
