@@ -91,6 +91,11 @@ reporting policy above.
 
 - **No hand-rolled crypto.** Every primitive delegates to `node:crypto` (OpenSSL-backed) or a well-audited peer
   (`argon2`, `bcryptjs`). We don't reimplement HMAC, AES-GCM, PBKDF2, scrypt, or Blake2 in JavaScript.
+  **One scoped exception:** `@exortek/paseto` implements keyed BLAKE2b (variable-length) and HChaCha20 in JavaScript,
+  because OpenSSL exposes neither. Both are gated by known-answer tests (RFC 7693 Appendix A, the official blake2b-kat
+  keyed vector, draft-irtf-cfrg-xchacha §2.2.1, and the PASETO v4 vectors), scratch state is zeroed after each call,
+  and JIT-compiled JavaScript gives no constant-time guarantee for these two primitives. The tag comparison itself is
+  constant-time.
 - **Timing-safe comparison** for every user-supplied secret compare — passwords, OTP codes, backup codes, CSRF tokens,
   seal tag checks. Uses `crypto.timingSafeEqual` on equal-length Buffers.
 - **Constant-time verify paths** where user-existence would otherwise leak via response latency

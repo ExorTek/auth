@@ -32,7 +32,7 @@ function deriveKeys(key, nonce) {
   const Ek = tmp.subarray(0, 32);
   const n2 = tmp.subarray(32, 56);
   const Ak = blake2b(Buffer.concat([AUTH_KEY_DOMAIN, nonce]), { key, dkLen: 32 });
-  return { Ek, n2, Ak };
+  return { Ek, n2, Ak, tmp };
 }
 
 /**
@@ -52,10 +52,17 @@ export function encryptRaw({ message, key, footer = Buffer.alloc(0), implicit = 
   const k = symmetricKey(key);
   const n = nonce ?? randomBytes(32);
 
-  const { Ek, n2, Ak } = deriveKeys(k, n);
-  const c = xchacha20(Ek, n2, message);
-  const preAuth = pae([Buffer.from(HEADER), n, c, footer, implicit]);
-  const t = blake2b(preAuth, { key: Ak, dkLen: 32 });
+  const { Ek, n2, Ak, tmp } = deriveKeys(k, n);
+  let c;
+  let t;
+  try {
+    c = xchacha20(Ek, n2, message);
+    const preAuth = pae([Buffer.from(HEADER), n, c, footer, implicit]);
+    t = blake2b(preAuth, { key: Ak, dkLen: 32 });
+  } finally {
+    tmp.fill(0);
+    Ak.fill(0);
+  }
 
   const body = b64.encode(Buffer.concat([n, c, t]));
   return footer.length > 0 ? `${HEADER}${body}.${b64.encode(footer)}` : `${HEADER}${body}`;
@@ -98,14 +105,19 @@ export function decryptRaw({ token, key, implicit = Buffer.alloc(0) }) {
   const c = raw.subarray(32, raw.length - 32);
   const t = raw.subarray(raw.length - 32);
 
-  const { Ek, n2, Ak } = deriveKeys(k, n);
-  const preAuth = pae([Buffer.from(HEADER), n, c, footer, implicit]);
-  const t2 = blake2b(preAuth, { key: Ak, dkLen: 32 });
+  const { Ek, n2, Ak, tmp } = deriveKeys(k, n);
+  try {
+    const preAuth = pae([Buffer.from(HEADER), n, c, footer, implicit]);
+    const t2 = blake2b(preAuth, { key: Ak, dkLen: 32 });
 
-  if (t.length !== t2.length || !timingSafeEqual(t, t2)) {
-    throw new PasetoError(ErrorCode.DECRYPTION_FAILED, 'v4.local authentication tag mismatch');
+    if (t.length !== t2.length || !timingSafeEqual(t, t2)) {
+      throw new PasetoError(ErrorCode.DECRYPTION_FAILED, 'v4.local authentication tag mismatch');
+    }
+
+    const message = xchacha20(Ek, n2, c);
+    return { message, footer };
+  } finally {
+    tmp.fill(0);
+    Ak.fill(0);
   }
-
-  const message = xchacha20(Ek, n2, c);
-  return { message, footer };
 }

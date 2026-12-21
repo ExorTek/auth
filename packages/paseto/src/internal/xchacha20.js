@@ -76,6 +76,7 @@ export function hchacha20(key, nonce) {
   for (let i = 0; i < 8; i++) {
     out.writeUInt32LE(s[words[i]] >>> 0, i * 4);
   }
+  s.fill(0);
   return out;
 }
 
@@ -96,6 +97,10 @@ export function xchacha20(key, nonce, input) {
   const iv = Buffer.alloc(16);
   Buffer.from(nonce.subarray(16, 24)).copy(iv, 8);
 
-  const cipher = createCipheriv('chacha20', subkey, iv);
-  return Buffer.concat([cipher.update(input), cipher.final()]);
+  try {
+    const cipher = createCipheriv('chacha20', subkey, iv);
+    return Buffer.concat([cipher.update(input), cipher.final()]);
+  } finally {
+    subkey.fill(0);
+  }
 }
