@@ -17,6 +17,7 @@ interface; ship one that matches your deployment shape.
 import { sessionStore } from '@exortek/session';
 const store = sessionStore.memory({
   maxSessions: 100_000,   // absolute cap; oldest by lastSeenAt is evicted
+  maxSessionsPerUser: 50, // a user over the cap loses their own oldest session first
   sweepMs:     60_000,    // periodic scan for expired records
 });
 ```
