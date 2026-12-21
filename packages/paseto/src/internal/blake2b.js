@@ -150,6 +150,18 @@ export function blake2b(input, { key = new Uint8Array(0), dkLen = 64 } = {}) {
   h[0] ^= 0x01010000 ^ (key.length << 8) ^ dkLen;
 
   const block = new Uint8Array(128);
+  try {
+    return run(h, block, input, key, dkLen);
+  } finally {
+    // The scratch buffers hold key-dependent state; do not leave it behind.
+    block.fill(0);
+    h.fill(0);
+    v.fill(0);
+    m.fill(0);
+  }
+}
+
+function run(h, block, input, key, dkLen) {
   let counter = 0;
 
   // A key, if present, forms a full 128-byte first block — the last one

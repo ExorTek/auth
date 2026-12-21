@@ -179,3 +179,69 @@ test('small bare-number durations are refused as ambiguous', () => {
   );
   assert.ok(decrypt(token, key, { clockTolerance: '30s' }));
 });
+
+// JOSE-17: claim options are authoritative, time claims are strict ISO 8601
+
+test('options override claims already present on the payload', () => {
+  const key = generateKey();
+  const token = encrypt({ iss: 'evil', aud: 'evil', sub: 'evil', exp: '2099-01-01T00:00:00.000Z' }, key, {
+    issuer: 'api',
+    audience: 'web',
+    subject: 'u1',
+    expiresIn: '1h',
+  });
+  const data = decrypt(token, key);
+  assert.equal(data.iss, 'api');
+  assert.equal(data.aud, 'web');
+  assert.equal(data.sub, 'u1');
+  assert.ok(Date.parse(data.exp) < Date.now() + 2 * 3600 * 1000);
+});
+
+test('payload claims without a matching option are kept', () => {
+  const key = generateKey();
+  const data = decrypt(encrypt({ iss: 'mine' }, key, { expiresIn: '1h' }), key);
+  assert.equal(data.iss, 'mine');
+});
+
+for (const bad of ['Jan 1 2099', '2099', '2099-01-01', '2099-01-01T00:00:00', '12/31/2099']) {
+  test(`non-RFC 3339 exp ${JSON.stringify(bad)} is rejected`, () => {
+    const key = generateKey();
+    const token = encrypt({ exp: bad }, key, { iat: false });
+    assert.throws(
+      () => decrypt(token, key),
+      err => err instanceof PasetoError && err.code === ErrorCode.INVALID_TOKEN,
+    );
+  });
+}
+
+test('RFC 3339 offsets are accepted', () => {
+  const key = generateKey();
+  const token = encrypt({ exp: '2099-01-01T00:00:00+01:00' }, key, { iat: false });
+  assert.equal(decrypt(token, key).exp, '2099-01-01T00:00:00+01:00');
+});
+
+test('requireExp rejects a token without exp', () => {
+  const key = generateKey();
+  const token = encrypt({ a: 1 }, key);
+  assert.equal(decrypt(token, key).a, 1);
+  assert.throws(
+    () => decrypt(token, key, { requireExp: true }),
+    err => err instanceof PasetoError && err.code === ErrorCode.CLAIM_MISMATCH,
+  );
+  assert.equal(decrypt(encrypt({ a: 1 }, key, { expiresIn: '1h' }), key, { requireExp: true }).a, 1);
+});
+
+test('maxAge rejects old and future-dated iat, and a missing iat', () => {
+  const key = generateKey();
+  const old = encrypt({ iat: new Date(Date.now() - 3600_000).toISOString() }, key, { iat: false });
+  const future = encrypt({ iat: new Date(Date.now() + 3600_000).toISOString() }, key, { iat: false });
+  const none = encrypt({ a: 1 }, key, { iat: false });
+  const fresh = encrypt({ a: 1 }, key);
+  for (const t of [old, future, none]) {
+    assert.throws(
+      () => decrypt(t, key, { maxAge: '10m' }),
+      err => err instanceof PasetoError && err.code === ErrorCode.CLAIM_MISMATCH,
+    );
+  }
+  assert.equal(decrypt(fresh, key, { maxAge: '10m' }).a, 1);
+});
