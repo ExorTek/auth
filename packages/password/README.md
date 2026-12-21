@@ -95,7 +95,7 @@ await password.pbkdf2.hash(pw); // → $pbkdf2-sha256$i=600000$…
 ```ts
 verify(input: string | Buffer | Uint8Array,
        storedHash: string,
-       options?: { bcryptMode?: 'prehash-v2' | 'prehash' | 'strict' | 'truncate' }
+       options?: { bcryptMode?: 'prehash-v2' | 'prehash' | 'strict' | 'truncate', limits?: VerifyLimits }
       ): Promise<boolean>
 ```
 
@@ -105,6 +105,10 @@ so login handlers never need a try/catch.
 
 The only error raised is `MISSING_PEER_DEP`, surfaced when the stored hash needs `argon2` or `bcryptjs` and neither is
 installed — actionable rather than silently returning `false` and looking like a wrong password.
+
+Stored cost parameters are capped before any work is done (bcrypt rounds 16, scrypt 512 MiB / `p` 4, Argon2 256 MiB /
+6 passes / 8 lanes, PBKDF2 2M SHA-256 / 1.5M SHA-512 iterations); a hash above them returns `false`. Tune with
+`options.limits` — also accepted by `constantTimeVerify` and `createHistory`.
 
 ### `password.needsRehash(storedHash, options?)`
 

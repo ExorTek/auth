@@ -10,20 +10,30 @@ import { isString } from '@exortek/shared/predicates';
 // entry accepts an extra option pass-through for `mode`; the others
 // ignore extras.
 const ROUTES = Object.freeze({
-  scrypt: (pw, phc) => scrypt.verify(pw, phc),
-  'pbkdf2-sha256': (pw, phc) => pbkdf2.verify(pw, phc),
-  'pbkdf2-sha512': (pw, phc) => pbkdf2.verify(pw, phc),
-  argon2id: (pw, phc) => argon2.verify(pw, phc),
-  argon2i: (pw, phc) => argon2.verify(pw, phc),
-  argon2d: (pw, phc) => argon2.verify(pw, phc),
-  bcrypt: (pw, phc, opts) => bcrypt.verify(pw, phc, { mode: opts?.bcryptMode }),
+  scrypt: (pw, phc, opts) => scrypt.verify(pw, phc, { limits: opts?.limits }),
+  'pbkdf2-sha256': (pw, phc, opts) => pbkdf2.verify(pw, phc, { limits: opts?.limits }),
+  'pbkdf2-sha512': (pw, phc, opts) => pbkdf2.verify(pw, phc, { limits: opts?.limits }),
+  argon2id: (pw, phc, opts) => argon2.verify(pw, phc, { limits: opts?.limits }),
+  argon2i: (pw, phc, opts) => argon2.verify(pw, phc, { limits: opts?.limits }),
+  argon2d: (pw, phc, opts) => argon2.verify(pw, phc, { limits: opts?.limits }),
+  bcrypt: (pw, phc, opts) => bcrypt.verify(pw, phc, { mode: opts?.bcryptMode, limits: opts?.limits }),
 });
 
 /**
  * @typedef {object} VerifyOptions
+ * @property {import('./internal/limits.js').VerifyLimits} [limits]
+ *   Ceilings for the stored hash's cost parameters; see {@link VerifyOptionsLimits}.
  * @property {import('./algorithms/bcrypt.js').BcryptMode} [bcryptMode]
  *   Forwarded to the bcrypt backend when the stored hash is bcrypt-shaped.
  *   Default (unset): `'prehash-v2'`, falling back to legacy `'prehash'` for long passwords.
+ */
+
+/**
+ * @typedef {object} VerifyOptionsLimits
+ * @property {import('./internal/limits.js').VerifyLimits} [limits]
+ *   Ceilings for the cost parameters of the stored hash. Defaults are about
+ *   4x the `sensitive` preset; a stored hash above them returns `false`
+ *   without doing the work. Raise them only if you mint heavier hashes.
  */
 
 /**

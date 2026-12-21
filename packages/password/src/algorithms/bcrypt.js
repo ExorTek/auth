@@ -6,6 +6,7 @@ import { PasswordError, ErrorCode } from '../errors.js';
 import { normalizePassword } from '../internal/normalize.js';
 import { parseHash } from '../phc.js';
 import { invalidArgument } from '../internal/guards.js';
+import { resolveVerifyLimits } from '../internal/limits.js';
 
 // OWASP Password Storage Cheat Sheet (2024): bcrypt is acceptable if
 // argon2id / scrypt are unavailable. Work factor ≥ 10 is the floor;
@@ -38,7 +39,6 @@ const DEFAULTS = Object.freeze({
 //                produced by other libraries; do NOT choose this for new
 //                deployments.
 const BCRYPT_MAX_INPUT_BYTES = 72;
-const BCRYPT_MAX_VERIFY_ROUNDS = 20;
 const PREHASH_V2_KEY = 'exortek-password-bcrypt-prehash-v1';
 
 /**
@@ -174,7 +174,7 @@ export async function hash(password, options = {}) {
  *
  * @param {string | Buffer | Uint8Array} password
  * @param {string} bcryptHash
- * @param {{ mode?: BcryptMode }} [options]
+ * @param {{ mode?: BcryptMode, limits?: import('../internal/limits.js').VerifyLimits }} [options]
  * @returns {Promise<boolean>}
  */
 export async function verify(password, bcryptHash, options = {}) {
@@ -188,7 +188,7 @@ export async function verify(password, bcryptHash, options = {}) {
  *
  * @param {string | Buffer | Uint8Array} password
  * @param {string} bcryptHash
- * @param {{ mode?: BcryptMode }} [options]
+ * @param {{ mode?: BcryptMode, limits?: import('../internal/limits.js').VerifyLimits }} [options]
  * @returns {Promise<{ valid: boolean, needsRehash: boolean }>}
  */
 export async function verifyDetailed(password, bcryptHash, options = {}) {
@@ -200,10 +200,11 @@ export async function verifyDetailed(password, bcryptHash, options = {}) {
   // Cap `rounds` on the verify side. The bcrypt string format admits
   // rounds up to 31, meaning 2^31 Blowfish key-schedule iterations
   // computed synchronously in pure-JS bcryptjs — a single poisoned
-  // stored hash can hang the process indefinitely. 20 is well above
-  // the OWASP-2024 minimum of 10 and the modern default of 12.
+  // stored hash can hang the process indefinitely. The default ceiling
+  // (16) is 16x the cost of the modern default of 12; see `limits`.
+  const { bcryptRounds } = resolveVerifyLimits(options.limits);
   const gotRounds = Number(record.params.rounds);
-  if (!Number.isInteger(gotRounds) || gotRounds < 4 || gotRounds > BCRYPT_MAX_VERIFY_ROUNDS) {
+  if (!Number.isInteger(gotRounds) || gotRounds < 4 || gotRounds > bcryptRounds) {
     return miss;
   }
   let pwBytes;

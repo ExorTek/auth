@@ -10,6 +10,8 @@ import { assertNonEmptyString, invalidArgument } from './internal/guards.js';
  *   (e.g. PCI-DSS 8.3.7) require ≥ 4; NIST-2020 §5.1.1.2 discourages
  *   password rotation entirely, so leaving this at a modest value is
  *   fine.
+ * @property {import('./internal/limits.js').VerifyLimits} [limits]
+ *   Verify-side cost ceilings, forwarded to `verify`.
  */
 
 /**
@@ -37,6 +39,7 @@ export function createHistory(config = {}) {
   if (!Number.isInteger(keepLast) || keepLast < 1 || keepLast > 64) {
     throw invalidArgument(`createHistory.config.keepLast must be an integer in [1, 64]; got ${keepLast}`);
   }
+  const limits = config.limits;
   return {
     /**
      * Check whether a candidate password matches any of the given
@@ -57,7 +60,7 @@ export function createHistory(config = {}) {
         if (typeof stored !== 'string' || stored.length === 0) {
           continue;
         }
-        const match = await umbrellaVerify(candidate, stored);
+        const match = await umbrellaVerify(candidate, stored, { limits });
         if (match) {
           reused = true;
         }

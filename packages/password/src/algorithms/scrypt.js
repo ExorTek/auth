@@ -4,7 +4,7 @@ import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
 import { parseHash, serialiseHash } from '../phc.js';
-import { isSaneHashLength } from '../internal/limits.js';
+import { isSaneHashLength, resolveVerifyLimits } from '../internal/limits.js';
 
 const scryptAsync = promisify(scryptCb);
 
@@ -43,6 +43,8 @@ const DEFAULTS = Object.freeze({
 /**
  * @typedef {object} ScryptVerifyOptions
  * @property {number} [maxmem]          Same as {@link ScryptHashOptions.maxmem}.
+ * @property {import('../internal/limits.js').VerifyLimits} [limits]
+ *                                      Ceilings for the stored hash's cost parameters.
  */
 
 /**
@@ -99,11 +101,6 @@ export async function hash(password, options = {}) {
   });
 }
 
-// Verify-side ceilings for parameters read from a stored hash: 1 GiB of
-// memory, 4 GiB-equivalent of total mixing work.
-const MAX_VERIFY_MEMORY = 1024 * 1024 * 1024;
-const MAX_VERIFY_WORK = 4 * 1024 * 1024 * 1024;
-
 /**
  * Verify a candidate password against a scrypt PHC hash in constant
  * time. Returns `false` on any mismatch — including malformed hashes
@@ -127,7 +124,7 @@ export async function verify(password, phcHash, options = {}) {
   // hash (log2 of `1 << 24`). Without this, a poisoned stored hash claiming
   // `ln=31` triggers a multi-terabyte scrypt allocation and turns every
   // login attempt against that row into a process-wide CPU/memory DoS.
-  // Same defensive pattern as `MAX_VERIFY_ITERATIONS` in pbkdf2.js.
+  // Same defensive pattern as the iteration ceiling in pbkdf2.js.
   if (!Number.isInteger(ln) || ln < 1 || ln > 24) {
     return false;
   }
@@ -136,9 +133,10 @@ export async function verify(password, phcHash, options = {}) {
   }
   const N = 1 << ln;
   // The per-parameter caps above still allow ln=24, r=32 — a 64 GiB
-  // working set — and p multiplies the work. Bound the products too, and
-  // the output length (scrypt's final PBKDF2 stage scales with it).
-  if (128 * N * r > MAX_VERIFY_MEMORY || 128 * N * r * p > MAX_VERIFY_WORK || !isSaneHashLength(record.hash)) {
+  // working set. Bound memory and lanes against the (configurable) limits,
+  // and the output length (scrypt's final PBKDF2 stage scales with it).
+  const limits = resolveVerifyLimits(options.limits);
+  if (128 * N * r > limits.scryptMemoryBytes || p > limits.scryptParallelism || !isSaneHashLength(record.hash)) {
     return false;
   }
   let pwBytes;
