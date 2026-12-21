@@ -15,6 +15,7 @@ import { isArray, isNonEmptyString, isObject } from '@exortek/shared/predicates'
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { requireNonEmptyString } from '../internal/guards.js';
+import { ProtocolError, ServerError } from './errors.js';
 
 /**
  * Token-endpoint client-authentication methods this server understands
@@ -236,7 +237,35 @@ export function resolveRegistry(clientsOrRegistry) {
     isObject(clientsOrRegistry) &&
     typeof (/** @type {ClientRegistry} */ (clientsOrRegistry).getClient) === 'function'
   ) {
-    return /** @type {ClientRegistry} */ (clientsOrRegistry);
+    return validatingRegistry(/** @type {ClientRegistry} */ (clientsOrRegistry));
   }
   return createClientRegistry(/** @type {ClientConfig[]} */ (clientsOrRegistry));
+}
+
+/**
+ * Wrap a custom (database-backed) registry so every record it returns goes
+ * through {@link defineClient} — the same redirect-URI, auth-method and
+ * key-material checks a static client gets. `isPublic` is re-derived from
+ * `tokenEndpointAuthMethod` instead of trusted from the record. A malformed
+ * record is `invalid_client`, never a half-valid client.
+ *
+ * @param {ClientRegistry} inner
+ * @returns {ClientRegistry}
+ */
+function validatingRegistry(inner) {
+  return Object.create(inner, {
+    getClient: {
+      value: async clientId => {
+        const record = await inner.getClient(clientId);
+        if (!isObject(record)) {
+          return undefined;
+        }
+        try {
+          return defineClient(record);
+        } catch (cause) {
+          throw new ServerError(ProtocolError.INVALID_CLIENT, 'the client record is invalid', { cause });
+        }
+      },
+    },
+  });
 }

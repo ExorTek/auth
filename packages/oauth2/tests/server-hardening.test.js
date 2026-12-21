@@ -790,3 +790,30 @@ test('authorize: an unknown client and a wrong redirect_uri are indistinguishabl
   assert.equal(unknown.status, badUri.status);
   assert.deepEqual(body(unknown), body(badUri));
 });
+
+test('a custom client registry goes through the defineClient checks', async () => {
+  const { resolveRegistry } = await import('../src/server/clients.js');
+  const registry = resolveRegistry({
+    getClient: async id => {
+      if (id === 'bad-uri') {
+        return { clientId: id, redirectUris: ['http://evil.example/cb#x'] };
+      }
+      if (id === 'no-secret') {
+        return { clientId: id, redirectUris: ['https://a.example/cb'], tokenEndpointAuthMethod: 'client_secret_basic' };
+      }
+      if (id === 'liar') {
+        return {
+          clientId: id,
+          redirectUris: ['https://a.example/cb'],
+          tokenEndpointAuthMethod: 'none',
+          isPublic: false,
+        };
+      }
+      return undefined;
+    },
+  });
+  await assert.rejects(registry.getClient('bad-uri'), err => err.code === 'invalid_client');
+  await assert.rejects(registry.getClient('no-secret'), err => err.code === 'invalid_client');
+  assert.equal(await registry.getClient('missing'), undefined);
+  assert.equal((await registry.getClient('liar')).isPublic, true, 'isPublic is derived, not trusted');
+});
