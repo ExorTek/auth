@@ -37,6 +37,18 @@ describe('createRemoteJWKS — validation', () => {
     assert.throws(() => createRemoteJWKS(''), /uri/);
   });
 
+  test('rejects an unparsable uri with JwksError INVALID_ARGUMENT', () => {
+    assert.throws(
+      () => createRemoteJWKS('::not a url'),
+      (err) => {
+        assert.ok(err instanceof JwksError);
+        assert.equal(err.code, ErrorCode.INVALID_ARGUMENT);
+        assert.ok(err.cause instanceof TypeError);
+        return true;
+      },
+    );
+  });
+
   test('rejects non-http/https protocol', () => {
     assert.throws(() => createRemoteJWKS('file:///etc/passwd'), /http or https/);
   });
