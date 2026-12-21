@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import { assertBytesOrString, assertEncoding, assertObject } from '../internal/guards.js';
 import { assertKeyObject } from '../internal/validate.js';
-import { toBuffer, toBufferWithEncoding } from '../internal/bytes.js';
+import { toBuffer } from '../internal/bytes.js';
+import { decodeStrict } from '../internal/strict-decode.js';
 import { _resolveSpec, _keyInput } from './sign.js';
 import { isString } from '@exortek/shared/predicates';
 
@@ -50,10 +51,15 @@ export function verify(data, signature, publicKey, options) {
   if (isString(signature)) {
     assertEncoding(encoding, 'options.encoding', { allowBuffer: false });
   }
-  const sigBuf = toBufferWithEncoding(signature, 'signature', encoding);
+  const sigBuf = decodeStrict(signature, 'signature', encoding);
 
   const dataBuf = toBuffer(data, 'data');
   const keyInput = _keyInput(publicKey, spec);
+
+  // Not the canonical spelling of any signature (junk, whitespace, wrong alphabet).
+  if (sigBuf === null) {
+    return false;
+  }
 
   try {
     return crypto.verify(spec.hash, dataBuf, keyInput, sigBuf);

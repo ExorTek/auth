@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { assertBytesOrString, assertEncoding, assertOptionalObject } from '../internal/guards.js';
-import { toBuffer, toBufferWithEncoding } from '../internal/bytes.js';
+import { toBuffer } from '../internal/bytes.js';
+import { decodeStrict } from '../internal/strict-decode.js';
 import { _resolveOptions } from './hash.js';
 import { isString } from '@exortek/shared/predicates';
 
@@ -45,6 +46,9 @@ export function verifyHmac(data, expected, secret, options) {
   const { algo } = _resolveOptions(options);
 
   const expectedBuf = _toExpectedBuffer(expected, options);
+  if (expectedBuf === null) {
+    return false;
+  }
   const actualBuf = crypto.createHmac(algo, secret).update(toBuffer(data, 'data')).digest();
   return timingSafeEqual(expectedBuf, actualBuf);
 }
@@ -59,5 +63,5 @@ function _toExpectedBuffer(value, options) {
   if (isString(value)) {
     assertEncoding(encoding, 'options.encoding', { allowBuffer: false });
   }
-  return toBufferWithEncoding(value, 'expected', encoding);
+  return decodeStrict(value, 'expected', encoding);
 }

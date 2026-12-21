@@ -127,3 +127,24 @@ describe('sign / verify — argument validation', () => {
     }
   });
 });
+
+describe('verify — non-canonical signature encodings are refused', () => {
+  it('rejects trailing junk and non-canonical base64url', async () => {
+    const { publicKey, privateKey } = await generateSignKeyPair('es256');
+    const sig = sign('payload', privateKey, { algo: 'es256', encoding: 'base64url' });
+    assert.equal(verify('payload', sig, publicKey, { algo: 'es256' }), true);
+    assert.equal(verify('payload', sig + '!!junk', publicKey, { algo: 'es256' }), false);
+    assert.equal(verify('payload', sig + '\n', publicKey, { algo: 'es256' }), false);
+    assert.equal(verify('payload', sig.slice(0, 4) + ' ' + sig.slice(4), publicKey, { algo: 'es256' }), false);
+  });
+
+  it('rejects trailing junk on hex and base64 signatures', async () => {
+    const { publicKey, privateKey } = await generateSignKeyPair('eddsa');
+    const hex = sign('payload', privateKey, { algo: 'eddsa', encoding: 'hex' });
+    const b64 = sign('payload', privateKey, { algo: 'eddsa', encoding: 'base64' });
+    assert.equal(verify('payload', hex, publicKey, { algo: 'eddsa', encoding: 'hex' }), true);
+    assert.equal(verify('payload', hex + 'zz', publicKey, { algo: 'eddsa', encoding: 'hex' }), false);
+    assert.equal(verify('payload', b64, publicKey, { algo: 'eddsa', encoding: 'base64' }), true);
+    assert.equal(verify('payload', b64 + '!!', publicKey, { algo: 'eddsa', encoding: 'base64' }), false);
+  });
+});
