@@ -71,6 +71,7 @@ import { assertNonEmptyString, assertObject, invalidArgument } from './internal/
 /** @type {Record<string, string>} */
 const ALG_TO_KTY = {
   ES256: 'EC',
+  ES256K: 'EC',
   ES384: 'EC',
   ES512: 'EC',
   RS256: 'RSA',
@@ -85,6 +86,7 @@ const ALG_TO_KTY = {
 /** @type {Record<string, string>} */
 const ALG_TO_CURVE = {
   ES256: 'P-256',
+  ES256K: 'secp256k1',
   ES384: 'P-384',
   ES512: 'P-521',
   EdDSA: 'Ed25519',
@@ -104,6 +106,27 @@ async function generateWithKid(kty, genOptions) {
   publicJwk.kid = kid;
   privateJwk.kid = kid;
   return { kid, publicJwk, privateJwk };
+}
+
+/**
+ * Generate the key for `alg`, picking the kty-specific options in one place so
+ * creation and rotation cannot drift apart.
+ *
+ * @param {string} kty
+ * @param {string} alg
+ * @param {string} use
+ * @param {{ kid?: string, curve?: string, modulusLength?: number }} options
+ */
+function generateForAlg(kty, alg, use, options) {
+  /** @type {Record<string, unknown>} */
+  const genOptions = { kid: options.kid, alg, use };
+  if (kty === 'EC' || kty === 'OKP') {
+    genOptions.curve = options.curve ?? ALG_TO_CURVE[alg];
+  }
+  if (kty === 'RSA') {
+    genOptions.modulusLength = options.modulusLength ?? 2048;
+  }
+  return generateWithKid(kty, genOptions);
 }
 
 /**
@@ -164,15 +187,7 @@ export async function createLocalKeySet(specs, options = {}) {
 
     const use = spec.use ?? 'sig';
 
-    const genOptions = { kid: spec.kid, alg, use };
-    if (kty === 'EC' || kty === 'OKP') {
-      genOptions.curve = spec.curve ?? ALG_TO_CURVE[alg];
-    }
-    if (kty === 'RSA') {
-      genOptions.modulusLength = spec.modulusLength ?? 2048;
-    }
-
-    const { kid, publicJwk, privateJwk } = await generateWithKid(kty, genOptions);
+    const { kid, publicJwk, privateJwk } = await generateForAlg(kty, alg, use, spec);
 
     keys.push({ kid, alg, privateJwk, publicJwk, createdAt: Date.now() });
   }
@@ -256,21 +271,18 @@ export async function createLocalKeySet(specs, options = {}) {
       }
 
       const now = Date.now();
+      // The replacement serves the same purpose as the key it retires.
+      let use = 'sig';
       for (const k of keys) {
         if (k.alg === alg && !k.retiredAt) {
+          if (typeof k.privateJwk.use === 'string') {
+            use = k.privateJwk.use;
+          }
           k.retiredAt = now;
         }
       }
 
-      const genOptions = { kid: rotateOptions.kid, alg, use: 'sig' };
-      if (kty === 'EC' || kty === 'OKP') {
-        genOptions.curve = rotateOptions.curve ?? ALG_TO_CURVE[alg];
-      }
-      if (kty === 'RSA') {
-        genOptions.modulusLength = rotateOptions.modulusLength ?? 2048;
-      }
-
-      const { kid, publicJwk, privateJwk } = await generateWithKid(kty, genOptions);
+      const { kid, publicJwk, privateJwk } = await generateForAlg(kty, alg, use, rotateOptions);
       const entry = { kid, alg, privateJwk, publicJwk, createdAt: now };
       keys.push(entry);
       sweepRetired();
