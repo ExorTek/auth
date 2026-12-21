@@ -17,7 +17,7 @@
  *   });
  *
  * The returned helpers `assertKeyObject`, `assertPemKeyType`,
- * `assertRsaModulus`, and `nodeKeyType` are exposed so the wrapping
+ * `assertRsaModulus`, `assertHmacLength`, and `nodeKeyType` are exposed so the wrapping
  * package can share them from its PEM branch too.
  */
 
@@ -142,6 +142,22 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
   }
 
   /**
+   * RFC 7518 §3.2: an HMAC secret is at least as long as the hash output.
+   *
+   * @param {number} byteLength
+   * @param {AlgDescriptor} meta
+   * @param {string} alg
+   */
+  function assertHmacLength(byteLength, meta, alg) {
+    if (meta.hmacMinBytes && byteLength < meta.hmacMinBytes) {
+      throw new ErrorClass(
+        ErrorCode.INVALID_KEY,
+        `alg ${alg} requires a secret of at least ${meta.hmacMinBytes} bytes (RFC 7518 §3.2); got ${byteLength}`,
+      );
+    }
+  }
+
+  /**
    * RFC 7518 §3.3 (RS*) and §3.5 (PS*) both mandate a modulus of at
    * least 2048 bits. Enforce, matching the HMAC minimum-length policy
    * already applied to HS*.
@@ -154,9 +170,8 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
     if (meta.family !== 'RSA' && meta.family !== 'RSA-PSS') {
       return;
     }
-    const details = key.asymmetricKeyDetails;
-    const modulusLength = details && details.modulusLength;
-    if (typeof modulusLength === 'number' && modulusLength < 2048) {
+    const modulusLength = weakRsaModulus(key);
+    if (modulusLength !== undefined) {
       throw new ErrorClass(
         ErrorCode.INVALID_KEY,
         `alg ${alg} requires an RSA key of at least 2048 bits (RFC 7518 §3.3 / §3.5); got ${modulusLength}`,
@@ -205,11 +220,8 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
       if (key.type !== 'secret') {
         throw new ErrorClass(ErrorCode.INVALID_KEY, `alg ${alg} requires a secret KeyObject; got type=${key.type}`);
       }
-      if (meta.hmacMinBytes && typeof key.symmetricKeySize === 'number' && key.symmetricKeySize < meta.hmacMinBytes) {
-        throw new ErrorClass(
-          ErrorCode.INVALID_KEY,
-          `alg ${alg} requires a secret of at least ${meta.hmacMinBytes} bytes (RFC 7518 §3.2); got ${key.symmetricKeySize}`,
-        );
+      if (typeof key.symmetricKeySize === 'number') {
+        assertHmacLength(key.symmetricKeySize, meta, alg);
       }
       return;
     }
@@ -232,12 +244,7 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
     if (meta.family !== 'HMAC') {
       throw new ErrorClass(ErrorCode.INVALID_KEY, `alg ${alg} requires an asymmetric key; raw bytes are HMAC-only`);
     }
-    if (meta.hmacMinBytes && key.byteLength < meta.hmacMinBytes) {
-      throw new ErrorClass(
-        ErrorCode.INVALID_KEY,
-        `alg ${alg} requires a secret of at least ${meta.hmacMinBytes} bytes (RFC 7518 §3.2); got ${key.byteLength}`,
-      );
-    }
+    assertHmacLength(key.byteLength, meta, alg);
     const bytes = Buffer.isBuffer(key) ? key : Buffer.from(key);
     if (looksLikeAsymmetricKey(bytes)) {
       // The Buffer twin of the PEM-string guard: the classic RS256 -> HS256
@@ -292,12 +299,7 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
         throw new ErrorClass(ErrorCode.INVALID_KEY, `alg ${alg}: JWK oct requires string "k"`);
       }
       const bytes = Buffer.from(jwk.k, 'base64url');
-      if (meta.hmacMinBytes && bytes.byteLength < meta.hmacMinBytes) {
-        throw new ErrorClass(
-          ErrorCode.INVALID_KEY,
-          `alg ${alg} requires a secret of at least ${meta.hmacMinBytes} bytes (RFC 7518 §3.2); got ${bytes.byteLength}`,
-        );
-      }
+      assertHmacLength(bytes.byteLength, meta, alg);
       return createSecretKey(bytes);
     }
     const hasPrivate = 'd' in jwk;
@@ -381,8 +383,22 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
     assertKeyObject,
     assertPemKeyType,
     assertRsaModulus,
+    assertHmacLength,
     nodeKeyType,
   };
+}
+
+/**
+ * The modulus length of an RSA key when it is under the 2048-bit floor
+ * (RFC 7518 §3.3, §3.5, §4.3), else `undefined`. Callers word their own
+ * error so each package keeps its alg-specific message.
+ *
+ * @param {KeyObject} key
+ * @returns {number | undefined}
+ */
+export function weakRsaModulus(key) {
+  const modulusLength = key.asymmetricKeyDetails?.modulusLength;
+  return typeof modulusLength === 'number' && modulusLength < 2048 ? modulusLength : undefined;
 }
 
 /**

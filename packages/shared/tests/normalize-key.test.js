@@ -2,7 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, createSecretKey, KeyObject } from 'node:crypto';
 
-import { createKeyNormalizer } from '../src/normalize-key.js';
+import { createKeyNormalizer, weakRsaModulus } from '../src/normalize-key.js';
 
 class TestError extends Error {
   constructor(code, message, options) {
@@ -225,4 +225,10 @@ describe('JOSE-08: import cache follows in-place JWK mutation', () => {
     jwk.kty = 'oct';
     assert.equal(await N.normalizeKey(jwk, 'HS256', 'verify'), await N.normalizeKey(jwk, 'HS256', 'verify'));
   });
+});
+
+test('weakRsaModulus: flags RSA keys under 2048 bits only', () => {
+  assert.equal(weakRsaModulus(generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey), 1024);
+  assert.equal(weakRsaModulus(generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey), undefined);
+  assert.equal(weakRsaModulus(generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey), undefined);
 });

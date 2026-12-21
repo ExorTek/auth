@@ -9,6 +9,7 @@
 
 import { createPublicKey, createPrivateKey, KeyObject } from 'node:crypto';
 import { isObject, isBytes, isString } from '@exortek/shared/predicates';
+import { weakRsaModulus } from '@exortek/shared/normalize-key';
 import { JweError, ErrorCode } from './errors.js';
 import { decode as b64uDecode } from './base64url.js';
 
@@ -148,8 +149,8 @@ export function assertRsaPublicKey(key) {
       `RSA-OAEP requires an RSA key, got ${key.asymmetricKeyType ?? 'a non-asymmetric key'}.`,
     );
   }
-  const modulusLength = key.asymmetricKeyDetails?.modulusLength;
-  if (typeof modulusLength === 'number' && modulusLength < 2048) {
+  const modulusLength = weakRsaModulus(key);
+  if (modulusLength !== undefined) {
     throw new JweError(
       ErrorCode.INVALID_KEY,
       `RSA-OAEP requires a modulus of at least 2048 bits, got ${modulusLength}.`,
