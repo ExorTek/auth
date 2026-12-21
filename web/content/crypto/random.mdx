@@ -139,11 +139,12 @@ crockford(size: number): string
 ```
 
 Crockford base32 — drops `I`, `L`, `O`, `U` (look-alike + accidental profanity). Case-insensitive on read, URL-safe,
-sortable when concatenated with a fixed-width timestamp. Same algorithm ULID uses for its random tail.
+sortable when concatenated with a fixed-width timestamp. Equivalent to `encode.crockford(random.bytes(size))`, so
+`encode.crockford.decode(random.crockford(n))` is always exactly `n` bytes. For a real ULID use `random.ulid()`.
 
 ```js
-random.crockford(10); // '01ARZ3NDEKTSV4RR' — 16 chars, 80 bits
-random.crockford(16); // 26 chars, 128 bits — ULID's length
+random.crockford(10); // 16 chars, 80 bits
+random.crockford(16); // 26 chars, 128 bits
 ```
 
 **Use for:** IDs users will type or read aloud; anything ULID-adjacent.

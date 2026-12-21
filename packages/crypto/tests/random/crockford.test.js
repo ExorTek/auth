@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { crockford } from '../../src/index.js';
+import { decode, encode } from '../../src/encode/crockford.js';
 import { CryptoError, ErrorCode } from '../../src/errors.js';
 
 // 32 chars: 0-9 A-H J K M N P-T V-Z (no I, L, O, U)
@@ -26,6 +27,15 @@ describe('random.crockford', () => {
     const s = crockford(2048);
     assert.match(s, CROCKFORD_RE);
     assert.doesNotMatch(s, /[ILOU]/);
+  });
+
+  it('round-trips through encode.crockford.decode to exactly `size` bytes', () => {
+    for (const size of [1, 2, 3, 4, 5, 10, 16, 20]) {
+      const s = crockford(size);
+      const raw = decode(s);
+      assert.equal(raw.length, size, `size=${size}`);
+      assert.equal(encode(raw), s, `size=${size}: encode(decode(s)) must equal s`);
+    }
   });
 
   it('accepts size === 0 and returns an empty string', () => {
