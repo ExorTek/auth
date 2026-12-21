@@ -9,6 +9,7 @@
  */
 
 import { JweError, ErrorCode } from './internal/errors.js';
+import { splitCompact } from './internal/compact.js';
 import { decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
 
 /**
@@ -27,7 +28,7 @@ import { decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/b
  * @returns {DecodedJwe}
  */
 export function decode(token) {
-  const { encHeader, encKey, encIv, encCiphertext, encTag } = _splitCompact(token);
+  const { encHeader, encKey, encIv, encCiphertext, encTag } = splitCompact(token);
   const header = /** @type {Record<string, unknown>} */ (b64uDecodeJson(encHeader));
   // The encrypted-key segment is empty for `dir` and bare `ECDH-ES`.
   const encryptedKey = encKey === '' ? Buffer.alloc(0) : b64uDecode(encKey);
@@ -56,24 +57,4 @@ export function decodeProtectedHeader(token) {
     throw new JweError(ErrorCode.INVALID_TOKEN, 'decodeProtectedHeader: token is not a compact JWE (no "." separator)');
   }
   return /** @type {Record<string, unknown>} */ (b64uDecodeJson(token.slice(0, dot)));
-}
-
-/**
- * Split a compact JWE into its five base64url segments — protected
- * header, encrypted key, IV, ciphertext, authentication tag (RFC 7516
- * §3.1 / §7.1). Exported for internal reuse by `decrypt`.
- *
- * @param {string} token
- * @returns {{ encHeader: string, encKey: string, encIv: string, encCiphertext: string, encTag: string }}
- */
-export function _splitCompact(token) {
-  if (typeof token !== 'string') {
-    throw new JweError(ErrorCode.INVALID_TOKEN, 'compact JWE: expected a string token');
-  }
-  const parts = token.split('.');
-  if (parts.length !== 5) {
-    throw new JweError(ErrorCode.INVALID_TOKEN, `compact JWE: expected 5 "."-separated segments, got ${parts.length}`);
-  }
-  const [encHeader, encKey, encIv, encCiphertext, encTag] = parts;
-  return { encHeader, encKey, encIv, encCiphertext, encTag };
 }

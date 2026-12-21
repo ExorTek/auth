@@ -23,7 +23,7 @@ import {
   enforceExpiry,
   resolveClockTolerance,
 } from './internal/common.js';
-import { _splitCompact } from './decode.js';
+import { splitCompact } from './internal/compact.js';
 import { decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
 import { assertObject } from './internal/guards.js';
 import { JweError, ErrorCode } from './internal/errors.js';
@@ -77,7 +77,7 @@ export async function decrypt(token, key, options) {
     (bytes, max) => new JweError(ErrorCode.TOKEN_TOO_LARGE, `token is ${bytes} bytes, over the ${max} limit.`),
   );
 
-  const { encHeader, encKey, encIv, encCiphertext, encTag } = _splitCompact(token);
+  const { encHeader, encKey, encIv, encCiphertext, encTag } = splitCompact(token);
   const header = assertHeaderObject(b64uDecodeJson(encHeader));
 
   if (!isString(header.alg) || !algAllowlist.includes(/** @type {string} */ (header.alg))) {
