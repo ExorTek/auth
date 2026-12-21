@@ -51,11 +51,14 @@ export function createLimiter(config = {}) {
   const queue = [];
 
   const release = () => {
-    active--;
     const next = queue.shift();
     if (next) {
+      // Hand the slot straight to the waiter: `active` stays counted, so a
+      // caller arriving before the waiter resumes cannot take it too.
       next();
+      return;
     }
+    active--;
   };
 
   /**
@@ -70,8 +73,9 @@ export function createLimiter(config = {}) {
         throw new PasswordError(ErrorCode.QUEUE_FULL, `password limiter queue is full (${maxQueue} waiting)`);
       }
       await new Promise(resolve => queue.push(resolve));
+    } else {
+      active++;
     }
-    active++;
     try {
       return await task();
     } finally {

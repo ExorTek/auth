@@ -79,3 +79,40 @@ test('createLimiter: rejects bad config and non-function tasks', async () => {
   }
   await assert.rejects(createLimiter()(/** @type {any} */ ('nope')), PasswordError);
 });
+
+test('createLimiter: a caller arriving as a slot frees never exceeds the limit', async () => {
+  const limit = createLimiter({ concurrency: 1 });
+  const gateA = deferred();
+  const gateB = deferred();
+  const gateC = deferred();
+  let running = 0;
+  let peak = 0;
+  const run = gate => async () => {
+    running++;
+    peak = Math.max(peak, running);
+    await gate.promise;
+    running--;
+  };
+  const a = limit(run(gateA));
+  const b = limit(run(gateB));
+  await tick();
+  assert.equal(limit.active, 1);
+  assert.equal(limit.pending, 1);
+
+  // A finishes. A new caller C arrives in the microtask right after the slot
+  // is released and before the queued waiter B has resumed.
+  let c;
+  gateA.resolve();
+  Promise.resolve()
+    .then(() => {})
+    .then(() => {
+      c = limit(run(gateC));
+    });
+  await a;
+  await tick();
+  gateB.resolve();
+  gateC.resolve();
+  await Promise.all([b, c]);
+  assert.equal(peak, 1);
+  assert.equal(limit.active, 0);
+});
