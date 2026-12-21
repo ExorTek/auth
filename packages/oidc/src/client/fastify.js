@@ -16,8 +16,9 @@
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
 import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '@exortek/shared/cookie';
 import { isFunction, isObject } from '@exortek/shared/predicates';
+import { sealFlowSession, openFlowSession } from '@exortek/oauth2';
 
-const DEFAULT_COOKIE = 'oidc_flow';
+import { resolveFlowCookie } from './flow-cookie.js';
 
 /**
  * @param {any} fastify
@@ -28,14 +29,12 @@ async function oidcLoginPluginFn(fastify, options) {
     throw new TypeError('oidcLoginPlugin requires { client } from createClient()');
   }
   const client = options.client;
-  const cookieName = options.cookie?.name ?? DEFAULT_COOKIE;
-  const cookieOptions = {
-    httpOnly: true,
-    sameSite: options.cookie?.sameSite ?? 'lax',
-    secure: options.cookie?.secure ?? true,
-    path: options.cookie?.path ?? '/',
-    maxAge: options.cookie?.maxAge ?? 600,
-  };
+  const {
+    name: cookieName,
+    options: cookieOptions,
+    secret,
+    seal,
+  } = resolveFlowCookie(options.cookie, 'oidcLoginPlugin');
 
   fastify.route({
     method: 'GET',
@@ -43,7 +42,10 @@ async function oidcLoginPluginFn(fastify, options) {
     async handler(request, reply) {
       const authorizeOptions = isFunction(options.authorizeOptions) ? options.authorizeOptions(request) : {};
       const { url, session } = await client.authorize(authorizeOptions);
-      reply.header('set-cookie', serialiseCookie(cookieName, session, cookieOptions));
+      reply.header(
+        'set-cookie',
+        serialiseCookie(cookieName, await sealFlowSession(session, { secret, seal }), cookieOptions),
+      );
       reply.redirect(url);
     },
   });
@@ -52,8 +54,19 @@ async function oidcLoginPluginFn(fastify, options) {
     method: 'GET',
     url: options.callbackPath ?? '/callback',
     async handler(request, reply) {
-      const session = parseCookies(request.headers.cookie)[cookieName];
-      const result = await client.handleCallback(request.query, { session });
+      const clear = () => reply.header('set-cookie', serialiseDeleteCookie(cookieName, { path: cookieOptions.path }));
+      let result;
+      try {
+        const carried = parseCookies(request.headers.cookie)[cookieName];
+        const session = await openFlowSession(carried, { secret, seal });
+        if (!session) {
+          throw new TypeError('missing or tampered flow cookie');
+        }
+        result = await client.handleCallback(request.query, { session });
+      } catch (error) {
+        clear();
+        throw error;
+      }
       reply.header('set-cookie', serialiseDeleteCookie(cookieName, { path: cookieOptions.path }));
       if (isFunction(options.onSuccess)) {
         return options.onSuccess({ request, reply, ...result });

@@ -201,7 +201,7 @@ test('express web callback runs end-to-end over mock req/res', async () => {
   await routes['/auth/:provider/callback'](
     {
       params: { provider: 'google' },
-      headers: { cookie: `oauth_flow=${cookieValue}` },
+      headers: { cookie: `__Host-oauth_flow=${cookieValue}` },
       query: { state: 'st', code: 'C' },
     },
     cbRes,
@@ -217,4 +217,37 @@ test('api mode requires a secret, and every secret needs 32 bytes', () => {
   assert.throws(() => normalizeLoginConfig({ oauth: fakeOauth(), cookie: { secret: 'short' } }), /32 bytes/);
   // web mode without a secret still uses the server-side store.
   assert.equal(normalizeLoginConfig({ oauth: fakeOauth() }).cookieMode, false);
+});
+
+test('flow cookie defaults to a __Host- name, plain on loopback http or a custom path', () => {
+  const secure = normalizeLoginConfig({ oauth: fakeOauth(), cookie: { secret: SECRET } });
+  assert.equal(secure.cookieName, '__Host-oauth_flow');
+  const http = normalizeLoginConfig({ oauth: fakeOauth(), cookie: { secret: SECRET, secure: false } });
+  assert.equal(http.cookieName, 'oauth_flow');
+  const nested = normalizeLoginConfig({ oauth: fakeOauth(), cookie: { secret: SECRET, path: '/auth' } });
+  assert.equal(nested.cookieName, 'oauth_flow');
+  const named = normalizeLoginConfig({ oauth: fakeOauth(), cookie: { secret: SECRET, name: 'mine' } });
+  assert.equal(named.cookieName, 'mine');
+});
+
+test('express web callback expires the flow cookie when the callback fails', async () => {
+  const routes = {};
+  const app = { get: (p, h) => (routes[p] = h), post: (p, h) => (routes[p] = h) };
+  mountOAuthLogin(app, { oauth: fakeOauth(), cookie: { secret: SECRET } });
+  const headers = [];
+  let failure;
+  await routes['/auth/:provider/callback'](
+    {
+      params: { provider: 'google' },
+      headers: { cookie: '__Host-oauth_flow=forged.value' },
+      query: { state: 'st', code: 'C' },
+    },
+    { setHeader: (n, v) => headers.push(String(v)) },
+    err => (failure = err),
+  );
+  assert.ok(failure, 'the failure reached next()');
+  assert.ok(
+    headers.some(h => h.startsWith('__Host-oauth_flow=;') && /Max-Age=0/i.test(h)),
+    `cookie expired: ${headers}`,
+  );
 });

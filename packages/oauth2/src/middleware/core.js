@@ -35,6 +35,7 @@ const SEAL_ENC = 'A256GCM';
 const DEFAULT_LOGIN_PATH = '/auth/:provider';
 const DEFAULT_CALLBACK_PATH = '/auth/:provider/callback';
 const DEFAULT_COOKIE_NAME = 'oauth_flow';
+const HOST_PREFIX = '__Host-';
 const BINDING_COOKIE_NAME = 'oauth_bind';
 const BINDING_BYTES = 32;
 const DEFAULT_MAX_AGE_SEC = 600; // 10 minutes — matches the default maxAuthAge
@@ -92,6 +93,17 @@ export function normalizeLoginConfig(config) {
   const cookieMode = mode === 'web' && isNonEmptyString(secret);
   const cookiePath = isNonEmptyString(cookie.path) ? cookie.path : '/';
   const cookieSecure = cookie.secure ?? true;
+  // `__Host-` stops a sibling subdomain planting a flow cookie (cookie
+  // tossing); it needs Secure and Path=/, so a loopback-http setup falls
+  // back to the plain name.
+  const cookieName = isNonEmptyString(cookie.name)
+    ? cookie.name
+    : cookieSecure && cookiePath === '/'
+      ? `${HOST_PREFIX}${DEFAULT_COOKIE_NAME}`
+      : DEFAULT_COOKIE_NAME;
+  const bindBrowser = mode === 'web' && !cookieMode;
+  const bindingCookieName =
+    cookieSecure && cookiePath === '/' ? `${HOST_PREFIX}${BINDING_COOKIE_NAME}` : BINDING_COOKIE_NAME;
 
   return Object.freeze({
     oauth: config.oauth,
@@ -107,12 +119,15 @@ export function normalizeLoginConfig(config) {
     // is looked up by `state` alone. The `state` is in the callback URL an
     // attacker can hand to a victim, so a random per-browser binding rides
     // in its own cookie and must come back with the callback.
-    bindBrowser: mode === 'web' && !cookieMode,
+    bindBrowser,
     // `__Host-` needs Secure and Path=/; fall back to a plain name otherwise.
-    bindingCookieName: cookieSecure && cookiePath === '/' ? `__Host-${BINDING_COOKIE_NAME}` : BINDING_COOKIE_NAME,
+    bindingCookieName,
     signed: isNonEmptyString(secret),
     seal,
-    cookieName: isNonEmptyString(cookie.name) ? cookie.name : DEFAULT_COOKIE_NAME,
+    cookieName,
+    // The cookie a failed callback must still expire — a flow session left
+    // in the browser stays replayable until it ages out.
+    failureClearCookie: cookieMode ? cookieName : bindBrowser ? bindingCookieName : null,
     secret,
     cookieOptions: {
       path: cookiePath,
@@ -273,6 +288,45 @@ async function protectSession(config, value) {
     return sealValue(value, config.secret);
   }
   return config.signed ? signValue(value, config.secret) : value;
+}
+
+/**
+ * Protect a flow session for a cookie the client holds — HMAC-signed by
+ * default, encrypted with `seal: 'jwe'`. For RP adapters outside this
+ * package (`@exortek/oidc`) that carry the flow in their own cookie.
+ *
+ * @param {string} value
+ * @param {{ secret: string, seal?: 'sign' | 'jwe' }} options
+ * @returns {Promise<string>}
+ */
+export function sealFlowSession(value, options) {
+  return protectSession(flowProtection(options), value);
+}
+
+/**
+ * Inverse of {@link sealFlowSession}; `undefined` when the value was
+ * tampered with, forged, or sealed under another secret.
+ *
+ * @param {string | undefined} raw
+ * @param {{ secret: string, seal?: 'sign' | 'jwe' }} options
+ * @returns {Promise<string | undefined>}
+ */
+export function openFlowSession(raw, options) {
+  return unprotectSession(flowProtection(options), raw);
+}
+
+/** @param {{ secret: string, seal?: string }} options */
+function flowProtection(options) {
+  if (!isObject(options) || !isNonEmptyString(options.secret)) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'a flow-session secret is required');
+  }
+  if (Buffer.byteLength(options.secret, 'utf8') < MIN_SECRET_BYTES) {
+    throw new OAuth2Error(
+      ErrorCode.INVALID_ARGUMENT,
+      `the flow-session secret must be at least ${MIN_SECRET_BYTES} bytes`,
+    );
+  }
+  return { secret: options.secret, seal: options.seal === 'jwe' ? 'jwe' : 'sign', signed: true };
 }
 
 /**
