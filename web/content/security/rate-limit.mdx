@@ -325,7 +325,7 @@ Every rate-limit middleware accepts a `headers` option:
 rateLimitMiddleware({
   limiter,
   headers: 'legacy', // default — X-RateLimit-* + Retry-After
-  // headers: 'draft', // RFC 9331 draft — RateLimit-* + Retry-After
+  // headers: 'draft', // draft-ietf-httpapi-ratelimit-headers-06 — RateLimit-* + Retry-After
   // headers: false,   // emit nothing (info-leak posture)
   // headers: {                               // per-field override
   //   remaining:  'X-Quota-Remaining',
@@ -337,11 +337,12 @@ rateLimitMiddleware({
 
 - **`'legacy'` (default)** — matches `express-rate-limit`, helmet demos, and most existing clients that parse rate-limit
   headers.
-- **`'draft'`** — [RFC 9331 draft-ietf-httpapi-ratelimit-headers][rfc9331]. Adopt this on new APIs; the ecosystem is
+- **`'draft'`** — [draft-ietf-httpapi-ratelimit-headers-06][draft]: `RateLimit-Limit`, `RateLimit-Remaining` and
+  `RateLimit-Reset` as seconds until the window resets (not a timestamp). Adopt this on new APIs; the ecosystem is
   slowly moving here.
 - **`false`** — emit nothing. Useful when you don't want to hint your quotas to potential abusers.
 - **object** — replace individual names, or set any field to `false` to skip just that header.
 
-[rfc9331]: https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/
+[draft]: https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/
 
 See [middleware](/security/middleware) and the [production checklist](/security/production) for details.
