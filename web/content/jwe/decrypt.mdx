@@ -63,14 +63,24 @@ leaks to an attacker. See [errors](/jwe/errors) for the full catalogue.
 
 ## Example — key by `kid`
 
-```js
-const { alg, enc, kid } = decodeProtectedHeader(token); // unsafe peek
-const key = await myKeyStore.lookup(kid);
+`key` may be a single key, an array of JWKs (matched on the token's `kid`),
+an array of `{ kid, key }` entries (for `KeyObject`s, which carry no `kid`),
+or a `(header) => key` function, sync or async. Key rotation needs no
+hand-rolled dispatch:
 
-const { payload } = await decrypt(token, key, {
+```js
+const { payload } = await decrypt(token, [currentJwk, previousJwk], {
   alg: ['RSA-OAEP-256', 'ECDH-ES+A256KW'],
   enc: ['A256GCM', 'A128CBC-HS256'],
 });
+
+// or look the key up yourself
+await decrypt(token, async header => myKeyStore.lookup(header.kid), options);
 ```
+
+The resolver only runs for a token whose `alg` and `enc` passed the
+allowlist. A `kid` that matches nothing (or no `kid` with several keys) is
+`KEY_NOT_FOUND`; a key that is selected but wrong is still the single
+`DECRYPTION_FAILED`.
 
 Next: [JSON serialization →](/jwe/json)

@@ -45,6 +45,10 @@ and `maxRecipients` (default 8) bound the work before any unwrap.
 `decryptJson` accepts both the General shape (a `recipients` array) and the
 Flattened shape (a single recipient inlined at the top level).
 
+`key` takes the same forms as [`decrypt`](/jwe/decrypt): a key, a JWK array, `{ kid, key }`
+entries or a `(header) => key` function. The key is selected per recipient from
+its joint header, and recipients are tried in order until one decrypts.
+
 ## `encryptJson` options
 
 - **`recipients`** — `[{ key, alg, kid?, header?, apu?, apv? }]`, non-empty.
