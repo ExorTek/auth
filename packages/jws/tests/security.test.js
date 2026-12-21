@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, createHmac } from 'node:crypto';
 
 import { sign, verify, JwsError, ErrorCode } from '../src/index.js';
 
@@ -22,7 +22,18 @@ test('CVE-2015-9235: HS256 token forged with RSA public key as secret is refused
   // an HMAC secret, not an RSA `KeyObject`.
   const { publicKey } = rsa2048();
   const secretBytes = publicKey.export({ type: 'spki', format: 'pem' });
-  const token = await sign({ user: 'legit' }, Buffer.from(secretBytes), { alg: 'HS256' });
+  // Forged by hand: sign() itself now refuses a key-shaped Buffer as an HMAC secret
+  const signingInput = `${Buffer.from(JSON.stringify({ alg: 'HS256' })).toString('base64url')}.${Buffer.from(JSON.stringify({ user: 'legit' })).toString('base64url')}`;
+  const token = `${signingInput}.${createHmac('sha256', secretBytes).update(signingInput).digest('base64url')}`;
+
+  await assert.rejects(
+    () => verify(token, Buffer.from(secretBytes), { alg: ['HS256'] }),
+    err => err instanceof JwsError && err.code === ErrorCode.INVALID_KEY,
+  );
+  await assert.rejects(
+    () => sign({ user: 'x' }, Buffer.from(secretBytes), { alg: 'HS256' }),
+    err => err instanceof JwsError && err.code === ErrorCode.INVALID_KEY,
+  );
 
   await assert.rejects(
     () => verify(token, publicKey, { alg: ['HS256'] }),

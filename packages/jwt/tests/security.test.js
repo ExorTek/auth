@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, createHmac } from 'node:crypto';
 
 import { sign, verify, JwtError, ErrorCode } from '../src/index.js';
 
@@ -13,7 +13,13 @@ test('CVE-2015-9235: RSA public key as HMAC secret is refused at key boundary', 
   const pubPem = publicKey.export({ type: 'spki', format: 'pem' });
   // Attacker forges an HS256 token using the RSA public key as the HMAC
   // secret. A vulnerable verifier would happily accept.
-  const forged = await sign({ role: 'admin' }, Buffer.from(pubPem), { alg: 'HS256' });
+  const signingInput = `${_b64uJson({ alg: 'HS256', typ: 'JWT' })}.${_b64uJson({ role: 'admin' })}`;
+  const forged = `${signingInput}.${createHmac('sha256', pubPem).update(signingInput).digest('base64url')}`;
+  // The Buffer form of the same key (fs.readFileSync) is refused too
+  await assert.rejects(
+    () => verify(forged, Buffer.from(pubPem), { alg: ['HS256'] }),
+    err => err instanceof JwtError && err.code === ErrorCode.INVALID_KEY,
+  );
   // Legit server expects RS256 with the RSA public key.
   await assert.rejects(
     () => verify(forged, publicKey, { alg: ['HS256'] }),
