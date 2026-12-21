@@ -14,6 +14,7 @@ const DEFAULT_PERIOD = 30;
  * @property {6 | 7 | 8 | 9 | 10} [digits=6]
  * @property {OtpAlgorithm} [algorithm='SHA1']
  * @property {number} [minSecretBytes=10]  Shortest decoded secret accepted.
+ * @property {'base32' | 'hex'} [encoding]  See {@link HotpOptions}.
  * @property {number} [period=30]        Seconds per code. RFC 6238 default is 30.
  * @property {number} [timestamp]        Override "now" in ms since epoch.
  *                                       Useful for testing; production
@@ -45,6 +46,7 @@ const DEFAULT_PERIOD = 30;
  * @typedef {object} TotpVerifyOptions
  * @property {6 | 7 | 8 | 9 | 10} [digits=6]
  * @property {number} [minSecretBytes=10]  Shortest decoded secret accepted.
+ * @property {'base32' | 'hex'} [encoding]  See {@link HotpOptions}.
  * @property {OtpAlgorithm} [algorithm='SHA1']
  * @property {number} [period=30]
  * @property {number} [window=1]
@@ -96,6 +98,7 @@ export function totp(secret, options = {}) {
     digits: options.digits,
     algorithm: options.algorithm,
     minSecretBytes: options.minSecretBytes,
+    encoding: options.encoding,
   });
 }
 
@@ -153,7 +156,16 @@ export async function verifyTotp(code, secret, options = {}) {
   // Symmetric skew window mapped onto a forward-only HOTP scan: try every
   // counter in [start, end]. Uses the shared core directly (not verifyHotp)
   // so the span — up to 2×window — isn't rejected by HOTP's [0, 10] guard.
-  const matched = _verifyHotpForward(code, secret, start, end - start, digits, algorithm, options.minSecretBytes);
+  const matched = _verifyHotpForward(
+    code,
+    secret,
+    start,
+    end - start,
+    digits,
+    algorithm,
+    options.minSecretBytes,
+    options.encoding,
+  );
   if (matched === null) {
     return false;
   }

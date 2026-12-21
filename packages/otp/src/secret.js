@@ -7,6 +7,22 @@ import { isBuffer, isString } from '@exortek/shared/predicates';
 // asks for 128 bits, which generateSecret() enforces for new secrets.
 const DEFAULT_MIN_SECRET_BYTES = 10;
 
+let warnedHexAutodetect = false;
+
+// A hex string made only of [a-f2-7] is read as base32 and never reaches the
+// hex fallback, so a caller relying on auto-detect for hex can get a wrong
+// key without noticing. Say so once; encoding:'hex' removes the guesswork.
+function warnHexAutodetect() {
+  if (warnedHexAutodetect) {
+    return;
+  }
+  warnedHexAutodetect = true;
+  process.emitWarning(
+    "OTP secret was read as hex by auto-detection; pass { encoding: 'hex' } (or 'base32') to say which you mean.",
+    { code: 'EXORTEK_OTP_HEX_AUTODETECT' },
+  );
+}
+
 /**
  * @typedef {'base32' | 'base32padded' | 'hex' | 'raw'} SecretEncoding
  */
@@ -29,8 +45,11 @@ const DEFAULT_MIN_SECRET_BYTES = 10;
  * TOTP app understands — the string is what you render in a QR /
  * paste on the enrollment screen.
  *
+ * With `encoding: 'raw'` the key bytes come back as a `Buffer`, which
+ * `totp()` / `hotp()` accept directly.
+ *
  * @param {SecretOptions} [options]
- * @returns {string}
+ * @returns {string | Buffer}
  */
 export function generateSecret(options = {}) {
   const bytes = options.bytes ?? 20;
@@ -58,7 +77,7 @@ export function generateSecret(options = {}) {
     case 'hex':
       return buffer.toString('hex');
     case 'raw':
-      return buffer.toString('binary');
+      return buffer;
     default:
       throw new OtpError(
         ErrorCode.INVALID_ARGUMENT,
@@ -156,6 +175,7 @@ function _decode(secret, options) {
 
   // Hex fallback — sometimes people store the raw HMAC key hex-encoded.
   if (/^[0-9a-fA-F]+$/.test(cleaned) && cleaned.length % 2 === 0) {
+    warnHexAutodetect();
     return Buffer.from(cleaned.toLowerCase(), 'hex');
   }
 
