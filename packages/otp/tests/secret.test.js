@@ -74,3 +74,31 @@ test('decodeSecret: rejects garbage', () => {
   assert.throws(() => decodeSecret(123), OtpError);
   assert.throws(() => decodeSecret('!@#$%^&*()'), OtpError);
 });
+
+test('decodeSecret: refuses keys shorter than 10 bytes', () => {
+  for (const bad of ['A', 'AA', Buffer.alloc(0), Buffer.alloc(9), new Uint8Array(3), 'MZXW6YTB']) {
+    assert.throws(
+      () => decodeSecret(bad),
+      err => err instanceof OtpError && err.code === 'INVALID_SECRET',
+      String(bad),
+    );
+  }
+});
+
+test('decodeSecret: accepts exactly 10 bytes (80-bit legacy secrets)', () => {
+  assert.equal(decodeSecret('JBSWY3DPEHPK3PXP').length, 10);
+  assert.equal(decodeSecret(Buffer.alloc(10, 1)).length, 10);
+});
+
+test('decodeSecret: minBytes raises or lowers the floor', () => {
+  assert.throws(() => decodeSecret('JBSWY3DPEHPK3PXP', { minBytes: 16 }), /INVALID_SECRET|at least/);
+  assert.equal(decodeSecret('MZXW6YTB', { minBytes: 5 }).length, 5);
+});
+
+test('decodeSecret: rejects non-canonical base32', () => {
+  // 16 chars = 10 bytes; flipping the last char changes only unused trailing bits.
+  const canonical = 'JBSWY3DPEHPK3PXP';
+  assert.equal(decodeSecret(canonical).length, 10);
+  assert.throws(() => decodeSecret('MZXW6YTBOIMZXW6YTBP'), OtpError);
+  assert.throws(() => decodeSecret('MZXW6YTBOIA'), OtpError);
+});

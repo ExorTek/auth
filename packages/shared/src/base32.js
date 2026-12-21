@@ -70,12 +70,17 @@ export function encode(bytes, options) {
  * Decode a Base32 string into a Buffer. Accepts uppercase, lowercase
  * and mixed-case input; `=` padding is optional.
  *
+ * With `{ strict: true }` the input must also be canonical: a length that
+ * cannot come from encoding whole bytes (1, 3 or 6 mod 8 characters) and
+ * non-zero trailing bits are refused, so exactly one string maps to a key.
+ *
  * @param {string} input
+ * @param {{ strict?: boolean }} [options]
  * @returns {Buffer}
  * @throws {TypeError} if `input` is not a string.
  * @throws {Error}     on characters outside the Base32 alphabet.
  */
-export function decode(input) {
+export function decode(input, options = {}) {
   if (typeof input !== 'string') {
     throw new TypeError('base32.decode: expected a string');
   }
@@ -88,6 +93,13 @@ export function decode(input) {
     padEnd -= 1;
   }
   const clean = padEnd === input.length ? input : input.slice(0, padEnd);
+  const strict = options.strict === true;
+  if (strict) {
+    const rem = clean.length % 8;
+    if (rem === 1 || rem === 3 || rem === 6) {
+      throw new Error('invalid base32 length');
+    }
+  }
   const out = Buffer.alloc(Math.floor((clean.length * 5) / 8));
 
   // Same 32-bit masking rationale as encode.
@@ -107,6 +119,9 @@ export function decode(input) {
       out[written++] = (value >>> bits) & 0xff;
       value &= (1 << bits) - 1;
     }
+  }
+  if (strict && value !== 0) {
+    throw new Error('invalid base32: non-zero trailing bits');
   }
   return out.subarray(0, written);
 }

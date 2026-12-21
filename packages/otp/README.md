@@ -282,7 +282,8 @@ async function verify(userId, code, secret) {
   app understands. Everything else opt-in.
 - **Unambiguous backup codes.** Crockford Base32 alphabet — no `0/O/1/I/L` on a printout.
 - **Enrollment paste-friendly.** `decodeSecret` accepts spaces, mixed case, hex, and Buffer — matches how users copy
-  from any 2FA app.
+  from any 2FA app. It refuses keys under 10 bytes (`minSecretBytes` on `hotp` / `totp` / `verify*` / `resynchronize`
+  raises the floor; use 16 for new setups) and non-canonical base32 such as `MZXW6YTBP` for `MZXW6YTB`.
 
 ## Links
 

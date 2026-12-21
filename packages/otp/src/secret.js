@@ -3,6 +3,10 @@ import { OtpError, ErrorCode } from './internal/errors.js';
 import * as base32 from './internal/base32.js';
 import { isBuffer, isString } from '@exortek/shared/predicates';
 
+// 80 bits keeps legacy Google Authenticator secrets working; RFC 4226 §4 R6
+// asks for 128 bits, which generateSecret() enforces for new secrets.
+const DEFAULT_MIN_SECRET_BYTES = 10;
+
 /**
  * @typedef {'base32' | 'base32padded' | 'hex' | 'raw'} SecretEncoding
  */
@@ -77,12 +81,30 @@ export function generateSecret(options = {}) {
  * `'base32'`) explicitly to remove the guesswork.
  *
  * @param {string | Buffer | Uint8Array} secret
- * @param {{ encoding?: 'base32' | 'hex' }} [options]
+ * @param {{ encoding?: 'base32' | 'hex', minBytes?: number }} [options]
  *   Force the input encoding instead of auto-detecting. Recommended
  *   whenever the secret is not a base32 enrollment string.
  * @returns {Buffer}
  */
 export function decodeSecret(secret, options = {}) {
+  const key = _decode(secret, options);
+  const minBytes = options.minBytes ?? DEFAULT_MIN_SECRET_BYTES;
+  if (!Number.isInteger(minBytes) || minBytes < 1) {
+    throw new OtpError(
+      ErrorCode.INVALID_ARGUMENT,
+      `decodeSecret: minBytes must be a positive integer; got ${minBytes}`,
+    );
+  }
+  if (key.length < minBytes) {
+    throw new OtpError(
+      ErrorCode.INVALID_SECRET,
+      `secret is ${key.length} bytes; at least ${minBytes} are required (RFC 4226 recommends 16 or more)`,
+    );
+  }
+  return key;
+}
+
+function _decode(secret, options) {
   if (isBuffer(secret)) {
     return secret;
   }
@@ -118,11 +140,14 @@ export function decodeSecret(secret, options = {}) {
   // A-Z2-7 (RFC 4648). Padding is optional.
   if (/^[A-Za-z2-7]+=*$/.test(cleaned)) {
     try {
-      return base32.decode(cleaned.toUpperCase());
+      return base32.decode(cleaned.toUpperCase(), { strict: true });
     } catch (err) {
-      throw new OtpError(ErrorCode.INVALID_SECRET, 'secret is not valid base32', {
-        cause: err,
-      });
+      // Auto-detect may still read it as hex below; an explicit base32 request is final.
+      if (encoding === 'base32' || !/^[0-9a-fA-F]+$/.test(cleaned) || cleaned.length % 2 !== 0) {
+        throw new OtpError(ErrorCode.INVALID_SECRET, 'secret is not valid base32', {
+          cause: err,
+        });
+      }
     }
   }
   if (encoding === 'base32') {

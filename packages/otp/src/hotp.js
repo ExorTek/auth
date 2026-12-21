@@ -24,6 +24,9 @@ const SUPPORTED_ALGORITHMS = Object.freeze(new Set(['SHA1', 'SHA224', 'SHA256', 
  *   mainstream app agree on 6. Twilio Authy accepts 7. Aegis / 2FAS /
  *   FreeOTP / 1Password / Bitwarden accept 6-10. Values above 10
  *   would emit non-uniform digits and are refused.
+ * @property {number} [minSecretBytes=10]
+ *   Shortest decoded secret accepted. The default keeps 80-bit legacy
+ *   secrets working; RFC 4226 asks for 128 bits, so pass 16 for new setups.
  * @property {OtpAlgorithm} [algorithm='SHA1']
  *   HMAC algorithm. **`SHA1` is the only value that works everywhere** —
  *   Google Authenticator and Microsoft Authenticator only accept SHA-1.
@@ -37,6 +40,7 @@ const SUPPORTED_ALGORITHMS = Object.freeze(new Set(['SHA1', 'SHA224', 'SHA256', 
  * @typedef {object} HotpVerifyOptions
  * @property {6 | 7 | 8 | 9 | 10} [digits=6]
  * @property {OtpAlgorithm} [algorithm='SHA1']
+ * @property {number} [minSecretBytes=10]  See {@link HotpOptions}.
  * @property {number} [window=1]
  *   Counter drift tolerance — accept codes in the range
  *   `[counter, counter + window]`. HOTP always looks *ahead* (never
@@ -109,7 +113,7 @@ export function hotp(secret, counter, options = {}) {
   assertAlgorithm(algorithm);
   assertCounter(counter);
 
-  return _hotpFromKey(decodeSecret(secret), counter, digits, algorithm);
+  return _hotpFromKey(decodeSecret(secret, { minBytes: options.minSecretBytes }), counter, digits, algorithm);
 }
 
 /**
@@ -143,7 +147,7 @@ export function verifyHotp(code, secret, counter, options = {}) {
     throw invalidArgument(`verifyHotp.options.window must be an integer in [0, 10]; got ${window}`);
   }
 
-  return _verifyHotpForward(code, secret, counter, window, digits, algorithm);
+  return _verifyHotpForward(code, secret, counter, window, digits, algorithm, options.minSecretBytes);
 }
 
 /**
@@ -173,7 +177,7 @@ export function verifyHotp(code, secret, counter, options = {}) {
  * @param {OtpAlgorithm} algorithm
  * @returns {number | null}     Matched counter, or `null`.
  */
-export function _verifyHotpForward(code, secret, start, span, digits, algorithm) {
+export function _verifyHotpForward(code, secret, start, span, digits, algorithm, minSecretBytes) {
   assertDigits(digits);
   assertAlgorithm(algorithm);
   // Reject obviously wrong shapes upfront — but do NOT skip the loop
@@ -183,7 +187,7 @@ export function _verifyHotpForward(code, secret, start, span, digits, algorithm)
   }
   // Decode once, outside the loop — base32 decoding per candidate would be
   // pure waste on a wide window.
-  const key = decodeSecret(secret);
+  const key = decodeSecret(secret, { minBytes: minSecretBytes });
   const target = Buffer.from(code, 'utf8');
   let matched = null;
   for (let i = 0; i <= span; i++) {
@@ -197,6 +201,7 @@ export function _verifyHotpForward(code, secret, start, span, digits, algorithm)
 
 /**
  * @typedef {object} ResyncOptions
+ * @property {number} [minSecretBytes=10]  Shortest decoded secret accepted.
  * @property {number} [startCounter=0]
  *   Where to start scanning. Almost always the last known-good counter
  *   from your database.
@@ -257,7 +262,7 @@ export function resynchronize(secret, codes, options = {}) {
   // Scan forward looking for a counter N where hotp(N) === code1 AND
   // hotp(N+1) === code2. This is O(maxLookAhead) HMACs, cheap. Decode the
   // secret once — not per candidate counter.
-  const key = decodeSecret(secret);
+  const key = decodeSecret(secret, { minBytes: options.minSecretBytes });
   const t1 = Buffer.from(code1, 'utf8');
   const t2 = Buffer.from(code2, 'utf8');
   for (let i = 0; i <= maxLookAhead; i++) {
