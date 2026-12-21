@@ -147,3 +147,66 @@ describe('userinfoHandler', () => {
     assert.throws(() => provider.userinfoHandler(), { code: ErrorCode.INVALID_ARGUMENT });
   });
 });
+
+describe('discovery document honesty', () => {
+  it('advertises only the response modes the authorization server accepts', async () => {
+    const { provider } = await makeProvider();
+    const doc = JSON.parse(provider.discoveryHandler()().body);
+    assert.deepEqual(doc.response_modes_supported, ['query']);
+  });
+
+  it('extends the authorization server document when given { server }', async () => {
+    const { createServer } = await import('@exortek/oauth2/server');
+    const { generateKeyPairSync } = await import('node:crypto');
+    const kp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const server = createServer({
+      issuer: ISSUER,
+      jwksUri: `${ISSUER}/.well-known/jwks.json`,
+      clients: [
+        {
+          clientId: 'app',
+          clientSecret: 's3cret-value-strong',
+          tokenEndpointAuthMethod: 'client_secret_post',
+          redirectUris: ['https://app.example.com/cb'],
+          grantTypes: ['authorization_code'],
+          scope: ['openid'],
+        },
+      ],
+      grants: ['authorization_code'],
+      tokens: { issue() {}, introspect() {} },
+      authenticateUser: () => null,
+      oidc: { idToken: { signingKey: kp.privateKey, alg: 'ES256' } },
+    });
+    const signer = await makeSigner();
+    const provider = createProvider({
+      issuer: ISSUER,
+      server,
+      signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
+      jwks: [signer.publicJwk],
+      userinfo: { resolve: () => null },
+    });
+    const doc = provider.metadata();
+    const base = server.metadataDocument();
+    assert.equal(doc.authorization_endpoint, base.authorization_endpoint);
+    assert.equal(doc.token_endpoint, base.token_endpoint);
+    assert.deepEqual(doc.grant_types_supported, ['authorization_code']);
+    assert.deepEqual(doc.token_endpoint_auth_methods_supported, ['client_secret_post']);
+    assert.deepEqual(doc.response_modes_supported, base.response_modes_supported);
+    assert.equal(doc.userinfo_endpoint, `${ISSUER}/userinfo`);
+    assert.equal(doc.request_parameter_supported, true);
+  });
+
+  it('refuses a server whose issuer differs from the provider issuer', async () => {
+    const signer = await makeSigner();
+    assert.throws(
+      () =>
+        createProvider({
+          issuer: ISSUER,
+          server: { metadataDocument: () => ({ issuer: 'https://other.example.com' }) },
+          signing: { key: signer.privateJwk, alg: signer.alg },
+          endpoints: { authorization: '/a', token: '/t' },
+        }),
+      { code: ErrorCode.INVALID_ARGUMENT },
+    );
+  });
+});

@@ -74,10 +74,16 @@ export async function verifyRequestObject(requestJwt, outerClientId, config) {
     const keys = await config.clientKeys(client);
     payload = (await jwtVerify(requestJwt, keys, { alg: [alg], audience: config.issuer })).payload;
   } catch (err) {
-    if (err instanceof JwtError) {
-      throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object signature is invalid');
+    if (err instanceof ServerError) {
+      throw err;
     }
-    throw err;
+    // A `JwtError` is a bad signature; anything else (a remote JWKS that is
+    // down, a failing custom resolver) must not surface as a 500 either.
+    throw new ServerError(
+      ProtocolError.INVALID_REQUEST,
+      err instanceof JwtError ? 'request object signature is invalid' : 'client keys could not be resolved',
+      { cause: err },
+    );
   }
 
   // RFC 9101 §6.1: the request object must carry `exp`. Bound its lifetime
