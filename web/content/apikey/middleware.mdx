@@ -64,16 +64,23 @@ to control which routes require an API key.
 | `queryParamName`    | `'api_key'`         | |
 | `attach`            | `'apiKey'`          | `req[attach] = { valid, userId, scopes, ... }`. |
 | `tokenFromRequest`  | none                | Override extraction entirely — receives an `AdapterContext`, returns the raw key. |
+| `exposeReason`      | `false`             | Put the verify failure reason in the response body. Off: telling "no such key id" from "wrong secret" is an existence oracle. |
+| `onFailure`         | none                | `(ctx, verifyResult) => void` — called per rejected request with the real reason, for logs. Its errors are swallowed. |
 
 ## Response shape
 
 - **Success:** the `preHandler` / next() runs; `req.apiKey` carries the
   verify result.
-- **Missing key:** 401 `{ error: 'missing_api_key' }`.
-- **Invalid key:** 401 `{ error: 'invalid_api_key', reason }` — reason
-  is one of the [failure reasons](/apikey/verify#failure-reasons).
-- **Missing scope:** 403 `{ error: 'invalid_api_key', reason: 'missing_scope' }`.
+- **Missing key:** 401 `{ error: 'missing_api_key' }` with `WWW-Authenticate: Bearer`.
+- **Invalid key:** 401 `{ error: 'invalid_api_key' }` with
+  `WWW-Authenticate: Bearer error="invalid_token"`. The same body for every
+  [failure reason](/apikey/verify#failure-reasons); the reason is added only
+  with `exposeReason: true` and is always passed to `onFailure`.
+- **Missing scope:** 403 `{ error: 'insufficient_scope' }` with
+  `WWW-Authenticate: Bearer error="insufficient_scope", scope="<required scopes>"`.
 - **Store failure:** 503 `{ error: 'invalid_api_key', reason: 'store_unavailable' }`.
+
+The `WWW-Authenticate` challenge is sent for the default `bearer` scheme only.
 
 ## Bring your own framework
 

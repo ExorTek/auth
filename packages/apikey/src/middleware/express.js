@@ -38,6 +38,9 @@ export function apiKeyMiddleware(options) {
       return next(err);
     }
     if (result.response) {
+      if (result.response.headers) {
+        res.set(result.response.headers);
+      }
       res.status(result.response.status).json(result.response.body);
       return;
     }

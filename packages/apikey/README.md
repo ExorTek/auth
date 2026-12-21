@@ -244,8 +244,10 @@ app.get('/v1/whoami', async req => req.apiKey);
 | `queryParamName`    | `'api_key'`         | |
 | `attach`            | `'apiKey'`          | `req[attach] = { valid, userId, scopes, … }`. |
 | `tokenFromRequest`  | none                | Override extraction entirely. |
+| `exposeReason`      | `false`             | Put the verify failure reason in the response body (off: it is an existence oracle). |
+| `onFailure`         | none                | `(ctx, verifyResult) => void` — called per rejected request with the real reason. |
 
-Invalid keys respond with 401 `{ error: 'invalid_api_key', reason }`; missing scope responds 403; store failure responds 503.
+Invalid keys respond with 401 `{ error: 'invalid_api_key' }` and `WWW-Authenticate: Bearer error="invalid_token"` (the reason is added only with `exposeReason: true`); missing scope responds 403 `{ error: 'insufficient_scope' }`; store failure responds 503.
 
 ## Rate limiting
 

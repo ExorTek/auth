@@ -39,6 +39,9 @@ export const apiKeyPlugin = fastifyPlugin(
       };
       const result = await runApiKey(ctx, config);
       if (result.response) {
+        if (result.response.headers) {
+          reply.headers(result.response.headers);
+        }
         reply.code(result.response.status).send(result.response.body);
         return reply;
       }
