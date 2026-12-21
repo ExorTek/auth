@@ -211,6 +211,9 @@ control the client.
 
 - `provisioningUri` will **refuse** to emit `SHA-224` / `SHA-384` — those work in the raw `hotp` / `totp` functions for
   server-server flows but are not in Google's Key URI Format spec and no Authenticator app parses them.
+- `provisioningUri` throws `INVALID_ARGUMENT` for a `:` in `label` or `issuer` (the Key URI Format splits `Issuer:Account` on
+  it, so an account name like `Google:victim` would pose as another issuer), a `secret` that is not base32, `digits`
+  outside 6-10, `period` outside 1-3600 and a negative `counter`. Spaces in `issuer` are encoded as `%20`.
 - `digits > 8` is accepted programmatically (up to 10) because Bitwarden and 1Password support it, but Google /
   Microsoft users won't be able to enroll.
 
