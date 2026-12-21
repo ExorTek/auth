@@ -14,7 +14,7 @@
  */
 
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { JweError, ErrorCode } from './errors.js';
+import { decryptionFailed } from './errors.js';
 
 /** @typedef {import('./encryptions.js').ContentEncryptionDescriptor} EncDescriptor */
 
@@ -52,13 +52,10 @@ export function contentEncrypt(enc, cek, plaintext, aad) {
  */
 export function contentDecrypt(enc, cek, iv, ciphertext, tag, aad) {
   if (iv.length !== enc.ivBytes) {
-    throw new JweError(ErrorCode.DECRYPTION_FAILED, `${enc.enc}: IV must be ${enc.ivBytes} bytes, got ${iv.length}.`);
+    throw decryptionFailed(`${enc.enc}: IV must be ${enc.ivBytes} bytes, got ${iv.length}.`);
   }
   if (tag.length !== enc.tagBytes) {
-    throw new JweError(
-      ErrorCode.DECRYPTION_FAILED,
-      `${enc.enc}: authentication tag must be ${enc.tagBytes} bytes, got ${tag.length}.`,
-    );
+    throw decryptionFailed(`${enc.enc}: authentication tag must be ${enc.tagBytes} bytes, got ${tag.length}.`);
   }
   return enc.kind === 'gcm'
     ? gcmDecrypt(enc, cek, iv, ciphertext, tag, aad)
@@ -98,7 +95,7 @@ function gcmDecrypt(enc, cek, iv, ciphertext, tag, aad) {
   try {
     return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
   } catch (err) {
-    throw new JweError(ErrorCode.DECRYPTION_FAILED, `${enc.enc}: AEAD authentication failed.`, { cause: err });
+    throw decryptionFailed(`${enc.enc}: AEAD authentication failed.`, err);
   }
 }
 
@@ -171,12 +168,12 @@ function cbcHmacDecrypt(enc, cek, iv, ciphertext, tag, aad) {
   const { macKey, encKey } = splitCek(enc, cek);
   const expected = computeTag(enc, macKey, aad, iv, ciphertext);
   if (!timingSafeEqual(tag, expected)) {
-    throw new JweError(ErrorCode.DECRYPTION_FAILED, `${enc.enc}: HMAC authentication failed.`);
+    throw decryptionFailed(`${enc.enc}: HMAC authentication failed.`);
   }
   const decipher = createDecipheriv(enc.cipher, encKey, iv);
   try {
     return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
   } catch (err) {
-    throw new JweError(ErrorCode.DECRYPTION_FAILED, `${enc.enc}: CBC decryption failed.`, { cause: err });
+    throw decryptionFailed(`${enc.enc}: CBC decryption failed.`, err);
   }
 }

@@ -15,6 +15,7 @@ import { lookup as lookupEnc } from './internal/encryptions.js';
 import { wrapCek, unwrapCek } from './internal/keymgmt.js';
 import { contentEncrypt, contentDecrypt } from './internal/content.js';
 import {
+  assertCritForEncrypt,
   assertHeaderObject,
   checkCrit,
   decodePlaintext,
@@ -114,6 +115,7 @@ export async function encryptJson(payload, recipients, options) {
   const plaintext = encodePlaintext(payload, options);
 
   const protectedHeader = { ...(options.header ?? {}), enc: options.enc };
+  assertCritForEncrypt(protectedHeader);
   const encodedProtected = b64uEncodeJson(protectedHeader);
   const encodedAad = options.aad === undefined ? undefined : b64uEncode(toBytes(options.aad));
   const aad = buildAad(encodedProtected, encodedAad);
@@ -196,6 +198,11 @@ export async function decryptJson(jwe, key, options) {
     throw new JweError(ErrorCode.TOKEN_TOO_LARGE, `decryptJson: JWE is ${size} bytes, over the ${maxSize} limit.`);
   }
   const recipientList = normalizeRecipients(jwe);
+  for (const recipient of recipientList) {
+    if (!isObject(recipient) || (recipient.header !== undefined && !isObject(recipient.header))) {
+      throw new JweError(ErrorCode.INVALID_TOKEN, 'decryptJson: every recipient must be an object.');
+    }
+  }
   const maxRecipients = options.maxRecipients ?? DEFAULT_MAX_RECIPIENTS;
   if (recipientList.length > maxRecipients) {
     throw new JweError(

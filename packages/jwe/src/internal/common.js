@@ -11,8 +11,32 @@ import { invalidArgument } from './guards.js';
 
 const BARE_NUMBER_RE = /^\s*\d+(?:\.\d+)?\s*$/;
 
-/** Header parameters this package understands and processes itself. */
-const UNDERSTOOD_HEADERS = new Set(['alg', 'enc', 'epk', 'apu', 'apv', 'kid', 'crit']);
+/**
+ * Header parameters defined by the JOSE specs. `crit` must not list them
+ * (RFC 7516 §4.1.13): they are already understood or ignorable by definition.
+ */
+const REGISTERED_HEADERS = new Set([
+  'alg',
+  'enc',
+  'zip',
+  'jku',
+  'jwk',
+  'kid',
+  'x5u',
+  'x5c',
+  'x5t',
+  'x5t#S256',
+  'typ',
+  'cty',
+  'crit',
+  'epk',
+  'apu',
+  'apv',
+  'iv',
+  'tag',
+  'p2s',
+  'p2c',
+]);
 
 /**
  * @param {unknown} value
@@ -146,14 +170,9 @@ export function checkCrit(header, options) {
   if (!isArray(crit)) {
     throw new JweError(ErrorCode.INVALID_HEADER, '"crit" must be an array of header parameter names.');
   }
+  assertCritShape(/** @type {unknown[]} */ (crit));
   const known = new Set(options.knownCriticalHeaders ?? []);
-  for (const name of /** @type {unknown[]} */ (crit)) {
-    if (!isString(name)) {
-      throw new JweError(ErrorCode.INVALID_HEADER, '"crit" entries must be strings.');
-    }
-    if (UNDERSTOOD_HEADERS.has(name) && name !== 'crit') {
-      continue;
-    }
+  for (const name of /** @type {string[]} */ (crit)) {
     if (!known.has(name)) {
       throw new JweError(
         ErrorCode.CRIT_UNSUPPORTED,
@@ -165,6 +184,52 @@ export function checkCrit(header, options) {
         ErrorCode.INVALID_HEADER,
         `critical header parameter "${name}" is listed in "crit" but absent.`,
       );
+    }
+  }
+}
+
+/**
+ * `crit` shape rules shared by encrypt and decrypt: non-empty, string
+ * entries, no duplicates, no spec-defined parameter names.
+ *
+ * @param {unknown[]} crit
+ */
+export function assertCritShape(crit) {
+  if (crit.length === 0) {
+    throw new JweError(ErrorCode.INVALID_HEADER, '"crit" must not be an empty array.');
+  }
+  const seen = new Set();
+  for (const name of crit) {
+    if (!isString(name)) {
+      throw new JweError(ErrorCode.INVALID_HEADER, '"crit" entries must be strings.');
+    }
+    if (seen.has(name)) {
+      throw new JweError(ErrorCode.INVALID_HEADER, `"crit" lists "${name}" more than once.`);
+    }
+    seen.add(name);
+    if (REGISTERED_HEADERS.has(name)) {
+      throw new JweError(ErrorCode.INVALID_HEADER, `"crit" must not list the spec-defined parameter "${name}".`);
+    }
+  }
+}
+
+/**
+ * Producer-side `crit` check: well-formed, and every listed name is
+ * actually present in the header.
+ *
+ * @param {Record<string, unknown>} header
+ */
+export function assertCritForEncrypt(header) {
+  if (header.crit === undefined) {
+    return;
+  }
+  if (!isArray(header.crit)) {
+    throw new JweError(ErrorCode.INVALID_HEADER, '"crit" must be an array of header parameter names.');
+  }
+  assertCritShape(/** @type {unknown[]} */ (header.crit));
+  for (const name of /** @type {string[]} */ (header.crit)) {
+    if (!(name in header)) {
+      throw new JweError(ErrorCode.INVALID_HEADER, `"crit" lists "${name}" but the header has no such member.`);
     }
   }
 }

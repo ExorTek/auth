@@ -7,7 +7,7 @@
  */
 
 import { createCipheriv, createDecipheriv } from 'node:crypto';
-import { JweError, ErrorCode } from './errors.js';
+import { decryptionFailed } from './errors.js';
 
 /** RFC 3394 §2.2.3.1 default IV — the "A6A6A6A6A6A6A6A6" initial value. */
 const DEFAULT_IV = Buffer.alloc(8, 0xa6);
@@ -37,10 +37,9 @@ export function aesKeyUnwrap(kek, wrapped) {
     const decipher = createDecipheriv(`aes${kek.length * 8}-wrap`, kek, DEFAULT_IV);
     return Buffer.concat([decipher.update(wrapped), decipher.final()]);
   } catch (err) {
-    throw new JweError(
-      ErrorCode.DECRYPTION_FAILED,
+    throw decryptionFailed(
       'AES key unwrap failed — wrong key-encryption key or a corrupted encrypted-key segment.',
-      { cause: err },
+      err,
     );
   }
 }
