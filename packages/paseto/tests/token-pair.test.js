@@ -5,6 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 
 import { create, rotate, revoke, revokeAll, tokenPair } from '../src/token-pair.js';
 import { createStore } from '../src/stores.js';
@@ -222,4 +223,63 @@ test('rotate: family revoke between winner markUsed and store.add still kills th
   } else {
     await assert.rejects(() => rotate(winner.refreshToken, options), { code: ErrorCode.REVOKED });
   }
+});
+
+// hardening (mirrors @exortek/jwt token-pair)
+const pairOptions = (store, extra = {}) => ({
+  secret: localSecret(),
+  access: { expiresIn: '15m' },
+  refresh: { expiresIn: '7d', store },
+  ...extra,
+});
+const isArgErr = err => err instanceof PasetoError && err.code === ErrorCode.INVALID_ARGUMENT;
+
+test('rotate / revoke: a non-string or empty refresh token is INVALID_ARGUMENT', async () => {
+  const store = createStore('memory');
+  const options = pairOptions(store);
+  for (const bad of [undefined, null, 42, {}, '']) {
+    await assert.rejects(() => rotate(bad, options), isArgErr);
+    await assert.rejects(() => revoke(bad, { store }), isArgErr);
+  }
+  store._stop();
+});
+
+test('rotate: reuseWindow above 60 seconds is refused', async () => {
+  const store = createStore('memory');
+  const options = pairOptions(store);
+  const pair = await create({ sub: 'u1' }, options);
+  for (const bad of [61, 5000, '2m']) {
+    await assert.rejects(() => rotate(pair.refreshToken, { ...options, reuseWindow: bad }), isArgErr);
+  }
+  await rotate(pair.refreshToken, { ...options, reuseWindow: 60 });
+  store._stop();
+});
+
+test('create: refresh.tokenSize below 16 bytes is refused', async () => {
+  for (const bad of [1, 15, 16.5]) {
+    const store = createStore('memory');
+    const options = pairOptions(store);
+    options.refresh.tokenSize = bad;
+    await assert.rejects(() => create({ sub: 'u1' }, options), isArgErr, `tokenSize ${bad}`);
+    store._stop();
+  }
+});
+
+test('rotate: a replay inside the grace window gets the same successor, sealed at rest', async () => {
+  const store = createStore('memory');
+  const options = pairOptions(store, { reuseWindow: '10s' });
+  const first = await create({ userId: 1 }, options);
+  const second = await rotate(first.refreshToken, options);
+  const parent = await store.get(createHash('sha256').update(first.refreshToken).digest('hex'));
+  assert.ok(parent.metadata.successor);
+  assert.ok(!JSON.stringify(parent.metadata).includes(second.refreshToken));
+
+  const replays = await Promise.all([rotate(first.refreshToken, options), rotate(first.refreshToken, options)]);
+  for (const r of replays) {
+    assert.equal(r.refreshToken, second.refreshToken);
+    assert.equal(r.familyId, second.familyId);
+    assert.equal(decrypt(r.accessToken, options.secret.access).userId, 1);
+  }
+  assert.equal(store.size(), 2, 'no extra refresh record minted');
+  store._stop();
 });

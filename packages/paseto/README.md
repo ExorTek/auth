@@ -160,7 +160,7 @@ try {
     secret: { access: generateKey() },
     access: { expiresIn: '15m' },
     refresh: { expiresIn: '7d', store },
-    reuseWindow: 5, // seconds grace for network races
+    reuseWindow: 5, // seconds grace for network races, at most 60
   });
 } catch (err) {
   if (err.code === 'REFRESH_REUSED') {

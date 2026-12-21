@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createSecretKey, generateKeyPairSync } from 'node:crypto';
 
-import { tokenPair, create, rotate, revoke, revokeAll } from '../src/token-pair.js';
+import { tokenPair, create, rotate, revoke, revokeAll, verifyAccess } from '../src/token-pair.js';
 import { createStore } from '../src/stores.js';
 import { verify, JwtError, ErrorCode } from '../src/index.js';
 
@@ -154,7 +154,11 @@ test('rotate: within reuseWindow → idempotent replay allowed', async () => {
   const first = await create({ userId: 1 }, options);
   const second = await rotate(first.refreshToken, options);
   const third = await rotate(first.refreshToken, options); // still within 10s
-  assert.notEqual(second.refreshToken, third.refreshToken);
+  // the replay gets the SAME successor, not a parallel lineage
+  assert.equal(third.refreshToken, second.refreshToken);
+  assert.equal(third.familyId, second.familyId);
+  assert.ok(third.accessToken);
+  assert.equal(store.size(), 2, 'no extra refresh record minted by the replay');
   store._stop();
 });
 
@@ -360,5 +364,150 @@ test('create: accessExpiresAt equals the exp claim of the access token', async (
   const pair = await create({ sub: 'u' }, options);
   const { payload } = await verify(pair.accessToken, ACCESS_SECRET, { alg: ['HS256'] });
   assert.equal(pair.accessExpiresAt.getTime(), payload.exp * 1000);
+  store._stop();
+});
+
+// argument guards (JOSE-15)
+test('rotate / revoke: a non-string or empty refresh token is a typed INVALID_ARGUMENT', async () => {
+  const { options, store } = fresh();
+  for (const bad of [undefined, null, 42, {}, '']) {
+    await assert.rejects(
+      rotate(bad, options),
+      err => err instanceof JwtError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+    await assert.rejects(
+      revoke(bad, { store }),
+      err => err instanceof JwtError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+  }
+  store._stop();
+});
+
+// reuseWindow cap (JOSE-07)
+test('rotate: reuseWindow above 60 seconds is refused', async () => {
+  const { options, store } = fresh();
+  const pair = await create({ sub: 'u1' }, options);
+  for (const bad of [61, 5000, '2m', '1h']) {
+    await assert.rejects(
+      rotate(pair.refreshToken, { ...options, reuseWindow: bad }),
+      err => err instanceof JwtError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+  }
+  // refused before the token is touched: it still rotates
+  await rotate(pair.refreshToken, { ...options, reuseWindow: 60 });
+  store._stop();
+});
+
+// refresh token entropy floor (JOSE-20)
+test('create: refresh.tokenSize below 16 bytes or non-integer is refused', async () => {
+  for (const bad of [1, 8, 15, 16.5, NaN, '32']) {
+    const { options, store } = fresh();
+    options.refresh.tokenSize = bad;
+    await assert.rejects(
+      create({ sub: 'u1' }, options),
+      err => err instanceof JwtError && err.code === ErrorCode.INVALID_ARGUMENT,
+      `tokenSize ${bad}`,
+    );
+    store._stop();
+  }
+  const { options, store } = fresh();
+  options.refresh.tokenSize = 16;
+  assert.ok((await create({ sub: 'u1' }, options)).refreshToken);
+  store._stop();
+});
+
+// same-key guard (JOSE-12)
+test('create: a signed refresh under the access key is refused whatever shape the key takes', async () => {
+  const raw = randomBytes(32);
+  const oct = (extra = {}) => ({ kty: 'oct', k: raw.toString('base64url'), ...extra });
+  const shapes = [
+    ['string vs KeyObject', raw.toString('latin1'), createSecretKey(Buffer.from(raw.toString('latin1'), 'utf8'))],
+    ['Buffer vs KeyObject', raw, createSecretKey(raw)],
+    ['Buffer vs JWK', raw, oct()],
+    ['KeyObject vs JWK', createSecretKey(raw), oct()],
+    [
+      'JWK vs JWK with another member order and kid',
+      oct({ kid: 'a' }),
+      { kid: 'b', k: raw.toString('base64url'), kty: 'oct' },
+    ],
+  ];
+  for (const [name, access, refresh] of shapes) {
+    const { options, store } = fresh();
+    options.secret = { access, refresh };
+    options.refresh.opaque = false;
+    await assert.rejects(
+      create({ sub: 'u1' }, options),
+      err => err instanceof JwtError && err.code === ErrorCode.INVALID_ARGUMENT,
+      name,
+    );
+    store._stop();
+  }
+});
+
+test('create: the same asymmetric key as a KeyObject and as a JWK is refused, distinct keys pass', async () => {
+  const a = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const b = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const make = (access, refresh) => {
+    const { options, store } = fresh();
+    options.secret = { access, refresh };
+    options.access.alg = 'ES256';
+    options.refresh = { ...options.refresh, alg: 'ES256', opaque: false };
+    return { options, store };
+  };
+  const same = make(a.privateKey, a.privateKey.export({ format: 'jwk' }));
+  await assert.rejects(create({ sub: 'u1' }, same.options), err => err.code === ErrorCode.INVALID_ARGUMENT);
+  same.store._stop();
+  const distinct = make(a.privateKey, b.privateKey);
+  assert.ok((await create({ sub: 'u1' }, distinct.options)).refreshToken);
+  distinct.store._stop();
+});
+
+// verifyAccess (JOSE-12)
+test('verifyAccess: accepts an access token, refuses a signed refresh token and a pinned typ mismatch', async () => {
+  const { options, store } = fresh();
+  options.refresh.opaque = false;
+  const pair = await create({ sub: 'u1' }, options);
+
+  const ok = await verifyAccess(pair.accessToken, options);
+  assert.equal(ok.payload.sub, 'u1');
+
+  // a refresh JWT signed under a key the verifier also holds is still not an access token
+  const asAccess = { ...options, secret: { ...options.secret, access: options.secret.refresh } };
+  await assert.rejects(
+    verifyAccess(pair.refreshToken, asAccess),
+    err => err instanceof JwtError && err.code === ErrorCode.INVALID_TYP,
+  );
+
+  await assert.rejects(
+    verifyAccess(pair.accessToken, { ...options, access: { ...options.access, typ: 'at+jwt' } }),
+    err => err.code === ErrorCode.INVALID_TYP,
+  );
+  store._stop();
+});
+
+test('rotate: a grace replay returns the same successor and the store never holds it in clear', async () => {
+  const { options, store } = fresh();
+  options.reuseWindow = '10s';
+  const first = await create({ userId: 1 }, options);
+  const second = await rotate(first.refreshToken, options);
+  const { createHash } = await import('node:crypto');
+  const parent = await store.get(createHash('sha256').update(first.refreshToken).digest('hex'));
+  assert.ok(parent.metadata.successor, 'successor recorded on the parent');
+  assert.ok(!JSON.stringify(parent.metadata).includes(second.refreshToken), 'successor is sealed');
+  const replay = await rotate(first.refreshToken, options);
+  assert.equal(replay.refreshToken, second.refreshToken);
+  store._stop();
+});
+
+test('rotate: concurrent grace replays never fork the lineage', async () => {
+  const { options, store } = fresh();
+  options.reuseWindow = '10s';
+  const first = await create({ userId: 1 }, options);
+  const second = await rotate(first.refreshToken, options);
+  const replays = await Promise.all([rotate(first.refreshToken, options), rotate(first.refreshToken, options)]);
+  for (const r of replays) {
+    assert.equal(r.refreshToken, second.refreshToken);
+  }
+  assert.equal(store.size(), 2);
   store._stop();
 });

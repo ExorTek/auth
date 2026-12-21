@@ -11,7 +11,7 @@
  * separate relying party must verify it).
  */
 
-import { randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 
 import { isFunction, isNumber, isString, isInteger, isNullish } from '@exortek/shared/predicates';
 
@@ -29,6 +29,13 @@ import { PasetoKey } from './key.js';
 // the same key don't both observe usedAt:null.
 const _rotateLock = createKeyMutex();
 
+// The grace window re-accepts a spent refresh token, so it stays a network-race
+// allowance, not a replay window.
+const MAX_REUSE_WINDOW_SEC = 60;
+
+// 128 bits: below this an opaque refresh token is guessable.
+const MIN_REFRESH_TOKEN_BYTES = 16;
+
 /**
  * @typedef {import('./internal/memory-store.js').Store} Store
  *
@@ -45,7 +52,7 @@ const _rotateLock = createKeyMutex();
  * @property {string | number} expiresIn              REQUIRED.
  * @property {boolean} [opaque=true]                  false → a signed/encrypted PASETO refresh.
  * @property {'local' | 'public'} [purpose='local']   purpose when opaque:false.
- * @property {number} [tokenSize=32]                  opaque token byte length.
+ * @property {number} [tokenSize=32]                  opaque token byte length, minimum 16.
  * @property {string} [encoding='base64url']          'base64url' | 'base64' | 'hex' | 'crockford' | 'uuid'.
  * @property {string} [hashAlgo='sha256']             'sha256' | 'sha384' | 'sha512'.
  * @property {(pt: string) => string | Promise<string>} [hashFn]
@@ -142,9 +149,15 @@ export async function create(payload, options) {
  */
 export async function rotate(oldRefreshToken, options) {
   _assertCreateOptions(options);
+  assertNonEmptyString(oldRefreshToken, 'rotate.refreshToken');
   const { refresh } = options;
   const detectReuse = options.detectReuse !== false;
   const graceSec = options.reuseWindow !== undefined ? parseDurationSeconds(options.reuseWindow) : 0;
+  if (graceSec > MAX_REUSE_WINDOW_SEC) {
+    throw invalidArgument(
+      `rotate.options.reuseWindow must be at most ${MAX_REUSE_WINDOW_SEC} seconds; got ${graceSec}`,
+    );
+  }
 
   const hashFn = resolveHashFn(refresh);
   const storeKey = await hashFn(oldRefreshToken);
@@ -199,6 +212,9 @@ export async function rotate(oldRefreshToken, options) {
           `rotate: refresh token reuse detected (used ${ageSec}s ago, outside ${graceSec}s grace) — family revoked (RFC 6749 §10.4)`,
         );
       }
+      if (detectReuse) {
+        return _graceReplay(oldRefreshToken, meta, options);
+      }
     }
 
     const payload = /** @type {Record<string, unknown>} */ (options.payload || meta.payload || {});
@@ -212,6 +228,15 @@ export async function rotate(oldRefreshToken, options) {
       await refresh.store.deleteAll({ familyId });
       throw _reused();
     }
+    if (graceSec > 0) {
+      // Keep the successor (sealed to the parent token) so a replay inside the
+      // grace window gets this same pair back, not a second lineage.
+      await refresh.store.add(storeKey, record.expiresAt, {
+        ...meta,
+        usedAt: isNumber(meta.usedAt) ? meta.usedAt : nowSec,
+        successor: _sealSuccessor(oldRefreshToken, pair.refreshToken, pair.refreshExpiresAt),
+      });
+    }
     return pair;
   };
 
@@ -219,6 +244,73 @@ export async function rotate(oldRefreshToken, options) {
     return doRotate();
   }
   return _rotateLock.withLock(storeKey, doRotate);
+}
+
+/**
+ * Answer a replay inside the grace window: the recorded successor refresh token
+ * plus a fresh access token. No new refresh record is minted.
+ *
+ * @param {string} oldRefreshToken
+ * @param {Record<string, any>} meta
+ * @param {RotateOptions} options
+ * @returns {Promise<CreateResult>}
+ */
+async function _graceReplay(oldRefreshToken, meta, options) {
+  const successor = isString(meta.successor) ? _unsealSuccessor(oldRefreshToken, meta.successor) : null;
+  if (successor === null) {
+    // The first rotation has not finished recording its successor yet (or the
+    // record predates this field): no second lineage may be minted for it.
+    throw new PasetoError(ErrorCode.REVOKED, 'rotate: refresh token was just rotated; retry with the new token');
+  }
+  if (isString(meta.familyId) && (await options.refresh.store.has(_tombstoneKey(meta.familyId)))) {
+    throw _reused();
+  }
+  const payload = /** @type {Record<string, unknown>} */ (options.payload || meta.payload || {});
+  const now = Math.floor(Date.now() / 1000);
+  const accessTtl = Math.floor(parseDurationSeconds(options.access.expiresIn));
+  const accessToken = mintAccess(payload, options.secret.access, { ...options.access, expiresIn: `${accessTtl}s` });
+  return {
+    accessToken,
+    refreshToken: successor.token,
+    accessExpiresAt: new Date((now + accessTtl) * 1000),
+    refreshExpiresAt: new Date(successor.expiresAtSec * 1000),
+    familyId: /** @type {string} */ (meta.familyId),
+  };
+}
+
+// The successor is sealed under a key derived from the spent refresh token, so
+// only its holder can read it and a store leak reveals no live token.
+const _successorKey = oldToken => Buffer.from(hkdfSync('sha256', oldToken, '', 'exortek-paseto-grace-successor', 32));
+
+/**
+ * @param {string} oldToken
+ * @param {string} token
+ * @param {Date} expiresAt
+ * @returns {string}
+ */
+function _sealSuccessor(oldToken, token, expiresAt) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', _successorKey(oldToken), iv);
+  const body = JSON.stringify({ t: token, e: Math.floor(expiresAt.getTime() / 1000) });
+  const ct = Buffer.concat([cipher.update(body, 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), ct]).toString('base64url');
+}
+
+/**
+ * @param {string} oldToken
+ * @param {string} sealed
+ * @returns {{ token: string, expiresAtSec: number } | null}
+ */
+function _unsealSuccessor(oldToken, sealed) {
+  try {
+    const raw = Buffer.from(sealed, 'base64url');
+    const decipher = createDecipheriv('aes-256-gcm', _successorKey(oldToken), raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    const body = JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8'));
+    return isString(body.t) && isNumber(body.e) ? { token: body.t, expiresAtSec: body.e } : null;
+  } catch {
+    return null;
+  }
 }
 
 // A revoked family leaves a tombstone (no familyId metadata, so deleteAll
@@ -244,6 +336,7 @@ export async function revoke(refreshToken, options) {
   if (options.store == null) {
     throw invalidArgument('revoke.options.store is required');
   }
+  assertNonEmptyString(refreshToken, 'revoke.refreshToken');
   const hashFn = resolveHashFn(options);
   const storeKey = await hashFn(refreshToken);
   await options.store.delete(storeKey);
@@ -339,8 +432,8 @@ async function _generateRefresh(refresh, payload, secret, expiresAtSec) {
     });
   } else {
     const size = refresh.tokenSize ?? 32;
-    if (!isInteger(size) || size < 1) {
-      throw invalidArgument('refresh.tokenSize must be a positive integer');
+    if (!isInteger(size) || size < MIN_REFRESH_TOKEN_BYTES) {
+      throw invalidArgument(`refresh.tokenSize must be an integer of at least ${MIN_REFRESH_TOKEN_BYTES} bytes`);
     }
     const encoder = resolveEncoding(refresh.encoding);
     plaintext = encoder(randomBuffer(size));
