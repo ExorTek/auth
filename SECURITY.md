@@ -94,7 +94,7 @@ reporting policy above.
 - **Timing-safe comparison** for every user-supplied secret compare — passwords, OTP codes, backup codes, CSRF tokens,
   seal tag checks. Uses `crypto.timingSafeEqual` on equal-length Buffers.
 - **Constant-time verify paths** where user-existence would otherwise leak via response latency
-  (`password.constantTimeVerify`, `otp.verifyTotp` with the CAS replay guard).
+  (`password.constantTimeVerify`). `otp.verifyTotp` adds a replay guard when you pass `options.replay`; it is opt-in.
 - **No `Math.random()`** anywhere in a security-relevant path. Every randomness source is `crypto.randomBytes` with
   rejection sampling where a bounded alphabet is involved.
 - **Prototype-pollution defence** on any user-supplied JSON in `@exortek/security` — `__proto__` / `constructor` /
@@ -104,7 +104,7 @@ reporting policy above.
 - **Every failure carries a machine-readable code** (`CryptoError`, `SecurityError`, `OtpError`, `PasswordError`,
   `SessionError`, `JwkError`, `JwsError`) so callers branch on `code`, not on message text that can change across versions.
 - **RFC test-vector coverage** for every standardised primitive: RFC 4226 Appendix D (HOTP), RFC 6238 Appendix B (TOTP),
-  RFC 7914 §12 (scrypt), RFC 8018 (PBKDF2), RFC 9106 (Argon2), RFC 7638 §3.1 (JWK thumbprint), and RFC 7515 Appendix A
+  RFC 7914 §12 (scrypt), RFC 7914 §11 (PBKDF2-HMAC-SHA-256), RFC 9106 (Argon2), RFC 7638 §3.1 (JWK thumbprint), and RFC 7515 Appendix A
   (JWS reference tokens for HS256 / RS256 / ES256 / ES512). `yarn test` from the workspace root exercises them.
 - **Peer isolation for optional native bindings** — `argon2` / `bcryptjs` load lazily and are cached at runtime, so a
   scrypt-only or pbkdf2-only consumer pays nothing and the umbrella can import cleanly even when the peer is missing.

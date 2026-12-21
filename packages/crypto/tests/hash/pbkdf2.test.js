@@ -92,3 +92,35 @@ describe('pbkdf2', () => {
     );
   });
 });
+
+// RFC 7914 section 11 publishes PBKDF2-HMAC-SHA-256 vectors (RFC 8018 itself
+// has none; RFC 6070 is SHA-1 only, which this library does not offer).
+describe('pbkdf2 RFC 7914 section 11 vectors', () => {
+  it('P="passwd", S="salt", c=1, dkLen=64', async () => {
+    const key = await pbkdf2('passwd', {
+      salt: 'salt',
+      iterations: 1,
+      keyLength: 64,
+      digest: 'sha256',
+      encoding: 'hex',
+    });
+    assert.equal(
+      key,
+      '55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783',
+    );
+  });
+
+  it('P="Password", S="NaCl", c=80000, dkLen=64', async () => {
+    const key = await pbkdf2('Password', {
+      salt: 'NaCl',
+      iterations: 80000,
+      keyLength: 64,
+      digest: 'sha256',
+      encoding: 'hex',
+    });
+    assert.equal(
+      key,
+      '4ddcd8f60b98be21830cee5ef22701f9641a4418d04c0414aeff08876b34ab56a1d425a1225833549adb841b51c9b3176a272bdebba1d078478f62b397f33c8d',
+    );
+  });
+});
