@@ -10,7 +10,6 @@ import {
   makeInvalidArgument,
   makeAssertNonEmptyString,
   makeAssertObject,
-  makeAssertPositiveInt,
   makeAssertString,
 } from '@exortek/shared/asserts';
 import { JwtError, ErrorCode } from './errors.js';
@@ -26,5 +25,4 @@ const wrap = (message, extra) => new JwtError(ErrorCode.INVALID_ARGUMENT, messag
 export const invalidArgument = makeInvalidArgument(wrap);
 export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 export const assertObject = makeAssertObject(wrap);
-export const assertPositiveInt = makeAssertPositiveInt(wrap);
 export const assertString = makeAssertString(wrap);

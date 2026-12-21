@@ -20,7 +20,8 @@ import { validate } from './validate.js';
 
 /**
  * @typedef {Object} ImportJWKOptions
- * @property {string} [alg] intended JOSE algorithm identifier — currently informational (Node ignores it in key import)
+ * @property {string} [alg] intended JOSE algorithm identifier. Never read; kept so existing callers still type-check.
+ * @deprecated has no effect and will be removed in the next major
  */
 
 /**

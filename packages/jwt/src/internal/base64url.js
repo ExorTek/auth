@@ -15,14 +15,6 @@ export function encode(bytes) {
   }
 }
 
-export function encodeString(text) {
-  try {
-    return sb.encodeString(text);
-  } catch (err) {
-    throw invalidArgument(err.message, { cause: err });
-  }
-}
-
 export function encodeJson(value) {
   return sb.encodeJson(value);
 }
@@ -30,14 +22,6 @@ export function encodeJson(value) {
 export function decode(text) {
   try {
     return sb.decode(text);
-  } catch (err) {
-    throw new JwtError(ErrorCode.INVALID_TOKEN, err.message);
-  }
-}
-
-export function decodeToString(text) {
-  try {
-    return sb.decodeToString(text);
   } catch (err) {
     throw new JwtError(ErrorCode.INVALID_TOKEN, err.message);
   }
