@@ -86,3 +86,27 @@ describe('generate', () => {
     assert.throws(() => generate(), OpaqueError);
   });
 });
+
+describe('generate — names that exist on Object.prototype', () => {
+  const NAMES = ['toString', 'constructor', '__proto__', 'valueOf', 'hasOwnProperty'];
+
+  test('a prototype name as format is refused, never a constant token', () => {
+    for (const format of NAMES) {
+      assert.throws(
+        () => generate({ format }),
+        err => err instanceof OpaqueError && err.code === ErrorCode.INVALID_ARGUMENT,
+        format,
+      );
+    }
+  });
+
+  test('a prototype name as generator is refused', () => {
+    for (const generator of NAMES) {
+      assert.throws(
+        () => generate({ format: 'prefixed', prefix: 'usr', generator }),
+        err => err instanceof OpaqueError && err.code === ErrorCode.INVALID_ARGUMENT,
+        generator,
+      );
+    }
+  });
+});
