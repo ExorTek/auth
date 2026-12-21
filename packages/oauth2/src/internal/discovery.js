@@ -89,6 +89,16 @@ async function fetchDocument(issuer, options) {
     throw new OAuth2Error(ErrorCode.DISCOVERY_FAILED, `discovery document at ${url} is missing required endpoints`);
   }
 
+  for (const key of [
+    'authorization_endpoint',
+    'token_endpoint',
+    'userinfo_endpoint',
+    'jwks_uri',
+    'revocation_endpoint',
+  ]) {
+    assertSecureEndpoint(raw[key], key, url);
+  }
+
   /** @type {DiscoveryDocument} */
   const doc = {
     issuer,
@@ -112,4 +122,30 @@ async function fetchDocument(issuer, options) {
 export function _clearDiscoveryCache() {
   cache.clear();
   inflight.clear();
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * A discovered endpoint must be https (http only for a loopback host, so
+ * local test servers keep working). A poisoned document cannot downgrade
+ * the token exchange to cleartext.
+ *
+ * @param {unknown} value
+ * @param {string} key
+ * @param {string} source
+ */
+function assertSecureEndpoint(value, key, source) {
+  if (value === undefined || value === null) {
+    return;
+  }
+  let url;
+  try {
+    url = new URL(String(value));
+  } catch {
+    throw new OAuth2Error(ErrorCode.DISCOVERY_FAILED, `discovery document at ${source} has an invalid ${key}`);
+  }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname))) {
+    throw new OAuth2Error(ErrorCode.DISCOVERY_FAILED, `discovery document at ${source}: ${key} must be https`);
+  }
 }

@@ -72,3 +72,31 @@ describe('resolveIssuerMetadata', () => {
     assert.equal(calls, 102);
   });
 });
+
+describe('resolveIssuerMetadata hardening', () => {
+  it('refuses a non-https end_session_endpoint', async () => {
+    const fetchImpl = async () =>
+      new Response(
+        JSON.stringify({ issuer: 'https://op.example.com', end_session_endpoint: 'http://op.example.com/logout' }),
+        { status: 200 },
+      );
+    await assert.rejects(resolveIssuerMetadata('https://op.example.com', { fetchImpl }), err => {
+      assert.equal(err.code, ErrorCode.DISCOVERY_FAILED);
+      return true;
+    });
+  });
+
+  it('refetches once the ttl has passed', async () => {
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls++;
+      return new Response(JSON.stringify({ issuer: 'https://op.example.com' }), { status: 200 });
+    };
+    await resolveIssuerMetadata('https://op.example.com', { fetchImpl, ttl: 20 });
+    await resolveIssuerMetadata('https://op.example.com', { fetchImpl, ttl: 20 });
+    assert.equal(calls, 1);
+    await new Promise(r => setTimeout(r, 40));
+    await resolveIssuerMetadata('https://op.example.com', { fetchImpl, ttl: 20 });
+    assert.equal(calls, 2);
+  });
+});
