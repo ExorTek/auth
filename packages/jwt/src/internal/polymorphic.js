@@ -13,13 +13,13 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 
-import { resolveOrCall, randomBuffer } from '@exortek/shared/resolve';
+import { randomBuffer } from '@exortek/shared/resolve';
 import { encode as crockfordEncode } from '@exortek/shared/crockford';
 import { isFunction } from '@exortek/shared/predicates';
 
 import { JwtError, ErrorCode } from './errors.js';
 
-export { resolveOrCall, randomBuffer };
+export { randomBuffer };
 
 /** Supported built-in hash algorithms for the JWT store-key derivation. */
 const HASH_ALGO_BUILTIN = new Set(['sha256', 'sha384', 'sha512']);
