@@ -171,6 +171,28 @@ test('fastify: csrfPlugin issues cookie on GET, verifies on POST', async () => {
   await app.close();
 });
 
+test('fastify: req.csrfToken() reuses a valid cookie and sets no new one', async () => {
+  const app = Fastify({ logger: false });
+  await app.register(fastifyCookie);
+  await app.register(csrfPlugin, { secret: SECRET });
+  app.get('/form', async req => ({ token: req.csrfToken() }));
+  await app.ready();
+
+  const first = await app.inject({ method: 'GET', url: '/form' });
+  const cookie = [first.headers['set-cookie']].flat()[0].match(/__Host-csrf=([^;]+)/)[1];
+  assert.equal(first.json().token, cookie);
+
+  const second = await app.inject({ method: 'GET', url: '/form', headers: { cookie: `__Host-csrf=${cookie}` } });
+  assert.equal(second.json().token, cookie, 'second tab must get the same token');
+  assert.equal(second.headers['set-cookie'], undefined, 'no cookie rotation');
+
+  // A forged or stale cookie is not reused.
+  const forged = await app.inject({ method: 'GET', url: '/form', headers: { cookie: '__Host-csrf=bogus.value' } });
+  assert.notEqual(forged.json().token, 'bogus.value');
+  assert.ok(forged.headers['set-cookie']);
+  await app.close();
+});
+
 test('fastify: csrfPlugin throws if @fastify/cookie is not registered', async () => {
   const app = Fastify({ logger: false });
   await assert.rejects(() => app.register(csrfPlugin, { secret: SECRET }).then(() => app.ready()), /fastify\/cookie/i);

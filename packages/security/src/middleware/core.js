@@ -497,6 +497,11 @@ export async function runCsrf(csrf, ctx) {
     ctx.setCookie(csrf.cookieName, value, csrf.cookieOptions);
   };
   ctx.decorate('csrfToken', () => {
+    // A cookie the caller already holds and whose HMAC checks out is reused,
+    // so a second page render does not invalidate forms open in other tabs.
+    if (!pending && cookieToken && verifyCsrfPair(csrf, cookieToken, cookieToken)) {
+      return cookieToken;
+    }
     if (!pending) {
       pending = issueCsrfToken(csrf);
       scheduleSetCookie(pending);
