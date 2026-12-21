@@ -817,3 +817,53 @@ test('a custom client registry goes through the defineClient checks', async () =
   assert.equal(await registry.getClient('missing'), undefined);
   assert.equal((await registry.getClient('liar')).isPublic, true, 'isPublic is derived, not trusted');
 });
+
+test('in-memory stores refuse a new key at maxKeys instead of growing or evicting', async () => {
+  const { createAuthCodeStore, createDeviceStore } = await import('../src/server/stores.js');
+  const codes = createAuthCodeStore({ maxKeys: 2 });
+  codes.save('a', { clientId: 'c' }, 60_000);
+  codes.save('b', { clientId: 'c' }, 60_000);
+  assert.throws(
+    () => codes.save('c', { clientId: 'c' }),
+    err => err.code === 'STORE_FULL',
+  );
+  assert.ok(codes.consume('a'), 'existing grants survive the flood');
+  codes.save('c', { clientId: 'c' }, 60_000); // room again
+
+  const devices = createDeviceStore({ maxKeys: 1 });
+  const rec = n => ({ deviceCode: `d${n}`, userCode: `u${n}`, clientId: 'c', scope: [], status: 'pending' });
+  devices.save(rec(1), 60_000);
+  assert.throws(
+    () => devices.save(rec(2), 60_000),
+    err => err.code === 'STORE_FULL',
+  );
+  assert.equal(devices.getByDeviceCode('d2'), undefined, 'no half-registered grant');
+});
+
+test('a full store is answered 503 temporarily_unavailable, not a masked 500', async () => {
+  const { errorResponse } = await import('../src/server/response.js');
+  const { createAuthCodeStore } = await import('../src/server/stores.js');
+  const store = createAuthCodeStore({ maxKeys: 1 });
+  store.save('a', {}, 60_000);
+  let full;
+  try {
+    store.save('b', {}, 60_000);
+  } catch (err) {
+    full = err;
+  }
+  const res = errorResponse(full);
+  assert.equal(res.status, 503);
+  assert.match(String(res.body), /temporarily_unavailable/);
+});
+
+test('the replay cache refuses a new id at its cap rather than forgetting a live one', async () => {
+  const { createReplayCache } = await import('../src/server/security/replay-cache.js');
+  const cache = createReplayCache(60_000, 2);
+  assert.equal(cache.seen('a'), false);
+  assert.equal(cache.seen('b'), false);
+  assert.throws(
+    () => cache.seen('c'),
+    err => err.code === 'STORE_FULL',
+  );
+  assert.equal(cache.seen('a'), true, 'a is still remembered');
+});

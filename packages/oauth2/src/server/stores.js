@@ -20,6 +20,9 @@
  */
 import { createMemoryRecordStore } from '@exortek/shared/record-store';
 import { isFunction, isNumber, isObject } from '@exortek/shared/predicates';
+import { createBoundedMap } from '@exortek/shared/bounded-map';
+
+const DEFAULT_MAX_KEYS = 100_000;
 
 // TTL PRIMITIVE
 
@@ -39,33 +42,20 @@ import { isFunction, isNumber, isObject } from '@exortek/shared/predicates';
  * contract (`createServer({ stores })`).
  *
  * @template V
- * @param {{ sweepIntervalMs?: number }} [options]
+ * @param {{ sweepIntervalMs?: number, maxKeys?: number }} [options]
  * @returns {{ set: (k: string, v: V, ttlMs: number) => void, get: (k: string) => V | undefined, consume: (k: string) => V | undefined, delete: (k: string) => void }}
  */
-function createTtlMap({ sweepIntervalMs = 60_000 } = {}) {
-  /** @type {Map<string, { value: unknown, expiresAt: number }>} */
-  const map = new Map();
+function createTtlMap({ sweepIntervalMs = 60_000, maxKeys = DEFAULT_MAX_KEYS } = {}) {
+  // Every live entry is protected (a pending code / PAR record / device
+  // grant): when the map is full of unexpired entries a NEW key is refused
+  // with a StoreFullError instead of evicting someone else's grant.
+  const map = createBoundedMap({
+    name: 'oauth2 store',
+    maxKeys,
+    isExpired: (entry, now) => entry.expiresAt <= now,
+  });
 
-  function read(key) {
-    const entry = map.get(key);
-    if (!entry) {
-      return undefined;
-    }
-    if (entry.expiresAt <= Date.now()) {
-      map.delete(key);
-      return undefined;
-    }
-    return entry;
-  }
-
-  const sweep = setInterval(() => {
-    const now = Date.now();
-    for (const [key, entry] of map) {
-      if (entry.expiresAt <= now) {
-        map.delete(key);
-      }
-    }
-  }, sweepIntervalMs);
+  const sweep = setInterval(() => map.sweep(), sweepIntervalMs);
   // Do not let the sweep timer hold the event loop open.
   if (typeof sweep.unref === 'function') {
     sweep.unref();
@@ -76,10 +66,10 @@ function createTtlMap({ sweepIntervalMs = 60_000 } = {}) {
       map.set(key, { value, expiresAt: Date.now() + ttlMs });
     },
     get(key) {
-      return read(key)?.value;
+      return map.get(key)?.value;
     },
     consume(key) {
-      const entry = read(key);
+      const entry = map.get(key);
       if (!entry) {
         return undefined;
       }
@@ -118,9 +108,9 @@ function createTtlMap({ sweepIntervalMs = 60_000 } = {}) {
  *   client cannot invalidate it. Stores without it consume first.
  */
 
-/** @returns {AuthCodeStore} */
-export function createAuthCodeStore() {
-  const map = createTtlMap();
+/** @param {{ maxKeys?: number }} [options]  cap on live entries, default 100000 @returns {AuthCodeStore} */
+export function createAuthCodeStore(options) {
+  const map = createTtlMap(options);
   return {
     save(code, record, ttlMs) {
       map.set(code, record, ttlMs);
@@ -161,7 +151,7 @@ export function createAuthCodeStore() {
  */
 
 /**
- * @param {{ sweepIntervalMs?: number }} [options]
+ * @param {{ sweepIntervalMs?: number, maxKeys?: number }} [options]
  * @returns {RefreshStore}
  */
 export function createRefreshStore({ sweepIntervalMs = 60_000 } = {}) {
@@ -230,9 +220,9 @@ export function createRefreshStore({ sweepIntervalMs = 60_000 } = {}) {
  *   single-use `request_uri` is burned. Optional; stores without it consume first.
  */
 
-/** @returns {ParStore} */
-export function createParStore() {
-  const map = createTtlMap();
+/** @param {{ maxKeys?: number }} [options]  cap on live entries, default 100000 @returns {ParStore} */
+export function createParStore(options) {
+  const map = createTtlMap(options);
   return {
     save(requestUri, params, ttlMs) {
       map.set(requestUri, params, ttlMs);
@@ -271,17 +261,23 @@ export function createParStore() {
  *   non-atomic `update`), implemented by the built-in stores.
  */
 
-/** @returns {DeviceStore} */
-export function createDeviceStore() {
-  const byDeviceCode = createTtlMap();
+/** @param {{ maxKeys?: number }} [options]  cap on live entries, default 100000 @returns {DeviceStore} */
+export function createDeviceStore(options) {
+  const byDeviceCode = createTtlMap(options);
   // user_code → device_code, on the same TTL as the record it points at.
-  const userToDevice = createTtlMap();
+  const userToDevice = createTtlMap(options);
 
   return {
     save(record, ttlMs) {
       const expiresAt = Date.now() + ttlMs;
       byDeviceCode.set(record.deviceCode, { ...record, expiresAt }, ttlMs);
-      userToDevice.set(record.userCode, record.deviceCode, ttlMs);
+      try {
+        userToDevice.set(record.userCode, record.deviceCode, ttlMs);
+      } catch (err) {
+        // Full: leave no half-registered grant behind.
+        byDeviceCode.delete(record.deviceCode);
+        throw err;
+      }
     },
     getByDeviceCode(deviceCode) {
       return /** @type {DeviceRecord | undefined} */ (byDeviceCode.get(deviceCode));

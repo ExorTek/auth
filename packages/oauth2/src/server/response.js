@@ -8,6 +8,7 @@
  * vs. an authorization-endpoint redirect that echoes `state` and `iss`.
  */
 import { isNonEmptyString, isObject } from '@exortek/shared/predicates';
+import { isStoreFull } from '@exortek/shared/bounded-map';
 
 import { ProtocolError, ServerError } from './errors.js';
 
@@ -126,6 +127,11 @@ export function redirectError(redirectUri, err, context = {}) {
 export function errorResponse(err, context = {}) {
   if (err instanceof ServerError) {
     return err.redirectable ? redirectError(context.redirectUri, err, context) : jsonError(err);
+  }
+  // A full in-memory store refuses the new key, not the whole server —
+  // tell the caller to retry rather than masking it as a fault.
+  if (isStoreFull(err)) {
+    return json(503, { error: ProtocolError.TEMPORARILY_UNAVAILABLE }, { 'retry-after': '30' });
   }
   return json(500, { error: ProtocolError.SERVER_ERROR });
 }

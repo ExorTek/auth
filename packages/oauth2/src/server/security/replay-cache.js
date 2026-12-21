@@ -15,11 +15,14 @@
  * that needs cross-node replay defence supplies a shared store instead.
  */
 
+import { StoreFullError, STORE_FULL } from '@exortek/shared/bounded-map';
+
 /**
  * @param {number} retentionMs   how long an id stays remembered
+ * @param {number} [maxEntries=100000]  cap on remembered ids; a new id is refused (never an old one forgotten) when full
  * @returns {{ seen: (id: string) => boolean, size: () => number, clear: () => void }}
  */
-export function createReplayCache(retentionMs) {
+export function createReplayCache(retentionMs, maxEntries = 100_000) {
   /** @type {Map<string, true>} */
   let live = new Map();
   /** @type {Map<string, true>} */
@@ -52,6 +55,11 @@ export function createReplayCache(retentionMs) {
       rotateIfDue();
       if (live.has(id) || prev.has(id)) {
         return true;
+      }
+      // Forgetting a live id would reopen its replay window, so a full
+      // cache refuses the new id instead.
+      if (live.size + prev.size >= maxEntries) {
+        throw new StoreFullError(STORE_FULL, `replay cache is full (${maxEntries} ids)`, { details: { maxEntries } });
       }
       live.set(id, true);
       return false;
