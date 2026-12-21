@@ -592,3 +592,68 @@ test('introspection refuses a public client unless allowed', async () => {
   const allowed = buildServer({ clients: [pub], introspection: { allowPublicClients: true } }).server;
   assert.equal((await allowed.introspect(post({ token: 'x', client_id: 'spa' }))).status, 200);
 });
+
+// ERROR BOUNDARIES
+
+test('a malformed percent-escape in a Basic header is invalid_client, not a 500', async () => {
+  const { server } = buildServer();
+  const basic = Buffer.from('app:%zz').toString('base64');
+  const res = await server.token(post({ grant_type: 'client_credentials' }, { authorization: `Basic ${basic}` }));
+  assert.equal(res.status, 401);
+  assert.equal(body(res).error, 'invalid_client');
+});
+
+test('an unreachable client jwks_uri is invalid_client, not a 500', async () => {
+  const { assertionClient } = await import('./helpers/server.js');
+  const pk = await assertionClient('pk');
+  const { server } = buildServer({
+    clients: [
+      {
+        clientId: 'pk',
+        tokenEndpointAuthMethod: 'private_key_jwt',
+        jwksUri: 'https://keys.example.com/jwks.json',
+        redirectUris: ['https://x.example.com/cb'],
+        grantTypes: ['client_credentials'],
+        scope: ['read'],
+      },
+    ],
+    grants: ['client_credentials'],
+  });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new TypeError('fetch failed');
+  };
+  try {
+    const res = await server.token(
+      post({
+        grant_type: 'client_credentials',
+        client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+        client_assertion: await pk.assertion('b1'),
+      }),
+    );
+    assert.equal(res.status, 401);
+    assert.equal(body(res).error, 'invalid_client');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('a client key resolver that throws is invalid_request for a request object', async () => {
+  const { verifyRequestObject } = await import('../src/server/security/jar-jarm.js');
+  const { sign: jwtSign } = await import('@exortek/jwt');
+  const { generateKeyPairSync } = await import('node:crypto');
+  const kp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const jwt = await jwtSign(
+    { client_id: 'c1', iss: 'c1', aud: ISSUER, exp: Math.floor(Date.now() / 1000) + 60 },
+    kp.privateKey,
+    { alg: 'ES256' },
+  );
+  const config = {
+    issuer: ISSUER,
+    registry: { getClient: async () => ({ clientId: 'c1' }) },
+    clientKeys: async () => {
+      throw new Error('jwks endpoint down');
+    },
+  };
+  await assert.rejects(verifyRequestObject(jwt, 'c1', config), err => err.code === 'invalid_request');
+});

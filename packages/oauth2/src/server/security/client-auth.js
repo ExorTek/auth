@@ -182,7 +182,7 @@ async function authenticateAssertion(req, config, assertionType) {
         `private_key_jwt alg ${JSON.stringify(alg)} is not an accepted asymmetric algorithm`,
       );
     }
-    keyish = await config.clientKeys(client);
+    keyish = await resolveClientKeys(config, client);
   } else {
     throw new ServerError(
       ProtocolError.INVALID_CLIENT,
@@ -195,10 +195,16 @@ async function authenticateAssertion(req, config, assertionType) {
     // aud MUST be the issuer identifier (threat #19) — jwtVerify enforces it.
     ({ payload } = await jwtVerify(assertion, keyish, { alg: [alg], audience: config.issuer }));
   } catch (err) {
-    if (err instanceof JwtError) {
-      throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion verification failed');
+    if (err instanceof ServerError) {
+      throw err;
     }
-    throw err;
+    // Includes a remote JWKS that is down or unreachable (a `JwksError`):
+    // an unauthenticated caller must not be able to turn that into a 500.
+    throw new ServerError(
+      ProtocolError.INVALID_CLIENT,
+      err instanceof JwtError ? 'client_assertion verification failed' : 'client keys could not be resolved',
+      { cause: err },
+    );
   }
 
   // RFC 7523 §3: `exp` is REQUIRED, and a short life keeps the jti replay
@@ -304,4 +310,23 @@ function thumbprintMatches(client, thumb) {
   const a = Buffer.from(client.certificateThumbprint, 'utf8');
   const b = Buffer.from(thumb, 'utf8');
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * Resolve the client's verification keys; any failure that is not already a
+ * protocol error (a `JwksError`, a network error from a custom resolver) is
+ * the client's key set being unavailable, so it answers `invalid_client`.
+ *
+ * @param {Record<string, any>} config
+ * @param {import('../clients.js').Client} client
+ */
+async function resolveClientKeys(config, client) {
+  try {
+    return await config.clientKeys(client);
+  } catch (err) {
+    if (err instanceof ServerError) {
+      throw err;
+    }
+    throw new ServerError(ProtocolError.INVALID_CLIENT, 'client keys could not be resolved', { cause: err });
+  }
 }

@@ -243,10 +243,15 @@ export function parseBasicAuthorization(header) {
   if (colon === -1) {
     return undefined;
   }
-  return {
-    clientId: formUrlDecode(decoded.slice(0, colon)),
-    clientSecret: formUrlDecode(decoded.slice(colon + 1)),
-  };
+  try {
+    return {
+      clientId: formUrlDecode(decoded.slice(0, colon)),
+      clientSecret: formUrlDecode(decoded.slice(colon + 1)),
+    };
+  } catch {
+    // a malformed percent-escape is a bad credential, not a server fault
+    return undefined;
+  }
 }
 
 /** @param {string} value @returns {string} */
