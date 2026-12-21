@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes, createHmac } from 'node:crypto';
 
-import { sign, verify, JwtError, ErrorCode } from '../src/index.js';
+import { sign, verify, decode, JwtError, ErrorCode } from '../src/index.js';
 
 const SECRET = randomBytes(32);
 const _b64uJson = v => Buffer.from(JSON.stringify(v), 'utf8').toString('base64url');
@@ -134,11 +134,43 @@ test('shape: extra dot → INVALID_TOKEN', async () => {
   );
 });
 
-test('shape: non-base64url segment → INVALID_TOKEN', async () => {
+test('shape: non-base64url header segment → INVALID_HEADER', async () => {
   await assert.rejects(
     () => verify('a=.b=.c=', SECRET, { alg: ['HS256'] }),
+    err => err.code === ErrorCode.INVALID_HEADER,
+  );
+});
+
+test('shape: non-JSON payload segment → INVALID_PAYLOAD', async () => {
+  const h = Buffer.from(JSON.stringify({ alg: 'HS256' })).toString('base64url');
+  const bad = Buffer.from('not json').toString('base64url');
+  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256' });
+  const sig = token.split('.')[2];
+  assert.throws(
+    () => decode(`${h}.${bad}.${sig}`),
+    err => err.code === ErrorCode.INVALID_PAYLOAD,
+  );
+});
+
+test('shape: non-base64url signature segment stays INVALID_TOKEN', async () => {
+  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256' });
+  const [h, p] = token.split('.');
+  await assert.rejects(
+    () => verify(`${h}.${p}.a=`, SECRET, { alg: ['HS256'] }),
     err => err.code === ErrorCode.INVALID_TOKEN,
   );
+});
+
+test('sign: crit must be well formed and name present headers', async () => {
+  for (const crit of [[], ['x', 'x'], ['missing'], ['crit']]) {
+    await assert.rejects(
+      () => sign({ a: 1 }, SECRET, { alg: 'HS256', header: { x: 1, crit } }),
+      err => err.code === ErrorCode.INVALID_HEADER,
+      JSON.stringify(crit),
+    );
+  }
+  const ok = await sign({ a: 1 }, SECRET, { alg: 'HS256', header: { x: 1, crit: ['x'] } });
+  assert.equal(typeof ok, 'string');
 });
 
 test('shape: header not a JSON object → INVALID_HEADER', async () => {

@@ -27,11 +27,16 @@ export function decode(text) {
   }
 }
 
+/**
+ * @param {string} text
+ * @param {'header' | 'payload'} label  Picks the error code: INVALID_HEADER or INVALID_PAYLOAD.
+ */
 export function decodeJson(text, label) {
   try {
     return sb.decodeJson(text);
   } catch (err) {
     const where = label ? `${label}: ` : '';
-    throw new JwtError(ErrorCode.INVALID_TOKEN, `${where}${err.message}`);
+    const code = label === 'payload' ? ErrorCode.INVALID_PAYLOAD : ErrorCode.INVALID_HEADER;
+    throw new JwtError(code, `${where}${err.message}`, { cause: err });
   }
 }

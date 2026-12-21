@@ -129,9 +129,9 @@ is skipped. Never gate authorisation on this — use `verify` for that.
 | `MISSING_ALG_ALLOWLIST`    | `options.alg` missing / empty / not an array of strings.                                          |
 | `ALGORITHM_MISMATCH`       | Token alg not in the caller's allowlist.                                                          |
 | `ALGORITHM_NONE_FORBIDDEN` | Token uses `alg: 'none'`.                                                                          |
-| `INVALID_TOKEN`            | Malformed compact serialisation.                                                                  |
-| `INVALID_HEADER`           | Header isn't a JSON object, `alg` isn't a string, `crit` malformed.                               |
-| `INVALID_PAYLOAD`          | Payload isn't a JSON object; NumericDate claim isn't a finite number; `iat` in the future with `maxAge`. |
+| `INVALID_TOKEN`            | Not three dot-separated segments, or the signature segment isn't base64url.                                                                  |
+| `INVALID_HEADER`           | Header segment isn't base64url JSON, isn't a JSON object, `alg` isn't a string, `crit` malformed.                               |
+| `INVALID_PAYLOAD`          | Payload segment isn't base64url JSON, isn't a JSON object; NumericDate claim isn't a finite number; `iat` in the future with `maxAge`. |
 | `INVALID_SIGNATURE`        | Signature doesn't match.                                                                          |
 | `INVALID_KEY`              | Key incompatible with token's alg (alg confusion) or short HMAC secret / RSA modulus < 2048.       |
 | `TOKEN_EXPIRED`            | `payload.exp + clockTolerance < now`.                                                              |

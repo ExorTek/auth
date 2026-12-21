@@ -8,6 +8,7 @@
  * accepts those options so their integration is additive.
  */
 
+import { assertSignSide as assertCritSign } from './internal/crit.js';
 import { isNumber, isObject, isString } from '@exortek/shared/predicates';
 
 import { JwtError, ErrorCode } from './internal/errors.js';
@@ -69,6 +70,7 @@ export async function sign(payload, key, options) {
 
   const claimSet = await injectClaims(payload, options);
   const header = _buildHeader(alg, options);
+  assertCritSign(header.crit, header);
 
   const encHeader = b64uEncodeJson(header);
   const encPayload = b64uEncodeJson(claimSet);
