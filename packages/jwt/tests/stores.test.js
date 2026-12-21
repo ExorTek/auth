@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createIoredisStringClient, createNodeRedisStringClient } from '@exortek/shared/test-helpers/redis-mocks';
-import { createStore } from '../src/stores.js';
+import { createStore, createMemoryStore, createRedisStore } from '../src/stores.js';
 import { JwtError, ErrorCode } from '../src/index.js';
 
 const NOW = () => Math.floor(Date.now() / 1000);
@@ -210,4 +210,22 @@ test('memory: markUsed with no prior metadata still works', async () => {
   assert.equal(result.swapped, true);
   assert.equal(result.record.metadata.usedAt, 1000);
   store._stop();
+});
+
+// direct factory exports (stores subpath)
+test('createMemoryStore: exported from stores, add / has / get', async () => {
+  const store = createMemoryStore();
+  await store.add('m1', NOW() + 60, { userId: 'u1' });
+  assert.equal(await store.has('m1'), true);
+  assert.equal((await store.get('m1')).metadata.userId, 'u1');
+  store._stop();
+});
+
+test('createRedisStore: exported from stores, accepts explicit dialect', async () => {
+  const { client, setCalls } = createNodeRedisStringClient();
+  const store = createRedisStore({ client, keyPrefix: 'd:', dialect: 'node-redis' });
+  await store.add('k', NOW() + 60);
+  assert.equal(setCalls[0].key, 'd:k');
+  assert.equal(setCalls[0].opts.EX > 0, true);
+  assert.equal(await store.has('k'), true);
 });
