@@ -177,3 +177,116 @@ describe('mds — buildAaguidIndex keeps status reports', () => {
     assert.equal(index['aa-1'].statusReports.length, 2);
   });
 });
+
+describe('mds — freshness and rollback', { skip: !HAS_OPENSSL ? 'openssl not installed' : false }, () => {
+  const DAY = 86_400_000;
+  // YYYY-MM-DD, `offset` days from today (UTC).
+  const day = offset => new Date(Date.now() + offset * DAY).toISOString().slice(0, 10);
+  function blob({ no = 10, nextUpdate = day(-10) } = {}) {
+    const signer = mintMdsSigner();
+    const header = { alg: 'RS256', x5c: [Buffer.from(signer.der).toString('base64')] };
+    return { signer, jws: signBlob(signer, header, { no, nextUpdate, entries: [] }) };
+  }
+  const code = c => err => err instanceof PasskeyError && err.code === c;
+
+  test('a stale blob verifies by default but is refused with requireFresh', () => {
+    const { signer, jws } = blob({ nextUpdate: day(-10) });
+    assert.equal(verifyMdsBlob(jws, { rootAnchors: [signer.pem] }).payload.no, 10);
+    assert.throws(
+      () => verifyMdsBlob(jws, { rootAnchors: [signer.pem], requireFresh: true }),
+      code(ErrorCode.MDS_BLOB_STALE),
+    );
+  });
+
+  test('the whole nextUpdate day counts as fresh, and a grace period extends it', () => {
+    const base = { requireFresh: true };
+    const today = blob({ nextUpdate: day(0) });
+    assert.ok(
+      verifyMdsBlob(today.jws, { ...base, rootAnchors: [today.signer.pem] }),
+      'nextUpdate today is still fresh',
+    );
+    const old = blob({ nextUpdate: day(-2) });
+    assert.throws(
+      () => verifyMdsBlob(old.jws, { ...base, rootAnchors: [old.signer.pem] }),
+      code(ErrorCode.MDS_BLOB_STALE),
+    );
+    assert.ok(verifyMdsBlob(old.jws, { ...base, rootAnchors: [old.signer.pem], graceMs: 3 * DAY }));
+  });
+
+  test('requireFresh with a malformed nextUpdate is MDS_BLOB_INVALID', () => {
+    const { signer, jws } = blob({ nextUpdate: 'soon' });
+    assert.throws(
+      () => verifyMdsBlob(jws, { rootAnchors: [signer.pem], requireFresh: true }),
+      code(ErrorCode.MDS_BLOB_INVALID),
+    );
+  });
+
+  test('minNo refuses a replayed older blob', () => {
+    const { signer, jws } = blob({ no: 41, nextUpdate: day(30) });
+    assert.throws(() => verifyMdsBlob(jws, { rootAnchors: [signer.pem], minNo: 42 }), code(ErrorCode.MDS_BLOB_STALE));
+    assert.ok(verifyMdsBlob(jws, { rootAnchors: [signer.pem], minNo: 41 }));
+  });
+
+  test('bad option types are INVALID_ARGUMENT', () => {
+    const { signer, jws } = blob();
+    for (const bad of [{ minNo: '5' }, { graceMs: -1 }, { requireFresh: 'yes' }]) {
+      assert.throws(() => verifyMdsBlob(jws, { rootAnchors: [signer.pem], ...bad }), code(ErrorCode.INVALID_ARGUMENT));
+    }
+  });
+});
+
+describe('mds — status from the latest report, and compromise flag', () => {
+  const entry = statusReports => ({
+    aaguid: 'aa-1',
+    metadataStatement: { aaguid: 'aa-1', description: 'Key' },
+    statusReports,
+  });
+
+  test('the report with the latest effectiveDate decides, regardless of array order', async () => {
+    const { buildAaguidIndex } = await import('../../src/mds.js');
+    const index = buildAaguidIndex({
+      entries: [
+        entry([
+          { status: 'REVOKED', effectiveDate: '2025-06-01' },
+          { status: 'FIDO_CERTIFIED_L1', effectiveDate: '2023-01-01' },
+          { status: 'FIDO_CERTIFIED_L2', effectiveDate: '2024-03-01' },
+        ]),
+      ],
+    });
+    assert.equal(index['aa-1'].status, 'REVOKED');
+  });
+
+  test('without dates the last report still wins (MDS lists oldest first)', async () => {
+    const { buildAaguidIndex } = await import('../../src/mds.js');
+    const index = buildAaguidIndex({
+      entries: [entry([{ status: 'NOT_FIDO_CERTIFIED' }, { status: 'FIDO_CERTIFIED' }])],
+    });
+    assert.equal(index['aa-1'].status, 'FIDO_CERTIFIED');
+  });
+
+  test('compromised is true when ANY report is a compromise status', async () => {
+    const { buildAaguidIndex } = await import('../../src/mds.js');
+    for (const status of [
+      'REVOKED',
+      'ATTESTATION_KEY_COMPROMISE',
+      'USER_VERIFICATION_BYPASS',
+      'USER_KEY_REMOTE_COMPROMISE',
+      'USER_KEY_PHYSICAL_COMPROMISE',
+    ]) {
+      const index = buildAaguidIndex({
+        entries: [
+          entry([
+            { status, effectiveDate: '2024-01-01' },
+            { status: 'FIDO_CERTIFIED', effectiveDate: '2025-01-01' },
+          ]),
+        ],
+      });
+      assert.equal(index['aa-1'].compromised, true, status);
+    }
+    const clean = buildAaguidIndex({
+      entries: [entry([{ status: 'FIDO_CERTIFIED_L1', effectiveDate: '2024-01-01' }])],
+    });
+    assert.equal(clean['aa-1'].compromised, false);
+    assert.equal(buildAaguidIndex({ entries: [entry([])] })['aa-1'].compromised, false);
+  });
+});

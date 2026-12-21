@@ -66,6 +66,28 @@ guard applies. `buildAaguidIndex` skips entries without a
 `metadataStatement`, so the returned map only carries entries with
 a usable description.
 
-The `nextUpdate` field on the payload is a `YYYY-MM-DD` string. We
-don't enforce freshness ourselves — cache the blob until
-`nextUpdate` and re-fetch after.
+## Freshness and rollback
+
+Pass `requireFresh: true` to refuse a blob once its `nextUpdate` day has
+passed (`MDS_BLOB_STALE`; `graceMs` allows a few days of slack for a
+fetch outage). Pass `minNo` — the serial `no` of the last blob you
+accepted — to refuse a replayed older blob, one that predates a later
+`REVOKED` report.
+
+```js
+const { payload } = verifyMdsBlob(jws, {
+  rootAnchors: [fidoMds3RootPem],
+  requireFresh: true,
+  graceMs: 3 * 86_400_000,
+  minNo: lastSeenNo,
+});
+```
+
+## Status
+
+`buildAaguidIndex` takes `status` from the report with the latest
+`effectiveDate` (MDS3 does not promise an array order) and sets
+`compromised: true` when **any** report is `REVOKED`,
+`ATTESTATION_KEY_COMPROMISE`, `USER_VERIFICATION_BYPASS`,
+`USER_KEY_REMOTE_COMPROMISE` or `USER_KEY_PHYSICAL_COMPROMISE`. The list
+is exported as `COMPROMISED_STATUSES`.

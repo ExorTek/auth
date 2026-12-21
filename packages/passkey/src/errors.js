@@ -36,6 +36,8 @@ export const ErrorCode = Object.freeze({
   // Extensions / MDS
   EXTENSION_INVALID: 'EXTENSION_INVALID',
   MDS_BLOB_INVALID: 'MDS_BLOB_INVALID',
+  // A genuine but out-of-date blob: past `nextUpdate`, or older than a blob already seen.
+  MDS_BLOB_STALE: 'MDS_BLOB_STALE',
 
   // Low-level decoding (CBOR / ASN.1 DER)
   DECODE_ERROR: 'DECODE_ERROR',
@@ -66,6 +68,7 @@ export class PasskeyError extends BaseError {
     [ErrorCode.UNSUPPORTED_ATTESTATION_FORMAT]: 400,
     [ErrorCode.EXTENSION_INVALID]: 400,
     [ErrorCode.MDS_BLOB_INVALID]: 400,
+    [ErrorCode.MDS_BLOB_STALE]: 400,
     [ErrorCode.DECODE_ERROR]: 400,
   };
   static defaultStatus = 500;

@@ -49,3 +49,4 @@ try {
 | `UNSUPPORTED_ATTESTATION_FORMAT`    | 400  | `fmt` outside the seven WebAuthn L3 formats                                       |
 | `EXTENSION_INVALID`                 | 400  | Extension input/output malformed                                                  |
 | `MDS_BLOB_INVALID`                  | 400  | MDS3 blob malformed / signature bad / header wrong                                |
+| `MDS_BLOB_STALE`                    | 400  | MDS3 blob past `nextUpdate` (`requireFresh`) or older than `minNo`                |
