@@ -74,7 +74,7 @@ const _rotateLock = createKeyMutex();
  * @property {AccessOptions} access
  * @property {RefreshOptions} refresh
  * @property {boolean} [detectReuse=true]
- * @property {number | string} [reuseWindow=0]        grace for network races
+ * @property {number | string} [reuseWindow=0]        grace for network races; seconds for a bare number, or a duration string
  * @property {Record<string, unknown>} [payload]      override stored payload
  */
 
