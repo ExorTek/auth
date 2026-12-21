@@ -5,11 +5,15 @@
  */
 
 import { generate } from '@exortek/jwk/generate';
+import { thumbprint } from '@exortek/jwk/thumbprint';
+import { validate } from '@exortek/jwk/validate';
 import { importJWK } from '@exortek/jwk/import';
 
 /** @type {WeakMap<object, Promise<import('node:crypto').KeyObject>>} */
 const importedKeys = new WeakMap();
+import { createPrivateKey } from 'node:crypto';
 import { toPublic } from '@exortek/jwk/export';
+import { lookupOwn } from '@exortek/shared/lookup-own';
 import { parseDuration } from '@exortek/shared/duration';
 import { isString } from '@exortek/shared/predicates';
 import { JwksError, ErrorCode } from './errors.js';
@@ -86,14 +90,49 @@ const ALG_TO_CURVE = {
   EdDSA: 'Ed25519',
 };
 
-let kidCounter = 0;
+/**
+ * Generate a key; when `kid` is not given it is the RFC 7638 thumbprint, so two
+ * instances can never mint the same kid for different keys.
+ *
+ * @param {string} kty
+ * @param {Record<string, unknown>} genOptions
+ * @returns {Promise<{ kid: string, publicJwk: Record<string, unknown>, privateJwk: Record<string, unknown> }>}
+ */
+async function generateWithKid(kty, genOptions) {
+  const { publicJwk, privateJwk } = await generate(kty, genOptions);
+  const kid = isString(genOptions.kid) && genOptions.kid !== '' ? genOptions.kid : await thumbprint(publicJwk);
+  publicJwk.kid = kid;
+  privateJwk.kid = kid;
+  return { kid, publicJwk, privateJwk };
+}
 
 /**
+ * Refuse a key `addKey` could not serve: bad shape, no private part, an
+ * encryption-only `use`, an alg this set cannot sign with, or an alg that does
+ * not fit the key. Done at add time so a bad key never reaches the public set.
+ *
+ * @param {Record<string, unknown>} jwk
  * @param {string} alg
- * @returns {string}
  */
-function generateKid(alg) {
-  return `${alg.toLowerCase()}-${Date.now().toString(36)}-${(++kidCounter).toString(36)}`;
+function assertSigningKey(jwk, alg) {
+  try {
+    validate(jwk, { requirePrivate: true });
+    createPrivateKey({ key: /** @type {import('node:crypto').JsonWebKey} */ (jwk), format: 'jwk' });
+  } catch (err) {
+    throw invalidArgument(`addKey: not a usable private key (${err instanceof Error ? err.message : err})`, {
+      cause: err,
+    });
+  }
+  if (jwk.use !== undefined && jwk.use !== 'sig') {
+    throw invalidArgument('addKey: a signing key set only accepts keys with use "sig"');
+  }
+  const kty = lookupOwn(ALG_TO_KTY, alg);
+  if (!kty || kty !== jwk.kty) {
+    throw invalidArgument(`addKey: alg ${JSON.stringify(alg)} does not fit a ${JSON.stringify(jwk.kty)} key`);
+  }
+  if ((kty === 'EC' || kty === 'OKP') && jwk.crv !== ALG_TO_CURVE[alg]) {
+    throw invalidArgument(`addKey: alg ${JSON.stringify(alg)} requires curve ${ALG_TO_CURVE[alg]}, key has ${jwk.crv}`);
+  }
 }
 
 /**
@@ -118,15 +157,14 @@ export async function createLocalKeySet(specs, options = {}) {
     assertNonEmptyString(spec.alg, 'createLocalKeySet.specs[].alg');
 
     const alg = spec.alg;
-    const kty = ALG_TO_KTY[alg];
+    const kty = lookupOwn(ALG_TO_KTY, alg);
     if (!kty) {
       throw invalidArgument(`createLocalKeySet: unsupported algorithm ${JSON.stringify(alg)}`);
     }
 
-    const kid = isString(spec.kid) && spec.kid !== '' ? spec.kid : generateKid(alg);
     const use = spec.use ?? 'sig';
 
-    const genOptions = { kid, alg, use };
+    const genOptions = { kid: spec.kid, alg, use };
     if (kty === 'EC' || kty === 'OKP') {
       genOptions.curve = spec.curve ?? ALG_TO_CURVE[alg];
     }
@@ -134,7 +172,7 @@ export async function createLocalKeySet(specs, options = {}) {
       genOptions.modulusLength = spec.modulusLength ?? 2048;
     }
 
-    const { publicJwk, privateJwk } = await generate(kty, genOptions);
+    const { kid, publicJwk, privateJwk } = await generateWithKid(kty, genOptions);
 
     keys.push({ kid, alg, privateJwk, publicJwk, createdAt: Date.now() });
   }
@@ -212,7 +250,7 @@ export async function createLocalKeySet(specs, options = {}) {
       assertNonEmptyString(rotateOptions.alg, 'rotate.options.alg');
 
       const alg = rotateOptions.alg;
-      const kty = ALG_TO_KTY[alg];
+      const kty = lookupOwn(ALG_TO_KTY, alg);
       if (!kty) {
         throw invalidArgument(`rotate: unsupported algorithm ${JSON.stringify(alg)}`);
       }
@@ -224,8 +262,7 @@ export async function createLocalKeySet(specs, options = {}) {
         }
       }
 
-      const kid = isString(rotateOptions.kid) && rotateOptions.kid !== '' ? rotateOptions.kid : generateKid(alg);
-      const genOptions = { kid, alg, use: 'sig' };
+      const genOptions = { kid: rotateOptions.kid, alg, use: 'sig' };
       if (kty === 'EC' || kty === 'OKP') {
         genOptions.curve = rotateOptions.curve ?? ALG_TO_CURVE[alg];
       }
@@ -233,7 +270,7 @@ export async function createLocalKeySet(specs, options = {}) {
         genOptions.modulusLength = rotateOptions.modulusLength ?? 2048;
       }
 
-      const { publicJwk, privateJwk } = await generate(kty, genOptions);
+      const { kid, publicJwk, privateJwk } = await generateWithKid(kty, genOptions);
       const entry = { kid, alg, privateJwk, publicJwk, createdAt: now };
       keys.push(entry);
       sweepRetired();
@@ -260,6 +297,7 @@ export async function createLocalKeySet(specs, options = {}) {
       if (keys.some(k => k.kid === kid)) {
         throw invalidArgument(`addKey: a key with kid=${JSON.stringify(kid)} already exists in the set`);
       }
+      assertSigningKey(privateJwk, alg);
       const publicJwk = toPublic(privateJwk);
       keys.push({
         kid: /** @type {string} */ (kid),
@@ -310,7 +348,7 @@ export async function createLocalKeySet(specs, options = {}) {
       }
       if (isString(header.alg) && entry.alg && entry.alg !== header.alg) {
         throw new JwksError(
-          ErrorCode.KID_NOT_FOUND,
+          ErrorCode.ALG_MISMATCH,
           `kid=${JSON.stringify(kid)} found but alg mismatch: key has ${entry.alg}, token has ${header.alg}`,
         );
       }

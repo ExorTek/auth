@@ -18,7 +18,8 @@ import { JwksError, ErrorCode } from '@exortek/jwks';
 |---|---|---|
 | `INVALID_ARGUMENT` | 400 | Bad options — wrong type, missing required field, unsupported algorithm |
 | `FETCH_FAILED` | 502 | Remote JWKS fetch failed — network error, non-ok response, invalid body, timeout |
-| `KID_NOT_FOUND` | 401 | No key with the requested `kid` in the JWKS, or `alg` mismatch |
+| `KID_NOT_FOUND` | 401 | No key with the requested `kid` in the JWKS, or the key is not a signature key |
+| `ALG_MISMATCH` | 401 | A key with the requested `kid` exists but its `alg` differs from the token's |
 
 ## Usage
 

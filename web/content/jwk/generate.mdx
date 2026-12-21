@@ -116,16 +116,17 @@ Symmetric secret (RFC 7518 §6.4).
 | `bits` | `256`   | Must be a multiple of 8, ≥ 128. Rejected otherwise.  |
 
 ```js
-const { publicJwk, privateJwk } = await jwk.generate('oct', {
+const { secretJwk } = await jwk.generate('oct', {
   bits: 256,
   use: 'sig',
   alg: 'HS256',
 })
-// publicJwk === privateJwk — same object, same `k`.
+// Returns { secretJwk, privateJwk } — the same object under two names.
+// There is no `publicJwk`: a symmetric key has no public half.
 ```
 
 <Callout type="warning">
-  Symmetric keys don't have a "public" side. `toPublic(publicJwk)` on an
+  Symmetric keys don't have a "public" side. `toPublic(secretJwk)` on an
   `oct` JWK throws `INVALID_ARGUMENT` — the guard catches accidental
   publication of a secret to a JWKS endpoint.
 </Callout>

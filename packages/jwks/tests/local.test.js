@@ -140,7 +140,7 @@ describe('resolve', () => {
     const ks = await createLocalKeySet([{ alg: 'ES256', kid: 'r1' }]);
     const err = await ks.resolve({ kid: 'r1', alg: 'RS256' }).catch(e => e);
     assert.ok(err instanceof JwksError);
-    assert.equal(err.code, ErrorCode.KID_NOT_FOUND);
+    assert.equal(err.code, ErrorCode.ALG_MISMATCH);
     assert.ok(err.message.includes('alg mismatch'));
   });
 });

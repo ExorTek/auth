@@ -54,12 +54,17 @@ Any `key_ops` entry outside its `use`'s allowlist raises
 
 - **`EC`** — `crv` in the supported set; `x`, `y` decode to
   `EC_COORD_BYTES[crv]` bytes; `d` (private) same length.
-- **`RSA`** — `n`, `e` present and base64url; `d` (private) present;
+- **`RSA`** — `n`, `e` present and base64url; `n` at least `minModulusBits`
+  (default 2048) wide; `e` odd and ≥ 3; multi-prime `oth` rejected;
+  `d` (private) present;
   CRT parameters `p / q / dp / dq / qi` all present or all absent
   (partial sets rejected — RFC 7518 §6.3.2).
 - **`oct`** — `k` present, base64url, non-empty.
 - **`OKP`** — `crv` in the RFC 8037 set; `x` decodes to
   `OKP_KEY_BYTES[crv]` bytes; `d` (private) same length.
+
+Pass `{ minModulusBits }` to lower or raise the RSA floor (for example
+`{ minModulusBits: 1024 }` when reading legacy keys).
 
 ## `requirePublic` / `requirePrivate` guards
 

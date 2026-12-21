@@ -98,8 +98,8 @@ test('RSA 3072: generate + roundtrip', async () => {
 
 test('oct: various bit sizes produce k of matching length', async () => {
   for (const bits of [128, 192, 256, 384, 512]) {
-    const { publicJwk } = await generate('oct', { bits });
-    const bytes = b64uDecode(publicJwk.k);
+    const { secretJwk } = await generate('oct', { bits });
+    const bytes = b64uDecode(secretJwk.k);
     assert.equal(bytes.length, bits / 8, `oct bits=${bits}`);
   }
 });

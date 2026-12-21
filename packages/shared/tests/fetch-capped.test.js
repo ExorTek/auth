@@ -2,7 +2,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 
-import { fetchCapped } from '../src/fetch-capped.js';
+import { fetchCapped, redactUrl } from '../src/fetch-capped.js';
 
 const fail = (reason, message) => Object.assign(new Error(message), { reason });
 
@@ -55,4 +55,30 @@ test('fetchCapped: returns the response and text', async () => {
   const { response, text } = await fetchCapped(`${base}/ok`, {}, { timeoutMs: 2000, maxBytes: 1000, fail });
   assert.equal(response.status, 200);
   assert.deepEqual(JSON.parse(text), { ok: true });
+});
+
+test('redactUrl keeps origin and path, drops credentials, query and fragment', () => {
+  assert.equal(redactUrl('https://user:pw@example.com/jwks.json?token=abc#frag'), 'https://example.com/jwks.json');
+  assert.equal(redactUrl('http://localhost:8080/a'), 'http://localhost:8080/a');
+  assert.equal(redactUrl('not a url'), '[invalid url]');
+});
+
+test('fetchCapped error messages never carry credentials or the query string', async () => {
+  const url = 'https://user:pw@example.com/jwks.json?token=secret';
+  const seen = [];
+  const fail = (reason, message) => {
+    seen.push(message);
+    return new Error(message);
+  };
+  const fetchImpl = async () => {
+    throw new Error('boom');
+  };
+  await assert.rejects(fetchCapped(url, {}, { timeoutMs: 1000, maxBytes: 10, fail, fetchImpl }));
+  const redirect = async () => ({ status: 302, headers: new Headers(), body: null });
+  await assert.rejects(fetchCapped(url, {}, { timeoutMs: 1000, maxBytes: 10, fail, fetchImpl: redirect }));
+  assert.equal(seen.length, 2);
+  for (const m of seen) {
+    assert.ok(!m.includes('secret') && !m.includes('pw@') && !m.includes('user:'), m);
+    assert.ok(m.includes('https://example.com/jwks.json'), m);
+  }
 });

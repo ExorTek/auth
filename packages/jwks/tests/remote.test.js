@@ -321,7 +321,7 @@ describe('resolver — alg cross-check', () => {
     const resolver = createRemoteJWKS('https://example.com/jwks');
     const err = await resolver({ kid: 'k1', alg: 'RS256' }).catch(e => e);
     assert.ok(err instanceof JwksError);
-    assert.equal(err.code, ErrorCode.KID_NOT_FOUND);
+    assert.equal(err.code, ErrorCode.ALG_MISMATCH);
     assert.ok(err.message.includes('alg mismatch'));
   });
 
