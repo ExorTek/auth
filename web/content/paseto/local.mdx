@@ -63,7 +63,7 @@ untouched, no claims).
 | `footer`     | object \| string  | Authenticated, **not encrypted** (e.g. `kid`).   |
 | `assertion`  | string \| bytes   | Implicit assertion — bound, not stored.          |
 
-An explicit claim already on the payload always wins over the option.
+A claim option is authoritative: when both the option and the payload carry the claim (`exp`, `nbf`, `iat`, `iss`, `sub`, `aud`, `jti`), the option wins, so caller-supplied input cannot choose its own expiry or audience. Claims without a matching option are kept as given.
 
 ## `decrypt`
 
@@ -73,6 +73,8 @@ An explicit claim already on the payload always wins over the option.
 | ---------------- | ----------------- | ------------------------------------------------------ |
 | `clockTolerance` | string \| number  | Slack for `exp` / `nbf` (default `0`).                 |
 | `ignoreExp`      | boolean           | Skip `exp` check.                                      |
+| `requireExp`     | boolean           | Reject a token that carries no `exp` (default `false`). |
+| `maxAge`         | string \| number  | Require `iat`, no older than this and not in the future. |
 | `ignoreNbf`      | boolean           | Skip `nbf` check.                                      |
 | `issuer`         | string            | Required `iss` — else `CLAIM_MISMATCH`.               |
 | `subject`        | string            | Required `sub`.                                        |

@@ -31,6 +31,8 @@ import { resolveKey } from './key.js';
  * @property {string | number} [clockTolerance=0]
  * @property {boolean} [ignoreExp=false]
  * @property {boolean} [ignoreNbf=false]
+ * @property {boolean} [requireExp=false]      reject a token without `exp`
+ * @property {string | number} [maxAge]        require `iat` no older than this, never in the future
  * @property {string} [issuer]                 required `iss`
  * @property {string} [subject]                required `sub`
  * @property {string} [audience]               required `aud`

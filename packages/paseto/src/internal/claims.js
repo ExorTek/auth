@@ -28,9 +28,11 @@ const asMs = (value, name) => {
 };
 
 /**
- * Return a copy of `payload` with the registered claims applied. Values
- * already present on `payload` are never overwritten — an explicit claim
- * always wins over an option.
+ * Return a copy of `payload` with the registered claims applied. A claim
+ * option is authoritative: when both the option and the payload carry the
+ * claim, the option wins (same as `@exortek/jwt`), so caller-controlled
+ * input cannot pick its own `exp` / `iss` / `aud` / `sub`. Claims without
+ * a matching option are kept as given.
  *
  * @param {Record<string, unknown>} payload
  * @param {object} [options]
@@ -48,13 +50,13 @@ export function applyClaims(payload, options = {}, now = new Date()) {
   const out = { ...payload };
   const nowMs = now.getTime();
 
-  if (options.iat !== false && out.iat === undefined) {
+  if (options.iat !== false) {
     out.iat = new Date(nowMs).toISOString();
   }
-  if (options.expiresIn !== undefined && out.exp === undefined) {
+  if (options.expiresIn !== undefined) {
     out.exp = new Date(nowMs + asMs(options.expiresIn, 'expiresIn')).toISOString();
   }
-  if (options.notBefore !== undefined && out.nbf === undefined) {
+  if (options.notBefore !== undefined) {
     out.nbf = new Date(nowMs + asMs(options.notBefore, 'notBefore')).toISOString();
   }
   for (const [opt, claim] of [
@@ -63,17 +65,20 @@ export function applyClaims(payload, options = {}, now = new Date()) {
     ['audience', 'aud'],
     ['jti', 'jti'],
   ]) {
-    if (options[opt] !== undefined && out[claim] === undefined) {
+    if (options[opt] !== undefined) {
       out[claim] = options[opt];
     }
   }
   return out;
 }
 
-/** Parse an ISO 8601 claim into epoch ms, or throw INVALID_TOKEN. */
+// RFC 3339 date-time with a mandatory zone, as PASETO requires.
+const RFC3339_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+
+/** Parse an RFC 3339 claim into epoch ms, or throw INVALID_TOKEN. */
 function claimTime(value, claim) {
-  const ms = Date.parse(value);
-  if (!isString(value) || Number.isNaN(ms)) {
+  const ms = isString(value) && RFC3339_RE.test(value) ? Date.parse(value) : NaN;
+  if (Number.isNaN(ms)) {
     throw new PasetoError(ErrorCode.INVALID_TOKEN, `${claim} claim is not a valid ISO 8601 datetime`);
   }
   return ms;
@@ -88,6 +93,8 @@ function claimTime(value, claim) {
  * @param {string | number} [options.clockTolerance=0]  slack for exp/nbf
  * @param {boolean} [options.ignoreExp=false]
  * @param {boolean} [options.ignoreNbf=false]
+ * @param {boolean} [options.requireExp=false]  reject a token without `exp`
+ * @param {string | number} [options.maxAge]    require `iat`, no older than this and not in the future
  * @param {string} [options.issuer]     required `iss`
  * @param {string} [options.subject]    required `sub`
  * @param {string} [options.audience]   required `aud` (matches string or array member)
@@ -99,6 +106,22 @@ export function validateClaims(payload, options = {}, now = new Date()) {
   }
   const nowMs = now.getTime();
   const tolerance = asMs(options.clockTolerance, 'clockTolerance');
+
+  if (options.requireExp === true && payload.exp === undefined) {
+    throw new PasetoError(ErrorCode.CLAIM_MISMATCH, 'exp claim is required');
+  }
+  if (options.maxAge !== undefined) {
+    if (payload.iat === undefined) {
+      throw new PasetoError(ErrorCode.CLAIM_MISMATCH, 'iat claim is required when maxAge is set');
+    }
+    const iat = claimTime(payload.iat, 'iat');
+    if (iat > nowMs + tolerance) {
+      throw new PasetoError(ErrorCode.CLAIM_MISMATCH, 'iat is in the future');
+    }
+    if (nowMs - tolerance > iat + asMs(options.maxAge, 'maxAge')) {
+      throw new PasetoError(ErrorCode.CLAIM_MISMATCH, 'token is older than maxAge');
+    }
+  }
 
   if (!options.ignoreExp && payload.exp !== undefined) {
     if (nowMs - tolerance >= claimTime(payload.exp, 'exp')) {
