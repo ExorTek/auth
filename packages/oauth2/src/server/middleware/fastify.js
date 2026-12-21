@@ -21,7 +21,22 @@ import { errorResponse } from '../response.js';
  * @typedef {Object} OAuth2ServerPluginOptions
  * @property {ReturnType<import('../index.js').createServer>} server
  * @property {string} [basePath='']
+ * @property {boolean} [openidConfiguration]  force (true) or suppress (false) `/.well-known/openid-configuration`; by default an OpenID Provider serves it unless an `@exortek/oidc` provider owns it
  */
+
+/**
+ * Whether to serve `/.well-known/openid-configuration`: only for an OpenID
+ * Provider, and not when an `@exortek/oidc` provider has claimed the path.
+ *
+ * @param {any} server
+ * @param {boolean | undefined} override
+ */
+function serveOpenidConfiguration(server, override) {
+  if (typeof override === 'boolean') {
+    return override;
+  }
+  return server?._config?.oidcEnabled === true && server._config.oidcDiscoveryClaimed !== true;
+}
 
 /**
  * @param {any} fastify
@@ -50,7 +65,7 @@ async function oauth2ServerPluginFn(fastify, options) {
   // `/.well-known/openid-configuration` is served only when this server is
   // an OpenID Provider (an id_token signer is configured) — a plain OAuth
   // 2.1 AS must not advertise an OIDC discovery document it can't back.
-  if (server?._config?.oidcEnabled === true) {
+  if (serveOpenidConfiguration(server, options.openidConfiguration)) {
     route('GET', '/.well-known/openid-configuration', server.metadata);
   }
   route('GET', p.authorization, server.authorize);

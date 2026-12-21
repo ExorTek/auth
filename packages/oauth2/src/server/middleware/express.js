@@ -77,7 +77,10 @@ export function oauth2Handlers(server) {
  *
  * @param {any} app                              an Express application / router
  * @param {ReturnType<import('../index.js').createServer>} server
- * @param {{ basePath?: string }} [options]
+ * @param {{ basePath?: string, openidConfiguration?: boolean }} [options]
+ *   `openidConfiguration` forces (true) or suppresses (false) the
+ *   `/.well-known/openid-configuration` route; by default an OpenID Provider
+ *   serves it unless an `@exortek/oidc` provider built on this server owns it.
  */
 export function mountOAuth2Server(app, server, options = {}) {
   const base = options.basePath ?? '';
@@ -87,7 +90,7 @@ export function mountOAuth2Server(app, server, options = {}) {
   // OIDC discovery is served only when this server is an OpenID Provider
   // (an id_token signer is configured) — a plain OAuth 2.1 AS must not
   // advertise an `openid-configuration` it can't back.
-  if (server?._config?.oidcEnabled === true) {
+  if (serveOpenidConfiguration(server, options.openidConfiguration)) {
     app.get(`${base}/.well-known/openid-configuration`, h.metadata);
   }
   app.get(`${base}${p.authorization}`, h.authorize);
@@ -100,6 +103,23 @@ export function mountOAuth2Server(app, server, options = {}) {
   if (server?._config?.registrationEnabled === true) {
     app.post(`${base}${p.registration}`, h.register);
   }
+}
+
+/**
+ * Whether this adapter serves `/.well-known/openid-configuration`: only for an
+ * OpenID Provider, and not when an `@exortek/oidc` provider has claimed the
+ * path (it extends this server's document) — two routes would answer with
+ * two different documents. An explicit option wins either way.
+ *
+ * @param {any} server
+ * @param {boolean | undefined} override
+ * @returns {boolean}
+ */
+function serveOpenidConfiguration(server, override) {
+  if (typeof override === 'boolean') {
+    return override;
+  }
+  return server?._config?.oidcEnabled === true && server._config.oidcDiscoveryClaimed !== true;
 }
 
 /**
