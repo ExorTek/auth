@@ -76,3 +76,66 @@ export function decodeToString(text) {
 export function decodeJson(text) {
   return JSON.parse(decodeToString(text));
 }
+
+/**
+ * Bind the codec to a package's own error type. Each mapper receives the
+ * original error and returns the typed one to throw; the mapper is the
+ * place to attach `{ cause: err }`.
+ *
+ * - `onEncodeError(err)` — `encode` got something that is not bytes.
+ * - `onDecodeError(err, context)` — text is not canonical base64url.
+ *   `context` is whatever `decodeJson` was given, `undefined` for `decode`.
+ * - `onJsonError(err, context)` — decoded text is not valid JSON. Optional:
+ *   without it the parse error is rethrown as is.
+ *
+ * `encodeJson` is not wrapped: `JSON.stringify` failures surface as the
+ * `TypeError` they are.
+ *
+ * @param {object} mappers
+ * @param {(err: Error) => Error} mappers.onEncodeError
+ * @param {(err: Error, context?: string) => Error} mappers.onDecodeError
+ * @param {(err: Error, context?: string) => Error} [mappers.onJsonError]
+ */
+export function bindBase64url({ onEncodeError, onDecodeError, onJsonError }) {
+  /**
+   * @param {Buffer | Uint8Array} bytes
+   * @returns {string}
+   */
+  const bindEncode = bytes => {
+    try {
+      return encode(bytes);
+    } catch (err) {
+      throw onEncodeError(/** @type {Error} */ (err));
+    }
+  };
+  /**
+   * @param {string} text
+   * @param {string} [context]
+   * @returns {Buffer}
+   */
+  const bindDecode = (text, context) => {
+    try {
+      return decode(text);
+    } catch (err) {
+      throw onDecodeError(/** @type {Error} */ (err), context);
+    }
+  };
+  return {
+    encode: bindEncode,
+    encodeJson,
+    decode: text => bindDecode(text),
+    /**
+     * @param {string} text
+     * @param {string} [context]
+     * @returns {unknown}
+     */
+    decodeJson(text, context) {
+      const raw = bindDecode(text, context).toString('utf8');
+      try {
+        return JSON.parse(raw);
+      } catch (err) {
+        throw onJsonError ? onJsonError(/** @type {Error} */ (err), context) : err;
+      }
+    },
+  };
+}

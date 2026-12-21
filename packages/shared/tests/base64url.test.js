@@ -54,3 +54,34 @@ test('decodeJson: propagates JSON.parse failure as an Error', () => {
   const notJson = encodeString('not-json:{');
   assert.throws(() => decodeJson(notJson), /JSON/);
 });
+
+// bindBase64url
+
+test('bindBase64url: each failure goes through its mapper and keeps the original as cause', async () => {
+  const { bindBase64url } = await import('../src/base64url.js');
+  const mark = tag => (err, context) => Object.assign(new Error(`${tag}:${context ?? '-'}`), { cause: err });
+  const b64 = bindBase64url({
+    onEncodeError: mark('enc'),
+    onDecodeError: mark('dec'),
+    onJsonError: mark('json'),
+  });
+
+  assert.equal(b64.encode(Buffer.from('hi')), 'aGk');
+  assert.equal(b64.encodeJson({ a: 1 }), 'eyJhIjoxfQ');
+  assert.deepEqual(b64.decode('aGk'), Buffer.from('hi'));
+  assert.deepEqual(b64.decodeJson('eyJhIjoxfQ', 'header'), { a: 1 });
+
+  assert.throws(
+    () => b64.encode('nope'),
+    err => err.message === 'enc:-' && err.cause instanceof TypeError,
+  );
+  assert.throws(
+    () => b64.decode('a b'),
+    err => err.message === 'dec:-' && err.cause instanceof Error,
+  );
+  assert.throws(() => b64.decodeJson('a b', 'payload'), { message: 'dec:payload' });
+  assert.throws(
+    () => b64.decodeJson(Buffer.from('{').toString('base64url'), 'header'),
+    err => err.message === 'json:header' && err.cause instanceof SyntaxError,
+  );
+});
