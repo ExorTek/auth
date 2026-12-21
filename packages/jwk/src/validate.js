@@ -14,6 +14,7 @@ import { JwkError, ErrorCode } from './internal/errors.js';
 import { decodeMember } from './internal/base64url.js';
 import { EC_COORD_BYTES, EC_CURVES, OKP_CURVES, OKP_KEY_BYTES } from './internal/curves.js';
 
+const DEFAULT_MIN_MODULUS_BITS = 2048;
 const VALID_USE = new Set(['sig', 'enc']);
 const VALID_KEY_OPS = new Set([
   'sign',
@@ -40,6 +41,7 @@ const KEY_OPS_FOR_USE = Object.freeze({
  * @typedef {Object} ValidateOptions
  * @property {boolean} [requirePrivate=false] reject public-only JWKs
  * @property {boolean} [requirePublic=false]  reject secret-carrying JWKs
+ * @property {number} [minModulusBits=2048]   smallest accepted RSA modulus, in bits
  */
 
 /**
@@ -60,10 +62,14 @@ export function validate(jwk, options) {
   if (typeof kty !== 'string') {
     throw new JwkError(ErrorCode.MISSING_REQUIRED_MEMBER, 'validate: `kty` is required (RFC 7517 §4.1)');
   }
-  _validateCommon(j);
-  const isPrivate = _validateByKty(j, kty);
-
   const opts = options || {};
+  const minModulusBits = opts.minModulusBits ?? DEFAULT_MIN_MODULUS_BITS;
+  if (!Number.isInteger(minModulusBits) || minModulusBits < 1) {
+    throw new JwkError(ErrorCode.INVALID_ARGUMENT, 'validate: minModulusBits must be a positive integer');
+  }
+  _validateCommon(j);
+  const isPrivate = _validateByKty(j, kty, minModulusBits);
+
   if (opts.requirePrivate && !isPrivate) {
     throw new JwkError(
       ErrorCode.INVALID_JWK,
@@ -155,14 +161,15 @@ function _validateCommon(j) {
 /**
  * @param {Record<string, unknown>} j
  * @param {string} kty
+ * @param {number} minModulusBits
  * @returns {boolean} true when the JWK carries private / secret material
  */
-function _validateByKty(j, kty) {
+function _validateByKty(j, kty, minModulusBits) {
   switch (kty) {
     case 'EC':
       return _validateEC(j);
     case 'RSA':
-      return _validateRSA(j);
+      return _validateRSA(j, minModulusBits);
     case 'oct':
       return _validateOct(j);
     case 'OKP':
@@ -197,12 +204,36 @@ function _validateEC(j) {
   return false;
 }
 
-/** @param {Record<string, unknown>} j */
-function _validateRSA(j) {
+/**
+ * @param {Record<string, unknown>} j
+ * @param {number} minModulusBits
+ */
+function _validateRSA(j, minModulusBits) {
   _requireString(j, 'n');
   _requireString(j, 'e');
-  decodeMember(/** @type {string} */ (j.n), 'RSA.n');
-  decodeMember(/** @type {string} */ (j.e), 'RSA.e');
+  const n = decodeMember(/** @type {string} */ (j.n), 'RSA.n');
+  const e = decodeMember(/** @type {string} */ (j.e), 'RSA.e');
+  let lead = 0;
+  while (lead < n.length && n[lead] === 0) {
+    lead++;
+  }
+  const bits = lead === n.length ? 0 : (n.length - lead - 1) * 8 + (32 - Math.clz32(n[lead]));
+  if (bits < minModulusBits) {
+    throw new JwkError(
+      ErrorCode.INVALID_JWK,
+      `validate: RSA modulus is ${bits} bits, below the minimum of ${minModulusBits}`,
+    );
+  }
+  // An even e (or e = 1) is never a valid RSA public exponent
+  if (e.length === 0 || (e[e.length - 1] & 1) === 0 || (e.length === 1 && e[0] < 3)) {
+    throw new JwkError(ErrorCode.INVALID_JWK, 'validate: RSA exponent `e` must be odd and >= 3');
+  }
+  if (j.oth !== undefined) {
+    throw new JwkError(
+      ErrorCode.INVALID_JWK,
+      'validate: multi-prime RSA keys (`oth`) are not supported — node:crypto cannot import them',
+    );
+  }
   if (j.d !== undefined) {
     _requireString(j, 'd');
     decodeMember(/** @type {string} */ (j.d), 'RSA.d');

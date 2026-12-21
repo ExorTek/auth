@@ -59,10 +59,11 @@ test('generate OKP Ed25519', async () => {
 });
 
 test('generate oct produces symmetric JWK with k', async () => {
-  const { publicJwk, privateJwk } = await generate('oct', { bits: 256 });
-  assert.equal(publicJwk.kty, 'oct');
-  assert.ok(publicJwk.k);
-  assert.equal(publicJwk, privateJwk, 'oct: same object for both projections');
+  const res = await generate('oct', { bits: 256 });
+  assert.equal(res.secretJwk.kty, 'oct');
+  assert.ok(res.secretJwk.k);
+  assert.equal(res.secretJwk, res.privateJwk, 'oct: secretJwk aliases privateJwk');
+  assert.equal(Object.hasOwn(res, 'publicJwk'), false, 'oct: never a publicJwk');
 });
 
 test('generate unsupported kty throws UNSUPPORTED_KTY', async () => {
@@ -116,9 +117,9 @@ test('toPublic strips d/p/q/dp/dq/qi from RSA', async () => {
 });
 
 test('toPublic on oct throws INVALID_ARGUMENT', async () => {
-  const { publicJwk } = await generate('oct');
+  const { secretJwk } = await generate('oct');
   assert.throws(
-    () => toPublic(publicJwk),
+    () => toPublic(secretJwk),
     err => err instanceof JwkError && err.code === ErrorCode.INVALID_ARGUMENT,
   );
 });

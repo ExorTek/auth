@@ -41,16 +41,50 @@ const randomBytes = promisify(_randomBytes);
 
 /**
  * @typedef {Object} GeneratedKeyPair
- * @property {object} publicJwk    public projection (asymmetric); equals `privateJwk` for `oct`
- * @property {object} privateJwk   private JWK (contains `d`, or `k` for `oct`)
+ * @property {object} publicJwk    public projection
+ * @property {object} privateJwk   private JWK (contains `d`)
+ */
+
+/**
+ * @typedef {Object} GeneratedSecretKey
+ * @property {object} secretJwk    the symmetric JWK (`k`); same object as `privateJwk`
+ * @property {object} privateJwk   alias of `secretJwk`
  */
 
 /**
  * Generate a JWK for the requested `kty`.
  *
+ * Asymmetric kinds return `{ publicJwk, privateJwk }`. `oct` returns
+ * `{ secretJwk, privateJwk }` (the two alias one object): a symmetric key has no
+ * public half, so no `publicJwk` is ever produced for it.
+ *
+ * @overload
+ * @param {'EC'} kty
+ * @param {GenerateOptionsEC} [options]
+ * @returns {Promise<GeneratedKeyPair>}
+ */
+/**
+ * @overload
+ * @param {'RSA'} kty
+ * @param {GenerateOptionsRSA} [options]
+ * @returns {Promise<GeneratedKeyPair>}
+ */
+/**
+ * @overload
+ * @param {'OKP'} kty
+ * @param {GenerateOptionsOKP} [options]
+ * @returns {Promise<GeneratedKeyPair>}
+ */
+/**
+ * @overload
+ * @param {'oct'} kty
+ * @param {GenerateOptionsOct} [options]
+ * @returns {Promise<GeneratedSecretKey>}
+ */
+/**
  * @param {Kty} kty
  * @param {GenerateOptionsEC | GenerateOptionsRSA | GenerateOptionsOKP | GenerateOptionsOct} [options]
- * @returns {Promise<GeneratedKeyPair>}
+ * @returns {Promise<GeneratedKeyPair | GeneratedSecretKey>}
  */
 export async function generate(kty, options) {
   const opts = options || {};
@@ -129,7 +163,7 @@ async function _generateOct(opts) {
   /** @type {Record<string, unknown>} */
   const jwk = { kty: 'oct', k: b64uEncode(bytes) };
   _decorate(jwk, opts);
-  return { publicJwk: jwk, privateJwk: jwk };
+  return { secretJwk: jwk, privateJwk: jwk };
 }
 
 /**
