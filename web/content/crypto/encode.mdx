@@ -200,12 +200,6 @@ const randPart = random.crockford(10); // 16 chars, random
 const id = timePart + randPart; // 26 chars total
 ```
 
-<Callout type="info">
-  **RFC 4648 vs. BigInt encoding.** `encode.crockford` uses RFC 4648 §6 bit-window packing. `random.crockford(n)` uses
-  BigInt number encoding for ULID compatibility. The two produce identical output for aligned-to-5-bit inputs (10 bytes
-  → 16 chars, 16 bytes → 26 chars) and differ for non-aligned sizes.
-</Callout>
-
 **Errors:**
 
 - `INVALID_ENCODING` — includes the offending character, its index, and a note that `I`/`L` decode as `1` and `O` as
