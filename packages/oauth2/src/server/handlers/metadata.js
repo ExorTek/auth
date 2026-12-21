@@ -10,6 +10,8 @@
  */
 import { isArray, isNonEmptyString } from '@exortek/shared/predicates';
 
+const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
+
 /**
  * Assemble the metadata document from the resolved server config. Only
  * capabilities the server actually offers are advertised — an absent
@@ -60,18 +62,31 @@ export function buildMetadata(config) {
       doc.claims_supported = config.oidc.claimsSupported;
     }
   }
+  // JAR (RFC 9101) request objects are accepted; the OIDC `claims`
+  // parameter is not.
+  doc.request_parameter_supported = true;
+  doc.claims_parameter_supported = false;
+  if (isArray(config.authorizationDetailsTypes) && config.authorizationDetailsTypes.length > 0) {
+    doc.authorization_details_types_supported = config.authorizationDetailsTypes;
+  }
+  // Both endpoints authenticate the client like the token endpoint does, but
+  // an unauthenticated (`none`) caller may not use them.
+  const authenticatedMethods = authMethods.filter(method => method !== 'none');
   if (isNonEmptyString(endpoints.introspection)) {
     doc.introspection_endpoint = endpoints.introspection;
+    doc.introspection_endpoint_auth_methods_supported = authenticatedMethods;
   }
   if (isNonEmptyString(endpoints.revocation)) {
     doc.revocation_endpoint = endpoints.revocation;
+    doc.revocation_endpoint_auth_methods_supported = authenticatedMethods;
   }
   if (isNonEmptyString(endpoints.par)) {
     doc.pushed_authorization_request_endpoint = endpoints.par;
     // RFC 9126 §5 — advertise when PAR is mandatory server-wide.
     doc.require_pushed_authorization_requests = requirePar === true;
   }
-  if (isNonEmptyString(endpoints.deviceAuthorization)) {
+  // Advertised only when the device grant is actually enabled.
+  if (isNonEmptyString(endpoints.deviceAuthorization) && grantTypes.includes(DEVICE_GRANT)) {
     doc.device_authorization_endpoint = endpoints.deviceAuthorization;
   }
   // RFC 7591 §3 — advertise dynamic registration only when it is enabled.

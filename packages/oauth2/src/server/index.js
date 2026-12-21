@@ -16,16 +16,19 @@ import { isArray, isFunction, isNonEmptyString, isObject } from '@exortek/shared
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { requireNonEmptyString } from '../internal/guards.js';
-import { resolveRegistry } from './clients.js';
+import { resolveRegistry, AUTH_METHODS } from './clients.js';
 import { createAuthCodeStore, createRefreshStore, createParStore, createDeviceStore, isStoreShaped } from './stores.js';
-import { createMetadataHandler } from './handlers/metadata.js';
+import { createMetadataHandler, buildMetadata } from './handlers/metadata.js';
 import { createAuthorizeHandler } from './handlers/authorize.js';
 import { createTokenHandler } from './handlers/token.js';
 import { createRevokeHandler } from './handlers/revoke.js';
 import { createIntrospectHandler } from './handlers/introspect.js';
 import { createParHandler } from './handlers/par.js';
 import { createDeviceHandler, createDeviceApproval } from './handlers/device.js';
-import { createRegisterHandler } from './handlers/register.js';
+import {
+  createRegisterHandler,
+  DEFAULT_ALLOWED_AUTH_METHODS as DEFAULT_REGISTRATION_AUTH_METHODS,
+} from './handlers/register.js';
 import { applyFapiProfile } from './security/fapi.js';
 import { createIdTokenSigner } from './issuers/id-token.js';
 import { createClientKeyResolver } from './security/client-keys.js';
@@ -178,6 +181,13 @@ export function createServer(config) {
   // always a JWS, whether access tokens are JWT or PASETO).
   const oidc = isObject(config.oidc) ? config.oidc : undefined;
   const idTokenSigner = isObject(oidc?.idToken) ? createIdTokenSigner(oidc.idToken) : undefined;
+  // OIDC Discovery §3: `jwks_uri` is REQUIRED for an OpenID Provider.
+  if (idTokenSigner !== undefined && !isNonEmptyString(config.jwksUri)) {
+    throw new OAuth2Error(
+      ErrorCode.INVALID_ARGUMENT,
+      'an OpenID Provider (oidc.idToken) requires jwksUri: the URL where the id_token signing keys are published',
+    );
+  }
 
   /** @type {ResolvedServerConfig & { registry, tokens, stores, security, requirePkce, requirePar, dpopRequired, authenticateUser, authorizationCodeTtlMs, parTtlMs, fapi }} */
   const resolved = {
@@ -186,7 +196,11 @@ export function createServer(config) {
     jwksUri: config.jwksUri,
     grantTypes,
     scopes: config.scopes,
-    authMethods: collectAuthMethods(grantTypes),
+    authMethods: collectAuthMethods(
+      config.clients,
+      isObject(config.registration) && isFunction(registry.register),
+      config.registration,
+    ),
     dpopAlgs: security.dpop?.algs ?? ['ES256', 'RS256', 'EdDSA'],
     requirePar,
     // OIDC (metadata-facing): the id_token signing alg + advertised OP bits.
@@ -233,6 +247,9 @@ export function createServer(config) {
   return {
     /** RFC 8414 authorization-server metadata document. */
     metadata: createMetadataHandler(resolved),
+
+    /** The metadata document as a plain object (the body of {@link metadata}), for layers that extend it. */
+    metadataDocument: () => structuredClone(buildMetadata(resolved)),
 
     /** Authorization endpoint (RFC 6749 §4.1.1) — code grant, PKCE-required. */
     authorize: createAuthorizeHandler(resolved),
@@ -309,23 +326,36 @@ function resolveEndpoints(issuer, overrides = {}) {
 }
 
 /**
- * The token-endpoint auth methods this server advertises. Every method
- * the client-auth layer implements is offered; a client still only uses
- * the one its registration declares.
+ * The token-endpoint auth methods this server advertises: the ones its
+ * clients actually use. A static client list yields the methods those
+ * clients registered; dynamic registration adds what a registrant may
+ * request; a custom registry cannot be enumerated, so every implemented
+ * method is offered.
  *
- * @param {string[]} _grantTypes
+ * @param {import('./clients.js').ClientConfig[] | import('./clients.js').ClientRegistry} clients
+ * @param {boolean} registrationEnabled
+ * @param {{ allowedAuthMethods?: string[] } | undefined} registration
  * @returns {string[]}
  */
-function collectAuthMethods(_grantTypes) {
-  return [
-    'none',
-    'client_secret_basic',
-    'client_secret_post',
-    'client_secret_jwt',
-    'private_key_jwt',
-    'tls_client_auth',
-    'self_signed_tls_client_auth',
-  ];
+function collectAuthMethods(clients, registrationEnabled, registration) {
+  if (!isArray(clients)) {
+    return [...AUTH_METHODS];
+  }
+  const methods = new Set();
+  for (const client of clients) {
+    methods.add(
+      client?.tokenEndpointAuthMethod ?? (isNonEmptyString(client?.clientSecret) ? 'client_secret_basic' : 'none'),
+    );
+  }
+  if (registrationEnabled) {
+    for (const method of isArray(registration?.allowedAuthMethods)
+      ? registration.allowedAuthMethods
+      : DEFAULT_REGISTRATION_AUTH_METHODS) {
+      methods.add(method);
+    }
+  }
+  // Keep the canonical order
+  return AUTH_METHODS.filter(method => methods.has(method));
 }
 
 /**

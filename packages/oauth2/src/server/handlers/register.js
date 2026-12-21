@@ -29,7 +29,7 @@ const SECRET_BASED = new Set(['client_secret_basic', 'client_secret_post', 'clie
 const DEFAULT_ALLOWED_GRANTS = ['authorization_code', 'refresh_token'];
 // mTLS methods need key material (subject DN / thumbprint) that RFC 7591
 // metadata here does not carry, so they are registered out of band.
-const DEFAULT_ALLOWED_AUTH_METHODS = [
+export const DEFAULT_ALLOWED_AUTH_METHODS = [
   'none',
   'client_secret_basic',
   'client_secret_post',

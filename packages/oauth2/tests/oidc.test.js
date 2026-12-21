@@ -39,6 +39,7 @@ function buildOidcServer(overrides = {}) {
       },
     ],
     authenticateUser: () => ({ subject: 'user-1', authTime: 1710000000 }),
+    jwksUri: `${ISSUER}/jwks`,
     oidc: { idToken: { signingKey: idKp.privateKey, alg: 'ES256' } },
     ...overrides,
   });
