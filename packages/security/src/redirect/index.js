@@ -175,8 +175,10 @@ export function safeRedirect(input, options = {}) {
 
 /**
  * @typedef {object} ExtractReturnUrlOptions
- * @property {string[]} [queryParams=['next','return_to','returnTo','redirect','redirect_uri']]
+ * @property {string[]} [queryParams=['next','return_to','returnTo','redirect']]
  *   Query param names to check, in priority order.
+ *   `redirect_uri` is deliberately not a default: it is an OAuth protocol
+ *   parameter, not a post-login return URL. Add it explicitly if you want it.
  * @property {string | string[]} [headerName]
  *   Header name(s) to fall back to (e.g. `'x-return-to'`). Case-insensitive.
  * @property {string} [cookieName]
@@ -206,7 +208,7 @@ export function safeRedirect(input, options = {}) {
  * @returns {string | undefined}
  */
 export function extractReturnUrl(req, options = {}) {
-  const queryParams = options.queryParams ?? ['next', 'return_to', 'returnTo', 'redirect', 'redirect_uri'];
+  const queryParams = options.queryParams ?? ['next', 'return_to', 'returnTo', 'redirect'];
   const q = req.query ?? {};
   for (const name of queryParams) {
     const value = q[name];
