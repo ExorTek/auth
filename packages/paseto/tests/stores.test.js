@@ -1,7 +1,7 @@
 /**
  * Store adapters — memory backend + Redis mock clients (dialect
  * detection, basic ops, markUsed CAS). A live-Redis run lives in
- * token-pair.redis.integration.test.js.
+ * stores/redis.integration.test.js.
  */
 
 import { test } from 'node:test';

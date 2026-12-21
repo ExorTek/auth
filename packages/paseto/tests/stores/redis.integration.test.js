@@ -7,16 +7,16 @@
  * Run locally against Docker:
  *   docker run --rm -d --name auth-redis -p 6379:6379 redis:8.4.0-alpine
  *   REDIS_URL=redis://localhost:6379 node --test \
- *     packages/paseto/tests/token-pair.redis.integration.test.js
+ *     packages/paseto/tests/stores/redis.integration.test.js
  */
 
 import assert from 'node:assert/strict';
 
 import { forEachRedisDriver } from '@exortek/shared/test-helpers/redis-drivers';
 
-import { create, rotate } from '../src/token-pair.js';
-import { createStore } from '../src/stores.js';
-import { decrypt, generateKey, PasetoError, ErrorCode } from '../src/index.js';
+import { create, rotate } from '../../src/token-pair.js';
+import { createStore } from '../../src/stores.js';
+import { decrypt, generateKey, PasetoError, ErrorCode } from '../../src/index.js';
 
 forEachRedisDriver('paseto token-pair over redis', ({ test, client, ns }) => {
   const mkOpts = suffix => ({
