@@ -17,7 +17,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { verifyChain, toCertificates, parseCert } from '../x509/chain.js';
+import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, TAG, contextTag } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
@@ -200,7 +200,7 @@ export function verifyApple({
       });
       trustPath = 'trust-anchor';
     } catch (err) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING, `apple attestation: ${err.message}`);
+      throw chainFailure('apple attestation', err);
     }
   }
 

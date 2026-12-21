@@ -196,7 +196,7 @@ v62skQFrzYrq188juOtBbF50ux6Q/iJMVbRCyX6aAiAgpQfUqRtoC0bM3LplCtsy
 -----END CERTIFICATE-----`;
     assert.throws(
       () => verifyFidoU2f({ ...inputs, trustAnchors: [evilPem] }),
-      err => err instanceof PasskeyError && err.code === ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING,
+      err => err instanceof PasskeyError && err.code === ErrorCode.ATTESTATION_INVALID,
     );
   });
 });

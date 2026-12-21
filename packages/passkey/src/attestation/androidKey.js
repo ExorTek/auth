@@ -42,7 +42,7 @@
 
 import { createVerify, verify as verifyRaw } from 'node:crypto';
 import { importCoseKey, algorithmForId } from '../cose/key.js';
-import { verifyChain, toCertificates, parseCert } from '../x509/chain.js';
+import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, TAG } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
@@ -321,7 +321,7 @@ export function verifyAndroidKey({
       });
       trustPath = 'trust-anchor';
     } catch (err) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING, `android-key: ${err.message}`);
+      throw chainFailure('android-key', err);
     }
   }
 

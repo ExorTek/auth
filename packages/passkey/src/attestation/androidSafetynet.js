@@ -38,7 +38,7 @@
 
 import { createHash, createVerify, X509Certificate } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
-import { verifyChain, toCertificates } from '../x509/chain.js';
+import { chainFailure, verifyChain, toCertificates } from '../x509/chain.js';
 import { concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { hasSubjectAttribute } from '../x509/subject.js';
@@ -243,7 +243,7 @@ export function verifyAndroidSafetynet(params) {
       });
       trustPath = 'trust-anchor';
     } catch (err) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING, `android-safetynet: ${err.message}`);
+      throw chainFailure('android-safetynet', err);
     }
   }
 

@@ -18,7 +18,7 @@
 
 import { createVerify, verify as verifyRaw } from 'node:crypto';
 import { importCoseKey, algorithmForId } from '../cose/key.js';
-import { verifyChain, toCertificates, parseCert } from '../x509/chain.js';
+import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { readCertAaguid } from './aaguid.js';
@@ -187,7 +187,7 @@ export function verifyPacked({
       });
       trustPath = 'trust-anchor';
     } catch (err) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING, `packed attestation: ${err.message}`);
+      throw chainFailure('packed attestation', err);
     }
   }
 
