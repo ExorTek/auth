@@ -13,6 +13,7 @@ import { isArray, isObject, isString } from '@exortek/shared/predicates';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { lookup as lookupEnc } from './internal/encryptions.js';
 import { wrapCek, unwrapCek } from './internal/keymgmt.js';
+import { resolveKey } from './internal/resolver.js';
 import { contentEncrypt, contentDecrypt } from './internal/content.js';
 import {
   assertCritForEncrypt,
@@ -177,7 +178,7 @@ const DEFAULT_MAX_RECIPIENTS = 8;
  * bound the work before any recipient is tried.
  *
  * @param {GeneralJwe | Record<string, unknown>} jwe
- * @param {KeyInput} key
+ * @param {import('./internal/resolver.js').DecryptKey} key  as for `decrypt`; the key is selected per recipient from its joint header
  * @param {DecryptOptions & { maxRecipients?: number }} options
  * @returns {Promise<DecryptResult>}
  */
@@ -261,7 +262,8 @@ export async function decryptJson(jwe, key, options) {
       const alg = lookupAlg(/** @type {string} */ (header.alg));
       const enc = lookupEnc(/** @type {string} */ (header.enc));
       const encryptedKey = recipient.encrypted_key ? b64uDecode(recipient.encrypted_key) : Buffer.alloc(0);
-      cek = unwrapCek(alg, enc, key, header, encryptedKey);
+      const recipientKey = await resolveKey(key, header, alg.alg);
+      cek = unwrapCek(alg, enc, recipientKey, header, encryptedKey);
       matchedHeader = header;
       matchedUnprotected = { ...sharedUnprotected, ...perRecipient };
       matchedEnc = enc;

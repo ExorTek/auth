@@ -133,6 +133,8 @@ HTTP `status` for middleware translation.
   and X25519, direct or with A128/256KW wrap.
 - **AEAD everywhere.** AES-GCM tags and timing-safe AES-CBC-HMAC; any integrity
   failure collapses to `DECRYPTION_FAILED`.
+- **Polymorphic decrypt key.** A key, a JWK array (`kid` dispatch), `{ kid, key }`
+  entries or an `async (header) => key` resolver — the same shapes jws and jwt accept.
 - **`maxTokenSize` DoS guard** — default 8 KB, checked before any crypto.
 
 ## Links
