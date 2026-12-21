@@ -66,6 +66,12 @@ import { ErrorCode, SessionError } from '../errors.js';
  *   evicted before any authenticated one — so an anonymous-session
  *   flood can't force-logout real users. With `anonymous: true`, still
  *   pair this store with an IP rate limit on session creation.
+ * @property {number} [maxSessionsPerUser=50]
+ *   Cap on stored sessions per user. A user going over it loses their own
+ *   oldest session, so one account logging in over and over cannot fill
+ *   the store and push other users' sessions out. Pair it with a login
+ *   rate limit; `concurrentLimit` on the manager is the stricter,
+ *   user-facing version of the same idea.
  * @property {number} [sweepMs=60000]
  *   How often the store scans for expired entries and drops them.
  *   Deferred cleanup is fine — expired records never verify, and
@@ -84,6 +90,13 @@ import { ErrorCode, SessionError } from '../errors.js';
 export function memoryStore(options = {}) {
   const maxSessions = options.maxSessions ?? 100_000;
   const sweepMs = options.sweepMs ?? 60_000;
+  const maxSessionsPerUser = options.maxSessionsPerUser ?? 50;
+  if (!Number.isInteger(maxSessionsPerUser) || maxSessionsPerUser < 1) {
+    throw new SessionError(
+      ErrorCode.INVALID_ARGUMENT,
+      `memoryStore: maxSessionsPerUser must be a positive integer; got ${maxSessionsPerUser}`,
+    );
+  }
   if (!Number.isInteger(maxSessions) || maxSessions < 1) {
     throw new SessionError(
       ErrorCode.INVALID_ARGUMENT,
@@ -217,6 +230,12 @@ export function memoryStore(options = {}) {
       if (existing) {
         removeIndex(existing);
       } else {
+        // A user over their own cap loses their oldest session first, so
+        // the global LRU below is not what a login flood ends up evicting.
+        const own = record.uid == null ? undefined : byUser.get(record.uid);
+        if (own && own.size >= maxSessionsPerUser) {
+          evict(own.values().next().value);
+        }
         ensureRoom();
       }
       map.set(record.sid, record);
