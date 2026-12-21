@@ -74,6 +74,7 @@ export function encryptSymmetric(data, key, options) {
   assertBytesOrString(data, 'data');
   assertKeyObject(key, 'secret', 'symmetric key');
   const spec = _resolveSymmetric(options);
+  assertKeyLength(key, spec);
   if (options?.aad !== undefined) {
     assertBytesOrString(options.aad, 'options.aad');
     assertAadSupported(spec);
@@ -89,6 +90,22 @@ export function encryptSymmetric(data, key, options) {
   const tag = spec.spec.mode === 'aead' ? cipher.getAuthTag() : Buffer.alloc(0);
 
   return { ciphertext, iv, tag };
+}
+
+/**
+ * The key must be exactly the size the algorithm needs; otherwise node:crypto
+ * throws a raw `RangeError` that carries no library code.
+ *
+ * @param {import('node:crypto').KeyObject} key
+ * @param {{ algo: string, spec: { keyLength: number } }} spec
+ */
+function assertKeyLength(key, spec) {
+  if (key.symmetricKeySize !== spec.spec.keyLength) {
+    throw new CryptoError(
+      ErrorCode.INVALID_KEY,
+      `symmetric key must be ${spec.spec.keyLength} bytes for ${spec.algo}; got ${key.symmetricKeySize}`,
+    );
+  }
 }
 
 /**
@@ -131,6 +148,7 @@ export function decryptSymmetric(ciphertext, key, options) {
   assertKeyObject(key, 'secret', 'symmetric key');
   assertObject(options, 'options');
   const spec = _resolveSymmetric(options);
+  assertKeyLength(key, spec);
   assertBytes(options.iv, 'options.iv', {
     hint: `pass the iv returned from encryptSymmetric() (${spec.spec.ivLength} bytes for ${spec.algo})`,
   });
