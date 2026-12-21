@@ -162,3 +162,20 @@ test('claim requirements reject a payload that is not a claims object', () => {
   });
   assert.equal(verify(token, publicKey), 'user@x');
 });
+
+test('small bare-number durations are refused as ambiguous', () => {
+  const key = generateKey();
+  for (const opt of ['expiresIn', 'notBefore']) {
+    assert.throws(
+      () => encrypt({ a: 1 }, key, { [opt]: 900 }),
+      err => err instanceof PasetoError && err.code === ErrorCode.INVALID_ARGUMENT,
+      opt,
+    );
+  }
+  const token = encrypt({ a: 1 }, key, { expiresIn: '1h' });
+  assert.throws(
+    () => decrypt(token, key, { clockTolerance: 30 }),
+    err => err instanceof PasetoError && err.code === ErrorCode.INVALID_ARGUMENT,
+  );
+  assert.ok(decrypt(token, key, { clockTolerance: '30s' }));
+});

@@ -51,6 +51,34 @@ describe('createKeyNormalizer', () => {
     );
   });
 
+  test('a PEM or DER public/private key as Buffer is refused for HMAC algs', async () => {
+    const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const ec = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const inputs = [
+      Buffer.from(rsa.publicKey.export({ type: 'spki', format: 'pem' })),
+      rsa.publicKey.export({ type: 'spki', format: 'der' }),
+      rsa.publicKey.export({ type: 'pkcs1', format: 'der' }),
+      ec.publicKey.export({ type: 'spki', format: 'der' }),
+      ec.privateKey.export({ type: 'pkcs8', format: 'der' }),
+      new Uint8Array(rsa.publicKey.export({ type: 'spki', format: 'der' })),
+    ];
+    for (const key of inputs) {
+      await assert.rejects(
+        N.normalizeKey(key, 'HS256', 'verify'),
+        err => err.code === 'INVALID_KEY' && /shared secret/.test(err.message),
+      );
+    }
+  });
+
+  test('a random binary secret is still accepted for HMAC algs', async () => {
+    const out = await N.normalizeKey(
+      Buffer.from(Array.from({ length: 64 }, (_, i) => (i * 37 + 11) & 255)),
+      'HS256',
+      'verify',
+    );
+    assert.equal(out.type, 'secret');
+  });
+
   test('Buffer for asymmetric alg throws', async () => {
     await assert.rejects(
       N.normalizeKey(Buffer.alloc(32), 'RS256', 'sign'),

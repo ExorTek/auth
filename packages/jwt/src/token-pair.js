@@ -62,7 +62,7 @@ const _rotateLock = createKeyMutex();
  * @property {SignOptions} access
  * @property {RefreshOptions} refresh
  * @property {boolean} [detectReuse]                                     Default true.
- * @property {number | string} [reuseWindow]                             ms grace for network races. Default 0.
+ * @property {number | string} [reuseWindow]                             grace for network races; seconds for a bare number, or a duration string such as "5s". Default 0.
  * @property {Record<string, unknown>} [payload]                         Override stored payload for the new access token.
  *
  * @typedef {Object} RevokeOptions

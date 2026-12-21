@@ -154,8 +154,8 @@ function _buildHeader(alg, options) {
  *   - `b64 === true` (default) → segment is base64url of the payload bytes;
  *     signing input is `${encHeader}.${segment}`.
  *   - `b64 === false` (RFC 7797) → segment is the raw payload string;
- *     signing input hashes the raw bytes directly. `.` in the payload is
- *     rejected because the compact form has no way to parse it back.
+ *     signing input hashes the raw bytes directly. Bytes outside
+ *     %x20-2D / %x2F-7E (including `.`) are rejected (RFC 7797 §5.2).
  *
  * @param {unknown} payload
  * @param {string} encHeader
@@ -174,13 +174,16 @@ function _prepareCompact(payload, encHeader, b64) {
       signingInput: Buffer.from(`${encHeader}.${segment}`, 'utf8'),
     };
   }
-  const segment = bytes.toString('utf8');
-  if (segment.includes('.')) {
-    throw new JwsError(
-      ErrorCode.INVALID_PAYLOAD,
-      'sign: b64:false payload must not contain "." — compact serialisation cannot disambiguate the payload segment (RFC 7797 §5.2)',
-    );
+  // RFC 7797 §5.2: a compact unencoded payload is limited to %x20-2D / %x2F-7E
+  for (const byte of bytes) {
+    if (byte < 0x20 || byte > 0x7e || byte === 0x2e) {
+      throw new JwsError(
+        ErrorCode.INVALID_PAYLOAD,
+        'sign: b64:false compact payload may only use printable ASCII without "." (RFC 7797 §5.2); use signDetached for other payloads',
+      );
+    }
   }
+  const segment = bytes.toString('latin1');
   return {
     segment,
     signingInput: Buffer.concat([Buffer.from(`${encHeader}.`, 'utf8'), bytes]),

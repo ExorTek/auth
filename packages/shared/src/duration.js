@@ -111,3 +111,25 @@ export function parseDuration(input) {
   }
   return Math.round(value * UNIT_MS[/** @type {keyof typeof UNIT_MS} */ (unit)]);
 }
+
+/**
+ * True for a unit-less value that reads as a mistake rather than a duration:
+ * a bare number (or numeric string) between 1 and 999 is parsed as
+ * milliseconds, so `expiresIn: 3600` would mint a 3.6 s token. Callers in the
+ * millisecond-based packages refuse it and ask for a unit (`'1h'`, `'30s'`).
+ * `0`, values of 1000 or more, and anything with a unit are not flagged.
+ *
+ * @param {unknown} input
+ * @returns {boolean}
+ */
+export function isAmbiguousBareMs(input) {
+  let n;
+  if (typeof input === 'number') {
+    n = input;
+  } else if (typeof input === 'string' && /^-?\d+(?:\.\d+)?$/.test(input.trim())) {
+    n = Number(input.trim());
+  } else {
+    return false;
+  }
+  return Number.isFinite(n) && n !== 0 && Math.abs(n) < 1000;
+}

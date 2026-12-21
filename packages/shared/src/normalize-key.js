@@ -201,7 +201,16 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
         `alg ${alg} requires a secret of at least ${meta.hmacMinBytes} bytes (RFC 7518 §3.2); got ${key.byteLength}`,
       );
     }
-    return createSecretKey(Buffer.isBuffer(key) ? key : Buffer.from(key));
+    const bytes = Buffer.isBuffer(key) ? key : Buffer.from(key);
+    if (looksLikeAsymmetricKey(bytes)) {
+      // The Buffer twin of the PEM-string guard: the classic RS256 -> HS256
+      // confusion hands a public key (fs.readFileSync('pub.pem')) to an HMAC alg.
+      throw new ErrorClass(
+        ErrorCode.INVALID_KEY,
+        `alg ${alg}: HMAC algorithms take a shared secret, not a PEM or DER key`,
+      );
+    }
+    return createSecretKey(bytes);
   }
 
   /**
@@ -329,4 +338,38 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
     assertRsaModulus,
     nodeKeyType,
   };
+}
+
+/**
+ * True when `bytes` is a PEM block or parses as a DER public / private key
+ * (SPKI, PKCS#1, PKCS#8, SEC1). A random secret never parses, so a hit means
+ * the caller handed key material to an HMAC algorithm.
+ *
+ * @param {Buffer} bytes
+ * @returns {boolean}
+ */
+function looksLikeAsymmetricKey(bytes) {
+  if (bytes.includes('-----BEGIN ')) {
+    return true;
+  }
+  // DER keys are a SEQUENCE; skip the parse for anything else
+  if (bytes[0] !== 0x30) {
+    return false;
+  }
+  const attempts = [
+    () => createPublicKey({ key: bytes, format: 'der', type: 'spki' }),
+    () => createPublicKey({ key: bytes, format: 'der', type: 'pkcs1' }),
+    () => createPrivateKey({ key: bytes, format: 'der', type: 'pkcs8' }),
+    () => createPrivateKey({ key: bytes, format: 'der', type: 'pkcs1' }),
+    () => createPrivateKey({ key: bytes, format: 'der', type: 'sec1' }),
+  ];
+  for (const attempt of attempts) {
+    try {
+      attempt();
+      return true;
+    } catch {
+      // not this encoding
+    }
+  }
+  return false;
 }

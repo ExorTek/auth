@@ -84,7 +84,7 @@ export function createRemoteJWKS(uri, options = {}) {
 
   const cacheTtl = parseDuration(cacheTtlInput);
 
-  /** @type {Map<string, Record<string, unknown>> | null} */
+  /** @type {Record<string, unknown>[] | null} */
   let jwksCache = null;
   /** @type {number} */
   let cachedAt = 0;
@@ -132,22 +132,24 @@ export function createRemoteJWKS(uri, options = {}) {
         );
       }
 
-      /** @type {Map<string, Record<string, unknown>>} */
-      const keyMap = new Map();
+      // Keys without a kid and duplicate kids are both kept: selection by
+      // kid / alg happens at resolve time (RFC 7517 allows both)
+      /** @type {Record<string, unknown>[]} */
+      const keyList = [];
       for (const jwk of body.keys) {
-        if (!isObject(jwk) || !isString(jwk.kid)) {
+        if (!isObject(jwk)) {
           continue;
         }
         try {
           validate(/** @type {Record<string, unknown>} */ (jwk), { requirePublic: true });
-          keyMap.set(/** @type {string} */ (jwk.kid), /** @type {Record<string, unknown>} */ (jwk));
+          keyList.push(/** @type {Record<string, unknown>} */ (jwk));
         } catch {
           // skip keys we cannot validate — providers may include
           // algorithms or key types we do not support
         }
       }
 
-      jwksCache = keyMap;
+      jwksCache = keyList;
       keyObjectCache.clear();
       cachedAt = Date.now();
     }
@@ -170,79 +172,106 @@ export function createRemoteJWKS(uri, options = {}) {
     return Date.now() - lastFetchAt >= cooldownMs;
   }
 
-  /** @type {Map<string, import('node:crypto').KeyObject>} */
+  /** @type {Map<Record<string, unknown>, import('node:crypto').KeyObject>} */
   const keyObjectCache = new Map();
 
   /**
-   * Resolve a cached `KeyObject` for `kid`, importing the JWK on first
-   * access (LRU eviction when `maxCacheKeys` is reached). Returns
-   * `null` when the kid is not in the JWKS.
+   * Resolve a cached `KeyObject` for a JWK, importing it on first access
+   * (LRU eviction when `maxCacheKeys` is reached).
    *
-   * @param {string} kid
-   * @returns {Promise<import('node:crypto').KeyObject | null>}
+   * @param {Record<string, unknown>} jwk
+   * @returns {Promise<import('node:crypto').KeyObject>}
    */
-  async function getKeyObject(kid) {
-    if (keyObjectCache.has(kid)) {
-      const cached = /** @type {import('node:crypto').KeyObject} */ (keyObjectCache.get(kid));
-      keyObjectCache.delete(kid);
-      keyObjectCache.set(kid, cached);
+  async function getKeyObject(jwk) {
+    const cached = keyObjectCache.get(jwk);
+    if (cached) {
+      keyObjectCache.delete(jwk);
+      keyObjectCache.set(jwk, cached);
       return cached;
-    }
-
-    const jwk = jwksCache?.get(kid);
-    if (!jwk) {
-      return null;
     }
 
     const keyObject = await importJWK(jwk);
 
     if (keyObjectCache.size >= maxCacheKeys) {
       const first = keyObjectCache.keys().next().value;
-      keyObjectCache.delete(/** @type {string} */ (first));
+      keyObjectCache.delete(/** @type {Record<string, unknown>} */ (first));
     }
-    keyObjectCache.set(kid, keyObject);
+    keyObjectCache.set(jwk, keyObject);
 
     return keyObject;
+  }
+
+  /**
+   * @param {{ kid?: string, alg?: string }} header
+   * @param {string} message
+   * @returns {JwksError}
+   */
+  function selectionError(header, message) {
+    const err = new JwksError(ErrorCode.KID_NOT_FOUND, message);
+    if (onInvalidKey) {
+      onInvalidKey(header, err);
+    }
+    return err;
+  }
+
+  /**
+   * Pick the one key a token header selects. A key published with an `alg`
+   * never verifies a token declaring a different one. A token without
+   * `kid` selects by `alg` and is accepted only when exactly one key is
+   * compatible; it is never tried against every key.
+   *
+   * @param {{ kid?: string, alg?: string }} header
+   * @returns {Record<string, unknown> | null} `null` when no key carries the kid
+   */
+  function selectJwk(header) {
+    const kid = isString(header?.kid) && header.kid !== '' ? header.kid : undefined;
+    const alg = isString(header?.alg) ? header.alg : undefined;
+    if (kid === undefined && alg === undefined) {
+      throw selectionError(header, 'token has no "kid" or "alg" header — cannot resolve key from remote JWKS');
+    }
+
+    const pool = (jwksCache ?? []).filter(k => (kid === undefined ? true : k.kid === kid));
+    if (pool.length === 0) {
+      return null;
+    }
+
+    // an encryption-only key must never verify a signature
+    const usable = pool.filter(isVerificationKey);
+    if (usable.length === 0) {
+      throw selectionError(
+        header,
+        `key for kid=${JSON.stringify(kid)} is not a signature verification key ("use" / "key_ops")`,
+      );
+    }
+
+    const compatible = alg === undefined ? usable : usable.filter(k => (isString(k.alg) ? k.alg === alg : true));
+    if (compatible.length === 0) {
+      throw selectionError(
+        header,
+        `kid=${JSON.stringify(kid)} found but alg mismatch: key has ${usable.map(k => k.alg).join('/')}, token has ${alg}`,
+      );
+    }
+    if (compatible.length > 1) {
+      throw selectionError(
+        header,
+        `${compatible.length} keys in the JWKS at ${uri} match this token (kid=${JSON.stringify(kid)}, alg=${alg}) — refusing to guess`,
+      );
+    }
+    return compatible[0];
   }
 
   /**
    * Resolve a key by JWT/JWS header. Compatible with
    * `jwt.verify(token, resolver)` and `jws.verify(token, { key: resolver })`.
    *
-   * On a cache miss for an unknown `kid` the endpoint is re-fetched once
-   * (rate-limited by `cooldownMs`) so provider-side key rotations are
-   * picked up without waiting for the full `cacheTtl` to expire.
+   * On a cache miss the endpoint is re-fetched once (rate-limited by
+   * `cooldownMs`) so provider-side key rotations are picked up without
+   * waiting for the full `cacheTtl` to expire.
    *
-   * @param {{ kid: string, alg?: string }} header
+   * @param {{ kid?: string, alg?: string }} header
    * @returns {Promise<import('node:crypto').KeyObject>}
    */
-  /**
-   * A key published with an `alg` never verifies a token declaring a
-   * different one.
-   *
-   * @param {string} kid
-   * @param {{ alg?: string }} header
-   */
-  function assertAlgMatches(kid, header) {
-    const pinned = jwksCache?.get(kid)?.alg;
-    if (isString(header.alg) && pinned && header.alg !== pinned) {
-      const err = new JwksError(
-        ErrorCode.KID_NOT_FOUND,
-        `kid=${JSON.stringify(kid)} found but alg mismatch: key has ${pinned}, token has ${header.alg}`,
-      );
-      if (onInvalidKey) {
-        onInvalidKey(header, err);
-      }
-      throw err;
-    }
-  }
-
   async function resolver(header) {
-    const kid = header?.kid;
-    if (!isString(kid) || kid === '') {
-      throw new JwksError(ErrorCode.KID_NOT_FOUND, 'token has no "kid" header — cannot resolve key from remote JWKS');
-    }
-
     if (isCacheStale()) {
       if (canRefetch()) {
         try {
@@ -257,13 +286,12 @@ export function createRemoteJWKS(uri, options = {}) {
       }
     }
 
-    let key = await getKeyObject(kid);
-    if (key) {
-      assertAlgMatches(kid, header);
-      return key;
+    let jwk = selectJwk(header);
+    if (jwk) {
+      return getKeyObject(jwk);
     }
 
-    // kid-miss refetch — provider may have rotated keys
+    // miss refetch — provider may have rotated keys
     if (canRefetch()) {
       try {
         await fetchJWKS();
@@ -272,22 +300,19 @@ export function createRemoteJWKS(uri, options = {}) {
           throw err;
         }
       }
-      key = await getKeyObject(kid);
-      if (key) {
-        // A freshly-fetched key gets the same alg check as a cached one.
-        assertAlgMatches(kid, header);
-        return key;
+      jwk = selectJwk(header);
+      if (jwk) {
+        return getKeyObject(jwk);
       }
     }
 
-    const notFoundErr = new JwksError(
-      ErrorCode.KID_NOT_FOUND,
-      `no key with kid=${JSON.stringify(kid)} in the JWKS at ${uri}`,
+    const kid = header?.kid;
+    throw selectionError(
+      header,
+      isString(kid) && kid !== ''
+        ? `no key with kid=${JSON.stringify(kid)} in the JWKS at ${uri}`
+        : `no key matching alg=${JSON.stringify(header?.alg)} in the JWKS at ${uri}`,
     );
-    if (onInvalidKey) {
-      onInvalidKey(header, notFoundErr);
-    }
-    throw notFoundErr;
   }
 
   /** Force-clear the cache and re-fetch the remote JWKS endpoint. */
@@ -299,10 +324,27 @@ export function createRemoteJWKS(uri, options = {}) {
 
   /** @returns {string[]} The `kid` values currently held in cache. */
   resolver.cachedKids = function cachedKids() {
-    return jwksCache ? [...jwksCache.keys()] : [];
+    return jwksCache ? jwksCache.map(k => k.kid).filter(isString) : [];
   };
 
   return resolver;
+}
+
+/**
+ * RFC 7517 §4.2 / §4.3: `use` must be `sig` and `key_ops` must include
+ * `verify` when present.
+ *
+ * @param {Record<string, unknown>} jwk
+ * @returns {boolean}
+ */
+function isVerificationKey(jwk) {
+  if (jwk.use !== undefined && jwk.use !== 'sig') {
+    return false;
+  }
+  if (jwk.key_ops !== undefined && !(Array.isArray(jwk.key_ops) && jwk.key_ops.includes('verify'))) {
+    return false;
+  }
+  return true;
 }
 
 /**

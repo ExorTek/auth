@@ -5,7 +5,7 @@
  * validates them (plus `iss` / `sub` / `aud`) on the way in.
  */
 
-import { parseDuration } from '@exortek/shared/duration';
+import { parseDuration, isAmbiguousBareMs } from '@exortek/shared/duration';
 import { isString, isObject, isArray } from '@exortek/shared/predicates';
 
 import { PasetoError, ErrorCode } from './errors.js';
@@ -14,6 +14,11 @@ import { invalidArgument } from './guards.js';
 const asMs = (value, name) => {
   if (value === undefined) {
     return 0;
+  }
+  if (isAmbiguousBareMs(value)) {
+    throw invalidArgument(
+      `${name}: ${JSON.stringify(value)} is ambiguous — a bare number is milliseconds here; pass a unit such as '1h' or '30s'`,
+    );
   }
   try {
     return parseDuration(value);
