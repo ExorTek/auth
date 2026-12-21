@@ -22,36 +22,47 @@
  * family reuses the token-family record-store idiom (rotation + a
  * revocation tombstone that a concurrent rotation can never lose).
  */
-import { createRedisHelpers } from '@exortek/shared/redis-helpers';
+import { createRedisHelpers, evalScript } from '@exortek/shared/redis-helpers';
 import { createRedisRecordStore } from '@exortek/shared/record-store';
 import { createRedisIncrStore } from '@exortek/shared/incr-store';
 import { isFunction } from '@exortek/shared/predicates';
+
+import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
 
 const DEFAULT_PREFIX = 'oauth2:';
 // Claim-key lifetime for a family that carries no expiry (legacy records).
 const CLAIM_FALLBACK_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+const GETDEL_SCRIPT = `
+local v = redis.call('GET', KEYS[1])
+if v then redis.call('DEL', KEYS[1]) end
+return v
+`;
+
 /**
- * GET-then-DEL a key, atomically when the client supports `GETDEL`
- * (node-redis `getDel`, ioredis/Upstash `getdel`), else best-effort
- * GET + DEL. Single-use redemption of a code / request_uri.
+ * Resolve an atomic get-and-delete for single-use redemption of a code /
+ * request_uri: native `GETDEL` (node-redis `getDel`, ioredis/Upstash
+ * `getdel`), else a Lua script through `eval`. A client with neither would
+ * fall back to GET + DEL, where two concurrent redemptions both read the
+ * value and both mint tokens — so construction fails instead.
  *
  * @param {any} client
- * @param {string} key
- * @returns {Promise<string | null>}
+ * @returns {(key: string) => Promise<string | null>}
  */
-async function getDel(client, key) {
+function resolveGetDel(client) {
   if (isFunction(client.getdel)) {
-    return client.getdel(key);
+    return key => client.getdel(key);
   }
   if (isFunction(client.getDel)) {
-    return client.getDel(key);
+    return key => client.getDel(key);
   }
-  const raw = await client.get(key);
-  if (raw != null) {
-    await client.del(key);
+  if (isFunction(client.eval)) {
+    return key => evalScript(client, GETDEL_SCRIPT, [key], []);
   }
-  return raw;
+  throw new OAuth2Error(
+    ErrorCode.INVALID_ARGUMENT,
+    'the Redis client must expose GETDEL (Redis >= 6.2) or EVAL — single-use codes cannot be redeemed atomically otherwise',
+  );
 }
 
 /**
@@ -64,12 +75,13 @@ async function getDel(client, key) {
  */
 function singleUseStore(client, prefix) {
   const helpers = createRedisHelpers(client);
+  const getDel = resolveGetDel(client);
   return {
     async save(key, record, ttlMs) {
       await helpers.setWithTTL(prefix + key, JSON.stringify(record), ttlMs);
     },
     async consume(key) {
-      const raw = await getDel(client, prefix + key);
+      const raw = await getDel(prefix + key);
       return helpers.parseRecord(raw) ?? undefined;
     },
     async peek(key) {
@@ -171,6 +183,7 @@ export function createRedisDeviceStore(client, options = {}) {
   const prefix = `${options.keyPrefix ?? DEFAULT_PREFIX}device:`;
   const dk = deviceCode => `${prefix}d:${deviceCode}`;
   const uk = userCode => `${prefix}u:${userCode}`;
+  const pk = deviceCode => `${prefix}d:${deviceCode}:polled`;
   const helpers = createRedisHelpers(client);
 
   const self = {
@@ -180,7 +193,14 @@ export function createRedisDeviceStore(client, options = {}) {
       await helpers.setWithTTL(uk(record.userCode), record.deviceCode, ttlMs);
     },
     async getByDeviceCode(deviceCode) {
-      return helpers.parseRecord(await client.get(dk(deviceCode))) ?? undefined;
+      const record = helpers.parseRecord(await client.get(dk(deviceCode))) ?? undefined;
+      if (!record) {
+        return undefined;
+      }
+      // `lastPolledAt` lives on its own key so a poll never rewrites the
+      // record a concurrent approve / deny is updating.
+      const polled = Number(await client.get(pk(deviceCode)));
+      return polled ? { ...record, lastPolledAt: polled } : record;
     },
     async getByUserCode(userCode) {
       const deviceCode = await client.get(uk(userCode));
@@ -196,8 +216,21 @@ export function createRedisDeviceStore(client, options = {}) {
       if (!existing) {
         return;
       }
-      await helpers.setKeepTTL(dk(deviceCode), JSON.stringify({ ...existing, ...patch }));
-      if (patch.status === 'redeemed' || patch.status === 'denied') {
+      const { lastPolledAt, ...rest } = patch;
+      if (lastPolledAt !== undefined) {
+        const remaining = Math.max(1, (existing.expiresAt ?? Date.now() + 1000) - Date.now());
+        await helpers.setWithTTL(pk(deviceCode), String(lastPolledAt), remaining);
+      }
+      if (Object.keys(rest).length === 0) {
+        return;
+      }
+      // A spent grant stays spent: a late approve cannot resurrect it.
+      if ((existing.status === 'redeemed' || existing.status === 'denied') && rest.status !== existing.status) {
+        return;
+      }
+      const { lastPolledAt: _drop, ...stored } = existing;
+      await helpers.setKeepTTL(dk(deviceCode), JSON.stringify({ ...stored, ...rest }));
+      if (rest.status === 'redeemed' || rest.status === 'denied') {
         await client.del(uk(existing.userCode));
       }
     },

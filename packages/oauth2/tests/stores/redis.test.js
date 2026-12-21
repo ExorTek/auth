@@ -43,6 +43,12 @@ function fakeClient() {
       else if (!rest.includes('KEEPTTL') && !opts?.KEEPTTL) ttl.delete(k);
       return 'OK';
     },
+    async getdel(k) {
+      const v = live(k) ? kv.get(k) : null;
+      kv.delete(k);
+      ttl.delete(k);
+      return v;
+    },
     _ttl: ttl,
     async del(k) {
       kv.delete(k);
@@ -119,4 +125,46 @@ test('redis device store: device/user code lookup and redemption cleans the reve
 
   await store.update('d1', { status: 'redeemed' });
   assert.equal(await store.getByUserCode('ABCD-EFGH'), undefined); // reverse index freed
+});
+
+test('redis stores fail closed when the client has neither GETDEL nor EVAL', () => {
+  const client = fakeClient();
+  delete client.getdel;
+  assert.throws(() => createRedisAuthCodeStore(client), { code: 'INVALID_ARGUMENT' });
+  assert.throws(() => createRedisParStore(client), { code: 'INVALID_ARGUMENT' });
+});
+
+test('redis single-use consume uses a Lua GETDEL when the client only has EVAL', async () => {
+  const client = fakeClient();
+  // Redis runs a Lua script atomically; the fake's getdel body is synchronous, so it stands in.
+  const atomicGetDel = client.getdel;
+  delete client.getdel;
+  client.eval = async (_script, ...rest) => atomicGetDel(typeof rest[0] === 'number' ? rest[1] : rest[0].keys[0]);
+  const store = createRedisAuthCodeStore(client);
+  await store.save('c1', { clientId: 'x' }, 60_000);
+  const [a, b] = await Promise.all([store.consume('c1'), store.consume('c1')]);
+  assert.equal([a, b].filter(Boolean).length, 1, 'exactly one redemption');
+});
+
+test('redis device store: a poll write cannot clobber a concurrent approval', async () => {
+  const store = createRedisDeviceStore(fakeClient());
+  const rec = { deviceCode: 'd1', userCode: 'u1', clientId: 'c', scope: [], status: 'pending' };
+  await store.save(rec, 60_000);
+  await Promise.all([
+    store.update('d1', { lastPolledAt: 111 }),
+    store.update('d1', { status: 'approved', subject: 'alice' }),
+    store.update('d1', { lastPolledAt: 222 }),
+  ]);
+  const got = await store.getByDeviceCode('d1');
+  assert.equal(got.status, 'approved');
+  assert.equal(got.subject, 'alice');
+  assert.ok(got.lastPolledAt);
+});
+
+test('redis device store: a denied grant cannot be approved afterwards', async () => {
+  const store = createRedisDeviceStore(fakeClient());
+  await store.save({ deviceCode: 'd2', userCode: 'u2', clientId: 'c', scope: [], status: 'pending' }, 60_000);
+  await store.update('d2', { status: 'denied' });
+  await store.update('d2', { status: 'approved', subject: 'mallory' });
+  assert.equal((await store.getByDeviceCode('d2')).status, 'denied');
 });
