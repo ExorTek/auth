@@ -15,8 +15,6 @@
 
 export const V4_LOCAL = 'v4.local';
 export const V4_PUBLIC = 'v4.public';
-export const V3_LOCAL = 'v3.local';
-export const V3_PUBLIC = 'v3.public';
 
 /** Curated, modern default. `verify`/`decrypt` accept these unless overridden. */
 export const SUPPORTED = Object.freeze([V4_LOCAL, V4_PUBLIC]);

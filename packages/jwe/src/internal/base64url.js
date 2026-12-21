@@ -27,14 +27,6 @@ export function encode(bytes) {
  * @param {string} text
  * @returns {string}
  */
-export function encodeString(text) {
-  try {
-    return sb.encodeString(text);
-  } catch (err) {
-    throw invalidArgument(err instanceof Error ? err.message : String(err), { cause: err });
-  }
-}
-
 /**
  * Encode a JSON-serialisable value as unpadded base64url of its
  * UTF-8 JSON representation.

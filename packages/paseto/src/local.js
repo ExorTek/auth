@@ -15,7 +15,6 @@ import { assertTokenSize, DEFAULT_MAX_TOKEN_SIZE } from './internal/size.js';
 import { resolveKey } from './key.js';
 
 /**
- * @typedef {import('./internal/claims.js')} _claims
  * @typedef {Object} EncryptOptions
  * @property {string | number} [expiresIn]     duration → `exp`
  * @property {string | number} [notBefore]     duration → `nbf`
