@@ -209,3 +209,16 @@ test('decryptJson: an unexpected non-JweError inside the recipient loop is rethr
     err => err === boom,
   );
 });
+
+test('decryptJson: maxRecipients is tunable in both directions', async () => {
+  const jwe = await encryptJson(PAYLOAD, [{ key: rsa.publicKey, alg: 'RSA-OAEP-256' }], { enc: 'A256GCM' });
+  const opts = { alg: ['RSA-OAEP-256'], enc: ['A256GCM'] };
+  const three = { ...jwe, recipients: Array.from({ length: 3 }, () => jwe.recipients[0]) };
+  await assert.rejects(
+    decryptJson(three, rsa.privateKey, { ...opts, maxRecipients: 2 }),
+    isCode(ErrorCode.INVALID_TOKEN),
+  );
+  const nine = { ...jwe, recipients: Array.from({ length: 9 }, () => jwe.recipients[0]) };
+  const { payload } = await decryptJson(nine, rsa.privateKey, { ...opts, maxRecipients: 9 });
+  assert.deepEqual(payload, PAYLOAD);
+});
