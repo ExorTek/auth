@@ -260,22 +260,47 @@ function okpToJwk(coseKey, params) {
   return { kty: 'OKP', crv, x: b64u(x) };
 }
 
+/** @param {Uint8Array} bytes */
+function stripLeadingZeros(bytes) {
+  let start = 0;
+  while (start < bytes.byteLength - 1 && bytes[start] === 0) {
+    start += 1;
+  }
+  return bytes.subarray(start);
+}
+
 function rsaToJwk(coseKey) {
   const n = coseKey.get(RSA.N);
   const e = coseKey.get(RSA.E);
   if (!(n instanceof Uint8Array) || !(e instanceof Uint8Array)) {
     throw new PasskeyError(ErrorCode.PUBLIC_KEY_UNSUPPORTED, 'cose RSA: n and e must be byte strings');
   }
-  if (n.byteLength < MIN_RSA_MODULUS_BYTES) {
+  // Strip zero padding first: a 1024-bit modulus left-padded to 256 bytes
+  // must not pass for a 2048-bit key.
+  const modulus = stripLeadingZeros(n);
+  const exponent = stripLeadingZeros(e);
+  if (modulus.byteLength < MIN_RSA_MODULUS_BYTES) {
     throw new PasskeyError(
       ErrorCode.PUBLIC_KEY_UNSUPPORTED,
-      `cose RSA: modulus is ${n.byteLength * 8} bits, minimum ${MIN_RSA_MODULUS_BYTES * 8}`,
+      `cose RSA: modulus is ${modulus.byteLength * 8} bits, minimum ${MIN_RSA_MODULUS_BYTES * 8}`,
     );
   }
-  // WebAuthn RSA keys are unsigned big-endian integers — Node's JWK
-  // importer expects them stripped of a leading zero pad if present,
-  // but Node <20 tolerated both; keep the raw form for portability.
-  return { kty: 'RSA', n: b64u(n), e: b64u(e) };
+  // e = 1 makes verification trivial and e = 3 invites signature-forgery
+  // attacks on lax verifiers; authenticators use 65537. An even exponent
+  // is never a valid RSA public exponent.
+  let exponentValue = 0n;
+  for (const byte of exponent) {
+    exponentValue = (exponentValue << 8n) | BigInt(byte);
+  }
+  if (exponentValue < 65537n || exponentValue % 2n === 0n) {
+    throw new PasskeyError(
+      ErrorCode.PUBLIC_KEY_UNSUPPORTED,
+      'cose RSA: public exponent must be odd and at least 65537',
+    );
+  }
+  // WebAuthn RSA keys are unsigned big-endian integers; JWK wants them
+  // without a leading zero pad.
+  return { kty: 'RSA', n: b64u(modulus), e: b64u(exponent) };
 }
 
 /**

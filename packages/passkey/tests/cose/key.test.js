@@ -205,6 +205,34 @@ describe('COSE — importCoseKey (RSA)', () => {
   });
 });
 
+describe('COSE — weak RSA keys', () => {
+  const rsaJwk = () => generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ format: 'jwk' });
+
+  test('rejects a 1024-bit modulus padded with zeros to 256 bytes', () => {
+    const small = base64url.decode(
+      generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ format: 'jwk' }).n,
+    );
+    const padded = new Uint8Array(256);
+    padded.set(small, 256 - small.length);
+    const m = jwkToCoseMap({ kty: 'RSA', n: base64url.encode(padded), e: 'AQAB' }, -257);
+    assert.throws(() => importCoseKey(m), /1024 bits, minimum 2048/);
+  });
+
+  test('rejects exponents below 65537 and even exponents', () => {
+    for (const e of [Uint8Array.of(1), Uint8Array.of(3), Uint8Array.of(0x01, 0x00, 0x00), Uint8Array.of(0)]) {
+      const m = jwkToCoseMap({ ...rsaJwk(), e: base64url.encode(e) }, -257);
+      assert.throws(() => importCoseKey(m), /exponent/, Array.from(e).join());
+    }
+  });
+
+  test('still accepts e = 65537, with or without a leading zero byte', () => {
+    for (const e of [Uint8Array.of(1, 0, 1), Uint8Array.of(0, 1, 0, 1)]) {
+      const m = jwkToCoseMap({ ...rsaJwk(), e: base64url.encode(e) }, -257);
+      assert.equal(importCoseKey(m).algorithm, -257);
+    }
+  });
+});
+
 describe('COSE — argument shape guards', () => {
   test('rejects non-Map input', () => {
     assert.throws(() => importCoseKey({}), /expected a Map/);
