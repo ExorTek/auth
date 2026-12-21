@@ -48,7 +48,9 @@ export { defineClient, createClientRegistry, AUTH_METHODS } from './clients.js';
 export { jwtIssuer } from './issuers/jwt.js';
 export { pasetoIssuer } from './issuers/paseto.js';
 export { createIdTokenSigner } from './issuers/id-token.js';
-export { ServerError, ProtocolError } from './errors.js';
+import { ServerError, ProtocolError } from './errors.js';
+import { jsonError } from './response.js';
+export { ServerError, ProtocolError };
 export { verifyDpopForResource } from './security/dpop.js';
 export {
   createRedisAuthCodeStore,
@@ -74,6 +76,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {{ required?: boolean, algs?: string[], nonce?: boolean, nonceSecret?: string | Uint8Array }} [dpop]   RFC 9449; give every node the same ≥32-byte `nonceSecret` when nonces are on behind a load balancer
  * @property {{ required?: boolean, ttl?: string|number }} [par]                 RFC 9126
  * @property {boolean} [fapi]                      FAPI 2.0 profile (bundles PAR + PKCE + DPoP/mTLS + iss)
+ * @property {(req: import('./request.js').RawRequest, endpoint: string) => (boolean | { allowed: boolean, retryAfter?: number }) | Promise<boolean | { allowed: boolean, retryAfter?: number }>} [rateLimit]  gate every endpoint but metadata; return `false` / `{ allowed: false, retryAfter }` to answer 429. `endpoint` is one of authorize, token, revoke, introspect, par, deviceAuthorization, register; `req.ip` is the client address the adapter saw
  * @property {(hostname: string, url: URL) => boolean} [allowJwksHost]  gate the hosts the server will fetch a client's `jwks_uri` from; return false to refuse. With dynamic registration enabled and no gate set, loopback / private / link-local hosts are refused by default, since the URI is then chosen by the registrant.
  *
  * @typedef {Object} ServerConfig
@@ -274,6 +277,14 @@ export function createServer(config) {
     }),
   };
 
+  // Host-supplied gate in front of every endpoint except discovery metadata.
+  const rateLimit = security.rateLimit;
+  if (rateLimit !== undefined && !isFunction(rateLimit)) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'security.rateLimit must be a function');
+  }
+  const guard = (endpoint, handler) =>
+    rateLimit === undefined ? handler : createRateLimited(rateLimit, endpoint, handler);
+
   return {
     /** RFC 8414 authorization-server metadata document. */
     metadata: createMetadataHandler(resolved),
@@ -282,25 +293,25 @@ export function createServer(config) {
     metadataDocument: () => structuredClone(buildMetadata(resolved)),
 
     /** Authorization endpoint (RFC 6749 §4.1.1) — code grant, PKCE-required. */
-    authorize: createAuthorizeHandler(resolved),
+    authorize: guard('authorize', createAuthorizeHandler(resolved)),
 
     /** Token endpoint (RFC 6749 §3.2) — code / refresh / client_credentials grants. */
-    token: createTokenHandler(resolved),
+    token: guard('token', createTokenHandler(resolved)),
 
     /** Token revocation endpoint (RFC 7009). */
-    revoke: createRevokeHandler(resolved),
+    revoke: guard('revoke', createRevokeHandler(resolved)),
 
     /** Token introspection endpoint (RFC 7662). */
-    introspect: createIntrospectHandler(resolved),
+    introspect: guard('introspect', createIntrospectHandler(resolved)),
 
     /** Pushed authorization request endpoint (RFC 9126). */
-    par: createParHandler(resolved),
+    par: guard('par', createParHandler(resolved)),
 
     /** Device authorization endpoint (RFC 8628). */
-    deviceAuthorization: createDeviceHandler(resolved),
+    deviceAuthorization: guard('deviceAuthorization', createDeviceHandler(resolved)),
 
     /** Dynamic client registration endpoint (RFC 7591) — opt-in. */
-    register: createRegisterHandler(resolved),
+    register: guard('register', createRegisterHandler(resolved)),
 
     /**
      * Device-approval API for the host's verification page — look up a
@@ -359,6 +370,34 @@ function resolveAttemptLimit(option) {
     throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'device.attemptLimit.max must be a positive integer');
   }
   return { max, windowMs: parseDuration(o.window ?? '15m') };
+}
+
+/**
+ * Gate `handler` behind the host's rate limiter. A denial is a plain
+ * `429 temporarily_unavailable` JSON body (never a redirect: at the
+ * authorization endpoint the redirect_uri is not yet validated). A hook
+ * that throws is not swallowed.
+ *
+ * @param {Function} rateLimit
+ * @param {string} endpoint
+ * @param {(raw: import('./request.js').RawRequest) => Promise<import('./response.js').ServerResponse>} handler
+ */
+function createRateLimited(rateLimit, endpoint, handler) {
+  return async function rateLimitedHandler(raw) {
+    const verdict = await rateLimit(raw, endpoint);
+    const allowed = isObject(verdict) ? verdict.allowed !== false : verdict !== false;
+    if (allowed) {
+      return handler(raw);
+    }
+    const retryAfter = isObject(verdict) ? verdict.retryAfter : undefined;
+    return jsonError(
+      new ServerError(ProtocolError.TEMPORARILY_UNAVAILABLE, 'too many requests', {
+        status: 429,
+        headers:
+          Number.isFinite(retryAfter) && retryAfter >= 0 ? { 'retry-after': String(Math.ceil(retryAfter)) } : undefined,
+      }),
+    );
+  };
 }
 
 function resolveEndpoints(issuer, overrides = {}) {
