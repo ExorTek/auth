@@ -21,6 +21,7 @@ import { ProtocolError, ServerError } from './errors.js';
  * @property {string} [method]
  * @property {string} [url]                                   full URL or path (`?query` parsed when `query` is absent)
  * @property {Record<string, string | string[]>} [headers]
+ * @property {string} [ip]                                   client address the adapter saw (honours the host's trust-proxy setting)
  * @property {Record<string, unknown>} [query]               pre-parsed query, else derived from `url`
  * @property {string | Record<string, unknown>} [body]       raw string or a framework-parsed object
  * @property {import('node:tls').PeerCertificate | Record<string, unknown>} [clientCertificate]  mTLS client cert (RFC 8705)

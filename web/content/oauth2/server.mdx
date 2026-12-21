@@ -194,6 +194,35 @@ Content-Type: application/json
 - **Introspection** requires a confidential client unless
   `introspection: { allowPublicClients: true }`.
 
+## Rate limiting
+
+The server ships no limiter of its own. `security.rateLimit` is a gate in
+front of every endpoint except discovery metadata, so any limiter plugs in:
+
+```js
+import { createServer } from '@exortek/oauth2/server';
+
+createServer({
+  /* … */
+  security: {
+    rateLimit: async (req, endpoint) => {
+      // endpoint: authorize | token | revoke | introspect | par | deviceAuthorization | register
+      const res = await limiter.check(`${endpoint}:${req.ip}`);
+      return res.allowed ? true : { allowed: false, retryAfter: res.retryAfter };
+    },
+  },
+});
+```
+
+Return `false` or `{ allowed: false, retryAfter }` to deny: the response is
+`429` with `{ "error": "temporarily_unavailable" }` and, when `retryAfter`
+(seconds) is given, a `Retry-After` header. No redirect is ever issued, since
+the `redirect_uri` is not validated yet. A hook that throws is not swallowed.
+
+`req.ip` is the client address the Express / Fastify adapter saw, so it follows
+your framework's trust-proxy setting. Set that correctly behind a proxy, or
+every client shares the proxy's address.
+
 ## Resource-server helper
 
 The protected resource verifies a DPoP-bound token with
