@@ -29,6 +29,23 @@
  */
 
 /**
+ * A URL safe to put in an error message or log line: origin and path only.
+ * Credentials (`user:pass@`), the query string and the fragment — where
+ * tokens usually travel — are dropped.
+ *
+ * @param {string} url
+ * @returns {string}
+ */
+export function redactUrl(url) {
+  try {
+    const u = new URL(url);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return '[invalid url]';
+  }
+}
+
+/**
  * @param {string} url
  * @param {RequestInit} init
  * @param {FetchCappedOptions} options
@@ -36,6 +53,7 @@
  */
 export async function fetchCapped(url, init, options) {
   const { timeoutMs, maxBytes, signal: externalSignal, fetchImpl = fetch, fail } = options;
+  const shown = redactUrl(url);
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(), timeoutMs);
   const signal = externalSignal ? AbortSignal.any([deadline.signal, externalSignal]) : deadline.signal;
@@ -47,27 +65,27 @@ export async function fetchCapped(url, init, options) {
       response = await fetchImpl(url, { ...init, signal, redirect: 'manual' });
     } catch (err) {
       throw deadline.signal.aborted
-        ? fail('timeout', `request to ${url} timed out after ${timeoutMs}ms`, err)
-        : fail('network', `request to ${url} failed: ${err instanceof Error ? err.message : String(err)}`, err);
+        ? fail('timeout', `request to ${shown} timed out after ${timeoutMs}ms`, err)
+        : fail('network', `request to ${shown} failed: ${err instanceof Error ? err.message : String(err)}`, err);
     }
 
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel().catch(() => {});
-      throw fail('redirect', `${url} returned a redirect (${response.status}) — refused for SSRF safety`);
+      throw fail('redirect', `${shown} returned a redirect (${response.status}) — refused for SSRF safety`);
     }
 
     const declared = Number(response.headers.get('content-length'));
     if (Number.isFinite(declared) && declared > maxBytes) {
       await response.body?.cancel().catch(() => {});
-      throw fail('too_large', `${url} response exceeds ${maxBytes} bytes (declared ${declared})`);
+      throw fail('too_large', `${shown} response exceeds ${maxBytes} bytes (declared ${declared})`);
     }
 
     let text;
     try {
-      text = await readCapped(response, maxBytes, url, fail);
+      text = await readCapped(response, maxBytes, shown, fail);
     } catch (err) {
       if (deadline.signal.aborted) {
-        throw fail('timeout', `reading the response from ${url} timed out after ${timeoutMs}ms`, err);
+        throw fail('timeout', `reading the response from ${shown} timed out after ${timeoutMs}ms`, err);
       }
       throw err;
     }
@@ -80,7 +98,7 @@ export async function fetchCapped(url, init, options) {
 /**
  * @param {Response} response
  * @param {number} limit
- * @param {string} url
+ * @param {string} url  already redacted for display
  * @param {FetchCappedOptions['fail']} fail
  * @returns {Promise<string>}
  */
