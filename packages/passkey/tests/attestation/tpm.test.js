@@ -306,6 +306,41 @@ describe('tpm attestation — rejections', { skip: !HAS_OPENSSL ? 'openssl not i
     assert.throws(() => verifyTpm({ attStmt, ...f.inputs }), /magic must be TPM_GENERATED_VALUE/);
   });
 
+  describe('RSA exponent comparison is exact', () => {
+    function withExponent(eBytes) {
+      const f = buildFullFixture();
+      const cose = f.inputs.attestedCredentialData.credentialPublicKey;
+      const next = new Map(cose);
+      next.set(-2, new Uint8Array(eBytes));
+      f.inputs.attestedCredentialData.credentialPublicKey = next;
+      const attStmt = new Map([
+        ['ver', '2.0'],
+        ['alg', -257],
+        ['sig', new Uint8Array(f.sig)],
+        ['x5c', [f.aik.der]],
+        ['pubArea', new Uint8Array(f.pubArea)],
+        ['certInfo', new Uint8Array(f.certInfo)],
+      ]);
+      return () => verifyTpm({ attStmt, ...f.inputs });
+    }
+
+    test('a 6-byte exponent that folds to 65537 in int32 is rejected', () => {
+      assert.throws(() => withExponent([0x01, 0x00, 0x00, 0x01, 0x00, 0x01])(), /exponent/);
+    });
+
+    test('an exponent over 4 bytes is rejected even if the top bytes are zero-padded away', () => {
+      assert.throws(() => withExponent([0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01])(), /exponent/);
+    });
+
+    test('a high-bit exponent never compares equal through a negative number', () => {
+      assert.throws(() => withExponent([0x80, 0x00, 0x00, 0x01])(), /exponent/);
+    });
+
+    test('leading zero bytes on the genuine exponent are tolerated', () => {
+      assert.equal(withExponent([0x00, 0x00, 0x01, 0x00, 0x01])().format, 'tpm');
+    });
+  });
+
   test('rejects when pubArea key does not match credentialPublicKey', () => {
     const f = buildFullFixture();
     // Regenerate credential public key to a different RSA modulus.

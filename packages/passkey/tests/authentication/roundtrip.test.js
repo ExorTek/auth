@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { begin as regBegin, finish as regFinish } from '../../src/registration/index.js';
 import { begin as authBegin, finish as authFinish } from '../../src/authentication/index.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
+import { importCoseKey } from '../../src/cose/key.js';
+import { generateKeyPairSync } from 'node:crypto';
 import { makeNoneResponse, makeAssertionResponse } from '../_helpers/webauthnFixture.js';
 
 const RP_ID = 'example.com';
@@ -384,6 +386,70 @@ describe('authentication.finish — credential / user binding', () => {
     await assert.rejects(
       authFinish({ ...base, expectedUserId: 'u1', credential }),
       err => err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+  });
+});
+
+describe('authentication.finish credential key / algorithm agreement', () => {
+  async function attempt(mutate) {
+    const store = memoryIncrStore();
+    const { credential, privateKey } = await register(store);
+    const beginRes = await authBegin({ rpId: RP_ID, challengeSecret: SECRET, challengeStore: store });
+    const assertion = makeAssertionResponse({
+      rpId: RP_ID,
+      challengeBase64Url: beginRes.options.challenge,
+      origin: ORIGIN,
+      privateKey,
+      counter: 5,
+      credentialId: credential.idBytes,
+    });
+    const imported = importCoseKey(credential.publicKeyCose);
+    const stored = mutate({
+      publicKey: imported.publicKey,
+      algorithm: imported.algorithm,
+      idBytes: credential.idBytes,
+    });
+    return authFinish({
+      response: assertion,
+      challengeToken: beginRes.challengeToken,
+      expectedRpId: RP_ID,
+      expectedOrigin: ORIGIN,
+      challengeSecret: SECRET,
+      challengeStore: store,
+      credential: { id: credential.id, counter: 0, ...stored },
+    });
+  }
+
+  test('a KeyObject with the right algorithm verifies', async () => {
+    const res = await attempt(c => c);
+    assert.equal(res.verified, true);
+  });
+
+  test('a KeyObject without an algorithm is INVALID_ARGUMENT', async () => {
+    await assert.rejects(
+      attempt(c => ({ ...c, algorithm: undefined })),
+      err => err instanceof PasskeyError && err.code === ErrorCode.INVALID_ARGUMENT && /algorithm/.test(err.message),
+    );
+  });
+
+  test('an RSA algorithm on an EC key is UNSUPPORTED_ALGORITHM, not a raw crypto error', async () => {
+    await assert.rejects(
+      attempt(c => ({ ...c, algorithm: -257 })),
+      err => err instanceof PasskeyError && err.code === ErrorCode.UNSUPPORTED_ALGORITHM,
+    );
+  });
+
+  test('ES384 on a P-256 key is rejected', async () => {
+    await assert.rejects(
+      attempt(c => ({ ...c, algorithm: -35 })),
+      err => err instanceof PasskeyError && err.code === ErrorCode.UNSUPPORTED_ALGORITHM,
+    );
+  });
+
+  test('a private KeyObject is refused', async () => {
+    await assert.rejects(
+      attempt(c => ({ ...c, publicKey: generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey })),
+      PasskeyError,
     );
   });
 });

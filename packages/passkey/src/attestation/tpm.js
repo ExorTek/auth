@@ -270,10 +270,23 @@ function comparePubAreaToCose(pubKey, coseKey) {
         'tpm: pubArea RSA modulus does not match credentialPublicKey',
       );
     }
-    // COSE exponent is big-endian bytes; TPM parsed exponent as u32.
+    // COSE exponent is big-endian bytes; TPM parsed exponent as u32. Strip
+    // leading zeros, refuse anything wider than 32 bits (a longer value can
+    // never equal the TPM's u32), and accumulate without bit shifts, which
+    // would wrap at int32 and let a 6-byte value alias 65537.
+    let start = 0;
+    while (start < e.byteLength && e[start] === 0) {
+      start += 1;
+    }
+    if (e.byteLength - start > 4) {
+      throw new PasskeyError(
+        ErrorCode.ATTESTATION_INVALID,
+        'tpm: credentialPublicKey RSA exponent is wider than 32 bits and cannot match pubArea',
+      );
+    }
     let coseExp = 0;
-    for (let i = 0; i < e.byteLength; i += 1) {
-      coseExp = (coseExp << 8) | e[i];
+    for (let i = start; i < e.byteLength; i += 1) {
+      coseExp = coseExp * 256 + e[i];
     }
     if (coseExp !== pubKey.exponent) {
       throw new PasskeyError(

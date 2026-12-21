@@ -303,6 +303,42 @@ function rsaToJwk(coseKey) {
   return { kty: 'RSA', n: b64u(modulus), e: b64u(exponent) };
 }
 
+const NODE_CURVES = Object.freeze({ 'P-256': 'prime256v1', 'P-384': 'secp384r1', 'P-521': 'secp521r1' });
+
+/**
+ * Check that a caller-supplied public `KeyObject` can verify under the given
+ * COSE algorithm: right key kind, right curve. Without this a mismatch
+ * surfaces as a raw OpenSSL error (or a wrong scheme) at verify time.
+ *
+ * @param {import('node:crypto').KeyObject} publicKey
+ * @param {number} algId
+ */
+export function assertKeyMatchesAlgorithm(publicKey, algId) {
+  const params = algorithmForId(algId);
+  if (typeof publicKey?.type !== 'string' || publicKey.type !== 'public') {
+    throw new PasskeyError(ErrorCode.PUBLIC_KEY_UNSUPPORTED, 'cose: credential key must be a public KeyObject');
+  }
+  const type = publicKey.asymmetricKeyType;
+  const mismatch = () =>
+    new PasskeyError(
+      ErrorCode.UNSUPPORTED_ALGORITHM,
+      `cose: algorithm ${params.name} (${algId}) does not match the credential key (${type}${
+        publicKey.asymmetricKeyDetails?.namedCurve ? ` ${publicKey.asymmetricKeyDetails.namedCurve}` : ''
+      })`,
+    );
+  if (params.name === 'EdDSA') {
+    if (type !== 'ed25519') {
+      throw mismatch();
+    }
+  } else if (params.curve) {
+    if (type !== 'ec' || publicKey.asymmetricKeyDetails?.namedCurve !== NODE_CURVES[params.curve]) {
+      throw mismatch();
+    }
+  } else if (type !== 'rsa' && type !== 'rsa-pss') {
+    throw mismatch();
+  }
+}
+
 /**
  * Look up the algorithm parameters for a COSE alg id. Throws if the
  * id is not in the supported table.
