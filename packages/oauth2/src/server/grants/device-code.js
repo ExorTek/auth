@@ -10,7 +10,8 @@ import { isFunction, isNonEmptyString, isNumber } from '@exortek/shared/predicat
 
 import { secretDigest } from '../stores-digest.js';
 import { ProtocolError, ServerError } from '../errors.js';
-import { buildAccessResponse, refreshAllowed, mintRefreshToken } from './_issue.js';
+import { resolveTokenAudience } from '../security/resource.js';
+import { buildAccessResponse, refreshAllowed, mintRefreshToken, maybeIssueIdToken } from './_issue.js';
 
 const DEFAULT_INTERVAL_MS = 5000;
 
@@ -79,12 +80,23 @@ export async function deviceCodeGrant(req, ctx) {
     await config.stores.device.update(storeKey, { status: 'redeemed' });
   }
 
+  const audience = resolveTokenAudience(req.form.resource, record.resource, config);
+
   const body = await buildAccessResponse(config, {
     subject: record.subject,
     clientId: client.clientId,
     scope: record.scope,
+    audience,
     dpopJkt: ctx.dpopJkt,
     confirmation: ctx.confirmation,
+  });
+
+  // OIDC: an `openid` device grant gets an id_token (no nonce: the device
+  // flow has none).
+  await maybeIssueIdToken(config, body, {
+    subject: record.subject,
+    clientId: client.clientId,
+    scope: record.scope,
   });
 
   if (refreshAllowed(config, client)) {
@@ -92,8 +104,15 @@ export async function deviceCodeGrant(req, ctx) {
       subject: record.subject,
       clientId: client.clientId,
       scope: record.scope,
+      resource: record.resource,
       dpopJkt: ctx.dpopJkt,
     });
+  }
+
+  // Spent: drop the record so a replay is `expired_token` and nothing lingers.
+  // Custom stores without `delete` keep the `redeemed` marker until TTL.
+  if (isFunction(config.stores.device.delete)) {
+    await config.stores.device.delete(storeKey);
   }
 
   return body;

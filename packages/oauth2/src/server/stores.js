@@ -291,6 +291,7 @@ export function createParStore(options) {
  * @property {string} userCode
  * @property {string} clientId
  * @property {string[]} scope
+ * @property {string} [resource]          RFC 8707 resource bound at request time
  * @property {'pending' | 'approved' | 'denied' | 'redeemed'} status
  * @property {string} [subject]           set on approval
  * @property {number} [lastPolledAt]      for slow_down enforcement
@@ -306,6 +307,9 @@ export function createParStore(options) {
  *   Atomically flip an `approved` record to `redeemed`; resolve whether this
  *   call did it. Optional for custom stores (the grant then falls back to a
  *   non-atomic `update`), implemented by the built-in stores.
+ * @property {(deviceCode: string) => void | Promise<void>} [delete]
+ *   Remove a spent record and its `user_code` index. Optional: without it the
+ *   `redeemed` marker stays until the TTL.
  */
 
 /** @param {{ maxKeys?: number }} [options]  cap on live entries, default 100000 @returns {DeviceStore} */
@@ -345,6 +349,13 @@ export function createDeviceStore(options) {
       // is done — free the reverse index eagerly rather than waiting for
       // TTL, so a verified device flow leaves nothing behind.
       if (patch.status === 'redeemed' || patch.status === 'denied') {
+        userToDevice.delete(existing.userCode);
+      }
+    },
+    delete(deviceCode) {
+      const existing = /** @type {DeviceRecord | undefined} */ (byDeviceCode.get(deviceCode));
+      byDeviceCode.delete(deviceCode);
+      if (existing) {
         userToDevice.delete(existing.userCode);
       }
     },

@@ -188,3 +188,12 @@ test('redis device store: a denied grant cannot be approved afterwards', async (
   await store.update('d2', { status: 'approved', subject: 'mallory' });
   assert.equal((await store.getByDeviceCode('d2')).status, 'denied');
 });
+
+test('redis device store: delete removes the record, polled marker and user_code index', async () => {
+  const store = createRedisDeviceStore(fakeClient());
+  await store.save({ deviceCode: 'd1', userCode: 'ABCD-EFGH', clientId: 'c', scope: [], status: 'approved' }, 60_000);
+  await store.update('d1', { lastPolledAt: 5 });
+  await store.delete('d1');
+  assert.equal(await store.getByDeviceCode('d1'), undefined);
+  assert.equal(await store.getByUserCode('ABCD-EFGH'), undefined);
+});

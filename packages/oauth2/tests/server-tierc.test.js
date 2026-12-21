@@ -192,7 +192,7 @@ test('device authorization grant: pending → approved → single redeem (RFC 86
   const reRedeem = body(
     await server.token(post({ grant_type: DEVICE, device_code: da.device_code, client_id: 'dev' })),
   );
-  assert.equal(reRedeem.error, 'invalid_grant');
+  assert.equal(reRedeem.error, 'expired_token');
 });
 
 test('device authorization: user denial surfaces access_denied', async () => {

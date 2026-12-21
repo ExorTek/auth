@@ -21,10 +21,12 @@ import { secretDigest } from '../stores-digest.js';
 import { normalizeRequest } from '../request.js';
 import { json, jsonError } from '../response.js';
 import { authenticateClient } from '../security/client-auth.js';
+import { validateResource } from '../security/resource.js';
 import { assertWithinCeiling, parseScope, scopeCeiling } from '../security/scope.js';
 
 const DEFAULT_TTL_MS = 600_000; // 10 minutes
 const DEFAULT_INTERVAL_SEC = 5;
+const USER_CODE_ATTEMPTS = 5;
 // Crockford-ish alphabet: no 0/O/1/I/L to keep the user_code unambiguous.
 const USER_CODE_ALPHABET = 'BCDFGHJKMNPQRSTVWXYZ23456789';
 
@@ -56,10 +58,19 @@ export function createDeviceHandler(config) {
       const scope = parseScope(req.form.scope);
       assertWithinCeiling(scope, scopeCeiling(client, config));
       const deviceCode = randomState();
-      const userCode = generateUserCode();
+      // RFC 8707: bind the requested resource now; the token endpoint uses it.
+      const resource = isNonEmptyString(req.form.resource) ? validateResource(req.form.resource) : undefined;
+      const userCode = await freshUserCode(config.stores.device);
 
       await config.stores.device.save(
-        { deviceCode: secretDigest(deviceCode), userCode, clientId: client.clientId, scope, status: 'pending' },
+        {
+          deviceCode: secretDigest(deviceCode),
+          userCode,
+          clientId: client.clientId,
+          scope,
+          resource,
+          status: 'pending',
+        },
         ttlMs,
       );
 
@@ -98,14 +109,15 @@ export function createDeviceApproval(config) {
      * @returns {Promise<import('../stores.js').DeviceRecord | undefined>}
      */
     async getByUserCode(userCode) {
-      return config.stores.device.getByUserCode(userCode);
+      const normalized = normalizeUserCode(userCode);
+      return normalized === undefined ? undefined : config.stores.device.getByUserCode(normalized);
     },
     /**
      * @param {string} userCode
      * @param {{ subject: string }} approval
      */
     async approve(userCode, approval) {
-      const record = await config.stores.device.getByUserCode(userCode);
+      const record = await this.getByUserCode(userCode);
       if (!record || record.status !== 'pending') {
         throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'no pending device request for this user_code');
       }
@@ -118,12 +130,44 @@ export function createDeviceApproval(config) {
      * @param {string} userCode
      */
     async deny(userCode) {
-      const record = await config.stores.device.getByUserCode(userCode);
+      const record = await this.getByUserCode(userCode);
       if (record && record.status === 'pending') {
         await config.stores.device.update(record.deviceCode, { status: 'denied' });
       }
     },
   };
+}
+
+/**
+ * Canonical `XXXX-XXXX` form of what a user typed: case, spaces and the
+ * hyphen are all optional on input.
+ *
+ * @param {unknown} input
+ * @returns {string | undefined} undefined when it cannot be a user code
+ */
+export function normalizeUserCode(input) {
+  if (typeof input !== 'string') {
+    return undefined;
+  }
+  const code = input.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : undefined;
+}
+
+/**
+ * Generate a user_code no live request is using: a collision would
+ * silently repoint another device's pending `user_code`.
+ *
+ * @param {import('../stores.js').DeviceStore} store
+ * @returns {Promise<string>}
+ */
+async function freshUserCode(store) {
+  for (let i = 0; i < USER_CODE_ATTEMPTS; i += 1) {
+    const candidate = generateUserCode();
+    if (!(await store.getByUserCode(candidate))) {
+      return candidate;
+    }
+  }
+  throw new ServerError(ProtocolError.SERVER_ERROR, 'could not allocate a unique user_code', { status: 503 });
 }
 
 /** @returns {string} an unambiguous `XXXX-XXXX` user code */
