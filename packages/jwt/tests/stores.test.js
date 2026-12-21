@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { createIoredisStringClient, createNodeRedisStringClient } from '@exortek/shared/test-helpers/redis-mocks';
 import { createStore } from '../src/stores.js';
 import { JwtError, ErrorCode } from '../src/index.js';
 
@@ -139,25 +140,7 @@ test('createStore: unknown kind raises INVALID_ARGUMENT', () => {
 
 // redis store — mock client (dialect detection + basic ops)
 test('redis: ioredis-style client — positional EX', async () => {
-  const setCalls = [];
-  const client = {
-    // ioredis class name is 'Redis' — mock via constructor property
-    async set(key, value, ...rest) {
-      setCalls.push({ key, value, rest });
-    },
-    async exists(key) {
-      return setCalls.some(c => c.key === key) ? 1 : 0;
-    },
-    async get(key) {
-      const c = setCalls.find(x => x.key === key);
-      return c ? c.value : null;
-    },
-    async del() {},
-    async scan() {
-      return ['0', []];
-    },
-  };
-  Object.defineProperty(client.constructor, 'name', { value: 'Redis' });
+  const { client, setCalls } = createIoredisStringClient();
 
   const store = createStore('redis', { client, keyPrefix: 'test:' });
   await store.add('key1', NOW() + 60, { family: 'F1' });
@@ -169,24 +152,7 @@ test('redis: ioredis-style client — positional EX', async () => {
 });
 
 test('redis: node-redis-style client — options object EX', async () => {
-  const setCalls = [];
-  class NodeRedisClient {
-    async set(key, value, opts) {
-      setCalls.push({ key, value, opts });
-    }
-    async exists(key) {
-      return setCalls.some(c => c.key === key) ? 1 : 0;
-    }
-    async get(key) {
-      const c = setCalls.find(x => x.key === key);
-      return c ? c.value : null;
-    }
-    async del() {}
-    async scan() {
-      return { cursor: 0, keys: [] };
-    }
-  }
-  const client = new NodeRedisClient();
+  const { client, setCalls } = createNodeRedisStringClient();
 
   const store = createStore('redis', { client, keyPrefix: 'test:' });
   await store.add('k2', NOW() + 60);
