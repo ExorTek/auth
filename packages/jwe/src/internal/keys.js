@@ -156,3 +156,50 @@ export function assertRsaPublicKey(key) {
     );
   }
 }
+
+/**
+ * Enforce what a JWK says it is for (RFC 7517 §4.2-4.4) before using it
+ * as a JWE key: `use` must be `enc`, `alg` must match the JWE `alg`, and
+ * `key_ops` must permit the operation. Non-JWK input is unaffected.
+ *
+ * @param {KeyInput} key
+ * @param {{ alg: string, kind: string }} alg
+ * @param {'encrypt' | 'decrypt'} direction
+ */
+export function assertJwkUsage(key, alg, direction) {
+  if (!isObject(key) || key instanceof KeyObject || isBytes(key)) {
+    return;
+  }
+  const jwk = /** @type {Record<string, unknown>} */ (key);
+  if (isString(jwk.alg) && jwk.alg !== alg.alg) {
+    throw new JweError(ErrorCode.INVALID_KEY, `JWK is for alg ${jwk.alg}; cannot use it for ${alg.alg}.`);
+  }
+  if (jwk.use !== undefined && jwk.use !== 'enc') {
+    throw new JweError(ErrorCode.INVALID_KEY, `JWK use=${JSON.stringify(jwk.use)} is not an encryption key.`);
+  }
+  if (!Array.isArray(jwk.key_ops)) {
+    return;
+  }
+  const ops = direction === 'encrypt' ? ENCRYPT_OPS : DECRYPT_OPS;
+  const accepted = ops[alg.kind] ?? [];
+  // An ECDH-ES public key carries an empty key_ops (RFC 7518 §6.2) — only the private side is checked.
+  if (alg.kind === 'ecdh' && direction === 'encrypt') {
+    return;
+  }
+  if (!jwk.key_ops.some(op => accepted.includes(op))) {
+    throw new JweError(
+      ErrorCode.INVALID_KEY,
+      `JWK key_ops does not permit ${direction} with ${alg.alg} (needs one of ${accepted.join(', ')}).`,
+    );
+  }
+}
+
+/** @type {Record<string, string[]>} */
+const ENCRYPT_OPS = { dir: ['encrypt'], aeskw: ['wrapKey', 'encrypt'], rsa: ['wrapKey', 'encrypt'] };
+/** @type {Record<string, string[]>} */
+const DECRYPT_OPS = {
+  dir: ['decrypt'],
+  aeskw: ['unwrapKey', 'decrypt'],
+  rsa: ['unwrapKey', 'decrypt'],
+  ecdh: ['deriveKey', 'deriveBits'],
+};

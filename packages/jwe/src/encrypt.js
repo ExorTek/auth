@@ -11,7 +11,7 @@ import { lookup as lookupAlg } from './internal/algorithms.js';
 import { lookup as lookupEnc } from './internal/encryptions.js';
 import { wrapCek } from './internal/keymgmt.js';
 import { contentEncrypt } from './internal/content.js';
-import { encodePlaintext } from './internal/common.js';
+import { assertCritForEncrypt, encodePlaintext } from './internal/common.js';
 import { encode as b64uEncode, encodeJson as b64uEncodeJson } from './internal/base64url.js';
 import { assertObject, assertNonEmptyString } from './internal/guards.js';
 
@@ -65,6 +65,7 @@ export async function encrypt(payload, key, options) {
     protectedHeader.kid = options.kid;
   }
   Object.assign(protectedHeader, kmHeader);
+  assertCritForEncrypt(protectedHeader);
 
   const encodedProtected = b64uEncodeJson(protectedHeader);
   const aad = Buffer.from(encodedProtected, 'ascii');

@@ -24,9 +24,15 @@ import {
 import { isObject } from '@exortek/shared/predicates';
 import { aesKeyWrap, aesKeyUnwrap } from './keywrap.js';
 import { concatKdf } from './concatkdf.js';
-import { normalizeSymmetric, normalizePublicKey, normalizePrivateKey, assertRsaPublicKey } from './keys.js';
+import {
+  normalizeSymmetric,
+  normalizePublicKey,
+  normalizePrivateKey,
+  assertRsaPublicKey,
+  assertJwkUsage,
+} from './keys.js';
 import { encode as b64uEncode, decode as b64uDecode } from './base64url.js';
-import { JweError, ErrorCode } from './errors.js';
+import { JweError, ErrorCode, decryptionFailed } from './errors.js';
 
 /** @typedef {import('./algorithms.js').KeyManagementDescriptor} AlgDescriptor */
 /** @typedef {import('./encryptions.js').ContentEncryptionDescriptor} EncDescriptor */
@@ -79,6 +85,7 @@ function optionalBytes(value) {
  * @returns {WrapResult}
  */
 export function wrapCek(alg, enc, key, options = {}, sharedCek) {
+  assertJwkUsage(key, alg, 'encrypt');
   switch (alg.kind) {
     case 'dir': {
       if (sharedCek) {
@@ -143,11 +150,13 @@ export function wrapCek(alg, enc, key, options = {}, sharedCek) {
  * @returns {Buffer}
  */
 export function unwrapCek(alg, enc, key, header, encryptedKey) {
+  assertJwkUsage(key, alg, 'decrypt');
+  // RFC 7516 §5.2 step 10: `dir` and bare ECDH-ES have an empty Encrypted Key.
+  if ((alg.kind === 'dir' || (alg.kind === 'ecdh' && alg.wrap === null)) && encryptedKey.length) {
+    throw decryptionFailed(`${alg.alg}: the Encrypted Key segment must be empty.`);
+  }
   switch (alg.kind) {
     case 'dir': {
-      if (encryptedKey.length) {
-        throw new JweError(ErrorCode.DECRYPTION_FAILED, 'dir: the Encrypted Key segment must be empty.');
-      }
       return normalizeSymmetric(key, enc.cekBytes, alg.alg);
     }
     case 'aeskw': {
@@ -156,6 +165,7 @@ export function unwrapCek(alg, enc, key, header, encryptedKey) {
     }
     case 'rsa': {
       const privateKey = normalizePrivateKey(key);
+      assertRsaPublicKey(privateKey);
       let cek;
       try {
         cek = privateDecrypt(
@@ -163,13 +173,7 @@ export function unwrapCek(alg, enc, key, header, encryptedKey) {
           encryptedKey,
         );
       } catch (err) {
-        throw new JweError(
-          ErrorCode.DECRYPTION_FAILED,
-          'RSA-OAEP unwrap failed — wrong key or corrupted encrypted key.',
-          {
-            cause: err,
-          },
-        );
+        throw decryptionFailed('RSA-OAEP unwrap failed — wrong key or corrupted encrypted key.', err);
       }
       return assertCekLength(cek, enc);
     }
@@ -212,10 +216,7 @@ function sharedCekUnsupported(alg) {
  */
 function assertCekLength(cek, enc) {
   if (cek.length !== enc.cekBytes) {
-    throw new JweError(
-      ErrorCode.DECRYPTION_FAILED,
-      `recovered CEK is ${cek.length} bytes, expected ${enc.cekBytes} for ${enc.enc}.`,
-    );
+    throw decryptionFailed(`recovered CEK is ${cek.length} bytes, expected ${enc.cekBytes} for ${enc.enc}.`);
   }
   return cek;
 }
@@ -275,12 +276,6 @@ function ecdhAgreeRecipient(privateKey, epk) {
   try {
     return diffieHellman({ privateKey, publicKey: ephemeralPublic });
   } catch (err) {
-    throw new JweError(
-      ErrorCode.DECRYPTION_FAILED,
-      'ECDH-ES key agreement failed — the "epk" curve does not match the recipient key.',
-      {
-        cause: err,
-      },
-    );
+    throw decryptionFailed('ECDH-ES key agreement failed — the "epk" curve does not match the recipient key.', err);
   }
 }

@@ -55,7 +55,7 @@ export const SUPPORTED = Object.freeze(Object.keys(KEY_MANAGEMENT));
  * @returns {KeyManagementDescriptor}
  */
 export function lookup(alg) {
-  const descriptor = KEY_MANAGEMENT[alg];
+  const descriptor = Object.hasOwn(KEY_MANAGEMENT, alg) ? KEY_MANAGEMENT[alg] : undefined;
   if (descriptor === undefined) {
     throw new JweError(
       ErrorCode.UNSUPPORTED_ALGORITHM,

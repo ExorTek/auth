@@ -49,3 +49,16 @@ export class JweError extends BaseError {
   };
   static defaultStatus = 500;
 }
+
+/**
+ * Every decryption failure surfaces with the same message so a caller that
+ * echoes `err.message` cannot hand out an oracle; the specific reason is
+ * kept in `cause` for logs.
+ *
+ * @param {string} detail
+ * @param {unknown} [cause]
+ * @returns {JweError}
+ */
+export function decryptionFailed(detail, cause) {
+  return new JweError(ErrorCode.DECRYPTION_FAILED, 'decryption failed', { cause: cause ?? new Error(detail) });
+}

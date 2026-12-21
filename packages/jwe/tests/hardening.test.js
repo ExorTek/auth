@@ -1,0 +1,182 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, generateKeyPairSync } from 'node:crypto';
+
+import { encrypt, decrypt, decryptJson, JweError, ErrorCode } from '../src/index.js';
+import { contentEncrypt } from '../src/internal/content.js';
+import { lookup as lookupEnc } from '../src/internal/encryptions.js';
+
+const isCode = code => err => err instanceof JweError && err.code === code;
+const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const rsa1024 = generateKeyPairSync('rsa', { modulusLength: 1024 });
+const ec = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+const b64u = buf => Buffer.from(buf).toString('base64url');
+
+// Build a `dir`/A256GCM token around an arbitrary protected header.
+function forgeDir(header, key) {
+  const encProtected = b64u(JSON.stringify(header));
+  const { iv, ciphertext, tag } = contentEncrypt(
+    lookupEnc('A256GCM'),
+    key,
+    Buffer.from('{"a":1}'),
+    Buffer.from(encProtected, 'ascii'),
+  );
+  return [encProtected, '', b64u(iv), b64u(ciphertext), b64u(tag)].join('.');
+}
+
+// RSA-OAEP minimum modulus on decrypt
+
+test('RSA-OAEP decrypt refuses a sub-2048-bit private key', async () => {
+  const token = await encrypt({ a: 1 }, rsa.publicKey, { alg: 'RSA-OAEP', enc: 'A256GCM' });
+  await assert.rejects(
+    () => decrypt(token, rsa1024.privateKey, { alg: ['RSA-OAEP'], enc: ['A256GCM'] }),
+    isCode(ErrorCode.INVALID_KEY),
+  );
+});
+
+// JWK use / key_ops / alg
+
+test('JWK with use:"sig" is refused for encryption and decryption', async () => {
+  const pub = { ...rsa.publicKey.export({ format: 'jwk' }), use: 'sig' };
+  await assert.rejects(
+    () => encrypt({ a: 1 }, pub, { alg: 'RSA-OAEP', enc: 'A256GCM' }),
+    isCode(ErrorCode.INVALID_KEY),
+  );
+  const token = await encrypt({ a: 1 }, rsa.publicKey, { alg: 'RSA-OAEP', enc: 'A256GCM' });
+  const priv = { ...rsa.privateKey.export({ format: 'jwk' }), use: 'sig' };
+  await assert.rejects(
+    () => decrypt(token, priv, { alg: ['RSA-OAEP'], enc: ['A256GCM'] }),
+    isCode(ErrorCode.INVALID_KEY),
+  );
+});
+
+test('JWK alg that differs from the JWE alg is refused', async () => {
+  const pub = { ...rsa.publicKey.export({ format: 'jwk' }), alg: 'RS256' };
+  await assert.rejects(
+    () => encrypt({ a: 1 }, pub, { alg: 'RSA-OAEP', enc: 'A256GCM' }),
+    isCode(ErrorCode.INVALID_KEY),
+  );
+});
+
+test('JWK key_ops without the needed operation is refused; matching ones work', async () => {
+  const pubJwk = rsa.publicKey.export({ format: 'jwk' });
+  await assert.rejects(
+    () => encrypt({ a: 1 }, { ...pubJwk, key_ops: ['verify'] }, { alg: 'RSA-OAEP', enc: 'A256GCM' }),
+    isCode(ErrorCode.INVALID_KEY),
+  );
+  const token = await encrypt(
+    { a: 1 },
+    { ...pubJwk, use: 'enc', alg: 'RSA-OAEP', key_ops: ['wrapKey'] },
+    {
+      alg: 'RSA-OAEP',
+      enc: 'A256GCM',
+    },
+  );
+  const privJwk = { ...rsa.privateKey.export({ format: 'jwk' }), key_ops: ['unwrapKey'] };
+  const out = await decrypt(token, privJwk, { alg: ['RSA-OAEP'], enc: ['A256GCM'] });
+  assert.deepEqual(out.payload, { a: 1 });
+});
+
+// bare ECDH-ES encrypted key must be empty
+
+test('bare ECDH-ES refuses a non-empty Encrypted Key segment', async () => {
+  const token = await encrypt({ a: 1 }, ec.publicKey, { alg: 'ECDH-ES', enc: 'A256GCM' });
+  const parts = token.split('.');
+  parts[1] = b64u('junk');
+  await assert.rejects(
+    () => decrypt(parts.join('.'), ec.privateKey, { alg: ['ECDH-ES'], enc: ['A256GCM'] }),
+    isCode(ErrorCode.DECRYPTION_FAILED),
+  );
+});
+
+// crit
+
+test('crit: empty, duplicate and spec-defined names are refused on decrypt', async () => {
+  const key = randomBytes(32);
+  const opts = { alg: ['dir'], enc: ['A256GCM'] };
+  for (const crit of [[], ['x', 'x'], ['enc']]) {
+    const token = forgeDir({ alg: 'dir', enc: 'A256GCM', x: 1, crit }, key);
+    await assert.rejects(
+      () => decrypt(token, key, { ...opts, knownCriticalHeaders: ['x', 'enc'] }),
+      isCode(ErrorCode.INVALID_HEADER),
+      JSON.stringify(crit),
+    );
+  }
+});
+
+test('crit: encrypt refuses the same shapes', async () => {
+  const key = randomBytes(32);
+  for (const crit of [[], ['x', 'x'], ['enc'], ['missing']]) {
+    await assert.rejects(
+      () => encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', header: { x: 1, crit } }),
+      isCode(ErrorCode.INVALID_HEADER),
+      JSON.stringify(crit),
+    );
+  }
+});
+
+test('crit: a known extension still round-trips', async () => {
+  const key = randomBytes(32);
+  const token = await encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', header: { x: 1, crit: ['x'] } });
+  const out = await decrypt(token, key, { alg: ['dir'], enc: ['A256GCM'], knownCriticalHeaders: ['x'] });
+  assert.deepEqual(out.payload, { a: 1 });
+});
+
+// decryptJson recipient shape
+
+test('decryptJson: a null recipient is a typed error, not a TypeError', async () => {
+  const key = randomBytes(32);
+  const jwe = {
+    protected: b64u(JSON.stringify({ alg: 'dir', enc: 'A256GCM' })),
+    recipients: [null],
+    iv: '',
+    ciphertext: '',
+    tag: '',
+  };
+  await assert.rejects(
+    () => decryptJson(jwe, key, { alg: ['dir'], enc: ['A256GCM'] }),
+    isCode(ErrorCode.INVALID_TOKEN),
+  );
+});
+
+// one generic DECRYPTION_FAILED message
+
+test('DECRYPTION_FAILED carries one generic message for every failure path', async () => {
+  const messages = new Set();
+  const collect = async fn => {
+    await assert.rejects(fn, err => {
+      assert.equal(err.code, ErrorCode.DECRYPTION_FAILED);
+      messages.add(err.message);
+      return true;
+    });
+  };
+  const key = randomBytes(32);
+  const dirTok = await encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM' });
+  await collect(() => decrypt(dirTok, randomBytes(32), { alg: ['dir'], enc: ['A256GCM'] }));
+  const kwTok = await encrypt({ a: 1 }, randomBytes(32), { alg: 'A256KW', enc: 'A256GCM' });
+  await collect(() => decrypt(kwTok, randomBytes(32), { alg: ['A256KW'], enc: ['A256GCM'] }));
+  const rsaTok = await encrypt({ a: 1 }, rsa.publicKey, { alg: 'RSA-OAEP', enc: 'A256GCM' });
+  const other = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  await collect(() => decrypt(rsaTok, other.privateKey, { alg: ['RSA-OAEP'], enc: ['A256GCM'] }));
+  assert.equal(messages.size, 1, [...messages].join(' | '));
+});
+
+// prototype-chain lookups
+
+test('alg / enc names from Object.prototype are unsupported, not looked up', async () => {
+  const key = randomBytes(32);
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    const algTok = forgeDir({ alg: name, enc: 'A256GCM' }, key);
+    await assert.rejects(
+      () => decrypt(algTok, key, { alg: [name], enc: ['A256GCM'] }),
+      isCode(ErrorCode.UNSUPPORTED_ALGORITHM),
+      name,
+    );
+    const encTok = forgeDir({ alg: 'dir', enc: name }, key);
+    await assert.rejects(
+      () => decrypt(encTok, key, { alg: ['dir'], enc: [name] }),
+      isCode(ErrorCode.UNSUPPORTED_ENCRYPTION),
+      name,
+    );
+  }
+});

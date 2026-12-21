@@ -62,7 +62,7 @@ export const SUPPORTED = Object.freeze(Object.keys(CONTENT_ENCRYPTION));
  * @returns {ContentEncryptionDescriptor}
  */
 export function lookup(enc) {
-  const descriptor = CONTENT_ENCRYPTION[enc];
+  const descriptor = Object.hasOwn(CONTENT_ENCRYPTION, enc) ? CONTENT_ENCRYPTION[enc] : undefined;
   if (descriptor === undefined) {
     throw new JweError(
       ErrorCode.UNSUPPORTED_ENCRYPTION,
