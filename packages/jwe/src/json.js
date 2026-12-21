@@ -10,6 +10,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { isArray, isObject, isString } from '@exortek/shared/predicates';
+import { DEFAULT_MAX_JSON_SIZE, assertTokenSize } from '@exortek/shared/token-size';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { lookup as lookupEnc } from './internal/encryptions.js';
 import { wrapCek, unwrapCek } from './internal/keymgmt.js';
@@ -149,9 +150,6 @@ export async function encryptJson(payload, recipients, options) {
  * @typedef {import('./decrypt.js').DecryptOptions} DecryptOptions
  */
 
-// A JSON serialization carries several recipients, so its default ceiling
-// is wider than the compact form's 8 KiB.
-const DEFAULT_MAX_JSON_SIZE = 65_536;
 const DEFAULT_MAX_RECIPIENTS = 8;
 
 /**
@@ -175,11 +173,12 @@ export async function decryptJson(jwe, key, options) {
 
   // Bound the work before decoding anything: each recipient is a key
   // unwrap attempt (potentially an ECDH / RSA operation).
-  const maxSize = options.maxTokenSize ?? DEFAULT_MAX_JSON_SIZE;
-  const size = Buffer.byteLength(JSON.stringify(jwe), 'utf8');
-  if (size > maxSize) {
-    throw new JweError(ErrorCode.TOKEN_TOO_LARGE, `decryptJson: JWE is ${size} bytes, over the ${maxSize} limit.`);
-  }
+  assertTokenSize(
+    JSON.stringify(jwe),
+    options.maxTokenSize ?? DEFAULT_MAX_JSON_SIZE,
+    (bytes, max) =>
+      new JweError(ErrorCode.TOKEN_TOO_LARGE, `decryptJson: JWE is ${bytes} bytes, over the ${max} limit.`),
+  );
   const recipientList = normalizeRecipients(jwe);
   for (const recipient of recipientList) {
     if (!isObject(recipient) || (recipient.header !== undefined && !isObject(recipient.header))) {

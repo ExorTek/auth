@@ -8,6 +8,7 @@
  */
 
 import { isBuffer } from '@exortek/shared/predicates';
+import { DEFAULT_MAX_TOKEN_SIZE, assertTokenSize } from '@exortek/shared/token-size';
 
 import { JwsError, ErrorCode } from './internal/errors.js';
 import { lookup as lookupAlg } from './internal/algorithms.js';
@@ -32,7 +33,12 @@ import { _splitCompact, _decodePayload } from './decode.js';
  * @property {string | undefined} kid
  */
 
-const DEFAULT_MAX_TOKEN_SIZE = 8192;
+/**
+ * @param {number} bytes
+ * @param {number} max
+ */
+const tokenTooLarge = (bytes, max) =>
+  new JwsError(ErrorCode.TOKEN_TOO_LARGE, `verify: token is ${bytes} bytes, exceeds maxTokenSize=${max}`);
 
 /**
  * Verify a compact JWS.
@@ -44,7 +50,7 @@ const DEFAULT_MAX_TOKEN_SIZE = 8192;
  */
 export async function verify(token, keyish, options) {
   const allowlist = requireAllowlist(options, 'verify', ' (e.g. { alg: ["ES256"] })');
-  _sizeCheck(token, options?.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE);
+  assertTokenSize(token, options?.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE, tokenTooLarge);
 
   const { encHeader, encPayload, encSig } = _splitCompact(token);
   const header = /** @type {Record<string, unknown>} */ (b64uDecodeJson(encHeader, 'header'));
@@ -92,7 +98,7 @@ export async function verifyDetached(token, detachedPayload, keyish, options) {
     );
   }
   const allowlist = requireAllowlist(options, 'verify', ' (e.g. { alg: ["ES256"] })');
-  _sizeCheck(token, options?.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE);
+  assertTokenSize(token, options?.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE, tokenTooLarge);
 
   const { encHeader, encPayload, encSig } = _splitCompact(token);
   if (encPayload !== '') {
@@ -127,20 +133,6 @@ export async function verifyDetached(token, detachedPayload, keyish, options) {
   }
 
   return { header, payload: payloadBuf, kid: /** @type {string | undefined} */ (header.kid) };
-}
-
-/**
- * @param {string} token
- * @param {number} max
- */
-function _sizeCheck(token, max) {
-  if (typeof token !== 'string') {
-    return;
-  } // let the split step throw INVALID_TOKEN with a clean message
-  const bytes = Buffer.byteLength(token, 'utf8');
-  if (bytes > max) {
-    throw new JwsError(ErrorCode.TOKEN_TOO_LARGE, `verify: token is ${bytes} bytes, exceeds maxTokenSize=${max}`);
-  }
 }
 
 /**
