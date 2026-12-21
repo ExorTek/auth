@@ -561,3 +561,27 @@ test('§4.4: the authorization request is accepted over POST (form_post)', async
   );
   assert.ok(new URL(res.headers.location).searchParams.get('code'), 'a code is issued for a POST authorize');
 });
+
+test('security.dpop.algs: a proof signed with an alg outside the list is refused', async () => {
+  const dpop = await dpopClient();
+  const credentials = {
+    grant_type: 'client_credentials',
+    client_id: 'app',
+    client_secret: 's3cret-value-strong',
+  };
+  const tokenProof = () => dpop.proof('POST', `${ISSUER}/token`);
+
+  // Unset: the default accepts an ES256 proof, as before.
+  const open = buildServer().server;
+  assert.equal((await open.token(post(credentials, { dpop: await tokenProof() }))).status, 200);
+
+  // Configured to EdDSA only: the ES256 proof is rejected.
+  const strict = buildServer({ security: { dpop: { algs: ['EdDSA'] } } }).server;
+  const refused = await strict.token(post(credentials, { dpop: await tokenProof() }));
+  assert.equal(refused.status, 400);
+  assert.equal(body(refused).error, 'invalid_dpop_proof');
+
+  // Configured to include ES256: accepted.
+  const allowed = buildServer({ security: { dpop: { algs: ['ES256'] } } }).server;
+  assert.equal((await allowed.token(post(credentials, { dpop: await tokenProof() }))).status, 200);
+});

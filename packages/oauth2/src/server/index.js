@@ -156,6 +156,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {string[]} [scopes]
  * @property {string[]} authMethods
  * @property {string[]} [dpopAlgs]
+ * @property {string[]} [dpopAllowedAlgs]   enforced on DPoP proofs when `security.dpop.algs` is set
  * @property {boolean} requirePar
  */
 
@@ -238,6 +239,8 @@ export function createServer(config) {
       config.registration,
     ),
     dpopAlgs: security.dpop?.algs ?? ['ES256', 'RS256', 'EdDSA'],
+    // Enforced on proofs only when the operator set `security.dpop.algs`.
+    dpopAllowedAlgs: isArray(security.dpop?.algs) ? security.dpop.algs : undefined,
     requirePar,
     // OIDC (metadata-facing): the id_token signing alg + advertised OP bits.
     oidcEnabled: idTokenSigner !== undefined,
