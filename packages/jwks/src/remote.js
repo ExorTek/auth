@@ -299,7 +299,7 @@ export function createRemoteJWKS(uri, options = {}) {
 
   /**
    * Resolve a key by JWT/JWS header. Compatible with
-   * `jwt.verify(token, resolver)` and `jws.verify(token, { key: resolver })`.
+   * `jwt.verify(token, resolver, options)` and `jws.verify(token, resolver, options)`.
    *
    * On a cache miss the endpoint is re-fetched once (rate-limited by
    * `cooldownMs`) so provider-side key rotations are picked up without

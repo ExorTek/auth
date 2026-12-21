@@ -9,8 +9,6 @@ import { thumbprint } from '@exortek/jwk/thumbprint';
 import { validate } from '@exortek/jwk/validate';
 import { importJWK } from '@exortek/jwk/import';
 
-/** @type {WeakMap<object, Promise<import('node:crypto').KeyObject>>} */
-const importedKeys = new WeakMap();
 import { createPrivateKey } from 'node:crypto';
 import { toPublic } from '@exortek/jwk/export';
 import { lookupOwn } from '@exortek/shared/lookup-own';
@@ -18,6 +16,9 @@ import { parseDuration } from '@exortek/shared/duration';
 import { isString } from '@exortek/shared/predicates';
 import { JwksError, ErrorCode } from './errors.js';
 import { assertNonEmptyString, assertObject, invalidArgument } from './internal/guards.js';
+
+/** @type {WeakMap<object, Promise<import('node:crypto').KeyObject>>} */
+const importedKeys = new WeakMap();
 
 /**
  * @typedef {object} KeySpec
