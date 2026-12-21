@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseDuration, isAmbiguousBareMs } from '../src/duration.js';
+import { parseDuration, parseDurationSeconds, isAmbiguousBareMs } from '../src/duration.js';
 
 test('bare number is milliseconds (Node standard)', () => {
   assert.equal(parseDuration(0), 0);
@@ -92,4 +92,26 @@ test('isAmbiguousBareMs flags small unit-less values only', () => {
   }
   assert.equal(isAmbiguousBareMs(undefined), false);
   assert.equal(isAmbiguousBareMs(NaN), false);
+});
+
+test('parseDurationSeconds — bare numbers and numeric strings are seconds', () => {
+  assert.equal(parseDurationSeconds(60), 60);
+  assert.equal(parseDurationSeconds(0.5), 0.5);
+  assert.equal(parseDurationSeconds('60'), 60);
+  assert.equal(parseDurationSeconds(' -1.5 '), -1.5);
+});
+
+test('parseDurationSeconds — unit suffixes delegate and divide by 1000', () => {
+  assert.equal(parseDurationSeconds('15m'), 900);
+  assert.equal(parseDurationSeconds('2 hours'), 7200);
+  assert.equal(parseDurationSeconds('500ms'), 0.5);
+});
+
+test('parseDurationSeconds — rejects bad input', () => {
+  assert.throws(() => parseDurationSeconds(Infinity), /must be finite/);
+  assert.throws(() => parseDurationSeconds(NaN), /must be finite/);
+  assert.throws(() => parseDurationSeconds(null), TypeError);
+  assert.throws(() => parseDurationSeconds({}), /expected string or number/);
+  assert.throws(() => parseDurationSeconds('abc'), /could not parse/);
+  assert.throws(() => parseDurationSeconds('5fortnights'), /unknown time unit/);
 });

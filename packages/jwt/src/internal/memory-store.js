@@ -21,7 +21,7 @@
 import { createMemoryRegistryStore } from '@exortek/shared/registry-store';
 
 import { JwtError, ErrorCode } from './errors.js';
-import { parseDuration } from './duration.js';
+import { parseDurationSeconds } from './duration.js';
 
 /**
  * @typedef {Object} StoreRecord
@@ -53,7 +53,7 @@ import { parseDuration } from './duration.js';
  */
 export function createMemoryStore(options) {
   return createMemoryRegistryStore(
-    { StoreError: JwtError, storeErrorCode: ErrorCode.STORE_ERROR, parseIntervalSeconds: parseDuration },
+    { StoreError: JwtError, storeErrorCode: ErrorCode.STORE_ERROR, parseIntervalSeconds: parseDurationSeconds },
     options,
   );
 }

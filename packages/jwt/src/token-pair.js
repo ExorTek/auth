@@ -14,7 +14,7 @@ import { isFunction, isInteger, isNumber, isString } from '@exortek/shared/predi
 
 import { JwtError, ErrorCode } from './internal/errors.js';
 import { assertNonEmptyString, assertObject, invalidArgument } from './internal/guards.js';
-import { parseDuration } from './internal/duration.js';
+import { parseDurationSeconds } from './internal/duration.js';
 import { resolveHashFn, resolveEncoding, randomBuffer } from './internal/polymorphic.js';
 import { createKeyMutex } from './internal/mutex.js';
 import { normalizeKey } from './internal/keys.js';
@@ -93,7 +93,7 @@ export async function create(payload, options) {
   const familyId = options.familyId || randomBytes(8).toString('hex');
 
   const now = Math.floor(Date.now() / 1000);
-  const refreshTtl = parseDuration(refresh.expiresIn);
+  const refreshTtl = parseDurationSeconds(refresh.expiresIn);
   const refreshExpiresAtSec = now + Math.floor(refreshTtl);
 
   const signed = await sign(payload, secret.access, { ...access, returnMetadata: true });
@@ -141,7 +141,7 @@ export async function rotate(oldRefreshToken, options) {
   assertNonEmptyString(oldRefreshToken, 'rotate.refreshToken');
   const { refresh } = options;
   const detectReuse = options.detectReuse !== false;
-  const graceSec = options.reuseWindow !== undefined ? parseDuration(options.reuseWindow) : 0;
+  const graceSec = options.reuseWindow !== undefined ? parseDurationSeconds(options.reuseWindow) : 0;
   if (graceSec > MAX_REUSE_WINDOW_SEC) {
     throw invalidArgument(
       `rotate.options.reuseWindow must be at most ${MAX_REUSE_WINDOW_SEC} seconds; got ${graceSec}`,
@@ -309,7 +309,7 @@ function _unsealSuccessor(oldToken, sealed) {
 const _tombstoneKey = familyId => `fam-revoked:${familyId}`;
 
 /** @param {RefreshOptions} refresh */
-const _tombstoneExpiry = refresh => Math.floor(Date.now() / 1000) + Math.floor(parseDuration(refresh.expiresIn));
+const _tombstoneExpiry = refresh => Math.floor(Date.now() / 1000) + Math.floor(parseDurationSeconds(refresh.expiresIn));
 
 const _reused = () =>
   new JwtError(ErrorCode.REFRESH_REUSED, 'rotate: refresh token family was revoked (reuse detected, RFC 6749 §10.4)');

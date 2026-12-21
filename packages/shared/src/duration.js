@@ -112,6 +112,41 @@ export function parseDuration(input) {
   return Math.round(value * UNIT_MS[/** @type {keyof typeof UNIT_MS} */ (unit)]);
 }
 
+const BARE_NUMBER_RE = /^\s*(-?\d+(?:\.\d+)?)\s*$/;
+
+/**
+ * Parse a human duration to **seconds** — for NumericDate arithmetic (JWT
+ * `exp` / `nbf`, store TTLs). Unlike {@link parseDuration}, a bare number
+ * or numeric string is already seconds and passes through unchanged;
+ * anything with a unit suffix is parsed as milliseconds and divided by 1000
+ * (so the result may be fractional, e.g. `'500ms'` → `0.5`).
+ *
+ * @param {string | number} input
+ * @returns {number} seconds
+ * @throws {Error} on malformed input
+ *
+ * @example
+ *   parseDurationSeconds(60)      // → 60
+ *   parseDurationSeconds('60')    // → 60
+ *   parseDurationSeconds('15m')   // → 900
+ */
+export function parseDurationSeconds(input) {
+  if (typeof input === 'number') {
+    if (!Number.isFinite(input)) {
+      throw new Error(`parseDurationSeconds: numeric input must be finite; got ${input}`);
+    }
+    return input;
+  }
+  if (typeof input !== 'string') {
+    throw new TypeError(`parseDurationSeconds: expected string or number; got ${typeof input}`);
+  }
+  const bare = BARE_NUMBER_RE.exec(input);
+  if (bare) {
+    return Number(bare[1]);
+  }
+  return parseDuration(input) / 1000;
+}
+
 /**
  * True for a unit-less value that reads as a mistake rather than a duration:
  * a bare number (or numeric string) between 1 and 999 is parsed as

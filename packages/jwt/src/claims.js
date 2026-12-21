@@ -15,7 +15,7 @@ import { isArray, isFiniteNumber, isFunction, isObject, isString } from '@exorte
 
 import { JwtError, ErrorCode } from './internal/errors.js';
 import { assertString, invalidArgument } from './internal/guards.js';
-import { parseDuration } from './internal/duration.js';
+import { parseDurationSeconds } from './internal/duration.js';
 
 /**
  * @typedef {Object} ClaimsOptions
@@ -45,7 +45,7 @@ import { parseDuration } from './internal/duration.js';
 export async function validateClaims(payload, header, options) {
   const opts = options || {};
   const now = _now(opts.currentDate);
-  const tolerance = opts.clockTolerance !== undefined ? parseDuration(opts.clockTolerance) : 0;
+  const tolerance = opts.clockTolerance !== undefined ? parseDurationSeconds(opts.clockTolerance) : 0;
   if (tolerance < 0) {
     throw invalidArgument(`verify.options.clockTolerance must not be negative; got ${opts.clockTolerance}`);
   }
@@ -93,7 +93,7 @@ export async function validateClaims(payload, header, options) {
         `verify: \`iat\` is in the future (${new Date(payload.iat * 1000).toISOString()})`,
       );
     }
-    const maxAgeSec = parseDuration(opts.maxAge);
+    const maxAgeSec = parseDurationSeconds(opts.maxAge);
     if (payload.iat + maxAgeSec + tolerance < now) {
       throw new JwtError(
         ErrorCode.TOKEN_TOO_OLD,
@@ -298,7 +298,7 @@ export async function injectClaims(payload, options) {
 
   if (options.expiresIn !== undefined) {
     const base = typeof out.iat === 'number' ? out.iat : _now();
-    out.exp = Math.floor(base + parseDuration(options.expiresIn));
+    out.exp = Math.floor(base + parseDurationSeconds(options.expiresIn));
   }
   if (out.exp !== undefined && typeof out.exp !== 'number') {
     throw new JwtError(ErrorCode.INVALID_PAYLOAD, 'sign: payload.exp must be a NumericDate');
@@ -306,7 +306,7 @@ export async function injectClaims(payload, options) {
 
   if (options.notBefore !== undefined) {
     const base = typeof out.iat === 'number' ? out.iat : _now();
-    out.nbf = Math.floor(base + parseDuration(options.notBefore));
+    out.nbf = Math.floor(base + parseDurationSeconds(options.notBefore));
   }
   if (out.nbf !== undefined && typeof out.nbf !== 'number') {
     throw new JwtError(ErrorCode.INVALID_PAYLOAD, 'sign: payload.nbf must be a NumericDate');
