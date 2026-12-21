@@ -45,7 +45,7 @@
 
 import { createHash, createVerify, verify as verifyRaw } from 'node:crypto';
 import { algorithmForId } from '../cose/key.js';
-import { verifyChain, toCertificates, parseCert } from '../x509/chain.js';
+import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, decodeOid, TAG } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
@@ -512,7 +512,7 @@ export function verifyTpm({
       });
       trustPath = 'trust-anchor';
     } catch (err) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING, `tpm: ${err.message}`);
+      throw chainFailure('tpm', err);
     }
   }
 

@@ -23,7 +23,7 @@
  */
 
 import { createVerify } from 'node:crypto';
-import { verifyChain, toCertificates, parseCert } from '../x509/chain.js';
+import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isArray } from '@exortek/shared/predicates';
 
@@ -139,7 +139,7 @@ export function verifyFidoU2f({
       });
       trustPath = 'trust-anchor';
     } catch (err) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING, `fido-u2f attestation: ${err.message}`);
+      throw chainFailure('fido-u2f attestation', err);
     }
   }
 

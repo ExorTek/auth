@@ -426,3 +426,20 @@ export function verifyChain({
   // wasn't itself an anchor but WAS signature-verified against an
   // anchor found via `findIssuerAnchor`. Chain accepted.
 }
+
+/**
+ * Re-wrap an error thrown by {@link verifyChain} for an attestation verifier.
+ * A chain that fails validation keeps its own code (`ATTESTATION_INVALID`);
+ * `ATTESTATION_TRUST_ANCHOR_MISSING` stays reserved for "no anchor was
+ * supplied or matched by policy", not for "an anchor was supplied and the
+ * chain did not reach it".
+ *
+ * @param {string} prefix  message prefix naming the attestation format
+ * @param {unknown} err
+ * @returns {PasskeyError}
+ */
+export function chainFailure(prefix, err) {
+  const message = err instanceof Error ? err.message : String(err);
+  const code = err instanceof PasskeyError && err.code ? err.code : ErrorCode.ATTESTATION_INVALID;
+  return new PasskeyError(code, `${prefix}: ${message}`, { cause: err });
+}
