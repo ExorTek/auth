@@ -58,3 +58,18 @@ describe('sign / verify — algo is bound to the key type, curve and size', () =
     }
   });
 });
+
+describe('sign — OpenSSL refusals surface as CryptoError', () => {
+  it('an RSA-PSS key restricted to sha256 cannot sign ps512: INVALID_KEY, not a raw OpenSSL error', () => {
+    const { privateKey } = crypto.generateKeyPairSync('rsa-pss', {
+      modulusLength: 2048,
+      hashAlgorithm: 'sha256',
+      mgf1HashAlgorithm: 'sha256',
+      saltLength: 32,
+    });
+    assert.throws(
+      () => sign('x', privateKey, { algo: 'ps512' }),
+      err => err instanceof CryptoError && err.code === ErrorCode.INVALID_KEY && err.cause instanceof Error,
+    );
+  });
+});
