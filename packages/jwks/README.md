@@ -132,6 +132,7 @@ Options:
 | `timeout` | `5000` | Fetch timeout in ms |
 | `allowInsecure` | `false` | Allow `http://` URIs |
 | `staleWhileError` | `false` | Serve stale cache when refetch fails |
+| `maxStale` | `Infinity` | With `staleWhileError`, how long past `cacheTtl` stale keys may still be served (ms or duration string) |
 | `signal` | — | `AbortSignal` forwarded to fetch |
 | `headers` | — | Extra headers on the fetch request |
 | `onInvalidKey` | — | `(header, error) => void` — called on kid-not-found or alg mismatch |
@@ -153,7 +154,7 @@ Concurrent callers coalesce onto a single in-flight fetch — no thundering herd
 
 #### Stale-while-error
 
-When `staleWhileError: true`, a failed refetch serves keys from the previous successful fetch instead of throwing. First-time failures (no cache at all) still throw.
+When `staleWhileError: true`, a failed refetch serves keys from the previous successful fetch instead of throwing. Set `maxStale` to bound how long. With the default `staleWhileError: false`, an expired cache is never served: every call fails with `FETCH_FAILED` until a refetch succeeds, including calls inside `cooldownMs`. First-time failures (no cache at all) still throw.
 
 ```js
 const resolver = createRemoteJWKS('https://auth.example.com/jwks', {

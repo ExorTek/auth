@@ -82,12 +82,10 @@ export async function create(payload, options) {
   const familyId = options.familyId || randomBytes(8).toString('hex');
 
   const now = Math.floor(Date.now() / 1000);
-  const accessTtl = parseDuration(access.expiresIn ?? 0);
-  const accessExpiresAtSec = now + Math.floor(accessTtl);
   const refreshTtl = parseDuration(refresh.expiresIn);
   const refreshExpiresAtSec = now + Math.floor(refreshTtl);
 
-  const accessToken = await sign(payload, secret.access, access);
+  const signed = await sign(payload, secret.access, { ...access, returnMetadata: true });
   const { plaintext: refreshPlaintext, storeKey: refreshStoreKey } = await _generateRefresh(
     refresh,
     payload,
@@ -102,9 +100,9 @@ export async function create(payload, options) {
   });
 
   return {
-    accessToken: isString(accessToken) ? accessToken : accessToken.token,
+    accessToken: signed.token,
     refreshToken: refreshPlaintext,
-    accessExpiresAt: new Date(accessExpiresAtSec * 1000),
+    accessExpiresAt: /** @type {Date} */ (signed.expiresAt),
     refreshExpiresAt: new Date(refreshExpiresAtSec * 1000),
     familyId,
   };
@@ -175,6 +173,9 @@ export async function rotate(oldRefreshToken, options) {
       const outsideGrace = graceSec === 0 ? true : ageSec > graceSec;
       if (detectReuse && outsideGrace) {
         if (isString(meta.familyId)) {
+          // Tombstone first, so a concurrent rotation that is still minting
+          // its child token sees the revoked family and discards it.
+          await refresh.store.add(_tombstoneKey(meta.familyId), _tombstoneExpiry(refresh), { revoked: true });
           await refresh.store.deleteAll({ familyId: meta.familyId });
         } else {
           await refresh.store.delete(storeKey);
@@ -189,7 +190,15 @@ export async function rotate(oldRefreshToken, options) {
     const payload = /** @type {Record<string, unknown>} */ (options.payload || meta.payload || {});
     const familyId = isString(meta.familyId) ? meta.familyId : undefined;
 
-    return create(payload, { ...options, familyId });
+    if (familyId && (await refresh.store.has(_tombstoneKey(familyId)))) {
+      throw _reused();
+    }
+    const pair = await create(payload, { ...options, familyId });
+    if (familyId && (await refresh.store.has(_tombstoneKey(familyId)))) {
+      await refresh.store.deleteAll({ familyId });
+      throw _reused();
+    }
+    return pair;
   };
 
   // Stores with atomic markUsed don't need the in-process mutex — the
@@ -199,6 +208,16 @@ export async function rotate(oldRefreshToken, options) {
   }
   return _rotateLock.withLock(storeKey, doRotate);
 }
+
+// A revoked family leaves a tombstone (no familyId metadata, so deleteAll
+// for the family never removes it) until the longest-lived refresh expires.
+const _tombstoneKey = familyId => `fam-revoked:${familyId}`;
+
+/** @param {RefreshOptions} refresh */
+const _tombstoneExpiry = refresh => Math.floor(Date.now() / 1000) + Math.floor(parseDuration(refresh.expiresIn));
+
+const _reused = () =>
+  new JwtError(ErrorCode.REFRESH_REUSED, 'rotate: refresh token family was revoked (reuse detected, RFC 6749 §10.4)');
 
 /**
  * @param {string} refreshToken
@@ -244,6 +263,11 @@ function _assertCreateOptions(options) {
   }
   if (!options.access || typeof options.access.alg !== 'string') {
     throw invalidArgument('tokenPair.options.access.alg is required');
+  }
+  // Without `exp` the access token would never expire (and jwt.verify accepts
+  // exp-less tokens by default), so it is required rather than defaulted.
+  if (options.access.expiresIn === undefined) {
+    throw invalidArgument('tokenPair.options.access.expiresIn is required');
   }
   if (!options.refresh) {
     throw invalidArgument('tokenPair.options.refresh is required');

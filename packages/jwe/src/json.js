@@ -14,7 +14,14 @@ import { lookup as lookupAlg } from './internal/algorithms.js';
 import { lookup as lookupEnc } from './internal/encryptions.js';
 import { wrapCek, unwrapCek } from './internal/keymgmt.js';
 import { contentEncrypt, contentDecrypt } from './internal/content.js';
-import { assertHeaderObject, checkCrit, decodePlaintext, encodePlaintext, enforceExpiry } from './internal/common.js';
+import {
+  assertHeaderObject,
+  checkCrit,
+  decodePlaintext,
+  encodePlaintext,
+  enforceExpiry,
+  resolveClockTolerance,
+} from './internal/common.js';
 import {
   encode as b64uEncode,
   decode as b64uDecode,
@@ -174,6 +181,7 @@ const DEFAULT_MAX_RECIPIENTS = 8;
  */
 export async function decryptJson(jwe, key, options) {
   assertObject(options, 'decryptJson.options');
+  resolveClockTolerance(options);
   const algAllowlist = requireAllowlist(options.alg, ErrorCode.MISSING_ALG_ALLOWLIST, 'alg');
   const encAllowlist = requireAllowlist(options.enc, ErrorCode.MISSING_ENC_ALLOWLIST, 'enc');
   if (!isObject(jwe) || !isString(jwe.protected)) {

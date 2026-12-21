@@ -22,6 +22,7 @@ import { assertNonEmptyString, invalidArgument } from './internal/guards.js';
  * @property {number}         [timeout=5000]         fetch timeout in ms
  * @property {boolean}        [allowInsecure=false]   allow http:// URIs (default https only)
  * @property {boolean}        [staleWhileError=false] serve stale cached keys when a refetch fails
+ * @property {string|number}  [maxStale=Infinity]    with staleWhileError, how long past cacheTtl stale keys may still be served (ms or duration string)
  * @property {AbortSignal}    [signal]               caller-provided AbortSignal forwarded to fetch
  * @property {Record<string, string>} [headers]      extra headers sent on the fetch request
  * @property {(header: { kid: string, alg?: string }, error: Error) => void} [onInvalidKey] called when a key cannot be resolved (kid not found or alg mismatch)
@@ -51,6 +52,7 @@ export function createRemoteJWKS(uri, options = {}) {
     timeout = 5_000,
     allowInsecure = false,
     staleWhileError = false,
+    maxStale: maxStaleInput = Infinity,
     signal: externalSignal,
     headers: extraHeaders,
     onInvalidKey,
@@ -84,6 +86,19 @@ export function createRemoteJWKS(uri, options = {}) {
 
   const cacheTtl = parseDuration(cacheTtlInput);
 
+  /** @type {number} */
+  let maxStale = Infinity;
+  if (maxStaleInput !== Infinity) {
+    try {
+      maxStale = parseDuration(maxStaleInput);
+    } catch (cause) {
+      throw invalidArgument('createRemoteJWKS.options.maxStale must be a duration', { cause });
+    }
+    if (!(maxStale >= 0)) {
+      throw invalidArgument('createRemoteJWKS.options.maxStale must be non-negative');
+    }
+  }
+
   /** @type {Record<string, unknown>[] | null} */
   let jwksCache = null;
   /** @type {number} */
@@ -92,6 +107,8 @@ export function createRemoteJWKS(uri, options = {}) {
   let lastFetchAt = 0;
   /** @type {Promise<void> | null} */
   let inflightFetch = null;
+  /** @type {Error | null} outcome of the most recent fetch; null after a success */
+  let lastFetchError = null;
 
   /**
    * Fetch the remote JWKS document. Concurrent callers coalesce onto a
@@ -152,12 +169,18 @@ export function createRemoteJWKS(uri, options = {}) {
       jwksCache = keyList;
       keyObjectCache.clear();
       cachedAt = Date.now();
+      lastFetchError = null;
     }
 
-    inflightFetch = doFetch().finally(() => {
-      lastFetchAt = Date.now();
-      inflightFetch = null;
-    });
+    inflightFetch = doFetch()
+      .catch(err => {
+        lastFetchError = err;
+        throw err;
+      })
+      .finally(() => {
+        lastFetchAt = Date.now();
+        inflightFetch = null;
+      });
 
     await inflightFetch;
   }
@@ -170,6 +193,16 @@ export function createRemoteJWKS(uri, options = {}) {
   /** @returns {boolean} */
   function canRefetch() {
     return Date.now() - lastFetchAt >= cooldownMs;
+  }
+
+  /**
+   * Whether the cached set may still be served after a failed refetch:
+   * only with `staleWhileError`, and never past `cacheTtl + maxStale`.
+   *
+   * @returns {boolean}
+   */
+  function mayServeStale() {
+    return staleWhileError && jwksCache !== null && Date.now() - cachedAt <= cacheTtl + maxStale;
   }
 
   /** @type {Map<Record<string, unknown>, import('node:crypto').KeyObject>} */
@@ -277,12 +310,16 @@ export function createRemoteJWKS(uri, options = {}) {
         try {
           await fetchJWKS();
         } catch (err) {
-          if (!staleWhileError || !jwksCache) {
+          if (!mayServeStale()) {
             throw err;
           }
         }
       } else if (!jwksCache) {
         throw new JwksError(ErrorCode.FETCH_FAILED, `JWKS at ${uri} has not been fetched yet and cooldown is active`);
+      } else if (lastFetchError && !mayServeStale()) {
+        // The last refetch failed and stale keys are not allowed (or have
+        // aged out): the cooldown must not turn that into a stale answer.
+        throw lastFetchError;
       }
     }
 
@@ -296,7 +333,7 @@ export function createRemoteJWKS(uri, options = {}) {
       try {
         await fetchJWKS();
       } catch (err) {
-        if (!staleWhileError || !jwksCache) {
+        if (!mayServeStale()) {
           throw err;
         }
       }

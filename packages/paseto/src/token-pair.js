@@ -187,6 +187,9 @@ export async function rotate(oldRefreshToken, options) {
       const outsideGrace = graceSec === 0 ? true : ageSec > graceSec;
       if (detectReuse && outsideGrace) {
         if (isString(meta.familyId)) {
+          // Tombstone first, so a concurrent rotation that is still minting
+          // its child token sees the revoked family and discards it.
+          await refresh.store.add(_tombstoneKey(meta.familyId), _tombstoneExpiry(refresh), { revoked: true });
           await refresh.store.deleteAll({ familyId: meta.familyId });
         } else {
           await refresh.store.delete(storeKey);
@@ -201,7 +204,15 @@ export async function rotate(oldRefreshToken, options) {
     const payload = /** @type {Record<string, unknown>} */ (options.payload || meta.payload || {});
     const familyId = isString(meta.familyId) ? meta.familyId : undefined;
 
-    return create(payload, { ...options, familyId });
+    if (familyId && (await refresh.store.has(_tombstoneKey(familyId)))) {
+      throw _reused();
+    }
+    const pair = await create(payload, { ...options, familyId });
+    if (familyId && (await refresh.store.has(_tombstoneKey(familyId)))) {
+      await refresh.store.deleteAll({ familyId });
+      throw _reused();
+    }
+    return pair;
   };
 
   if (hasAtomicMarkUsed) {
@@ -209,6 +220,19 @@ export async function rotate(oldRefreshToken, options) {
   }
   return _rotateLock.withLock(storeKey, doRotate);
 }
+
+// A revoked family leaves a tombstone (no familyId metadata, so deleteAll
+// for the family never removes it) until the longest-lived refresh expires.
+const _tombstoneKey = familyId => `fam-revoked:${familyId}`;
+
+/** @param {RefreshOptions} refresh */
+const _tombstoneExpiry = refresh => Math.floor(Date.now() / 1000) + Math.floor(parseDurationSeconds(refresh.expiresIn));
+
+const _reused = () =>
+  new PasetoError(
+    ErrorCode.REFRESH_REUSED,
+    'rotate: refresh token family was revoked (reuse detected, RFC 6749 §10.4)',
+  );
 
 /**
  * @param {string} refreshToken

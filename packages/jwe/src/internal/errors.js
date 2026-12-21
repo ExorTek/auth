@@ -20,6 +20,7 @@ export const ErrorCode = Object.freeze({
   KEY_NOT_FOUND: 'KEY_NOT_FOUND',
   TOKEN_TOO_LARGE: 'TOKEN_TOO_LARGE',
   TOKEN_EXPIRED: 'TOKEN_EXPIRED',
+  INVALID_PAYLOAD: 'INVALID_PAYLOAD',
 });
 
 /**
@@ -43,6 +44,7 @@ export class JweError extends BaseError {
     [ErrorCode.DECRYPTION_FAILED]: 401,
     [ErrorCode.KEY_NOT_FOUND]: 401,
     [ErrorCode.TOKEN_EXPIRED]: 401,
+    [ErrorCode.INVALID_PAYLOAD]: 401,
     [ErrorCode.TOKEN_TOO_LARGE]: 413,
   };
   static defaultStatus = 500;
