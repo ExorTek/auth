@@ -67,6 +67,18 @@ out of the policy by not attesting. Chains also honour every issuer's
 `pathLenConstraint`, and a TPM AIK certificate's AAGUID extension must
 match authData.
 
+Every certificate the authenticator sends in `x5c` is also checked for:
+
+- an **unrecognised critical extension** (RFC 5280 §6.1.3) — refused;
+  name the OIDs you accept with `allowCriticalExtensions: ['1.2.3.4']`;
+- a **broken signature algorithm** (SHA-1, MD5) or an **RSA key under
+  2048 bits** — refused; accept them with `allowWeakCertAlgorithms: true`;
+- a **duplicated extension** — refused.
+
+Your trust anchors are never judged on their own algorithm, but an anchor
+that is not in `x5c` and is matched by issuer must be inside its validity
+window.
+
 <Callout type="info">
   Bundled default root CAs are deliberately NOT shipped in 1.0.0 —
   vendor rotation would make pinning risky, and shipping stale roots

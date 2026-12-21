@@ -400,7 +400,15 @@ function verifySignature(publicKey, algParams, data, signature) {
  *   certChain: import('node:crypto').X509Certificate[],
  * }}
  */
-export function verifyTpm({ attStmt, authDataBytes, clientDataHash, attestedCredentialData, trustAnchors }) {
+export function verifyTpm({
+  attStmt,
+  authDataBytes,
+  clientDataHash,
+  attestedCredentialData,
+  trustAnchors,
+  allowCriticalExtensions,
+  allowWeakCertAlgorithms,
+}) {
   if (!(attStmt instanceof Map)) {
     throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: attStmt is not a CBOR map');
   }
@@ -496,7 +504,12 @@ export function verifyTpm({ attStmt, authDataBytes, clientDataHash, attestedCred
   let trustPath = 'no-anchor';
   if (trustAnchors && trustAnchors.length > 0) {
     try {
-      verifyChain({ x5c: chain, trustAnchors: toCertificates(trustAnchors) });
+      verifyChain({
+        x5c: chain,
+        trustAnchors: toCertificates(trustAnchors),
+        allowCriticalExtensions,
+        allowWeakCertAlgorithms,
+      });
       trustPath = 'trust-anchor';
     } catch (err) {
       throw new PasskeyError(ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING, `tpm: ${err.message}`);

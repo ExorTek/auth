@@ -186,6 +186,12 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
  *   attestation format.
  * @param {string[]} [params.rejectStatuses]  Defaults to `COMPROMISED_STATUSES`.
  * @param {boolean} [params.requireMetadata=false]  Refuse an AAGUID the metadata does not list.
+ * @param {string[]} [params.allowCriticalExtensions]
+ *   Extra critical-extension OIDs an attestation certificate may carry. A
+ *   critical extension that is neither well known nor listed here is refused.
+ * @param {boolean} [params.allowWeakCertAlgorithms=false]
+ *   Accept attestation certificates signed with SHA-1 / MD5 or holding an
+ *   RSA key under 2048 bits (refused by default).
  * @param {string} [params.challengePrefix]
  * @returns {Promise<{
  *   credential: {
@@ -244,6 +250,8 @@ export async function finish(params) {
     metadata,
     rejectStatuses,
     requireMetadata,
+    allowCriticalExtensions,
+    allowWeakCertAlgorithms,
     challengePrefix,
   } = params;
   assertMetadataOptions({ metadata, rejectStatuses, requireMetadata });
@@ -409,6 +417,8 @@ export async function finish(params) {
       metadata,
       aaguid: authData.attestedCredentialData.aaguidString,
       trustAnchors: anchorsForFormat,
+      allowCriticalExtensions,
+      allowWeakCertAlgorithms,
       rejectStatuses: rejectStatuses ?? COMPROMISED_STATUSES,
       requireMetadata: requireMetadata === true,
     }));

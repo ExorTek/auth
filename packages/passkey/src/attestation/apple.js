@@ -137,7 +137,15 @@ function leafPublicKeyUncompressed(leaf) {
  * @param {Array<unknown>} [params.trustAnchors]
  * @returns {{ format: 'apple', trustPath: 'trust-anchor' | 'no-anchor', certChain: import('node:crypto').X509Certificate[] }}
  */
-export function verifyApple({ attStmt, authDataBytes, clientDataHash, attestedCredentialData, trustAnchors }) {
+export function verifyApple({
+  attStmt,
+  authDataBytes,
+  clientDataHash,
+  attestedCredentialData,
+  trustAnchors,
+  allowCriticalExtensions,
+  allowWeakCertAlgorithms,
+}) {
   if (!(attStmt instanceof Map)) {
     throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'apple attestation: attStmt is not a CBOR map');
   }
@@ -184,7 +192,12 @@ export function verifyApple({ attStmt, authDataBytes, clientDataHash, attestedCr
   let trustPath = 'no-anchor';
   if (trustAnchors && trustAnchors.length > 0) {
     try {
-      verifyChain({ x5c: chain, trustAnchors: toCertificates(trustAnchors) });
+      verifyChain({
+        x5c: chain,
+        trustAnchors: toCertificates(trustAnchors),
+        allowCriticalExtensions,
+        allowWeakCertAlgorithms,
+      });
       trustPath = 'trust-anchor';
     } catch (err) {
       throw new PasskeyError(ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING, `apple attestation: ${err.message}`);

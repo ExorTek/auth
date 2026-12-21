@@ -417,3 +417,61 @@ export function findExtension(certDer, oid) {
 
   return null;
 }
+
+/**
+ * List every extension of an X.509 certificate with its `critical` flag
+ * (RFC 5280 §4.1.2.9). A certificate may not carry the same extension
+ * twice (§4.2): `findExtension` would silently answer from the first, so a
+ * duplicate is refused here.
+ *
+ * @param {Uint8Array} certDer
+ * @returns {Array<{ oid: string, critical: boolean }>}
+ */
+export function listExtensions(certDer) {
+  const [tbs] = intoSequence(certDer, TAG.SEQUENCE);
+  if (!tbs || tbs.tag !== TAG.SEQUENCE) {
+    throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: certificate first element is not TBSCertificate');
+  }
+  const holder = readChildren(tbs.contents).find(t => t.tag === contextTag(3));
+  if (!holder) {
+    return [];
+  }
+  const out = [];
+  const seen = new Set();
+  for (const ext of intoSequence(holder.contents, TAG.SEQUENCE)) {
+    if (ext.tag !== TAG.SEQUENCE) {
+      continue;
+    }
+    const parts = readChildren(ext.contents);
+    if (parts.length < 2 || parts[0].tag !== TAG.OBJECT_IDENTIFIER) {
+      throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: malformed extension');
+    }
+    const oid = decodeOid(parts[0].contents);
+    if (seen.has(oid)) {
+      throw new PasskeyError(ErrorCode.DECODE_ERROR, `der: duplicate extension ${oid}`);
+    }
+    seen.add(oid);
+    const flag = parts[1].tag === TAG.BOOLEAN ? parts[1] : null;
+    out.push({ oid, critical: flag !== null && flag.contents.byteLength > 0 && flag.contents[0] !== 0 });
+  }
+  return out;
+}
+
+/**
+ * The OID of a certificate's outer `signatureAlgorithm`.
+ *
+ * @param {Uint8Array} certDer
+ * @returns {string}
+ */
+export function signatureAlgorithmOid(certDer) {
+  const parts = intoSequence(certDer, TAG.SEQUENCE);
+  const algo = parts[1];
+  if (!algo || algo.tag !== TAG.SEQUENCE) {
+    throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: certificate has no signatureAlgorithm');
+  }
+  const id = readChildren(algo.contents)[0];
+  if (!id || id.tag !== TAG.OBJECT_IDENTIFIER) {
+    throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: signatureAlgorithm has no OID');
+  }
+  return decodeOid(id.contents);
+}

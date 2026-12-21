@@ -39,7 +39,15 @@ import { isArray } from '@exortek/shared/predicates';
  *   aaguidExtensionOk?: boolean,
  * }}
  */
-export function verifyPacked({ attStmt, authDataBytes, clientDataHash, attestedCredentialData, trustAnchors }) {
+export function verifyPacked({
+  attStmt,
+  authDataBytes,
+  clientDataHash,
+  attestedCredentialData,
+  trustAnchors,
+  allowCriticalExtensions,
+  allowWeakCertAlgorithms,
+}) {
   if (!(attStmt instanceof Map)) {
     throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'packed attestation: attStmt is not a CBOR map');
   }
@@ -134,7 +142,12 @@ export function verifyPacked({ attStmt, authDataBytes, clientDataHash, attestedC
   let trustPath = 'no-anchor';
   if (trustAnchors && trustAnchors.length > 0) {
     try {
-      verifyChain({ x5c: chain, trustAnchors: toCertificates(trustAnchors) });
+      verifyChain({
+        x5c: chain,
+        trustAnchors: toCertificates(trustAnchors),
+        allowCriticalExtensions,
+        allowWeakCertAlgorithms,
+      });
       trustPath = 'trust-anchor';
     } catch (err) {
       throw new PasskeyError(ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING, `packed attestation: ${err.message}`);
