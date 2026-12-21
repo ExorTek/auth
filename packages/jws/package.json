@@ -32,7 +32,8 @@
       "types": "./dist/json.d.ts",
       "import": "./dist/json.mjs",
       "require": "./dist/json.cjs"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",

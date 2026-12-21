@@ -22,7 +22,8 @@
       "types": "./dist/stores.d.ts",
       "import": "./dist/stores.mjs",
       "require": "./dist/stores.cjs"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
