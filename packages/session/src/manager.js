@@ -516,7 +516,19 @@ export function createSessionManager(config) {
     }
     // Kill the old record atomically before issuing the new one — a
     // concurrent verify against the old token now returns null.
-    await store.revoke(current.id, 'rotated');
+    // When the store offers an atomic claim (Redis does), use it: the
+    // in-process mutex above cannot stop a second worker from rotating the
+    // same token, and only the claim winner may mint a successor.
+    if (isFunction(store.consume)) {
+      if (!(await store.consume(current.id, 'rotated'))) {
+        throw new SessionError(
+          ErrorCode.SESSION_NOT_FOUND,
+          'rotate: session was rotated or revoked by a concurrent request',
+        );
+      }
+    } else {
+      await store.revoke(current.id, 'rotated');
+    }
     await fire(events.onRevoke, current.id, 'rotated');
 
     // Preserve absolute expiry so the total session lifetime doesn't

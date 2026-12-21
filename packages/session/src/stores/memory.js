@@ -35,6 +35,12 @@ import { ErrorCode, SessionError } from '../errors.js';
  *   Mark a single session as revoked. Returns `true` if it was already
  *   in the store (whether previously revoked or not), `false` if not
  *   present.
+ * @property {(sid: string, reason?: string) => Promise<boolean>} [consume]
+ *   Optional atomic claim used by `rotate()`. Revoke `sid` and resolve
+ *   `true` only for the one caller that performed the revocation; resolve
+ *   `false` when the session is missing or already revoked. A store shared
+ *   by several processes should implement it with a compare-and-set so two
+ *   workers rotating one token cannot both succeed.
  * @property {(uid: string, reason?: string) => Promise<number>} revokeAllForUser
  *   Revoke every session belonging to `uid`. Returns the count revoked.
  * @property {(uid: string, keepSid: string, reason?: string) => Promise<number>} revokeAllExcept
@@ -248,6 +254,18 @@ export function memoryStore(options = {}) {
         rec.revokedReason = reason;
       }
       map.set(sid, rec);
+      return true;
+    },
+
+    async consume(sid, reason) {
+      const rec = map.get(sid);
+      if (!rec || rec.revoked) {
+        return false;
+      }
+      rec.revoked = true;
+      if (reason) {
+        rec.revokedReason = reason;
+      }
       return true;
     },
 
