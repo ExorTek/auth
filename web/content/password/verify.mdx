@@ -16,7 +16,7 @@ what algorithm minted the stored hash, only that it's yours.
 verify(
   input:      string | Buffer | Uint8Array,
   storedHash: string,
-  options?:   { bcryptMode?: 'prehash' | 'strict' | 'truncate' }
+  options?:   { bcryptMode?: 'prehash-v2' | 'prehash' | 'strict' | 'truncate' }
 ): Promise<boolean>
 ```
 

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 
 import { isBuffer } from '@exortek/shared/predicates';
 
@@ -14,7 +14,7 @@ import { invalidArgument } from '../internal/guards.js';
 // logins.
 const DEFAULTS = Object.freeze({
   rounds: 12,
-  mode: 'prehash',
+  mode: 'prehash-v2',
 });
 
 // The infamous 72-byte input limit of the original Blowfish key schedule.
@@ -22,9 +22,14 @@ const DEFAULTS = Object.freeze({
 // are mapped to their first-72-bytes prefix — meaning a 100-char password
 // hashes identically to its first 72 chars. Three ways out:
 //
-//   'prehash'  — SHA-256 the password first, then bcrypt the hash. Every
-//                byte contributes; standard practice in Django, Passlib,
-//                Laravel. The default here.
+//   'prehash-v2' — HMAC-SHA-256 (fixed, domain-separated key) the password
+//                first, then bcrypt the digest. Every byte contributes and
+//                the digest is NOT a plain SHA-256, so a breached unsalted
+//                SHA-256 of the passphrase is not a password-equivalent
+//                ("hash shucking"). The default here.
+//   'prehash'  — Legacy v1: plain SHA-256, base64. Kept so existing long-
+//                password hashes keep verifying; `verify` falls back to it
+//                when no `mode` is given. New hashes should use 'prehash-v2'.
 //   'strict'   — Refuse passwords longer than 72 bytes. Safest, but the
 //                caller has to reject the request explicitly at the API
 //                layer.
@@ -34,9 +39,10 @@ const DEFAULTS = Object.freeze({
 //                deployments.
 const BCRYPT_MAX_INPUT_BYTES = 72;
 const BCRYPT_MAX_VERIFY_ROUNDS = 20;
+const PREHASH_V2_KEY = 'exortek-password-bcrypt-prehash-v1';
 
 /**
- * @typedef {'prehash' | 'strict' | 'truncate'} BcryptMode
+ * @typedef {'prehash-v2' | 'prehash' | 'strict' | 'truncate'} BcryptMode
  */
 
 /**
@@ -45,10 +51,10 @@ const BCRYPT_MAX_VERIFY_ROUNDS = 20;
  *   Work factor. Each +1 doubles the compute cost. 10 is the minimum
  *   OWASP will accept; 12 is a modern default; 14 pushes verify to
  *   ~1s on typical server hardware.
- * @property {BcryptMode} [mode='prehash']
+ * @property {BcryptMode} [mode='prehash-v2']
  *   How to handle passwords longer than 72 bytes — see module notes.
- *   Default `'prehash'` (Django/Passlib/Laravel pattern) makes every
- *   byte contribute.
+ *   Default `'prehash-v2'` makes every byte contribute without making a
+ *   plain SHA-256 digest of the password usable as the password.
  */
 
 /**
@@ -102,8 +108,13 @@ export function preparePasswordForBcrypt(bytes, mode) {
   if (bytes.length <= BCRYPT_MAX_INPUT_BYTES) {
     return bytes;
   }
+  if (mode === 'prehash-v2') {
+    // Keyed + domain-separated: base64(HMAC-SHA-256). A fixed public key
+    // already defeats replaying plain-SHA-256 breach corpora.
+    return createHmac('sha256', PREHASH_V2_KEY).update(bytes).digest('base64');
+  }
   if (mode === 'prehash') {
-    // SHA-256 → 32 bytes → base64 → 44 chars, comfortably within bcrypt's
+    // Legacy v1. SHA-256 → 32 bytes → base64 → 44 chars, comfortably within bcrypt's
     // 72-byte budget while collapsing arbitrary-length input into a
     // fixed-size domain. Encoding as base64 (rather than hex) keeps
     // more entropy per byte.
@@ -119,7 +130,7 @@ export function preparePasswordForBcrypt(bytes, mode) {
   if (mode === 'truncate') {
     return bytes.subarray(0, BCRYPT_MAX_INPUT_BYTES);
   }
-  throw invalidArgument(`bcrypt.options.mode must be 'prehash' | 'strict' | 'truncate'; got '${mode}'`);
+  throw invalidArgument(`bcrypt.options.mode must be 'prehash-v2' | 'prehash' | 'strict' | 'truncate'; got '${mode}'`);
 }
 
 /**
@@ -155,9 +166,11 @@ export async function hash(password, options = {}) {
  * any mismatch, including malformed hashes and wrong algorithms.
  *
  * `mode` is **read from the caller's option** rather than being encoded
- * into the bcrypt string — bcrypt's format has no room for it. Pass the
- * same `mode` you used at hash time; the default `'prehash'` matches
- * this package's default.
+ * into the bcrypt string — bcrypt's format has no room for it. When it is
+ * omitted, passwords over 72 bytes are checked as `'prehash-v2'` first and
+ * then as legacy `'prehash'`, so hashes minted before v2 keep working; use
+ * {@link verifyDetailed} to learn that only the legacy form matched. An
+ * explicit `mode` checks that mode only.
  *
  * @param {string | Buffer | Uint8Array} password
  * @param {string} bcryptHash
@@ -165,9 +178,24 @@ export async function hash(password, options = {}) {
  * @returns {Promise<boolean>}
  */
 export async function verify(password, bcryptHash, options = {}) {
+  return (await verifyDetailed(password, bcryptHash, options)).valid;
+}
+
+/**
+ * Like {@link verify}, but also reports whether the hash should be
+ * re-minted: `needsRehash` is `true` when the password only matched the
+ * legacy `'prehash'` form (long password, hashed before `'prehash-v2'`).
+ *
+ * @param {string | Buffer | Uint8Array} password
+ * @param {string} bcryptHash
+ * @param {{ mode?: BcryptMode }} [options]
+ * @returns {Promise<{ valid: boolean, needsRehash: boolean }>}
+ */
+export async function verifyDetailed(password, bcryptHash, options = {}) {
+  const miss = { valid: false, needsRehash: false };
   const record = parseHash(bcryptHash);
   if (!record || record.algorithm !== 'bcrypt') {
-    return false;
+    return miss;
   }
   // Cap `rounds` on the verify side. The bcrypt string format admits
   // rounds up to 31, meaning 2^31 Blowfish key-schedule iterations
@@ -176,27 +204,39 @@ export async function verify(password, bcryptHash, options = {}) {
   // the OWASP-2024 minimum of 10 and the modern default of 12.
   const gotRounds = Number(record.params.rounds);
   if (!Number.isInteger(gotRounds) || gotRounds < 4 || gotRounds > BCRYPT_MAX_VERIFY_ROUNDS) {
-    return false;
+    return miss;
   }
-  const mode = options.mode ?? DEFAULTS.mode;
   let pwBytes;
   try {
     pwBytes = normalizePassword(password);
   } catch {
-    return false;
+    return miss;
   }
-  let prepared;
-  try {
-    prepared = preparePasswordForBcrypt(pwBytes, mode);
-  } catch {
-    return false;
-  }
+  // Short inputs are identical in every mode; only long ones have a legacy form.
+  const modes = options.mode
+    ? [options.mode]
+    : pwBytes.length > BCRYPT_MAX_INPUT_BYTES
+      ? ['prehash-v2', 'prehash']
+      : [DEFAULTS.mode];
   const impl = await loadBcrypt();
-  try {
-    return await impl.compare(isBuffer(prepared) ? prepared.toString('utf8') : prepared, bcryptHash);
-  } catch {
-    return false;
+  for (const mode of modes) {
+    let prepared;
+    try {
+      prepared = preparePasswordForBcrypt(pwBytes, mode);
+    } catch {
+      return miss;
+    }
+    let ok = false;
+    try {
+      ok = await impl.compare(isBuffer(prepared) ? prepared.toString('utf8') : prepared, bcryptHash);
+    } catch {
+      return miss;
+    }
+    if (ok) {
+      return { valid: true, needsRehash: mode === 'prehash' && !options.mode };
+    }
   }
+  return miss;
 }
 
 /**

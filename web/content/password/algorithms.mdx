@@ -66,7 +66,7 @@ password.scrypt.hash(pw, {
 ```ts
 password.bcrypt.hash(pw, {
   rounds?: number,                                  // 4-31, default 12
-  mode?:   'prehash' | 'strict' | 'truncate',       // default 'prehash'
+  mode?:   'prehash-v2' | 'prehash' | 'strict' | 'truncate', // default 'prehash-v2'
 }): Promise<string>   // $2b$12$…
 ```
 
@@ -101,11 +101,12 @@ password.pbkdf2.hash(pw, {
   known limitation of the original Blowfish key schedule.
 
   `@exortek/password` handles this via a `mode` option, defaulting to
-  the same fix Django, Passlib, and Laravel apply — SHA-256 pre-hash so
-  every byte contributes:
+  a keyed pre-hash (`prehash-v2`, HMAC-SHA-256) so every byte contributes
+  and a plain SHA-256 digest of the password is not a password-equivalent:
 
   ```js
-  password.bcrypt.hash(pw, { mode: 'prehash' })   // default — safe
+  password.bcrypt.hash(pw, { mode: 'prehash-v2' }) // default — safe
+  password.bcrypt.hash(pw, { mode: 'prehash' })    // legacy v1 (plain SHA-256)
   password.bcrypt.hash(pw, { mode: 'strict' })    // refuse > 72 bytes
   password.bcrypt.hash(pw, { mode: 'truncate' }) // match legacy behaviour
   ```
@@ -113,8 +114,9 @@ password.pbkdf2.hash(pw, {
   Pass the same `mode` to `bcrypt.verify` — bcrypt's format has no room
   to record it inline. If you're migrating hashes minted by a different
   library that used silent truncation, use `mode: 'truncate'` for verify
-  compatibility, then rehash with `mode: 'prehash'` (via
-  `needsRehash → true` on your next login flow).
+  compatibility, then rehash with `mode: 'prehash-v2'`. Without a `mode`, `verify`
+  also accepts legacy `prehash` hashes; `bcrypt.verifyDetailed` returns
+  `needsRehash: true` when only that legacy form matched.
 </Callout>
 
 ## `needsRehash`

@@ -23,7 +23,7 @@ const ROUTES = Object.freeze({
  * @typedef {object} VerifyOptions
  * @property {import('./algorithms/bcrypt.js').BcryptMode} [bcryptMode]
  *   Forwarded to the bcrypt backend when the stored hash is bcrypt-shaped.
- *   Default `'prehash'` — matches this package's hash-time default.
+ *   Default (unset): `'prehash-v2'`, falling back to legacy `'prehash'` for long passwords.
  */
 
 /**

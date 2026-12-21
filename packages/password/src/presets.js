@@ -65,7 +65,7 @@ export const presets = Object.freeze({
       keyLength: 32,
       saltLength: 16,
     }),
-    bcrypt: Object.freeze({ rounds: 14, mode: 'prehash' }),
+    bcrypt: Object.freeze({ rounds: 14, mode: 'prehash-v2' }),
     pbkdf2: Object.freeze({
       hash: 'sha512',
       iterations: 1_000_000,
@@ -96,6 +96,6 @@ export const presets = Object.freeze({
       keyLength: 32,
       saltLength: 16,
     }),
-    bcrypt: Object.freeze({ rounds: 10, mode: 'prehash' }),
+    bcrypt: Object.freeze({ rounds: 10, mode: 'prehash-v2' }),
   }),
 });

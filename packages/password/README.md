@@ -95,7 +95,7 @@ await password.pbkdf2.hash(pw); // → $pbkdf2-sha256$i=600000$…
 ```ts
 verify(input: string | Buffer | Uint8Array,
        storedHash: string,
-       options?: { bcryptMode?: 'prehash' | 'strict' | 'truncate' }
+       options?: { bcryptMode?: 'prehash-v2' | 'prehash' | 'strict' | 'truncate' }
       ): Promise<boolean>
 ```
 
@@ -132,7 +132,7 @@ password.scrypt.hash(pw, { N?: 131072, r?: 8, p?: 1, keyLength?: 32, saltLength?
 password.pbkdf2.hash(pw, { hash?: 'sha256' | 'sha512', iterations?: 600000, keyLength?: 32 })
 password.argon2.hash(pw, { type?: 'argon2id' | 'argon2i' | 'argon2d',
                           memoryCost?: 19456, timeCost?: 2, parallelism?: 1 })
-password.bcrypt.hash(pw, { rounds?: 12, mode?: 'prehash' | 'strict' | 'truncate' })
+password.bcrypt.hash(pw, { rounds?: 12, mode?: 'prehash-v2' | 'prehash' | 'strict' | 'truncate' })
 ```
 
 Defaults are OWASP 2024 first-line recommendations across the board. Every algo emits a self-describing
@@ -279,11 +279,13 @@ slower to reach OWASP-grade cost, and PBKDF2 is CPU-only — GPU attackers win t
 ## Bcrypt 72-byte trap
 
 Bcrypt silently truncates input longer than 72 bytes because of the original Blowfish key schedule. `@exortek/password`
-handles this via a `mode` option, defaulting to the same fix Django, Passlib, and Laravel apply — SHA-256 pre-hash so
-every byte contributes to the KDF:
+handles this via a `mode` option, defaulting to a keyed pre-hash (`prehash-v2`: HMAC-SHA-256) so every byte contributes to the KDF and a plain SHA-256
+digest of the password is not a password-equivalent. `verify` still accepts legacy `prehash` hashes when no `mode` is
+given; `bcrypt.verifyDetailed` reports `needsRehash: true` when only the legacy form matched:
 
 ```js
-password.bcrypt.hash(pw, { mode: 'prehash' }); // default — safe, every byte contributes
+password.bcrypt.hash(pw, { mode: 'prehash-v2' }); // default — safe, every byte contributes
+password.bcrypt.hash(pw, { mode: 'prehash' }); // legacy v1 (plain SHA-256) — only to mint compatible hashes
 password.bcrypt.hash(pw, { mode: 'strict' }); // refuse > 72 bytes with PASSWORD_TOO_LONG
 password.bcrypt.hash(pw, { mode: 'truncate' }); // match legacy bcrypt behaviour — cross-library verify only
 ```
