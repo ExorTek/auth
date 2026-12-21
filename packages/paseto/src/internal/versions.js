@@ -4,8 +4,8 @@
  * to the algorithm-confusion attacks that plague JWT: there is no
  * negotiable `alg` header, the version dictates the primitive.
  *
- * The scaffold registers the curated set; the discussion below decides
- * whether v3 legacy ships at all. See README "Version policy".
+ * The registry holds the curated set below, v3 legacy included. See
+ * README "Version policy".
  *
  *   v4.local    XChaCha20 + keyed BLAKE2b (enc-then-MAC)  — recommended, internal
  *   v4.public   Ed25519                                   — recommended, external
