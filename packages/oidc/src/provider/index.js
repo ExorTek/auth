@@ -40,7 +40,7 @@ const DEFAULT_HINT_MAX_AGE = '30d';
  * @property {string[]} [scopes]                    advertised scopes (default openid/profile/email).
  * @property {string[]} [authMethods]              token_endpoint_auth_methods_supported.
  * @property {{ resolve: (accessToken: string) => (Promise<{ sub: string, scope?: string|string[], claims?: Record<string, unknown> } | null> | { sub: string, scope?: string|string[], claims?: Record<string, unknown> } | null) }} [userinfo]  access-token resolver for the UserInfo endpoint.
- * @property {{ postLogoutRedirectUris?: string[] | Record<string, string[]>, idTokenHintMaxAge?: string | number, onLogout?: (ctx: { sub?: string, clientId?: string, idTokenHint?: string }) => unknown }} [logout]
+ * @property {{ postLogoutRedirectUris?: string[] | Record<string, string[]>, idTokenHintMaxAge?: string | number, allowUnauthenticated?: boolean, onLogout?: (ctx: { sub?: string, clientId?: string, idTokenHint?: string, hintVerified: boolean, req: object }) => unknown }} [logout]
  *   RP-Initiated Logout policy. `postLogoutRedirectUris` is one list for every client, or a map
  *   client_id → URIs (the client is identified by the verified hint's `aud`). `onLogout` receives a
  *   `sub` only from a hint that verifies against the OP's keys; expired hints are accepted for
@@ -242,9 +242,18 @@ export function createProvider(config) {
             ? audiences[0]
             : undefined;
 
-        if (onLogout) {
+        // A request without a verified hint proves nothing about whose
+        // session to end, so it cannot trigger the hook (logout CSRF) unless
+        // the host opts in with `logout.allowUnauthenticated`.
+        if (onLogout && (hint || logout.allowUnauthenticated === true)) {
           try {
-            await onLogout({ sub: hint ? hint.sub : undefined, clientId, idTokenHint });
+            await onLogout({
+              sub: hint ? hint.sub : undefined,
+              clientId,
+              idTokenHint,
+              hintVerified: Boolean(hint),
+              req,
+            });
           } catch {
             // Session teardown is best-effort — never block the logout redirect.
           }
