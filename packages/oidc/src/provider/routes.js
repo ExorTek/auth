@@ -18,7 +18,15 @@ export function providerRoutes(provider) {
     jwks: { method: 'GET', path: pathOf(meta.jwks_uri), handler: provider.jwksHandler() },
   };
   if (isNonEmptyString(meta.userinfo_endpoint)) {
-    routes.userinfo = { method: 'GET', path: pathOf(meta.userinfo_endpoint), handler: provider.userinfoHandler() };
+    // OIDC Core §5.3.1: the OP MUST support both GET and POST on UserInfo.
+    const path = pathOf(meta.userinfo_endpoint);
+    const handler = provider.userinfoHandler();
+    routes.userinfo = { method: 'GET', path, handler };
+    routes.userinfoPost = { method: 'POST', path, handler };
+    // The CORS preflight, only when `userinfo.cors` names origins.
+    if (provider.userinfoCors === true) {
+      routes.userinfoPreflight = { method: 'OPTIONS', path, handler };
+    }
   }
   if (isNonEmptyString(meta.end_session_endpoint)) {
     routes.endSession = {

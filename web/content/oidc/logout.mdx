@@ -34,7 +34,7 @@ const provider = createProvider({
   logout: {
     postLogoutRedirectUris: ['https://myapp.com/'],   // exact-match allow-list (or { [clientId]: [...] })
     onLogout: async ({ sub }) => sessionStore.destroyForUser(sub),
-    // idTokenHintMaxAge: '30d',                     // how long past exp a hint is still accepted
+    // idTokenHintMaxAge: '1d',                      // how long past exp a hint is still accepted
   },
 });
 ```
@@ -63,6 +63,6 @@ The handler:
 published JWKS (or its signing key) with the configured alg and issuer — an
 unsigned or foreign hint names no subject, so nobody can force another user's
 logout. Logout hints are frequently expired, so `exp` is tolerated for
-`idTokenHintMaxAge` (default `'30d'`). A `client_id` parameter must match the
+`idTokenHintMaxAge` (default `'1d'`). A `client_id` parameter must match the
 hint's audience, and with `postLogoutRedirectUris` as a `{ [clientId]: uris }`
 map the redirect is checked against the verified hint's client.

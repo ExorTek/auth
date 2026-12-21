@@ -87,6 +87,20 @@ export function jsonResponse(status, payload, headers = {}) {
 }
 
 /**
+ * The generic 500 an adapter sends when a handler throws — no message, no
+ * stack, so internals never leak.
+ *
+ * @returns {OidcResponse}
+ */
+export function serverError() {
+  return jsonResponse(
+    500,
+    { error: 'server_error', error_description: 'the server failed to process the request' },
+    { 'cache-control': 'no-store' },
+  );
+}
+
+/**
  * An HTML response (the check-session iframe document).
  *
  * @param {number} status

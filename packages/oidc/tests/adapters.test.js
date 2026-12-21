@@ -63,11 +63,59 @@ describe('provider fastify plugin', () => {
   });
 });
 
+describe('provider adapter error boundary', () => {
+  const boom = async () => {
+    throw new Error('secret internal detail');
+  };
+
+  it('express: a throwing handler becomes a 500 server_error, not a rejection', async () => {
+    const { expressHandler } = await import('../src/provider/express.js');
+    const rec = mockRes();
+    await expressHandler(boom)({ method: 'GET', url: '/x', headers: {}, query: {} }, rec);
+    assert.equal(rec.statusCode, 500);
+    assert.equal(JSON.parse(rec.body).error, 'server_error');
+    assert.ok(!rec.body.includes('secret internal detail'));
+  });
+
+  it('fastify: a throwing handler becomes a 500 server_error', async () => {
+    const { adapt } = await import('../src/provider/fastify.js');
+    const reply = {
+      code: 0,
+      headers: {},
+      status(c) {
+        this.code = c;
+        return this;
+      },
+      header(k, v) {
+        this.headers[k] = v;
+      },
+      send(b) {
+        this.body = b;
+      },
+    };
+    await adapt(boom)({ method: 'GET', url: '/x', headers: {}, query: {} }, reply);
+    assert.equal(reply.code, 500);
+    assert.equal(JSON.parse(reply.body).error, 'server_error');
+  });
+
+  it('mounts userinfo for POST as well as GET', async () => {
+    const calls = [];
+    const app = {};
+    for (const m of ['get', 'post', 'options']) {
+      app[m] = path => calls.push(`${m.toUpperCase()} ${path}`);
+    }
+    mountOidcProvider(app, await providerFor());
+    assert.ok(calls.includes('GET /userinfo'));
+    assert.ok(calls.includes('POST /userinfo'));
+  });
+});
+
 describe('provider express mount', () => {
   it('registers a route per advertised endpoint and the handler responds', async () => {
     const routes = [];
     const app = {
       get: (path, handler) => routes.push({ path, handler }),
+      post: () => {},
     };
     mountOidcProvider(app, await providerFor());
     const paths = routes.map(r => r.path);

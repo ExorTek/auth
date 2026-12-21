@@ -210,3 +210,55 @@ describe('discovery document honesty', () => {
     );
   });
 });
+
+describe('userinfo POST + CORS', () => {
+  const resolve = t => (t === 'good' ? { sub: 'u1', scope: 'openid email', claims: { email: 'u@e.com' } } : null);
+
+  it('answers POST like GET (OIDC Core 5.3.1)', async () => {
+    const { provider } = await makeProvider({ userinfo: { resolve } });
+    const res = await provider.userinfoHandler()({ method: 'POST', headers: { authorization: 'Bearer good' } });
+    assert.equal(res.status, 200);
+    assert.equal(JSON.parse(res.body).sub, 'u1');
+  });
+
+  it('rejects other methods with 405', async () => {
+    const { provider } = await makeProvider({ userinfo: { resolve } });
+    const res = await provider.userinfoHandler()({ method: 'DELETE', headers: { authorization: 'Bearer good' } });
+    assert.equal(res.status, 405);
+    assert.equal(res.headers.allow, 'GET, POST, OPTIONS');
+  });
+
+  it('sends no CORS headers unless userinfo.cors lists the origin', async () => {
+    const { provider } = await makeProvider({ userinfo: { resolve } });
+    const res = await provider.userinfoHandler()({
+      headers: { authorization: 'Bearer good', origin: 'https://spa.example.com' },
+    });
+    assert.equal(res.headers['access-control-allow-origin'], undefined);
+  });
+
+  it('echoes an allowed origin and answers the preflight', async () => {
+    const { provider } = await makeProvider({ userinfo: { resolve, cors: ['https://spa.example.com'] } });
+    const h = provider.userinfoHandler();
+    const ok = await h({ headers: { authorization: 'Bearer good', origin: 'https://spa.example.com' } });
+    assert.equal(ok.headers['access-control-allow-origin'], 'https://spa.example.com');
+    assert.match(ok.headers.vary, /Origin/);
+    const bad = await h({ headers: { authorization: 'Bearer good', origin: 'https://evil.example.com' } });
+    assert.equal(bad.headers['access-control-allow-origin'], undefined);
+    const pre = await h({ method: 'OPTIONS', headers: { origin: 'https://spa.example.com' } });
+    assert.equal(pre.status, 204);
+    assert.match(pre.headers['access-control-allow-headers'], /authorization/i);
+    const preBad = await h({ method: 'OPTIONS', headers: { origin: 'https://evil.example.com' } });
+    assert.equal(preBad.headers['access-control-allow-origin'], undefined);
+  });
+
+  it('puts the CORS header on 401 too, so the SPA can read the error', async () => {
+    const { provider } = await makeProvider({ userinfo: { resolve, cors: ['https://spa.example.com'] } });
+    const res = await provider.userinfoHandler()({ headers: { origin: 'https://spa.example.com' } });
+    assert.equal(res.status, 401);
+    assert.equal(res.headers['access-control-allow-origin'], 'https://spa.example.com');
+  });
+
+  it('rejects a non-array cors option', async () => {
+    await assert.rejects(makeProvider({ userinfo: { resolve, cors: '*' } }), { code: ErrorCode.INVALID_ARGUMENT });
+  });
+});
