@@ -1,14 +1,26 @@
 import { createHash } from 'node:crypto';
 import { PasswordError, ErrorCode } from './errors.js';
 import { assertFunction, assertNonEmptyString, invalidArgument } from './internal/guards.js';
+import { normalizePassword } from './internal/normalize.js';
+import { fetchCapped } from '@exortek/shared/fetch-capped';
 
 const DEFAULT_ENDPOINT = 'https://api.pwnedpasswords.com/range/';
 const DEFAULT_TIMEOUT_MS = 5000;
+// A padded range response is ~40 KiB; 256 KiB leaves room without letting a
+// hostile mirror stream megabytes into the heap.
+const DEFAULT_MAX_BYTES = 256 * 1024;
 
 /**
  * @typedef {object} HibpOptions
  * @property {string} [endpoint='https://api.pwnedpasswords.com/range/']
  *   Override for HIBP mirrors or self-hosted proxies. Trailing slash required.
+ *   Must be `https:` unless `allowInsecureEndpoint` is set — the hash prefix
+ *   and the padded result would otherwise travel in clear.
+ * @property {boolean} [allowInsecureEndpoint=false]
+ *   Permit an `http:` endpoint, e.g. a mirror on a private network.
+ * @property {number} [maxBytes=262144]
+ *   Largest response body read. A bigger body fails the check as
+ *   `HIBP_UNAVAILABLE`.
  * @property {number} [timeoutMs=5000]
  *   Network timeout. Longer than 5s ties up the signup path — better
  *   to fail-open (see {@link HibpCheckOptions.failOpen}) than block on
@@ -63,6 +75,24 @@ export function createHibpClient(options = {}) {
   if (typeof endpoint !== 'string' || !endpoint.endsWith('/')) {
     throw invalidArgument(`createHibpClient.options.endpoint must end with '/'; got '${endpoint}'`);
   }
+  let endpointUrl;
+  try {
+    endpointUrl = new URL(endpoint);
+  } catch (cause) {
+    throw invalidArgument(`createHibpClient.options.endpoint must be an absolute URL; got '${endpoint}'`, { cause });
+  }
+  if (
+    endpointUrl.protocol !== 'https:' &&
+    !(options.allowInsecureEndpoint === true && endpointUrl.protocol === 'http:')
+  ) {
+    throw invalidArgument(
+      `createHibpClient.options.endpoint must be https:; got '${endpointUrl.protocol}'. Pass allowInsecureEndpoint: true for an http: mirror you trust.`,
+    );
+  }
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
+  if (!Number.isInteger(maxBytes) || maxBytes < 1024 || maxBytes > 64 * 1024 * 1024) {
+    throw invalidArgument(`createHibpClient.options.maxBytes must be an integer in [1024, 67108864]; got ${maxBytes}`);
+  }
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 60_000) {
     throw invalidArgument(`createHibpClient.options.timeoutMs must be an integer in [100, 60000]; got ${timeoutMs}`);
@@ -82,26 +112,36 @@ export function createHibpClient(options = {}) {
      */
     async check(password, checkOptions = {}) {
       assertNonEmptyString(password, 'hibp.check.password');
-      const sha1 = createHash('sha1').update(password, 'utf8').digest('hex').toUpperCase();
+      // Same bytes hash() would store (NFKC, no NUL, length cap), so a
+      // password is looked up as the password that is actually in use.
+      const sha1 = createHash('sha1').update(normalizePassword(password)).digest('hex').toUpperCase();
       const prefix = sha1.slice(0, 5);
       const suffix = sha1.slice(5);
       const url = `${endpoint}${prefix}`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
       let body;
       try {
-        const response = await fetchImpl(url, {
-          method: 'GET',
-          headers: {
-            'user-agent': userAgent,
-            'add-padding': 'true',
+        // fetchCapped covers the body read with the same deadline, stops at
+        // maxBytes while streaming and refuses redirects.
+        const { response, text } = await fetchCapped(
+          url,
+          {
+            method: 'GET',
+            headers: {
+              'user-agent': userAgent,
+              'add-padding': 'true',
+            },
           },
-          signal: controller.signal,
-        });
+          {
+            timeoutMs,
+            maxBytes,
+            fetchImpl,
+            fail: (reason, message, cause) => new Error(`${reason}: ${message}`, { cause }),
+          },
+        );
         if (!response.ok) {
           throw new Error(`HIBP responded with ${response.status}`);
         }
-        body = await response.text();
+        body = text;
       } catch (cause) {
         if (checkOptions.failOpen) {
           return { pwned: false, count: 0 };
@@ -111,8 +151,6 @@ export function createHibpClient(options = {}) {
           `hibp.check: request failed — ${cause instanceof Error ? cause.message : String(cause)}`,
           { cause },
         );
-      } finally {
-        clearTimeout(timer);
       }
       // The response is text/plain with lines like `SUFFIX:count`. With
       // `add-padding: true` HIBP interleaves fake entries — those have
