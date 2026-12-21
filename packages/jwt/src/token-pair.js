@@ -19,6 +19,7 @@ import { resolveHashFn, resolveEncoding, randomBuffer } from './internal/polymor
 import { createKeyMutex } from './internal/mutex.js';
 import { normalizeKey } from './internal/keys.js';
 import { sign } from './sign.js';
+import { verify } from './verify.js';
 
 // Fallback for stores without atomic markUsed — serialises the
 // get→check→add sequence in-process so two concurrent rotate calls
@@ -28,6 +29,8 @@ const _rotateLock = createKeyMutex();
 // The grace window re-accepts a spent refresh token, so it stays a network-race
 // allowance, not a replay window.
 const MAX_REUSE_WINDOW_SEC = 60;
+
+const REFRESH_TYP = 'refresh+jwt';
 
 // 128 bits: below this an opaque refresh token is guessable.
 const MIN_REFRESH_TOKEN_BYTES = 16;
@@ -264,9 +267,33 @@ export async function revokeAll(familyId, options) {
 }
 
 /**
+ * Verify an access token minted by `create` / `rotate`. Unlike a bare
+ * `jwt.verify`, this refuses a signed refresh token (`typ: 'refresh+jwt'`)
+ * even when the verifier happens to hold the refresh key, and pins
+ * `access.typ` when the pair was configured with one.
+ *
+ * @param {string} accessToken
+ * @param {{ secret: { access: KeyInput }, access: { alg: string, typ?: string | string[] } } & Omit<import('./claims.js').ClaimsOptions, 'typ'>} options
+ * @returns {Promise<import('./verify.js').VerifyResult>}
+ */
+export async function verifyAccess(accessToken, options) {
+  assertObject(options, 'verifyAccess.options');
+  assertNonEmptyString(accessToken, 'verifyAccess.accessToken');
+  if (!options.secret || options.secret.access === undefined || !options.access || !isString(options.access.alg)) {
+    throw invalidArgument('verifyAccess.options must carry secret.access and access.alg');
+  }
+  const { secret, access, ...claims } = options;
+  const result = await verify(accessToken, secret.access, { ...claims, typ: access.typ, alg: [access.alg] });
+  if (result.header.typ === REFRESH_TYP || result.payload.kind === 'refresh') {
+    throw new JwtError(ErrorCode.INVALID_TYP, 'verifyAccess: a refresh token is not an access token');
+  }
+  return result;
+}
+
+/**
  * Bundled namespace matching the ARCHITECTURE example.
  */
-export const tokenPair = Object.freeze({ create, rotate, revoke, revokeAll });
+export const tokenPair = Object.freeze({ create, rotate, revoke, revokeAll, verifyAccess });
 
 /**
  * @param {CreateOptions | RotateOptions} options
@@ -357,7 +384,7 @@ async function _generateRefresh(refresh, payload, secret, expiresAtSec) {
     // allowlist can never mistake it for an access token.
     const signed = await sign({ ...payload, kind: 'refresh' }, secret, {
       alg: refresh.alg,
-      typ: 'refresh+jwt',
+      typ: REFRESH_TYP,
       expiresIn: expiresAtSec - Math.floor(Date.now() / 1000),
     });
     plaintext = isString(signed) ? signed : signed.token;

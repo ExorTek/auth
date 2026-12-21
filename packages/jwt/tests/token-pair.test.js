@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, createSecretKey, generateKeyPairSync } from 'node:crypto';
 
-import { tokenPair, create, rotate, revoke, revokeAll } from '../src/token-pair.js';
+import { tokenPair, create, rotate, revoke, revokeAll, verifyAccess } from '../src/token-pair.js';
 import { createStore } from '../src/stores.js';
 import { verify, JwtError, ErrorCode } from '../src/index.js';
 
@@ -456,4 +456,27 @@ test('create: the same asymmetric key as a KeyObject and as a JWK is refused, di
   const distinct = make(a.privateKey, b.privateKey);
   assert.ok((await create({ sub: 'u1' }, distinct.options)).refreshToken);
   distinct.store._stop();
+});
+
+// verifyAccess (JOSE-12)
+test('verifyAccess: accepts an access token, refuses a signed refresh token and a pinned typ mismatch', async () => {
+  const { options, store } = fresh();
+  options.refresh.opaque = false;
+  const pair = await create({ sub: 'u1' }, options);
+
+  const ok = await verifyAccess(pair.accessToken, options);
+  assert.equal(ok.payload.sub, 'u1');
+
+  // a refresh JWT signed under a key the verifier also holds is still not an access token
+  const asAccess = { ...options, secret: { ...options.secret, access: options.secret.refresh } };
+  await assert.rejects(
+    verifyAccess(pair.refreshToken, asAccess),
+    err => err instanceof JwtError && err.code === ErrorCode.INVALID_TYP,
+  );
+
+  await assert.rejects(
+    verifyAccess(pair.accessToken, { ...options, access: { ...options.access, typ: 'at+jwt' } }),
+    err => err.code === ErrorCode.INVALID_TYP,
+  );
+  store._stop();
 });
