@@ -359,10 +359,16 @@ __metadata:
   peerDependencies:
     express: ">=4"
     fastify: ">=4"
+    ioredis: ">=5.0.0"
+    redis: ">=4.0.0"
   peerDependenciesMeta:
     express:
       optional: true
     fastify:
+      optional: true
+    ioredis:
+      optional: true
+    redis:
       optional: true
   languageName: unknown
   linkType: soft
@@ -404,6 +410,14 @@ __metadata:
 "@exortek/challenge@workspace:^, @exortek/challenge@workspace:packages/challenge":
   version: 0.0.0-use.local
   resolution: "@exortek/challenge@workspace:packages/challenge"
+  peerDependencies:
+    ioredis: ">=5.0.0"
+    redis: ">=4.0.0"
+  peerDependenciesMeta:
+    ioredis:
+      optional: true
+    redis:
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -456,6 +470,14 @@ __metadata:
 "@exortek/magic-link@workspace:^, @exortek/magic-link@workspace:packages/magic-link":
   version: 0.0.0-use.local
   resolution: "@exortek/magic-link@workspace:packages/magic-link"
+  peerDependencies:
+    ioredis: ">=5.0.0"
+    redis: ">=4.0.0"
+  peerDependenciesMeta:
+    ioredis:
+      optional: true
+    redis:
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -510,6 +532,14 @@ __metadata:
   resolution: "@exortek/opaque@workspace:packages/opaque"
   dependencies:
     "@exortek/crypto": "workspace:^"
+  peerDependencies:
+    ioredis: ">=5.0.0"
+    redis: ">=4.0.0"
+  peerDependenciesMeta:
+    ioredis:
+      optional: true
+    redis:
+      optional: true
   languageName: unknown
   linkType: soft
 
