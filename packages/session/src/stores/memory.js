@@ -12,6 +12,7 @@ import { ErrorCode, SessionError } from '../errors.js';
  * @property {number} expiresAt         Absolute TTL — after this the session is dead.
  * @property {number} lastSeenAt        Refreshed on `touch`; drives the idle-TTL check.
  * @property {number} [freshAt]         Last fresh-auth timestamp (sudo mode).
+ * @property {boolean} [rememberMe]    Issued with `rememberMe` — rotate keeps its cookie persistent.
  * @property {string} [deviceLabel]
  * @property {string} [ip]
  * @property {string} [ua]

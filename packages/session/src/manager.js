@@ -98,7 +98,7 @@ const SessionManagerConfigSchema = object({
  * @property {string | null} [userId=null]
  * @property {object} [claims={}]
  * @property {string} [deviceLabel]
- * @property {boolean} [rememberMe=false]
+ * @property {boolean} [rememberMe=false]  Doubles the TTL and makes the cookie persistent (`Max-Age`); without it the cookie ends with the browser session.
  * @property {number} [now]
  * @property {any} [req]                    When present, used to sample fingerprint (ip/ua).
  */
@@ -307,6 +307,11 @@ export function createSessionManager(config) {
       isAnonymous: userId === null,
       revoked: false,
     };
+    // Remembered so rotate() can keep the cookie persistent: only a
+    // "remember me" session outlives the browser.
+    if (options.rememberMe) {
+      record.rememberMe = true;
+    }
     // Always sample ip/ua when a request is available — bindTo controls
     // whether they *invalidate* on mismatch (via fingerprint), but
     // suspicious-activity detection and the settings UI want the raw
@@ -345,7 +350,7 @@ export function createSessionManager(config) {
     await fire(events.onIssue, session);
     return {
       token,
-      cookie: cookieFor(token, { maxAge: Math.floor(durationMs / 1000) }),
+      cookie: cookieFor(token, options.rememberMe ? { maxAge: Math.floor(durationMs / 1000) } : {}),
       session,
     };
   }
@@ -548,6 +553,9 @@ export function createSessionManager(config) {
       isAnonymous: oldRecord.isAnonymous,
       revoked: false,
     };
+    if (oldRecord.rememberMe) {
+      next.rememberMe = true;
+    }
     if (oldRecord.freshAt !== undefined) {
       next.freshAt = oldRecord.freshAt;
     }
@@ -590,7 +598,7 @@ export function createSessionManager(config) {
     const maxAge = Math.max(1, Math.floor((expiresAt - now) / 1000));
     return {
       token,
-      cookie: cookieFor(token, { maxAge }),
+      cookie: cookieFor(token, next.rememberMe ? { maxAge } : {}),
       session,
       previousId: current.id,
     };
@@ -733,7 +741,7 @@ export function createSessionManager(config) {
     await fire(events.onIssue, session);
     return {
       token,
-      cookie: cookieFor(token, { maxAge: Math.floor(durationMs / 1000) }),
+      cookie: cookieFor(token),
       session,
     };
   }
