@@ -10,6 +10,14 @@ import { CryptoError, ErrorCode } from '../../src/errors.js';
 const FAST = { iterations: 210_000 };
 
 describe('cipher.encryptWithPassphrase / decryptWithPassphrase', () => {
+  for (const kdf of ['sha256', 'sha384', 'sha512']) {
+    it(`round-trips with kdf ${kdf} and no explicit iterations`, async () => {
+      const t = await encryptWithPassphrase('hello', 'pw', { kdf });
+      const p = await decryptWithPassphrase(t, 'pw', { kdf });
+      assert.equal(p.toString('utf8'), 'hello');
+    });
+  }
+
   it('round-trips a UTF-8 string', async () => {
     const t = await encryptWithPassphrase('hello world', 'my-passphrase', FAST);
     const p = await decryptWithPassphrase(t, 'my-passphrase', FAST);
