@@ -9,19 +9,16 @@
  * keys with different algorithms.
  */
 
-import { isArray, isBuffer, isObject, isString } from '@exortek/shared/predicates';
+import { isArray, isObject, isString } from '@exortek/shared/predicates';
 
 import { JwsError, ErrorCode } from './internal/errors.js';
 import { assertNonEmptyString } from './internal/guards.js';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { normalizeKey } from './internal/keys.js';
-import {
-  assertSignSide as assertCritSign,
-  assertVerifySide as assertCritVerify,
-  assertNoReservedHeaders,
-  resolveB64,
-} from './internal/crit.js';
+import { assertSignSide as assertCritSign, assertVerifySide as assertCritVerify, resolveB64 } from './internal/crit.js';
 import { encode as b64uEncode, decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
+import { buildProtectedHeader, payloadBytes } from './internal/signing.js';
+import { requireAllowlist, assertHeaderShape } from './internal/allowlist.js';
 import { resolveKey } from './internal/resolver.js';
 
 // JSON serializations carry several signatures and their headers, so the
@@ -72,7 +69,10 @@ export async function signJson(payload, signers) {
     );
   }
 
-  const bytes = _payloadBytes(payload);
+  if (payload === undefined) {
+    throw new JwsError(ErrorCode.INVALID_PAYLOAD, 'signJson: payload is required');
+  }
+  const bytes = payloadBytes(payload);
   const encPayload = bytes.toString('base64url');
 
   const signatures = await Promise.all(signers.map((spec, index) => _signOne(spec, encPayload, index)));
@@ -110,7 +110,7 @@ export async function signJson(payload, signers) {
  * @returns {Promise<{ header: Record<string, unknown>, payload: unknown, kid?: string, matchedSignatureIndex: number }>}
  */
 export async function verifyJson(jwsJson, keyish, options) {
-  const allowlist = _requireAllowlist(options);
+  const allowlist = requireAllowlist(options, 'verifyJson');
   if (!isObject(jwsJson)) {
     throw new JwsError(ErrorCode.INVALID_TOKEN, 'verifyJson: expected a JWS JSON object (general or flattened)');
   }
@@ -192,7 +192,7 @@ async function _signOne(spec, encPayload, index) {
       `signJson: signer[${index}] b64:false (RFC 7797) is not supported in the JSON serialisation`,
     );
   }
-  const protectedHeader = _buildProtectedHeader(alg, options);
+  const protectedHeader = buildProtectedHeader(alg, options, 'signJson');
   assertCritSign(protectedHeader.crit, protectedHeader);
   const encProtected = Buffer.from(JSON.stringify(protectedHeader), 'utf8').toString('base64url');
 
@@ -217,71 +217,7 @@ async function _signOne(spec, encPayload, index) {
   return out;
 }
 
-/**
- * @param {string} alg
- * @param {SignOptions & { unprotected?: Record<string, unknown> }} options
- * @returns {Record<string, unknown>}
- */
-function _buildProtectedHeader(alg, options) {
-  /** @type {Record<string, unknown>} */
-  const header = { alg };
-  if (options.kid !== undefined) {
-    header.kid = options.kid;
-  }
-  if (isObject(options.header)) {
-    assertNoReservedHeaders(options.header, 'signJson');
-    for (const [k, v] of Object.entries(options.header)) {
-      header[k] = v;
-    }
-  }
-  if (options.crit !== undefined) {
-    header.crit = isArray(options.crit) ? [...options.crit] : options.crit;
-  }
-  return header;
-}
-
-/**
- * @param {unknown} payload
- * @returns {Buffer}
- */
-function _payloadBytes(payload) {
-  if (payload === undefined) {
-    throw new JwsError(ErrorCode.INVALID_PAYLOAD, 'signJson: payload is required');
-  }
-  if (isBuffer(payload)) {
-    return payload;
-  }
-  if (payload instanceof Uint8Array) {
-    return Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength);
-  }
-  if (isString(payload)) {
-    return Buffer.from(payload, 'utf8');
-  }
-  return Buffer.from(JSON.stringify(payload), 'utf8');
-}
-
 // verify helpers
-
-/**
- * @param {VerifyOptions | undefined} options
- * @returns {string[]}
- */
-function _requireAllowlist(options) {
-  if (options == null || typeof options !== 'object') {
-    throw new JwsError(
-      ErrorCode.MISSING_ALG_ALLOWLIST,
-      'verifyJson: options.alg is required — pass an explicit allowlist array',
-    );
-  }
-  const allow = options.alg;
-  if (!isArray(allow) || allow.length === 0 || allow.some(a => !isString(a))) {
-    throw new JwsError(
-      ErrorCode.MISSING_ALG_ALLOWLIST,
-      'verifyJson: options.alg must be a non-empty array of algorithm identifier strings',
-    );
-  }
-  return /** @type {string[]} */ (allow);
-}
 
 /**
  * @param {GeneralJws | FlattenedJws} jwsJson
@@ -328,12 +264,7 @@ async function _verifyOne(sig, encPayload, payloadBytes, keyish, allowlist, opti
     );
   }
   const header = /** @type {Record<string, unknown>} */ (b64uDecodeJson(sig.protected, 'header'));
-  if (!isObject(header)) {
-    throw new JwsError(ErrorCode.INVALID_HEADER, 'verifyJson: protected header must be a JSON object');
-  }
-  if (typeof header.alg !== 'string') {
-    throw new JwsError(ErrorCode.INVALID_HEADER, 'verifyJson: protected header must carry an `alg` string');
-  }
+  assertHeaderShape(header, 'verifyJson');
   const alg = /** @type {string} */ (header.alg);
   if (alg === 'none') {
     throw new JwsError(
