@@ -97,6 +97,11 @@ test('fastify: rateLimitPlugin honors headers preset "draft"', async () => {
   const r = await app.inject({ method: 'GET', url: '/ping' });
   assert.ok(r.headers['ratelimit-remaining'], 'draft preset emits RateLimit-Remaining');
   assert.equal(r.headers['x-ratelimit-remaining'], undefined);
+  assert.equal(r.headers['ratelimit-limit'], '5');
+  assert.equal(r.headers['ratelimit-remaining'], '4');
+  // draft-06: Reset is delta-seconds, not an epoch timestamp.
+  const reset = Number(r.headers['ratelimit-reset']);
+  assert.ok(Number.isInteger(reset) && reset >= 0 && reset <= 60, `delta seconds, got ${reset}`);
   await app.close();
   store._stop();
 });

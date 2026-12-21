@@ -137,17 +137,31 @@ export function normalizeRateLimit(options) {
 
 /**
  * @typedef {object} RateLimitHeaderNames
+ * @property {string | false} [limit]      Header name for the quota. Off unless set.
  * @property {string | false} [remaining]  Header name for remaining budget.
- * @property {string | false} [reset]      Header name for reset timestamp.
+ * @property {string | false} [reset]      Header name for the reset time (epoch seconds).
  * @property {string | false} [retryAfter] Header name for the deny hint.
  */
 
 const HEADER_PRESETS = Object.freeze({
   // Historical widely-deployed names — matches express-rate-limit / helmet
   // demos. Default for backward compatibility.
-  legacy: { remaining: 'X-RateLimit-Remaining', reset: 'X-RateLimit-Reset', retryAfter: 'Retry-After' },
-  // draft-ietf-httpapi-ratelimit-headers (RFC 9331 draft) — the future.
-  draft: { remaining: 'RateLimit-Remaining', reset: 'RateLimit-Reset', retryAfter: 'Retry-After' },
+  legacy: {
+    limit: false,
+    remaining: 'X-RateLimit-Remaining',
+    reset: 'X-RateLimit-Reset',
+    resetDelta: false,
+    retryAfter: 'Retry-After',
+  },
+  // draft-ietf-httpapi-ratelimit-headers-06: RateLimit-Reset is the number
+  // of seconds until the window resets, not a timestamp.
+  draft: {
+    limit: 'RateLimit-Limit',
+    remaining: 'RateLimit-Remaining',
+    reset: 'RateLimit-Reset',
+    resetDelta: true,
+    retryAfter: 'Retry-After',
+  },
 });
 
 /**
@@ -156,12 +170,12 @@ const HEADER_PRESETS = Object.freeze({
  * `false` for "skip this one". Accepts:
  *   - `false`                 — emit nothing (privacy / info-leak posture)
  *   - `'legacy'` (default)    — `X-RateLimit-*` + `Retry-After`
- *   - `'draft'`               — `RateLimit-*` per RFC 9331 draft
+ *   - `'draft'`               — `RateLimit-*` per draft-ietf-httpapi-ratelimit-headers-06
  *   - object                  — override individual names / disable individually
  */
 function normalizeRateLimitHeaders(input) {
   if (input === false) {
-    return { remaining: false, reset: false, retryAfter: false };
+    return { limit: false, remaining: false, reset: false, resetDelta: false, retryAfter: false };
   }
   if (isString(input)) {
     const preset = HEADER_PRESETS[input];
@@ -177,8 +191,10 @@ function normalizeRateLimitHeaders(input) {
     // Start from the legacy preset and let user-supplied fields override.
     // `false` on any field disables just that header.
     return {
+      limit: input.limit ?? false,
       remaining: input.remaining ?? HEADER_PRESETS.legacy.remaining,
       reset: input.reset ?? HEADER_PRESETS.legacy.reset,
+      resetDelta: false,
       retryAfter: input.retryAfter ?? HEADER_PRESETS.legacy.retryAfter,
     };
   }
@@ -463,8 +479,15 @@ export async function runRateLimit(rateLimit, ctx) {
   if (hn.remaining) {
     ctx.setHeader(hn.remaining, String(result.remaining));
   }
+  if (hn.limit && result.limit !== undefined) {
+    ctx.setHeader(hn.limit, String(result.limit));
+  }
   if (hn.reset && result.reset instanceof Date) {
-    ctx.setHeader(hn.reset, String(Math.floor(result.reset.getTime() / 1000)));
+    const resetMs = result.reset.getTime();
+    ctx.setHeader(
+      hn.reset,
+      String(hn.resetDelta ? Math.max(0, Math.ceil((resetMs - Date.now()) / 1000)) : Math.floor(resetMs / 1000)),
+    );
   }
   if (result.allowed) {
     return null;
