@@ -7,12 +7,13 @@
  * no flag can enable it.
  */
 
-import { isArray, isBuffer, isObject, isString } from '@exortek/shared/predicates';
+import { isBuffer } from '@exortek/shared/predicates';
 
 import { JwsError, ErrorCode } from './internal/errors.js';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { assertVerifySide as assertCritVerify, resolveB64 } from './internal/crit.js';
 import { decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
+import { requireAllowlist, assertHeaderShape } from './internal/allowlist.js';
 import { resolveKey } from './internal/resolver.js';
 import { _splitCompact, _decodePayload } from './decode.js';
 
@@ -42,12 +43,12 @@ const DEFAULT_MAX_TOKEN_SIZE = 8192;
  * @returns {Promise<VerifyResult>}
  */
 export async function verify(token, keyish, options) {
-  const allowlist = _requireAllowlist(options);
+  const allowlist = requireAllowlist(options, 'verify', ' (e.g. { alg: ["ES256"] })');
   _sizeCheck(token, options?.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE);
 
   const { encHeader, encPayload, encSig } = _splitCompact(token);
   const header = /** @type {Record<string, unknown>} */ (b64uDecodeJson(encHeader, 'header'));
-  _assertHeaderShape(header);
+  assertHeaderShape(header, 'verify');
 
   const alg = /** @type {string} */ (header.alg);
   _assertAlgAllowed(alg, allowlist);
@@ -90,7 +91,7 @@ export async function verifyDetached(token, detachedPayload, keyish, options) {
       'verifyDetached: payload must be a Buffer or Uint8Array supplied by the caller',
     );
   }
-  const allowlist = _requireAllowlist(options);
+  const allowlist = requireAllowlist(options, 'verify', ' (e.g. { alg: ["ES256"] })');
   _sizeCheck(token, options?.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE);
 
   const { encHeader, encPayload, encSig } = _splitCompact(token);
@@ -101,7 +102,7 @@ export async function verifyDetached(token, detachedPayload, keyish, options) {
     );
   }
   const header = /** @type {Record<string, unknown>} */ (b64uDecodeJson(encHeader, 'header'));
-  _assertHeaderShape(header);
+  assertHeaderShape(header, 'verify');
 
   const alg = /** @type {string} */ (header.alg);
   _assertAlgAllowed(alg, allowlist);
@@ -129,27 +130,6 @@ export async function verifyDetached(token, detachedPayload, keyish, options) {
 }
 
 /**
- * @param {VerifyOptions | undefined} options
- * @returns {string[]}
- */
-function _requireAllowlist(options) {
-  if (options == null || typeof options !== 'object') {
-    throw new JwsError(
-      ErrorCode.MISSING_ALG_ALLOWLIST,
-      'verify: options.alg is required — pass an explicit allowlist array (e.g. { alg: ["ES256"] })',
-    );
-  }
-  const allow = options.alg;
-  if (!isArray(allow) || allow.length === 0 || allow.some(a => !isString(a))) {
-    throw new JwsError(
-      ErrorCode.MISSING_ALG_ALLOWLIST,
-      'verify: options.alg must be a non-empty array of algorithm identifier strings',
-    );
-  }
-  return /** @type {string[]} */ (allow);
-}
-
-/**
  * @param {string} token
  * @param {number} max
  */
@@ -160,18 +140,6 @@ function _sizeCheck(token, max) {
   const bytes = Buffer.byteLength(token, 'utf8');
   if (bytes > max) {
     throw new JwsError(ErrorCode.TOKEN_TOO_LARGE, `verify: token is ${bytes} bytes, exceeds maxTokenSize=${max}`);
-  }
-}
-
-/**
- * @param {Record<string, unknown>} header
- */
-function _assertHeaderShape(header) {
-  if (!isObject(header)) {
-    throw new JwsError(ErrorCode.INVALID_HEADER, 'verify: protected header must be a JSON object');
-  }
-  if (typeof header.alg !== 'string') {
-    throw new JwsError(ErrorCode.INVALID_HEADER, 'verify: protected header must carry an `alg` string');
   }
 }
 

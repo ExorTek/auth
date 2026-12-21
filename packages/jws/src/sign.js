@@ -7,13 +7,14 @@
  * actionable rather than "unsupported algorithm".
  */
 
-import { isArray, isBuffer, isObject, isString } from '@exortek/shared/predicates';
+import { isArray, isBuffer } from '@exortek/shared/predicates';
 
 import { JwsError, ErrorCode } from './internal/errors.js';
 import { assertNonEmptyString, assertObject } from './internal/guards.js';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { normalizeKey } from './internal/keys.js';
-import { assertSignSide as assertCritSign, assertNoReservedHeaders } from './internal/crit.js';
+import { assertSignSide as assertCritSign } from './internal/crit.js';
+import { buildProtectedHeader, payloadBytes } from './internal/signing.js';
 import { encode as b64uEncode, encodeJson as b64uEncodeJson } from './internal/base64url.js';
 
 /**
@@ -53,7 +54,7 @@ export async function sign(payload, key, options) {
   const keyObj = await normalizeKey(key, alg, 'sign');
 
   const b64 = options.b64 !== false;
-  const header = _buildHeader(alg, options);
+  const header = buildProtectedHeader(alg, options, 'sign');
   if (!b64) {
     header.b64 = false;
     header.crit = _mergeCritForB64False(header.crit);
@@ -101,7 +102,7 @@ export async function signDetached(payload, key, options) {
   const keyObj = await normalizeKey(key, alg, 'sign');
 
   const b64 = options.b64 !== false;
-  const header = _buildHeader(alg, options);
+  const header = buildProtectedHeader(alg, options, 'sign');
   if (!b64) {
     header.b64 = false;
     header.crit = _mergeCritForB64False(header.crit);
@@ -124,29 +125,6 @@ export async function signDetached(payload, key, options) {
 }
 
 /**
- * @param {string} alg
- * @param {SignOptions} options
- * @returns {Record<string, unknown>}
- */
-function _buildHeader(alg, options) {
-  /** @type {Record<string, unknown>} */
-  const header = { alg };
-  if (options.kid !== undefined) {
-    header.kid = options.kid;
-  }
-  if (isObject(options.header)) {
-    assertNoReservedHeaders(options.header, 'sign');
-    for (const [k, v] of Object.entries(options.header)) {
-      header[k] = v;
-    }
-  }
-  if (options.crit !== undefined) {
-    header.crit = isArray(options.crit) ? [...options.crit] : options.crit;
-  }
-  return header;
-}
-
-/**
  * Build the compact payload segment + signing input.
  *
  *   - `b64 === true` (default) → segment is base64url of the payload bytes;
@@ -164,7 +142,7 @@ function _prepareCompact(payload, encHeader, b64) {
   if (payload === undefined) {
     throw new JwsError(ErrorCode.INVALID_PAYLOAD, 'sign: payload is required');
   }
-  const bytes = _payloadBytes(payload);
+  const bytes = payloadBytes(payload);
   if (b64) {
     const segment = bytes.toString('base64url');
     return {
@@ -186,27 +164,6 @@ function _prepareCompact(payload, encHeader, b64) {
     segment,
     signingInput: Buffer.concat([Buffer.from(`${encHeader}.`, 'utf8'), bytes]),
   };
-}
-
-/**
- * Convert an arbitrary payload into raw bytes ready for signing.
- * Buffers / Uint8Arrays pass through; strings are UTF-8; everything else
- * goes through `JSON.stringify`.
- *
- * @param {unknown} payload
- * @returns {Buffer}
- */
-function _payloadBytes(payload) {
-  if (isBuffer(payload)) {
-    return payload;
-  }
-  if (payload instanceof Uint8Array) {
-    return Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength);
-  }
-  if (isString(payload)) {
-    return Buffer.from(payload, 'utf8');
-  }
-  return Buffer.from(JSON.stringify(payload), 'utf8');
 }
 
 /**
