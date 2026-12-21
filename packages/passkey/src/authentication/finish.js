@@ -22,11 +22,11 @@ import { assertTopOrigin, matchesOrigin } from '../webauthn/originCheck.js';
 import { matchRpId } from '../webauthn/rpIdMatch.js';
 import { enforceFlags, deviceTypeFromFlags } from '../webauthn/flags.js';
 import { readClientExtensionResults, readAuthenticatorExtensions } from '../webauthn/extensions.js';
-import { importCoseKey, algorithmForId } from '../cose/key.js';
+import { importCoseKey, algorithmForId, assertKeyMatchesAlgorithm } from '../cose/key.js';
 import { consumePasskeyChallenge } from '../internal/challenge.js';
 import { concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
-import { isString, isObject } from '@exortek/shared/predicates';
+import { isString, isObject, isInteger } from '@exortek/shared/predicates';
 
 function decodeB64uField(value, field) {
   if (!isString(value) || value.length === 0) {
@@ -51,6 +51,13 @@ function importCredentialKey(credential) {
   // pre-imported KeyObject (via credential.publicKey).
   if (isObject(credential.publicKey) && 'export' in credential.publicKey) {
     // Node's KeyObject exposes an `export` method — treat as ready.
+    if (!isInteger(credential.algorithm)) {
+      throw new PasskeyError(
+        ErrorCode.INVALID_ARGUMENT,
+        'authentication.finish: credential.algorithm (a COSE algorithm id) is required with a `publicKey` KeyObject',
+      );
+    }
+    assertKeyMatchesAlgorithm(credential.publicKey, credential.algorithm);
     return { publicKey: credential.publicKey, algorithm: credential.algorithm };
   }
   if (credential.publicKeyCose instanceof Map) {
