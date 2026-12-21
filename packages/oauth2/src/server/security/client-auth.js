@@ -64,7 +64,8 @@ export async function authenticateClient(req, config) {
   }
   const client = await config.registry.getClient(clientId);
   if (!client) {
-    throw new ServerError(ProtocolError.INVALID_CLIENT, `unknown client ${JSON.stringify(clientId)}`);
+    // Same answer as a wrong secret, so client ids cannot be enumerated.
+    throw new ServerError(ProtocolError.INVALID_CLIENT, 'invalid client credentials');
   }
 
   // The registered method drives verification — a client can never be
@@ -160,7 +161,8 @@ async function authenticateAssertion(req, config, assertionType) {
 
   const client = await config.registry.getClient(clientId);
   if (!client) {
-    throw new ServerError(ProtocolError.INVALID_CLIENT, `unknown client ${JSON.stringify(clientId)}`);
+    // Same answer as a wrong secret, so client ids cannot be enumerated.
+    throw new ServerError(ProtocolError.INVALID_CLIENT, 'invalid client credentials');
   }
 
   // Resolve the verification key + alg per the registered method. These
