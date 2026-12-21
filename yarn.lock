@@ -522,6 +522,14 @@ __metadata:
 "@exortek/paseto@workspace:^, @exortek/paseto@workspace:packages/paseto":
   version: 0.0.0-use.local
   resolution: "@exortek/paseto@workspace:packages/paseto"
+  peerDependencies:
+    ioredis: ">=5.0.0"
+    redis: ">=4.0.0"
+  peerDependenciesMeta:
+    ioredis:
+      optional: true
+    redis:
+      optional: true
   languageName: unknown
   linkType: soft
 
