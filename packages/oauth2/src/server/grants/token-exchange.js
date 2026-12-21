@@ -18,7 +18,7 @@ import { isArray, isNonEmptyString, isObject } from '@exortek/shared/predicates'
 import { ProtocolError, ServerError } from '../errors.js';
 import { validateResource } from '../security/resource.js';
 import { assertWithinCeiling, parseScope, scopeCeiling } from '../security/scope.js';
-import { buildAccessResponse } from './_issue.js';
+import { buildAccessResponse, isAccessRevoked } from './_issue.js';
 
 const ACCESS_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token';
 
@@ -49,7 +49,7 @@ export async function tokenExchangeGrant(req, ctx) {
   }
 
   const { active, claims } = await config.tokens.introspect(subjectToken, { issuer: config.issuer });
-  if (!active || !claims || !isNonEmptyString(claims.sub)) {
+  if (!active || !claims || !isNonEmptyString(claims.sub) || (await isAccessRevoked(config, claims))) {
     throw new ServerError(ProtocolError.INVALID_GRANT, 'subject_token is not valid');
   }
 

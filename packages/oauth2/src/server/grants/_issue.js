@@ -55,6 +55,56 @@ export async function buildAccessResponse(config, grant) {
 }
 
 /**
+ * Access-token claim carrying the token family (the authorization grant it
+ * descends from), so revoking the family also deactivates its access tokens.
+ */
+export const FAMILY_CLAIM = 'fid';
+
+/**
+ * Extra access-token claims for a token that belongs to a family.
+ *
+ * @param {string | undefined} familyId
+ * @param {Record<string, unknown>} [extra]
+ * @returns {Record<string, unknown> | undefined}
+ */
+export function withFamilyClaim(familyId, extra) {
+  if (!isNonEmptyString(familyId)) {
+    return extra;
+  }
+  return { ...extra, [FAMILY_CLAIM]: familyId };
+}
+
+/**
+ * Burn a token family: revoke its refresh tokens AND deny-list the family
+ * id, so access tokens already minted for it read back inactive at
+ * `/introspect`. The deny-list entry lives as long as a refresh token could
+ * (an access token never outlives the grant it came from).
+ *
+ * @param {Record<string, any>} config
+ * @param {string} familyId
+ * @returns {Promise<void>}
+ */
+export async function revokeFamilyTokens(config, familyId) {
+  await config.stores.refresh.revokeFamily(familyId);
+  await config.stores.revocation.revoke(`fid:${familyId}`, config.refreshTokenTtlMs);
+}
+
+/**
+ * Whether an access token's `jti` or family has been revoked.
+ *
+ * @param {Record<string, any>} config
+ * @param {Record<string, any>} claims
+ * @returns {Promise<boolean>}
+ */
+export async function isAccessRevoked(config, claims) {
+  const { revocation } = config.stores;
+  if (isNonEmptyString(claims.jti) && (await revocation.isRevoked(`jti:${claims.jti}`))) {
+    return true;
+  }
+  return isNonEmptyString(claims[FAMILY_CLAIM]) && (await revocation.isRevoked(`fid:${claims[FAMILY_CLAIM]}`));
+}
+
+/**
  * Whether this client+server pair issues refresh tokens for the grant.
  *
  * @param {Record<string, any>} config

@@ -11,7 +11,7 @@
  * handler only once the user has authenticated and approved the request.
  * A `null` result is treated as the user declining (`access_denied`).
  */
-import { isNonEmptyString } from '@exortek/shared/predicates';
+import { isInteger, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
 import { randomState } from '../../internal/state.js';
 import { ProtocolError, ServerError } from '../errors.js';
@@ -20,7 +20,7 @@ import { redirect, redirectError, jsonError } from '../response.js';
 import { resolvePkceChallenge } from '../security/pkce.js';
 import { validateResource } from '../security/resource.js';
 import { validateAuthorizationDetails } from '../security/rar.js';
-import { verifyRequestObject, signJarmResponse } from '../security/jar-jarm.js';
+import { parseRequestObject, signJarmResponse } from '../security/jar-jarm.js';
 import { assertWithinCeiling, parseScope, scopeCeiling } from '../security/scope.js';
 
 /**
@@ -33,7 +33,7 @@ export function createAuthorizeHandler(config) {
     // Untrusted until the client + redirect URI are validated.
     let redirectUri;
     try {
-      const { params, fromPar } = await resolveRequestParams(req, config);
+      const { params, fromPar, spend } = await resolveRequestParams(req, config);
       const client = await requireClient(params.client_id, config);
 
       redirectUri = requireRegisteredRedirectUri(params.redirect_uri, client);
@@ -91,6 +91,13 @@ export function createAuthorizeHandler(config) {
       });
 
       const authn = await config.authenticateUser(req);
+      // "Needs interaction": the host sends the user to log in / consent and
+      // sends them back to this same URL. The pushed request or request object
+      // is kept for that return trip; only a final decision spends it.
+      if (isInteraction(authn)) {
+        return authn.response;
+      }
+      await spend();
       if (!authn || !isNonEmptyString(authn.subject)) {
         throw new ServerError(ProtocolError.ACCESS_DENIED, 'the resource owner did not authorize the request', {
           redirectable: true,
@@ -112,6 +119,8 @@ export function createAuthorizeHandler(config) {
           resource,
           authorizationDetails,
           dpopJkt: isNonEmptyString(params.dpop_jkt) ? params.dpop_jkt : undefined,
+          // Minted now so a replay of the code can revoke what it produced.
+          familyId: randomState(),
         },
         config.authorizationCodeTtlMs,
       );
@@ -150,7 +159,7 @@ export function createAuthorizeHandler(config) {
  *
  * @param {import('../request.js').ServerRequest} req
  * @param {Record<string, any>} config
- * @returns {Promise<{ params: Record<string, any>, fromPar: boolean }>}
+ * @returns {Promise<{ params: Record<string, any>, fromPar: boolean, spend: () => Promise<void> }>}
  */
 async function resolveRequestParams(req, config) {
   // RFC 6749 §3.1 allows the authorization request over POST too; Apple's
@@ -165,29 +174,61 @@ async function resolveRequestParams(req, config) {
     if (!isNonEmptyString(src.client_id)) {
       throw new ServerError(ProtocolError.INVALID_REQUEST, 'client_id is required alongside request_uri');
     }
-    // Check the presenting client on a non-destructive read first: the
-    // request_uri travels in the browser URL, so anyone who sees it must not
-    // be able to burn it with a mismatched client_id.
+    // The request_uri travels in the browser URL and the user may be sent to
+    // a login page and come back to it, so with a store that can `peek` it is
+    // only read here and spent once the request reaches a final decision
+    // (`spend`). A mismatched client_id can then neither burn it nor use it.
+    // A store without `peek` has to consume it up front.
+    const mismatch = () =>
+      new ServerError(ProtocolError.INVALID_REQUEST, 'request_uri was pushed by a different client');
+    const unknown = () =>
+      new ServerError(ProtocolError.INVALID_REQUEST, 'request_uri is unknown, expired, or already used');
     if (typeof config.stores.par.peek === 'function') {
       const peeked = await config.stores.par.peek(requestUri);
-      if (peeked && peeked.client_id !== src.client_id) {
-        throw new ServerError(ProtocolError.INVALID_REQUEST, 'request_uri was pushed by a different client');
+      if (!peeked) {
+        throw unknown();
       }
+      if (peeked.client_id !== src.client_id) {
+        throw mismatch();
+      }
+      return {
+        params: { ...peeked },
+        fromPar: true,
+        // Of two concurrent visits exactly one consumes it.
+        spend: async () => {
+          if (!(await config.stores.par.consume(requestUri))) {
+            throw unknown();
+          }
+        },
+      };
     }
     const pushed = await config.stores.par.consume(requestUri);
     if (!pushed) {
-      throw new ServerError(ProtocolError.INVALID_REQUEST, 'request_uri is unknown, expired, or already used');
+      throw unknown();
     }
     if (pushed.client_id !== src.client_id) {
-      throw new ServerError(ProtocolError.INVALID_REQUEST, 'request_uri was pushed by a different client');
+      throw mismatch();
     }
-    return { params: { ...pushed }, fromPar: true };
+    return { params: { ...pushed }, fromPar: true, spend: async () => {} };
   }
   // JAR (RFC 9101): a signed request object supersedes the query params.
   if (isNonEmptyString(src.request)) {
-    return { params: await verifyRequestObject(src.request, src.client_id, config), fromPar: false };
+    const { params, claimJti } = await parseRequestObject(src.request, src.client_id, config);
+    return { params, fromPar: false, spend: claimJti };
   }
-  return { params: { ...src }, fromPar: false };
+  return { params: { ...src }, fromPar: false, spend: async () => {} };
+}
+
+/**
+ * Whether the authenticateUser hook asked for user interaction instead of
+ * deciding: it returned `{ response }` — a ready response (typically a
+ * redirect to a login or consent page).
+ *
+ * @param {unknown} authn
+ * @returns {authn is { response: import('../response.js').ServerResponse }}
+ */
+function isInteraction(authn) {
+  return isObject(authn) && isObject(authn.response) && isInteger(authn.response.status);
 }
 
 const UNTRUSTED_CLIENT_MESSAGE = 'client_id or redirect_uri is not valid';

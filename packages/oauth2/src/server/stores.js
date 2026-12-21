@@ -4,7 +4,7 @@
  * `@exortek/shared/record-store` (the refresh family with reuse
  * detection) — the same store idioms the token-family packages already
  * use, no new shape invented. Every store is swappable: `createServer`
- * accepts `{ stores: { authCode, refresh, par, device } }` so a
+ * accepts `{ stores: { authCode, refresh, par, device, revocation } }` so a
  * deployment can back them with Redis behind the identical contract.
  *
  * The four contracts:
@@ -43,7 +43,7 @@ const DEFAULT_MAX_KEYS = 100_000;
  *
  * @template V
  * @param {{ sweepIntervalMs?: number, maxKeys?: number }} [options]
- * @returns {{ set: (k: string, v: V, ttlMs: number) => void, get: (k: string) => V | undefined, consume: (k: string) => V | undefined, delete: (k: string) => void }}
+ * @returns {{ set: (k: string, v: V, ttlMs: number) => void, get: (k: string) => V | undefined, consume: (k: string) => V | undefined, delete: (k: string) => void, redeem: (k: string) => { record: V, replayed: boolean } | undefined }}
  */
 function createTtlMap({ sweepIntervalMs = 60_000, maxKeys = DEFAULT_MAX_KEYS } = {}) {
   // Every live entry is protected (a pending code / PAR record / device
@@ -79,6 +79,19 @@ function createTtlMap({ sweepIntervalMs = 60_000, maxKeys = DEFAULT_MAX_KEYS } =
     delete(key) {
       map.delete(key);
     },
+    // Single-use claim that keeps the record: the first call flips the
+    // `redeemed` marker in one synchronous step, every later call sees it.
+    redeem(key) {
+      const entry = map.get(key);
+      if (!entry) {
+        return undefined;
+      }
+      const replayed = entry.value.redeemed === true;
+      if (!replayed) {
+        entry.value = { ...entry.value, redeemed: true };
+      }
+      return { record: entry.value, replayed };
+    },
   };
 }
 
@@ -97,7 +110,7 @@ function createTtlMap({ sweepIntervalMs = 60_000, maxKeys = DEFAULT_MAX_KEYS } =
  * @property {unknown} [authorizationDetails]
  * @property {string} [dpopJkt]              DPoP `jkt` bound at the authorize step (RFC 9449 §10)
  * @property {boolean} [redeemed]            marker left after redemption so a replay can revoke the family
- * @property {string} [familyId]             the refresh family a redeemed code produced
+ * @property {string} [familyId]             the token family minted for this code; set at the authorize step so a replay can revoke it
  *
  * @typedef {Object} AuthCodeStore
  * @property {(code: string, record: AuthCodeRecord, ttlMs: number) => void | Promise<void>} save
@@ -106,6 +119,12 @@ function createTtlMap({ sweepIntervalMs = 60_000, maxKeys = DEFAULT_MAX_KEYS } =
  *   Read without consuming. Optional: when present, the code grant checks the
  *   presenting client and `redirect_uri` before burning the code, so another
  *   client cannot invalidate it. Stores without it consume first.
+ * @property {(code: string) => ({ record: AuthCodeRecord, replayed: boolean } | undefined) | Promise<{ record: AuthCodeRecord, replayed: boolean } | undefined>} [redeem]
+ *   Atomically claim the code and KEEP the record behind a `redeemed` marker
+ *   until its TTL: `replayed` is false for exactly one caller and true for
+ *   every later one, which still receives the record (and its `familyId`) so
+ *   the replay can revoke what the first redemption issued. Optional: stores
+ *   without it fall back to `consume` plus a marker written after issuing.
  */
 
 /** @param {{ maxKeys?: number }} [options]  cap on live entries, default 100000 @returns {AuthCodeStore} */
@@ -120,6 +139,31 @@ export function createAuthCodeStore(options) {
     },
     peek(code) {
       return /** @type {AuthCodeRecord | undefined} */ (map.get(code));
+    },
+    redeem(code) {
+      return /** @type {{ record: AuthCodeRecord, replayed: boolean } | undefined} */ (map.redeem(code));
+    },
+  };
+}
+
+// REVOCATION STORE (access-token deny-list)
+
+/**
+ * @typedef {Object} RevocationStore
+ * @property {(key: string, ttlMs: number) => void | Promise<void>} revoke
+ *   Deny-list `key` (`jti:<id>` or `fid:<familyId>`) for `ttlMs`.
+ * @property {(key: string) => boolean | Promise<boolean>} isRevoked
+ */
+
+/** @param {{ maxKeys?: number }} [options]  cap on live entries, default 100000 @returns {RevocationStore} */
+export function createRevocationStore(options) {
+  const map = createTtlMap(options);
+  return {
+    revoke(key, ttlMs) {
+      map.set(key, true, ttlMs);
+    },
+    isRevoked(key) {
+      return map.get(key) === true;
     },
   };
 }

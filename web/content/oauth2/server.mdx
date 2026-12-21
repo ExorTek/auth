@@ -28,6 +28,12 @@ const server = createServer({
 mountOAuth2Server(app, server);
 ```
 
+`authenticateUser` decides the request: return `{ subject }` to allow, `null`
+to deny, or `{ response }` to answer with a ready response — typically a
+redirect to your login page — without deciding. The user comes back to the
+same `/authorize` URL, and a pushed `request_uri` or a request object's `jti`
+is only spent by the final allow or deny, so that return trip still works.
+
 Fastify is the same server as a plugin:
 
 ```js

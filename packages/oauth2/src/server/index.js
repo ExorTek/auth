@@ -17,7 +17,14 @@ import { isArray, isFunction, isNonEmptyString, isObject } from '@exortek/shared
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { requireNonEmptyString } from '../internal/guards.js';
 import { resolveRegistry, AUTH_METHODS } from './clients.js';
-import { createAuthCodeStore, createRefreshStore, createParStore, createDeviceStore, isStoreShaped } from './stores.js';
+import {
+  createAuthCodeStore,
+  createRefreshStore,
+  createParStore,
+  createDeviceStore,
+  createRevocationStore,
+  isStoreShaped,
+} from './stores.js';
 import { createMetadataHandler, buildMetadata } from './handlers/metadata.js';
 import { createAuthorizeHandler } from './handlers/authorize.js';
 import { createTokenHandler } from './handlers/token.js';
@@ -33,6 +40,7 @@ import { applyFapiProfile } from './security/fapi.js';
 import { createIdTokenSigner } from './issuers/id-token.js';
 import { createClientKeyResolver } from './security/client-keys.js';
 import { createDpopNonces } from './security/dpop.js';
+import { digestAuthCodeStore, digestRefreshStore } from './stores-digest.js';
 import { createReplayGuard, isReplayStore } from './security/replay.js';
 
 export { defineClient, createClientRegistry, AUTH_METHODS } from './clients.js';
@@ -47,6 +55,7 @@ export {
   createRedisParStore,
   createRedisDeviceStore,
   createRedisReplayStore,
+  createRedisRevocationStore,
 } from './stores/redis.js';
 
 const DEFAULT_GRANTS = ['authorization_code', 'refresh_token', 'client_credentials'];
@@ -112,6 +121,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {ReturnType<typeof createRefreshStore>} refresh
  * @property {ReturnType<typeof createParStore>} par
  * @property {ReturnType<typeof createDeviceStore>} device
+ * @property {ReturnType<typeof createRevocationStore>} revocation  access-token deny-list (`jti:` / `fid:` keys)
  * @property {import('./security/replay.js').ReplayStore} [replay]  IncrStore-shaped (`incr(key, ttlMs)`) — shares DPoP / client-assertion / request-object jti replay checks across nodes
  *
  * @typedef {Object} ResolvedServerConfig
@@ -151,13 +161,13 @@ export function createServer(config) {
   const endpoints = resolveEndpoints(issuer, config.endpoints);
 
   const stores = {
-    authCode: resolveStore(config.stores?.authCode, createAuthCodeStore, 'authCode', ['save', 'consume']),
-    refresh: resolveStore(config.stores?.refresh, createRefreshStore, 'refresh', [
-      'save',
-      'get',
-      'rotate',
-      'revokeFamily',
-    ]),
+    // Codes and refresh tokens are stored under their digests (stores-digest.js).
+    authCode: digestAuthCodeStore(
+      resolveStore(config.stores?.authCode, createAuthCodeStore, 'authCode', ['save', 'consume']),
+    ),
+    refresh: digestRefreshStore(
+      resolveStore(config.stores?.refresh, createRefreshStore, 'refresh', ['save', 'get', 'rotate', 'revokeFamily']),
+    ),
     par: resolveStore(config.stores?.par, createParStore, 'par', ['save', 'consume']),
     device: resolveStore(config.stores?.device, createDeviceStore, 'device', [
       'save',
@@ -165,6 +175,7 @@ export function createServer(config) {
       'getByUserCode',
       'update',
     ]),
+    revocation: resolveStore(config.stores?.revocation, createRevocationStore, 'revocation', ['revoke', 'isRevoked']),
   };
 
   const replayStore = config.stores?.replay;

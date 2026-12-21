@@ -17,6 +17,7 @@ import { isNonEmptyString } from '@exortek/shared/predicates';
 import { ProtocolError, ServerError } from '../errors.js';
 import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
 import { randomState } from '../../internal/state.js';
+import { secretDigest } from '../stores-digest.js';
 import { normalizeRequest } from '../request.js';
 import { json, jsonError } from '../response.js';
 import { authenticateClient } from '../security/client-auth.js';
@@ -58,7 +59,7 @@ export function createDeviceHandler(config) {
       const userCode = generateUserCode();
 
       await config.stores.device.save(
-        { deviceCode, userCode, clientId: client.clientId, scope, status: 'pending' },
+        { deviceCode: secretDigest(deviceCode), userCode, clientId: client.clientId, scope, status: 'pending' },
         ttlMs,
       );
 

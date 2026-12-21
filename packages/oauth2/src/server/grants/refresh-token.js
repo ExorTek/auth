@@ -10,7 +10,7 @@ import { isNonEmptyString, isNumber } from '@exortek/shared/predicates';
 import { ProtocolError, ServerError } from '../errors.js';
 import { randomState } from '../../internal/state.js';
 import { resolveTokenAudience } from '../security/resource.js';
-import { buildAccessResponse } from './_issue.js';
+import { buildAccessResponse, revokeFamilyTokens, withFamilyClaim } from './_issue.js';
 
 /**
  * @param {import('../request.js').ServerRequest} req
@@ -37,7 +37,7 @@ export async function refreshTokenGrant(req, ctx) {
   // Reuse of a rotated/revoked token — the token has leaked. Burn the
   // family so the attacker and the victim both lose access.
   if (record.used === true || record.revoked === true) {
-    await config.stores.refresh.revokeFamily(record.familyId);
+    await revokeFamilyTokens(config, record.familyId);
     throw new ServerError(
       ProtocolError.INVALID_GRANT,
       'refresh token reuse detected; the token family has been revoked',
@@ -78,7 +78,7 @@ export async function refreshTokenGrant(req, ctx) {
     expiresAt: isNumber(record.expiresAt) ? record.expiresAt : Date.now() + config.refreshTokenTtlMs,
   });
   if (rotated === false) {
-    await config.stores.refresh.revokeFamily(record.familyId);
+    await revokeFamilyTokens(config, record.familyId);
     throw new ServerError(
       ProtocolError.INVALID_GRANT,
       'refresh token reuse detected; the token family has been revoked',
@@ -92,6 +92,7 @@ export async function refreshTokenGrant(req, ctx) {
     audience,
     dpopJkt: record.dpopJkt,
     confirmation: ctx.confirmation,
+    extra: withFamilyClaim(record.familyId),
   });
   body.refresh_token = nextToken;
 
