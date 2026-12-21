@@ -82,6 +82,9 @@ export function verifyMdsBlob(jwsCompact, options) {
   const header = decodeJsonSegment(headerB64, 'header');
   const payload = decodeJsonSegment(payloadB64, 'payload');
   const sig = decodeBase64UrlBytes(sigB64, 'signature');
+  if (!isObject(header) || !isObject(payload)) {
+    throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, 'mds: JWS header and payload must be objects');
+  }
 
   if (header.alg !== 'RS256' && header.alg !== 'ES256') {
     throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, `mds: header.alg must be RS256 or ES256 (got "${header.alg}")`);

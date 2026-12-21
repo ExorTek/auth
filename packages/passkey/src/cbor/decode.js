@@ -32,7 +32,7 @@
  */
 
 import { PasskeyError, ErrorCode } from '../errors.js';
-import { isBigInt } from '@exortek/shared/predicates';
+import { isBigInt, isInteger } from '@exortek/shared/predicates';
 
 class Cursor {
   /**
@@ -180,6 +180,9 @@ function normaliseInt(v) {
 // (one byte per level) can't overflow the call stack — a cheap DoS
 // otherwise, since each `0x81`/`0xa1` head costs the attacker 1 byte
 // but us a stack frame.
+// `ignoreBOM: true` keeps a leading U+FEFF in the decoded string; the default
+// would strip it and make a non-canonical text equal to its plain twin.
+const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const MAX_DEPTH = 32;
 
 // Total items per decode, and the largest input accepted. Real
@@ -246,7 +249,11 @@ function readItem(c, depth = 0) {
       throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: text string length ${len} exceeds Number.MAX_SAFE_INTEGER`);
     }
     const raw = c.readBytes(len);
-    return new TextDecoder('utf-8', { fatal: true }).decode(raw);
+    try {
+      return UTF8.decode(raw);
+    } catch {
+      throw new PasskeyError(ErrorCode.DECODE_ERROR, 'cbor: text string is not valid UTF-8');
+    }
   }
 
   if (major === 4) {
@@ -278,15 +285,18 @@ function readItem(c, depth = 0) {
       throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: map length ${len} exceeds remaining input`);
     }
     const out = new Map();
-    // Byte-string keys are fresh Uint8Arrays, so Map#has never sees two
-    // equal ones as the same key — track them by content separately.
-    const byteKeys = new Set();
     for (let i = 0; i < len; i += 1) {
       const key = readItem(c, depth + 1);
+      // WebAuthn / COSE only use integer and text keys. Compound or byte-string
+      // keys compare by identity in a Map, which would let duplicates through.
+      if (typeof key !== 'string' && !isInteger(key) && !isBigInt(key)) {
+        throw new PasskeyError(ErrorCode.DECODE_ERROR, 'cbor: map key must be an integer or a text string');
+      }
+      if (typeof key === 'string' && key.includes('\uFEFF')) {
+        throw new PasskeyError(ErrorCode.DECODE_ERROR, 'cbor: map key contains U+FEFF');
+      }
       const value = readItem(c, depth + 1);
-      const duplicateBytes =
-        key instanceof Uint8Array && byteKeys.size === byteKeys.add(Buffer.from(key).toString('hex')).size;
-      if (out.has(key) || duplicateBytes) {
+      if (out.has(key)) {
         // Duplicate keys are legal CBOR but not deterministic — for a
         // security-critical parser we reject rather than silently pick
         // one, matching the RFC 8949 §5.6 "strict decoder" guidance.

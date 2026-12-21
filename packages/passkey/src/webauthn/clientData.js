@@ -49,7 +49,7 @@ export function parseClientData(bytes) {
   }
   let text;
   try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch (err) {
     throw new PasskeyError(ErrorCode.CLIENT_DATA_INVALID, `clientData: not valid UTF-8 (${err.message})`);
   }

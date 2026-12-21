@@ -16,9 +16,9 @@
  * Signed data: `authData || clientDataHash`.
  */
 
-import { createVerify, verify as verifyRaw, X509Certificate } from 'node:crypto';
+import { createVerify, verify as verifyRaw } from 'node:crypto';
 import { importCoseKey, algorithmForId } from '../cose/key.js';
-import { verifyChain, toCertificates } from '../x509/chain.js';
+import { verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { readCertAaguid } from './aaguid.js';
@@ -86,7 +86,7 @@ export function verifyPacked({ attStmt, authDataBytes, clientDataHash, attestedC
       throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'packed attestation: x5c entries must be byte strings');
     }
   }
-  const chain = x5cRaw.map(der => new X509Certificate(der));
+  const chain = x5cRaw.map(der => parseCert(der, 'packed'));
   const leaf = chain[0];
 
   // Signature verifies with the leaf certificate's public key.

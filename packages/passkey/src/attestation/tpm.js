@@ -43,9 +43,9 @@
  *   - TCG EK Credential Profile / AIK Certificate Profile v1.03 §3.2
  */
 
-import { createHash, createVerify, verify as verifyRaw, X509Certificate } from 'node:crypto';
+import { createHash, createVerify, verify as verifyRaw } from 'node:crypto';
 import { algorithmForId } from '../cose/key.js';
-import { verifyChain, toCertificates } from '../x509/chain.js';
+import { verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, decodeOid, TAG } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
@@ -460,7 +460,7 @@ export function verifyTpm({ attStmt, authDataBytes, clientDataHash, attestedCred
   }
 
   // 5. Signature verifies with AIK leaf public key over certInfo bytes.
-  const chain = x5cRaw.map(der => new X509Certificate(der));
+  const chain = x5cRaw.map(der => parseCert(der, 'tpm'));
   const leaf = chain[0];
   if (!verifySignature(leaf.publicKey, algParams, certInfo, sig)) {
     throw new PasskeyError(ErrorCode.SIGNATURE_INVALID, 'tpm: signature does not verify against AIK leaf certificate');
