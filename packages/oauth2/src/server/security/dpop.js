@@ -17,7 +17,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { importJWK, thumbprint } from '@exortek/jwk';
 import { verify as jwsVerify, decodeProtectedHeader } from '@exortek/jws';
 import { encode as base64urlEncode, decode as base64urlDecode } from '@exortek/shared/base64url';
-import { isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
+import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 
 import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
@@ -135,6 +135,7 @@ export async function resolveDpopBinding(req, config, client, options = {}) {
     // or the PAR endpoint for a `dpop_jkt` pre-binding (RFC 9449 §10.1).
     htu: isNonEmptyString(options.htu) ? options.htu : config.endpoints.token,
     replay: config.replay,
+    algs: config.dpopAllowedAlgs,
   });
 
   // RFC 9449 §8-9: when the server requires a nonce, a proof that omits it
@@ -161,7 +162,7 @@ export async function resolveDpopBinding(req, config, client, options = {}) {
  * `nonce` claim (if any) for the caller's nonce-challenge check.
  *
  * @param {string} proof
- * @param {{ htm: string, htu: string, ath?: string, replay?: import('./replay.js').ReplayGuard }} binding
+ * @param {{ htm: string, htu: string, ath?: string, replay?: import('./replay.js').ReplayGuard, algs?: string[] }} binding  `algs` narrows the accepted proof algs (default: every asymmetric alg)
  * @returns {Promise<{ jkt: string, nonce: string | undefined }>}
  */
 export async function verifyDpopProof(proof, binding) {
@@ -179,6 +180,12 @@ export async function verifyDpopProof(proof, binding) {
     throw new ServerError(
       ProtocolError.INVALID_DPOP_PROOF,
       `DPoP proof alg ${JSON.stringify(header.alg)} is not an accepted asymmetric algorithm`,
+    );
+  }
+  if (isArray(binding.algs) && !binding.algs.includes(header.alg)) {
+    throw new ServerError(
+      ProtocolError.INVALID_DPOP_PROOF,
+      `DPoP proof alg ${JSON.stringify(header.alg)} is not in the configured dpop algs`,
     );
   }
   if (!isObject(header.jwk) || isNonEmptyString(header.jwk.d)) {
@@ -233,7 +240,7 @@ export async function verifyDpopProof(proof, binding) {
  * e.g. Redis-backed) so a proof replayed against a different node is caught.
  *
  * @param {string} proof                          the `DPoP` request header
- * @param {{ htm: string, htu: string, accessToken: string, cnfJkt: string, replayStore?: import('./replay.js').ReplayStore }} binding
+ * @param {{ htm: string, htu: string, accessToken: string, cnfJkt: string, replayStore?: import('./replay.js').ReplayStore, algs?: string[] }} binding
  * @returns {Promise<{ jkt: string }>}
  */
 export async function verifyDpopForResource(proof, binding) {
@@ -245,7 +252,7 @@ export async function verifyDpopForResource(proof, binding) {
   }
   const ath = base64urlEncode(createHash('sha256').update(binding.accessToken).digest());
   const replay = binding.replayStore !== undefined ? createReplayGuard(binding.replayStore) : undefined;
-  const { jkt } = await verifyDpopProof(proof, { htm: binding.htm, htu: binding.htu, ath, replay });
+  const { jkt } = await verifyDpopProof(proof, { htm: binding.htm, htu: binding.htu, ath, replay, algs: binding.algs });
   // The proving key must be the key the token is bound to.
   if (!isNonEmptyString(binding.cnfJkt) || jkt !== binding.cnfJkt) {
     throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof key does not match the token cnf.jkt');

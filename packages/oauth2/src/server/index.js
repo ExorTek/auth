@@ -28,7 +28,7 @@ import {
 } from './stores.js';
 import { createMetadataHandler, buildMetadata } from './handlers/metadata.js';
 import { createAuthorizeHandler } from './handlers/authorize.js';
-import { createTokenHandler } from './handlers/token.js';
+import { createTokenHandler, KNOWN_GRANTS } from './handlers/token.js';
 import { createRevokeHandler } from './handlers/revoke.js';
 import { createIntrospectHandler } from './handlers/introspect.js';
 import { createParHandler } from './handlers/par.js';
@@ -156,6 +156,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {string[]} [scopes]
  * @property {string[]} authMethods
  * @property {string[]} [dpopAlgs]
+ * @property {string[]} [dpopAllowedAlgs]   enforced on DPoP proofs when `security.dpop.algs` is set
  * @property {boolean} requirePar
  */
 
@@ -181,7 +182,18 @@ export function createServer(config) {
 
   const registry = resolveRegistry(config.clients);
   const security = isObject(config.security) ? config.security : {};
-  const grantTypes = isArray(config.grants) ? config.grants : DEFAULT_GRANTS;
+  if (config.grants !== undefined && !isArray(config.grants)) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'createServer grants must be an array of grant type names');
+  }
+  const grantTypes = config.grants ?? DEFAULT_GRANTS;
+  for (const grant of grantTypes) {
+    if (!KNOWN_GRANTS.includes(grant)) {
+      throw new OAuth2Error(
+        ErrorCode.INVALID_ARGUMENT,
+        `createServer grants contains unknown grant ${JSON.stringify(grant)}; known: ${KNOWN_GRANTS.join(', ')}`,
+      );
+    }
+  }
   const endpoints = resolveEndpoints(issuer, config.endpoints);
 
   const stores = {
@@ -238,6 +250,8 @@ export function createServer(config) {
       config.registration,
     ),
     dpopAlgs: security.dpop?.algs ?? ['ES256', 'RS256', 'EdDSA'],
+    // Enforced on proofs only when the operator set `security.dpop.algs`.
+    dpopAllowedAlgs: isArray(security.dpop?.algs) ? security.dpop.algs : undefined,
     requirePar,
     // OIDC (metadata-facing): the id_token signing alg + advertised OP bits.
     oidcEnabled: idTokenSigner !== undefined,

@@ -217,21 +217,22 @@ async function authenticateAssertion(req, config, assertionType) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion lifetime exceeds the accepted maximum');
   }
 
-  await assertSingleUse(payload.jti, config.replay);
+  await assertSingleUse(client.clientId, payload.jti, config.replay);
   return client;
 }
 
 /**
  * A `jti` is single-use within the accepted assertion lifetime.
  *
+ * @param {string} clientId  scopes the key so another client's jti cannot collide
  * @param {unknown} jti
  * @param {import('./replay.js').ReplayGuard} replay
  */
-async function assertSingleUse(jti, replay) {
+async function assertSingleUse(clientId, jti, replay) {
   if (!isNonEmptyString(jti)) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion is missing jti');
   }
-  if (await replay.seen('assertion', jti, MAX_ASSERTION_LIFETIME_MS)) {
+  if (await replay.seen('assertion', `${clientId}:${jti}`, MAX_ASSERTION_LIFETIME_MS)) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion jti has already been used (replay)');
   }
 }
