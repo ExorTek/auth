@@ -20,6 +20,63 @@ import { requireNonEmptyString } from '../../internal/guards.js';
 
 const DEFAULT_EXPIRES_IN = '10m';
 
+// Minimum HMAC secret length in bytes: the hash output size (RFC 7518 §3.2).
+const HMAC_MIN_BYTES = Object.freeze({ HS256: 32, HS384: 48, HS512: 64 });
+const ASYMMETRIC_ALGS = Object.freeze([
+  'RS256',
+  'RS384',
+  'RS512',
+  'PS256',
+  'PS384',
+  'PS512',
+  'ES256',
+  'ES384',
+  'ES512',
+  'ES256K',
+  'EdDSA',
+]);
+
+/**
+ * Fail at construction, not on the first token request: the algorithm must
+ * be a real signing algorithm (never `none`) and the key must fit it. The
+ * constructor is synchronous, so this is a static check rather than a trial
+ * sign + verify.
+ *
+ * @param {string} alg
+ * @param {unknown} key
+ * @param {string} name  which option is being checked, for the message
+ */
+function assertKeyFitsAlg(alg, key, name) {
+  const hmacMin = HMAC_MIN_BYTES[alg];
+  if (hmacMin === undefined && !ASYMMETRIC_ALGS.includes(alg)) {
+    throw new OAuth2Error(
+      ErrorCode.INVALID_ARGUMENT,
+      `jwtIssuer.alg ${JSON.stringify(alg)} is not a supported JWS algorithm`,
+    );
+  }
+  const isKeyObject = typeof key === 'object' && key !== null && typeof key.type === 'string';
+  if (hmacMin !== undefined) {
+    if (isKeyObject && key.type !== 'secret') {
+      throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `jwtIssuer.${name} must be a secret key for ${alg}`);
+    }
+    const bytes = isKeyObject
+      ? key.symmetricKeySize
+      : typeof key === 'string'
+        ? Buffer.byteLength(key)
+        : key instanceof Uint8Array
+          ? key.byteLength
+          : undefined;
+    if (bytes !== undefined && bytes < hmacMin) {
+      throw new OAuth2Error(
+        ErrorCode.INVALID_ARGUMENT,
+        `jwtIssuer.${name} is ${bytes} bytes; ${alg} needs at least ${hmacMin}`,
+      );
+    }
+  } else if (isKeyObject && key.type === 'secret') {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `jwtIssuer.${name} must be an asymmetric key for ${alg}`);
+  }
+}
+
 /**
  * @typedef {Object} JwtIssuerConfig
  * @property {import('node:crypto').KeyObject | string | Uint8Array} signingKey   private (asymmetric) or shared (HMAC) key
@@ -53,6 +110,8 @@ export function jwtIssuer(config) {
   }
   const { signingKey, alg, kid } = config;
   const verificationKey = config.verificationKey ?? signingKey;
+  assertKeyFitsAlg(alg, signingKey, 'signingKey');
+  assertKeyFitsAlg(alg, verificationKey, 'verificationKey');
   const expiresInMs = parseDuration(config.expiresIn ?? DEFAULT_EXPIRES_IN);
   const expiresInSec = Math.floor(expiresInMs / 1000);
 
