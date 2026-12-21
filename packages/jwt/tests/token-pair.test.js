@@ -154,7 +154,11 @@ test('rotate: within reuseWindow → idempotent replay allowed', async () => {
   const first = await create({ userId: 1 }, options);
   const second = await rotate(first.refreshToken, options);
   const third = await rotate(first.refreshToken, options); // still within 10s
-  assert.notEqual(second.refreshToken, third.refreshToken);
+  // the replay gets the SAME successor, not a parallel lineage
+  assert.equal(third.refreshToken, second.refreshToken);
+  assert.equal(third.familyId, second.familyId);
+  assert.ok(third.accessToken);
+  assert.equal(store.size(), 2, 'no extra refresh record minted by the replay');
   store._stop();
 });
 
@@ -478,5 +482,32 @@ test('verifyAccess: accepts an access token, refuses a signed refresh token and 
     verifyAccess(pair.accessToken, { ...options, access: { ...options.access, typ: 'at+jwt' } }),
     err => err.code === ErrorCode.INVALID_TYP,
   );
+  store._stop();
+});
+
+test('rotate: a grace replay returns the same successor and the store never holds it in clear', async () => {
+  const { options, store } = fresh();
+  options.reuseWindow = '10s';
+  const first = await create({ userId: 1 }, options);
+  const second = await rotate(first.refreshToken, options);
+  const { createHash } = await import('node:crypto');
+  const parent = await store.get(createHash('sha256').update(first.refreshToken).digest('hex'));
+  assert.ok(parent.metadata.successor, 'successor recorded on the parent');
+  assert.ok(!JSON.stringify(parent.metadata).includes(second.refreshToken), 'successor is sealed');
+  const replay = await rotate(first.refreshToken, options);
+  assert.equal(replay.refreshToken, second.refreshToken);
+  store._stop();
+});
+
+test('rotate: concurrent grace replays never fork the lineage', async () => {
+  const { options, store } = fresh();
+  options.reuseWindow = '10s';
+  const first = await create({ userId: 1 }, options);
+  const second = await rotate(first.refreshToken, options);
+  const replays = await Promise.all([rotate(first.refreshToken, options), rotate(first.refreshToken, options)]);
+  for (const r of replays) {
+    assert.equal(r.refreshToken, second.refreshToken);
+  }
+  assert.equal(store.size(), 2);
   store._stop();
 });
