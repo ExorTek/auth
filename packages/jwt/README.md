@@ -154,6 +154,8 @@ await tokenPair.revoke(refreshToken, { store })
 await tokenPair.revokeAll(familyId,   { store })
 ```
 
+Revoke by `jti` or family id, never by the token string or its hash: ECDSA signatures are malleable, so one token has two valid serializations.
+
 ## Modules
 
 | Subpath                                                | Purpose                                                                                       |

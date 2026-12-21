@@ -97,6 +97,14 @@ supported key shape.
 7. **DoS guard** — tokens larger than `maxTokenSize` (default 8 KB) raise
    `TOKEN_TOO_LARGE` before parsing.
 
+<Callout type="info">
+  ECDSA signatures (`ES256`, `ES384`, `ES512`) are malleable: `(r, n - s)`
+  verifies for the same header and payload, so one token has two valid
+  serializations. This is inherent to JOSE ECDSA and harmless for
+  authentication, but never use the compact token or its hash as an
+  identity or a revocation key. Use `jti`.
+</Callout>
+
 ## Detached content
 
 ```js

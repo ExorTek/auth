@@ -51,6 +51,14 @@ createStore('memory', {
   ceiling on live sessions.
 </Callout>
 
+<Callout type="warning">
+  Key a revocation blacklist on `jti` (or the refresh family id), never on
+  the token string or a hash of it. ECDSA signatures are malleable: the
+  twin `(r, n - s)` verifies for the same header and payload, so one token
+  has two valid serializations and a hash-keyed entry is bypassed by
+  flipping `s`.
+</Callout>
+
 ## `redis` — native TTL
 
 ```js
