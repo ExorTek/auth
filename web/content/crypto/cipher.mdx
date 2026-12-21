@@ -263,12 +263,13 @@ seal(payload: any,
 unseal(token:  string,
        secret: string | Buffer | Uint8Array
              | Array<string | Buffer | Uint8Array>,   // for rotation — [newest, …older]
-       options?: { now?: number, clockSkew?: number }   // clockSkew: non-negative finite seconds
+       options?: { now?: number, clockSkew?: number, context?: string }   // clockSkew: non-negative finite seconds
       ): { payload: any, expiresAt: number }
 
 interface SealOptions {
   ttl:  number | string           // seconds, or '15m' / '1h' / '24h' / '7d' / '2w'
   now?: number                    // injectable clock (ms), for tests
+  context?: string                // flow label, 1-128 bytes — see below
 }
 ```
 
@@ -288,6 +289,11 @@ res.redirect(`/reset?t=${token}`);
 The token is **authenticated** (AES-256-GCM) — tampering flips it to invalid on `unseal`. The expiry is part of the
 authenticated data, so an attacker can't extend a token by editing bytes. The encryption key is derived from `secret`
 via HKDF-SHA-256; the same `secret` will always derive the same key.
+
+When one secret serves several flows, pass a **`context`** (`'pw-reset'`, `'verify-email'`) to both `seal` and `unseal`.
+It is mixed into the key derivation, so a token minted for one flow fails with `TOKEN_TAMPERED` in every other, instead
+of relying on each handler to check a `purpose` field in the payload. Tokens sealed without a context only open without
+one.
 
 **`unseal` throws with three distinct codes** so you can render different UX per case:
 
