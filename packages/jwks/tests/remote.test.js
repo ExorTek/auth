@@ -40,7 +40,7 @@ describe('createRemoteJWKS — validation', () => {
   test('rejects an unparsable uri with JwksError INVALID_ARGUMENT', () => {
     assert.throws(
       () => createRemoteJWKS('::not a url'),
-      (err) => {
+      err => {
         assert.ok(err instanceof JwksError);
         assert.equal(err.code, ErrorCode.INVALID_ARGUMENT);
         assert.ok(err.cause instanceof TypeError);

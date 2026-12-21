@@ -187,3 +187,25 @@ test('encryptJson: a wrong-typed aad is INVALID_ARGUMENT', async () => {
     err => err instanceof JweError && err.code === ErrorCode.INVALID_ARGUMENT,
   );
 });
+
+test('decryptJson: an unexpected non-JweError inside the recipient loop is rethrown, not masked', async () => {
+  const jwe = await encryptJson(PAYLOAD, [{ key: rsa.publicKey, alg: 'RSA-OAEP-256' }], { enc: 'A256GCM' });
+  const boom = new RangeError('boom');
+  const recipient = jwe.recipients[0];
+  const encryptedKey = recipient.encrypted_key;
+  // the size guard serialises the object once; fail on the later read inside the loop
+  let reads = 0;
+  Object.defineProperty(recipient, 'encrypted_key', {
+    get() {
+      reads += 1;
+      if (reads > 1) {
+        throw boom;
+      }
+      return encryptedKey;
+    },
+  });
+  await assert.rejects(
+    () => decryptJson(jwe, rsa.privateKey, { alg: ['RSA-OAEP-256'], enc: ['A256GCM'] }),
+    err => err === boom,
+  );
+});
