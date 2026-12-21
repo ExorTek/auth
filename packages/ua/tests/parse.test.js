@@ -389,3 +389,26 @@ describe('In-app (Electron/desktop)', () => {
     assert.equal(r.type, 'inapp');
   });
 });
+
+describe('parse() cached result', () => {
+  it('section objects are frozen, so a caller cannot poison the cache', () => {
+    const ua = `${CHROME_WIN} freeze-probe`;
+    const first = parse(ua);
+    for (const key of ['browser', 'os', 'device', 'engine', 'cpu']) {
+      assert.ok(Object.isFrozen(first[key]), `${key} is frozen`);
+    }
+    assert.throws(() => {
+      first.browser.name = 'Tampered';
+    }, TypeError);
+    assert.equal(parse(ua).browser.name, 'Chrome');
+  });
+
+  it('sections built from client hints are frozen too', () => {
+    const r = parse(CHROME_WIN, {
+      headers: { 'sec-ch-ua': '"Chromium";v="126", "Google Chrome";v="126"', 'sec-ch-ua-platform': '"Windows"' },
+    });
+    for (const key of ['browser', 'os', 'device', 'engine', 'cpu']) {
+      assert.ok(Object.isFrozen(r[key]), `${key} is frozen`);
+    }
+  });
+});
