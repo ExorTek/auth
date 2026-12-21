@@ -2,7 +2,8 @@
  * Shared indexed record store — primary key + secondary owner-index.
  *
  * Memory and Redis factories for the CRUD + index pattern used by
- * `@exortek/apikey`, `@exortek/magic-link`, and `@exortek/session`.
+ * `@exortek/apikey`, `@exortek/magic-link`, and the `@exortek/oauth2` server
+ * stores (`@exortek/session` has its own store and does not use these).
  *
  * Each consuming package wraps these factories and adds its own
  * domain-specific methods (revoke, consume, etc.). The factories
