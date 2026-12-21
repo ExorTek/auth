@@ -172,3 +172,15 @@ test('a registered redirect_uri must be https, loopback http, or a private-use s
     assert.equal(res.status, 201, uri);
   }
 });
+
+test('registration refuses response types other than code', async () => {
+  const { server } = buildRegistrationServer({ initialAccessToken: IAT });
+  const auth = { authorization: `Bearer ${IAT}` };
+  for (const response_types of [['token'], ['code', 'id_token']]) {
+    const res = await server.register(jsonPost({ redirect_uris: ['https://c/cb'], response_types }, auth));
+    assert.equal(res.status, 400);
+    assert.equal(body(res).error, 'invalid_client_metadata');
+  }
+  const ok = await server.register(jsonPost({ redirect_uris: ['https://c/cb'], response_types: ['code'] }, auth));
+  assert.equal(ok.status, 201);
+});
