@@ -55,10 +55,14 @@ export function generate(options = {}) {
   const alphabetInput = options.alphabet ?? 'crockford';
   const alphabet =
     isString(alphabetInput) && Object.hasOwn(alphabets, alphabetInput) ? alphabets[alphabetInput] : alphabetInput;
-  if (!isString(alphabet) || alphabet.length < 2 || alphabet.length > 256) {
+  const chars = isString(alphabet) ? [...alphabet] : [];
+  if (!isString(alphabet) || chars.length < 2 || chars.length > 256) {
     throw invalidArgument(
-      `generate.options.alphabet must be a string of 2-256 characters (or a named alphabet: ${Object.keys(alphabets).join(', ')}); got ${isString(alphabet) ? `length ${alphabet.length}` : typeof alphabet}`,
+      `generate.options.alphabet must be a string of 2-256 characters (or a named alphabet: ${Object.keys(alphabets).join(', ')}); got ${isString(alphabet) ? `length ${chars.length}` : typeof alphabet}`,
     );
+  }
+  if (new Set(chars).size !== chars.length) {
+    throw invalidArgument('generate.options.alphabet must not repeat a character');
   }
   return sampleAlphabet(alphabet, length);
 }

@@ -8,10 +8,25 @@ import { isArray, isString } from '@exortek/shared/predicates';
 
 const NSchema = number().refine(v => Number.isInteger(v) && v >= 1 && v <= 100, 'must be an integer in [1, 100]');
 
+// Codes are normalised by stripping whitespace and "-" and upper-casing, so
+// an alphabet containing any of those (or repeating a character) would
+// produce codes that no longer match after normalisation.
+function isBackupAlphabet(s) {
+  const chars = [...s];
+  return (
+    chars.length >= 8 &&
+    chars.length <= 256 &&
+    new Set(chars).size === chars.length &&
+    chars.every(c => !/[\s-]/u.test(c) && c === c.toUpperCase())
+  );
+}
+
 const BackupCodesOptionsSchema = object({
   length: optional(number().refine(v => Number.isInteger(v) && v >= 6 && v <= 32, 'must be an integer in [6, 32]')),
   groups: optional(number().refine(v => Number.isInteger(v) && v >= 1, 'must be a positive integer')),
-  alphabet: optional(string().refine(s => s.length >= 8 && s.length <= 256, 'must be a string of 8-256 characters')),
+  alphabet: optional(
+    string().refine(isBackupAlphabet, 'must be 8-256 distinct, upper-case characters with no whitespace or "-"'),
+  ),
 });
 
 /**

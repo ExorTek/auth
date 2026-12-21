@@ -102,3 +102,18 @@ test('passphrase: wordList with duplicate words is rejected', () => {
     err => err.code === 'INVALID_ARGUMENT',
   );
 });
+
+test('generate: rejects an alphabet that repeats a character', () => {
+  assert.throws(() => generate({ alphabet: 'aaaaaaab' }), /must not repeat/);
+});
+
+test('generate: samples whole code points from an astral alphabet', () => {
+  const out = generate({ alphabet: '😀😁😂🤣', length: 40 });
+  assert.equal([...out].length, 40);
+  assert.doesNotMatch(out, /[\ud800-\udbff](?![\udc00-\udfff])/);
+});
+
+test('generate: an inherited property name is not a named alphabet', () => {
+  assert.throws(() => generate({ alphabet: 'constructor' }));
+  assert.throws(() => generate({ alphabet: 'toString' }));
+});
