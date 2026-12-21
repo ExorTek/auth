@@ -34,6 +34,9 @@ export function toBuffer(value, name) {
  * @returns {Buffer}
  */
 export function serializePayload(payload, options) {
+  if (isBytes(payload)) {
+    return toBuffer(payload, 'payload');
+  }
   if (isObject(payload)) {
     return Buffer.from(JSON.stringify(applyClaims(payload, options)), 'utf8');
   }
@@ -45,7 +48,7 @@ export function serializePayload(payload, options) {
 
 /** Serialise the footer (object → JSON, string/bytes pass through). */
 export function serializeFooter(footer) {
-  if (isObject(footer)) {
+  if (!isBytes(footer) && isObject(footer)) {
     return Buffer.from(JSON.stringify(footer), 'utf8');
   }
   return toBuffer(footer, 'footer');
