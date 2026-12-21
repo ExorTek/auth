@@ -101,6 +101,7 @@ describe('registration.finish — fmt "none"', () => {
       expectedUserId: 'u_1',
     });
     assert.equal(res.attestation.format, 'none');
+    assert.equal(res.attestation.verified, false);
     assert.equal(res.credential.algorithm, -7);
     assert.equal(res.rpId, RP_ID);
     assert.equal(res.aaguid, '00112233-4455-6677-8899-aabbccddeeff');
@@ -366,6 +367,7 @@ describe('registration.finish — fmt "packed" (self attestation)', () => {
     });
     assert.equal(res.attestation.format, 'packed');
     assert.equal(res.attestation.trustPath, 'self');
+    assert.equal(res.attestation.verified, false);
   });
 
   test('rejects packed self attestation with wrong signature', async () => {

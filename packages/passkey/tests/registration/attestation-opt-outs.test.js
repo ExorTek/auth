@@ -163,6 +163,7 @@ describe(
     test('a clean chain verifies against the anchor', async () => {
       const res = await packedRegistration(mintLeaf(ca, 'ok'), { trustAnchors, requireTrustAnchor: true });
       assert.equal(res.attestation.trustPath, 'trust-anchor');
+      assert.equal(res.attestation.verified, true);
     });
 
     test('an unknown critical extension is refused by default', async () => {

@@ -213,6 +213,7 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
  *   attestation: {
  *     format: string,
  *     trustPath: string,
+ *     verified: boolean,
  *     aaguidExtensionOk?: boolean,
  *     certChain?: import('node:crypto').X509Certificate[],
  *   },
@@ -479,7 +480,9 @@ export async function finish(params) {
     aaguid: authData.attestedCredentialData.aaguidString,
     deviceType: deviceTypeFromFlags(authData.flags),
     backedUp: authData.flags.bs,
-    attestation: attestationReport,
+    // `verified` is true only when a caller-supplied trust anchor vouched for
+    // the authenticator; `none`, self and unanchored attestation prove nothing.
+    attestation: { ...attestationReport, verified: attestationReport.trustPath === 'trust-anchor' },
     extensionResults: {
       client: readClientExtensionResults(response.clientExtensionResults),
       authenticator: readAuthenticatorExtensions(authData.extensions),
