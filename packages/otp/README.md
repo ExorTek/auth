@@ -176,7 +176,8 @@ without a rate limit; always rate-limit verification. This package does not touc
 ### `normalizeBackupCode(input) / compareBackupCode(candidate, stored)`
 
 Case-insensitive, whitespace / dash-tolerant, timing-safe verify for codes the user typed. Length mismatch does not
-short-circuit.
+short-circuit. `normalizeBackupCode` strips whitespace and `-`, upper-cases, and (default) maps `O` to `0` and `I` / `L`
+to `1`; pass `{ crockford: false }` to skip that mapping for a custom alphabet that uses `O`, `I` or `L`.
 
 ### Errors
 
@@ -291,7 +292,7 @@ async function verify(userId, code, secret) {
   on equal-length Buffers.
 - **Secure defaults.** SHA-1 + 6 digits + 30s period + window: 1 — the only combination every mainstream Authenticator
   app understands. Everything else opt-in.
-- **Unambiguous backup codes.** Crockford Base32 alphabet — no `0/O/1/I/L` on a printout.
+- **Unambiguous backup codes.** Crockford Base32 alphabet (`0-9 A-Z` without `I`, `L`, `O`, `U`), so no look-alike glyph is ever printed. Typed `O`, `I` and `L` still verify: they read as `0`, `1`, `1`.
 - **Enrollment paste-friendly.** `decodeSecret` accepts spaces, mixed case, hex, and Buffer — matches how users copy
   from any 2FA app. It refuses keys under 10 bytes (`minSecretBytes` on `hotp` / `totp` / `verify*` / `resynchronize`
   raises the floor; use 16 for new setups) and non-canonical base32 such as `MZXW6YTBP` for `MZXW6YTB`.

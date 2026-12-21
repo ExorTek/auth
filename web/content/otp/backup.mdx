@@ -8,8 +8,8 @@ import { Callout, Tabs } from 'nextra/components';
 # `backup`
 
 One-time recovery codes for when the user loses their phone. Generated
-with a CSPRNG from an alphabet that has no ambiguous glyphs (`O` vs
-`0`, `1` vs `I` vs `l`), grouped for easy reading off a paper printout,
+with a CSPRNG from an alphabet that omits the look-alike letters `I`,
+`L`, `O` and `U`, grouped for easy reading off a paper printout,
 and verified in constant time.
 
 <Tabs items={['ESM', 'CommonJS']}>
@@ -37,7 +37,7 @@ and verified in constant time.
 backupCodes(n = 10, {
   length?:   number,          // default 10 chars per code (6..32)
   groups?:   number,          // default 2 — dash-separated groups
-  alphabet?: string,          // default Crockford (no O/0/1/I/L)
+  alphabet?: string,          // default Crockford (no I/L/O/U)
 }): string[]
 ```
 
@@ -123,7 +123,7 @@ compareBackupCode(candidate, stored): boolean
 
 Timing-safe compare between a user-submitted code and a stored
 candidate. Both sides are normalised first — whitespace, dashes, and
-case fold away. Length mismatch does not short-circuit; a fixed
+case fold away, and `O` / `I` / `L` read as `0` / `1` / `1`. Length mismatch does not short-circuit; a fixed
 "one comparison worth" of time is burned either way.
 
 ```js
@@ -137,10 +137,12 @@ logic (rate-limit per code, log which slot was consumed, etc.).
 ## `normalizeBackupCode`
 
 ```ts
-normalizeBackupCode(input): string
+normalizeBackupCode(input, options?: { crockford?: boolean }): string
 ```
 
-Strip whitespace, dashes, and lower-case the input. Handy when you're
+Strip whitespace and dashes, upper-case the input, and map `O` to `0` and `I` / `L` to `1`
+(Crockford reading; pass `{ crockford: false }` to skip the mapping for a custom alphabet
+that uses those letters). Handy when you're
 about to hash the code — always normalise first so the user's typing
 noise doesn't produce different digests than what you saved.
 
