@@ -312,3 +312,14 @@ test('fastify: CORS keeps a Vary an earlier hook already set, on allowed and den
   assert.match(denied.headers.vary, /Origin/i);
   await app.close();
 });
+
+test('fastify: csrf cookie response is marked private, no-store', async () => {
+  const app = await build(async a => {
+    await a.register(fastifyCookie);
+    await a.register(csrfPlugin, { secret: SECRET });
+  });
+  const res = await app.inject({ method: 'GET', url: '/ping' });
+  assert.match(String(res.headers['set-cookie']), /__Host-csrf=/);
+  assert.equal(res.headers['cache-control'], 'private, no-store');
+  await app.close();
+});

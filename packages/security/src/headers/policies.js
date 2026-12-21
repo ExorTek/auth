@@ -1,6 +1,7 @@
 import { isArray, isObject, isString } from '@exortek/shared/predicates';
 
 import { SecurityError, ErrorCode } from '../internal/errors.js';
+import { invalidArgument } from '../internal/guards.js';
 
 // Content-Security-Policy
 //
@@ -27,6 +28,16 @@ function kebab(camel) {
   return camel.replace(/[A-Z]/g, m => `-${m.toLowerCase()}`);
 }
 
+// Control characters would split the header (CR / LF) or corrupt it (NUL).
+const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
+const DIRECTIVE_NAME = /^[a-z][a-z0-9-]*$/;
+
+function assertNoControlChars(value, label) {
+  if (CONTROL_CHARS.test(value)) {
+    throw invalidArgument(`${label} contains a control character`);
+  }
+}
+
 function assertDirectiveValue(value, name) {
   if (!isArray(value)) {
     throw new SecurityError(
@@ -41,13 +52,11 @@ function assertDirectiveValue(value, name) {
         `csp directive '${name}' entries must be strings; found ${typeof v}`,
       );
     }
-    if (v.includes(';') || v.includes(',') || v.includes('\n')) {
+    assertNoControlChars(v, `csp source for '${name}'`);
+    if (v.includes(';') || v.includes(',')) {
       // Bare directive separators inside a value would silently break the
       // whole header. Reject at build time.
-      throw new SecurityError(
-        ErrorCode.INVALID_ARGUMENT,
-        `csp source '${v}' contains an illegal delimiter (; , or newline)`,
-      );
+      throw new SecurityError(ErrorCode.INVALID_ARGUMENT, `csp source '${v}' contains an illegal delimiter (; or ,)`);
     }
   }
 }
@@ -74,6 +83,9 @@ export function buildCsp(options) {
   const parts = [];
   for (const [name, value] of Object.entries(merged)) {
     const wire = kebab(name);
+    if (!DIRECTIVE_NAME.test(wire)) {
+      throw invalidArgument(`csp directive name '${wire}' must match ${DIRECTIVE_NAME}`);
+    }
     parts.push(value.length === 0 ? wire : `${wire} ${value.join(' ')}`);
   }
   return {
@@ -127,9 +139,11 @@ function staticHeader(name, defaultValue) {
       return { name, value: defaultValue };
     }
     if (isString(options)) {
+      assertNoControlChars(options, `${name} value`);
       return { name, value: options };
     }
     if (isObject(options) && isString(options.value)) {
+      assertNoControlChars(options.value, `${name} value`);
       return { name, value: options.value };
     }
     throw new SecurityError(

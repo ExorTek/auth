@@ -196,3 +196,42 @@ test('cspNonce: usable in a CSP directive', () => {
   });
   assert.ok(h['Content-Security-Policy'].includes(`'nonce-${n}'`));
 });
+
+// Injection hardening
+
+const BAD_CHARS = { CR: '\r', LF: '\n', NUL: '\0', DEL: '\x7f', TAB: '\t' };
+
+function assertInvalid(fn) {
+  assert.throws(fn, err => err instanceof SecurityError && err.code === 'INVALID_ARGUMENT');
+}
+
+for (const [label, ch] of Object.entries(BAD_CHARS)) {
+  test(`headers(): csp value with ${label} is rejected`, () => {
+    assertInvalid(() => headers({ contentSecurityPolicy: { directives: { scriptSrc: [`'self'${ch}x`] } } }));
+  });
+  test(`headers(): static header value with ${label} is rejected`, () => {
+    assertInvalid(() => headers({ referrerPolicy: `no-referrer${ch}X-Evil: 1` }));
+    assertInvalid(() => headers({ referrerPolicy: { value: `no-referrer${ch}x` } }));
+  });
+}
+
+test('headers(): csp value with ; or , is rejected', () => {
+  assertInvalid(() => headers({ contentSecurityPolicy: { directives: { scriptSrc: ["'self'; img-src *"] } } }));
+  assertInvalid(() => headers({ contentSecurityPolicy: { directives: { scriptSrc: ['a, b'] } } }));
+});
+
+test('headers(): csp directive names are validated', () => {
+  for (const name of ['script-src; img-src *', 'bad\nname', 'bad name', '1src', 'a,b', '', 'scriptSrc\r']) {
+    assertInvalid(() => headers({ contentSecurityPolicy: { directives: { [name]: ["'self'"] } } }));
+  }
+});
+
+test('headers(): valid csp directives and static values still pass', () => {
+  const h = headers({
+    contentSecurityPolicy: { directives: { scriptSrc: ["'self'", 'https://cdn.example.com'], reportUri: ['/r'] } },
+    referrerPolicy: 'strict-origin-when-cross-origin',
+  });
+  assert.match(h['Content-Security-Policy'], /script-src 'self' https:\/\/cdn\.example\.com/);
+  assert.match(h['Content-Security-Policy'], /report-uri \/r/);
+  assert.equal(h['Referrer-Policy'], 'strict-origin-when-cross-origin');
+});
