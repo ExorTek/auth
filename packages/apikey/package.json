@@ -27,7 +27,8 @@
       "types": "./dist/middleware/fastify.d.ts",
       "import": "./dist/middleware/fastify.mjs",
       "require": "./dist/middleware/fastify.cjs"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
@@ -73,13 +74,21 @@
   },
   "peerDependencies": {
     "express": ">=4",
-    "fastify": ">=4"
+    "fastify": ">=4",
+    "ioredis": ">=5.0.0",
+    "redis": ">=4.0.0"
   },
   "peerDependenciesMeta": {
     "express": {
       "optional": true
     },
     "fastify": {
+      "optional": true
+    },
+    "ioredis": {
+      "optional": true
+    },
+    "redis": {
       "optional": true
     }
   },
