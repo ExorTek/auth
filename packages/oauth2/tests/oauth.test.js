@@ -323,3 +323,46 @@ test('an email the provider does not report as verified is flagged', async () =>
   const { warnings } = await oauth.callback('test', { code: 'c', state: parsed.state }, { session });
   assert.ok(warnings.some(w => w.code === 'EMAIL_UNVERIFIED'));
 });
+
+async function unverifiedLogin(security) {
+  const provider = testProvider({ mapUser: (raw, claims) => ({ sub: claims.sub, email: claims.email }) });
+  const oauth = createOAuth({
+    baseUrl: 'https://app.com',
+    callback: '/auth/{provider}/callback',
+    providers: [provider({ clientId: CLIENT_ID, clientSecret: 'secret' })],
+    security,
+  });
+  const { session } = await oauth.authorize('test');
+  const parsed = JSON.parse(Buffer.from(session, 'base64url').toString());
+  idTokenToServe = await signer.mint(
+    { iss: as.issuer, sub: 'user-1', aud: CLIENT_ID, nonce: parsed.nonce, email: 'victim@corp.com' },
+    { expiresIn: '5m' },
+  );
+  return oauth.callback('test', { code: 'c', state: parsed.state }, { session });
+}
+
+test('unverifiedEmail defaults to omit: the email moves to user.unverifiedEmail', async () => {
+  const { user, warnings } = await unverifiedLogin(undefined);
+  assert.equal(user.email, undefined);
+  assert.equal(user.unverifiedEmail, 'victim@corp.com');
+  assert.ok(warnings.some(w => w.code === 'EMAIL_UNVERIFIED'));
+});
+
+test("unverifiedEmail: 'warn' keeps the email, 'reject' fails the login", async () => {
+  const { user } = await unverifiedLogin({ unverifiedEmail: 'warn' });
+  assert.equal(user.email, 'victim@corp.com');
+  await assert.rejects(unverifiedLogin({ unverifiedEmail: 'reject' }), { code: ErrorCode.EMAIL_UNVERIFIED });
+});
+
+test('unverifiedEmail rejects an unknown value', () => {
+  assert.throws(
+    () =>
+      createOAuth({
+        baseUrl: 'https://app.com',
+        callback: '/cb/{provider}',
+        providers: [],
+        security: { unverifiedEmail: 'yes' },
+      }),
+    { code: ErrorCode.INVALID_ARGUMENT },
+  );
+});

@@ -229,3 +229,28 @@ test('OAuth2 provider with a secondary email endpoint (github shape) resolves en
     await new Promise(r => srv.close(r));
   }
 });
+
+test('entra: the issuer must match the token tid, tenants can be pinned, email needs xms_edov', () => {
+  const claims = { sub: 's', tid: '11111111-1111-1111-1111-111111111111' };
+  const ok = { ...claims, iss: `https://login.microsoftonline.com/${claims.tid}/v2.0`, email: 'a@corp.com' };
+  const map = def => def.def.mapUser({}, ok);
+
+  const user = map(microsoft(CREDS));
+  assert.equal(user.tenantId, claims.tid);
+  assert.equal(user.emailVerified, false, 'email is not trusted without xms_edov');
+  assert.equal(microsoft(CREDS).def.mapUser({}, { ...ok, xms_edov: true }).emailVerified, true);
+
+  assert.throws(() => microsoft(CREDS).def.mapUser({}, { ...ok, tid: '22222222-2222-2222-2222-222222222222' }), {
+    code: 'ID_TOKEN_INVALID',
+  });
+  assert.throws(
+    () => microsoft({ ...CREDS, allowedTenants: ['33333333-3333-3333-3333-333333333333'] }).def.mapUser({}, ok),
+    {
+      code: 'ID_TOKEN_INVALID',
+    },
+  );
+  assert.equal(
+    microsoft({ ...CREDS, allowedTenants: [claims.tid.toUpperCase()] }).def.mapUser({ sub: 's' }, ok).sub,
+    's',
+  );
+});

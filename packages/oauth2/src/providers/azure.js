@@ -10,7 +10,7 @@
 import { createEntraProvider } from './_entra.js';
 
 /**
- * @param {{ clientId: string, clientSecret?: string, tenant?: string, scope?: string[], redirectUri?: string, id?: string }} options
+ * @param {{ clientId: string, clientSecret?: string, tenant?: string, allowedTenants?: string[], scope?: string[], redirectUri?: string, id?: string }} options
  */
 export function azure(options) {
   return createEntraProvider('azure', options);

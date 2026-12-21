@@ -23,7 +23,12 @@ const DEFAULT_MAX_AUTH_AGE = '10m';
  * @property {string} baseUrl                       app origin, e.g. `https://app.com`
  * @property {string} callback                      callback template, e.g. `/auth/{provider}/callback`
  * @property {SessionStore} [store]                 optional server-side session store (keyed by `state`)
- * @property {{ maxAuthAge?: string|number, clockTolerance?: string|number, allowUnboundStore?: boolean }} [security]
+ * @property {{ maxAuthAge?: string|number, clockTolerance?: string|number, allowUnboundStore?: boolean, unverifiedEmail?: 'omit'|'warn'|'reject' }} [security]
+ *   `unverifiedEmail` decides what a callback does with an email the provider
+ *   does not positively report as verified (the nOAuth account-linking class):
+ *   `'omit'` (default) drops it from `user.email` and moves it to
+ *   `user.unverifiedEmail`; `'warn'` keeps it with an `EMAIL_UNVERIFIED`
+ *   warning; `'reject'` fails the login with `EMAIL_UNVERIFIED`.
  *   `allowUnboundStore` lets `callback` complete a flow that was loaded from the
  *   store but never bound to the initiating browser (no `sessionBinding` at
  *   `authorize`). Off by default: a stored flow found by `state` alone can be
@@ -57,6 +62,13 @@ export function createOAuth(config) {
   const maxAuthAgeMs = parseDuration(security.maxAuthAge ?? DEFAULT_MAX_AUTH_AGE);
   const clockTolerance = security.clockTolerance;
   const allowUnboundStore = security.allowUnboundStore === true;
+  const unverifiedEmail = security.unverifiedEmail ?? 'omit';
+  if (!['omit', 'warn', 'reject'].includes(unverifiedEmail)) {
+    throw new OAuth2Error(
+      ErrorCode.INVALID_ARGUMENT,
+      `security.unverifiedEmail must be 'omit', 'warn' or 'reject'; got ${JSON.stringify(unverifiedEmail)}`,
+    );
+  }
 
   /** @type {Map<string, ResolvedProvider & { _redirectUri: string }>} */
   const registry = new Map();
@@ -134,6 +146,7 @@ export function createOAuth(config) {
         session,
         sessionBinding: options.sessionBinding,
         clockTolerance,
+        unverifiedEmail,
       });
     },
 

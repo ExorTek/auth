@@ -261,6 +261,7 @@ export async function buildAuthorization(provider, opts) {
  *   session: import('../internal/session.js').FlowSession,
  *   sessionBinding?: string,
  *   clockTolerance?: string|number,
+ *   unverifiedEmail?: 'omit'|'warn'|'reject',
  * }} opts
  * @returns {Promise<{ tokens: Record<string, unknown>, user: NormalizedUser, warnings: Warning[] }>}
  */
@@ -420,10 +421,17 @@ export async function handleCallback(provider, opts) {
     throw new OAuth2Error(ErrorCode.SUB_MISMATCH, `${provider.id} did not yield a stable subject id`);
   }
 
-  // Surface an email that is not positively verified rather than trusting
-  // it. A provider that simply omits the flag (Entra's mutable `email`, the
-  // nOAuth account-takeover vector) counts as unverified too.
+  // An email that is not positively verified must not be used to link
+  // accounts (Entra's mutable `email`, Facebook, GitHub without
+  // `user:email`: the nOAuth account-takeover class). A provider that
+  // merely omits the flag counts as unverified too.
+  /** @type {Record<string, unknown>} */
+  const fields = { ...mapped };
   if (isNonEmptyString(mapped.email) && mapped.emailVerified !== true) {
+    const policy = opts.unverifiedEmail ?? 'omit';
+    if (policy === 'reject') {
+      throw new OAuth2Error(ErrorCode.EMAIL_UNVERIFIED, `${provider.id} did not report the email as verified`);
+    }
     warnings.push(
       warn(
         WarningCode.EMAIL_UNVERIFIED,
@@ -432,10 +440,14 @@ export async function handleCallback(provider, opts) {
           : `${provider.id} does not report the email as verified`,
       ),
     );
+    if (policy === 'omit') {
+      fields.unverifiedEmail = mapped.email;
+      delete fields.email;
+    }
   }
 
   /** @type {NormalizedUser} */
-  const user = { ...mapped, provider: provider.id, raw };
+  const user = { ...fields, provider: provider.id, raw };
   return { tokens, user, warnings };
 }
 
