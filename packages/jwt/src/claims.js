@@ -11,10 +11,10 @@
 
 import { randomBytes } from 'node:crypto';
 
-import { isArray, isFunction, isObject, isString } from '@exortek/shared/predicates';
+import { isArray, isFiniteNumber, isFunction, isObject, isString } from '@exortek/shared/predicates';
 
 import { JwtError, ErrorCode } from './internal/errors.js';
-import { assertString } from './internal/guards.js';
+import { assertString, invalidArgument } from './internal/guards.js';
 import { parseDuration } from './internal/duration.js';
 
 /**
@@ -26,7 +26,8 @@ import { parseDuration } from './internal/duration.js';
  * @property {string | string[]} [typ]
  * @property {string[]} [requiredClaims]
  * @property {string[]} [requiredScopes]
- * @property {number | string} [clockTolerance]
+ * @property {number | string} [clockTolerance]  Non-negative; a duration string or seconds.
+ * @property {boolean} [requireExp=false]  Refuse tokens that carry no `exp` claim.
  * @property {number | string} [maxAge]
  * @property {Date} [currentDate]
  */
@@ -46,9 +47,16 @@ export async function validateClaims(payload, header, options) {
   const opts = options || {};
   const now = _now(opts.currentDate);
   const tolerance = opts.clockTolerance !== undefined ? parseDuration(opts.clockTolerance) : 0;
+  if (tolerance < 0) {
+    throw invalidArgument(`verify.options.clockTolerance must not be negative; got ${opts.clockTolerance}`);
+  }
+
+  if (opts.requireExp === true && payload.exp === undefined) {
+    throw new JwtError(ErrorCode.MISSING_CLAIM, 'verify: token has no `exp` claim and `requireExp` is set');
+  }
 
   if (payload.exp !== undefined) {
-    if (typeof payload.exp !== 'number') {
+    if (!isFiniteNumber(payload.exp)) {
       throw new JwtError(ErrorCode.INVALID_PAYLOAD, 'verify: `exp` claim must be a NumericDate');
     }
     if (payload.exp + tolerance < now) {
@@ -60,7 +68,7 @@ export async function validateClaims(payload, header, options) {
   }
 
   if (payload.nbf !== undefined) {
-    if (typeof payload.nbf !== 'number') {
+    if (!isFiniteNumber(payload.nbf)) {
       throw new JwtError(ErrorCode.INVALID_PAYLOAD, 'verify: `nbf` claim must be a NumericDate');
     }
     if (payload.nbf - tolerance > now) {
@@ -71,13 +79,20 @@ export async function validateClaims(payload, header, options) {
     }
   }
 
-  if (payload.iat !== undefined && typeof payload.iat !== 'number') {
+  if (payload.iat !== undefined && !isFiniteNumber(payload.iat)) {
     throw new JwtError(ErrorCode.INVALID_PAYLOAD, 'verify: `iat` claim must be a NumericDate');
   }
 
   if (opts.maxAge !== undefined) {
-    if (typeof payload.iat !== 'number') {
+    if (!isFiniteNumber(payload.iat)) {
       throw new JwtError(ErrorCode.MISSING_CLAIM, 'verify: `maxAge` requires `iat` in the token; got none');
+    }
+    // An iat from the future would make any maxAge pass, so only the clock skew is forgiven.
+    if (payload.iat - tolerance > now) {
+      throw new JwtError(
+        ErrorCode.INVALID_PAYLOAD,
+        `verify: \`iat\` is in the future (${new Date(payload.iat * 1000).toISOString()})`,
+      );
     }
     const maxAgeSec = parseDuration(opts.maxAge);
     if (payload.iat + maxAgeSec + tolerance < now) {
@@ -168,7 +183,7 @@ export async function validateClaims(payload, header, options) {
 
   if (opts.requiredClaims && opts.requiredClaims.length > 0) {
     for (const name of opts.requiredClaims) {
-      if (!(name in payload) || payload[name] === undefined) {
+      if (!Object.hasOwn(payload, name) || payload[name] === undefined) {
         throw new JwtError(
           ErrorCode.MISSING_CLAIM,
           `verify: required claim ${JSON.stringify(name)} is missing from the payload`,
