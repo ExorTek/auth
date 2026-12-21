@@ -12,18 +12,11 @@
 
 import { KeyObject } from 'node:crypto';
 
-import { array, object, oneOf, optional, string } from '@exortek/shared/validate';
 import { isString } from '@exortek/shared/predicates';
 
 import { JwkError, ErrorCode } from './internal/errors.js';
-import { assertObject, invalidArgument, parse } from './internal/guards.js';
-
-const ExportJWKOptionsSchema = object({
-  kid: optional(string()),
-  use: optional(oneOf(['sig', 'enc'])),
-  alg: optional(string()),
-  key_ops: optional(array(string())),
-});
+import { assertObject, invalidArgument } from './internal/guards.js';
+import { applyMetadata, parseMetadata } from './internal/metadata.js';
 
 /**
  * @typedef {Object} ExportJWKOptions
@@ -57,19 +50,7 @@ export async function exportJWK(key, options) {
       { cause: err },
     );
   }
-  const opts = /** @type {ExportJWKOptions} */ (parse(ExportJWKOptionsSchema, options || {}, 'exportJWK.options'));
-  if (opts.kid !== undefined) {
-    jwk.kid = opts.kid;
-  }
-  if (opts.use !== undefined) {
-    jwk.use = opts.use;
-  }
-  if (opts.alg !== undefined) {
-    jwk.alg = opts.alg;
-  }
-  if (opts.key_ops !== undefined) {
-    jwk.key_ops = [...opts.key_ops];
-  }
+  applyMetadata(jwk, parseMetadata(options || {}, 'exportJWK.options'));
   return jwk;
 }
 

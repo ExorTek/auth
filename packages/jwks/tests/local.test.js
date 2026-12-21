@@ -217,3 +217,19 @@ describe('kids and size consistency', () => {
     assert.notEqual(ks.kids[0], 'x');
   });
 });
+
+describe('ES256K and rotate use', () => {
+  test('generates a secp256k1 ES256K key and keeps it through rotation', async () => {
+    const ks = await createLocalKeySet([{ alg: 'ES256K' }]);
+    assert.equal(ks.getSigningKey('ES256K').publicJwk.crv, 'secp256k1');
+    const rotated = await ks.rotate({ alg: 'ES256K' });
+    assert.equal(rotated.publicJwk.crv, 'secp256k1');
+  });
+
+  test('rotate keeps the `use` of the key it replaces', async () => {
+    const ks = await createLocalKeySet([{ alg: 'ES256', use: 'enc' }]);
+    const rotated = await ks.rotate({ alg: 'ES256' });
+    assert.equal(rotated.publicJwk.use, 'enc');
+    assert.equal(rotated.privateJwk.use, 'enc');
+  });
+});
