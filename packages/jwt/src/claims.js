@@ -133,7 +133,10 @@ export async function validateClaims(payload, header, options) {
     if (payload.iss === undefined) {
       throw new JwtError(ErrorCode.INVALID_ISSUER, 'verify: token is missing an `iss` claim');
     }
-    const ok = await _matchClaim(opts.issuer, /** @type {string} */ (payload.iss));
+    if (!isString(payload.iss)) {
+      throw new JwtError(ErrorCode.INVALID_ISSUER, 'verify: token `iss` claim must be a string');
+    }
+    const ok = await _matchClaim(opts.issuer, payload.iss);
     if (!ok) {
       throw new JwtError(
         ErrorCode.INVALID_ISSUER,
@@ -222,14 +225,14 @@ async function _matchClaim(matcher, value) {
     return matcher === value;
   }
   if (matcher instanceof RegExp) {
-    return matcher.test(value);
+    return _testRegExp(matcher, value);
   }
   if (isArray(matcher)) {
     for (const entry of matcher) {
       if (isString(entry) && entry === value) {
         return true;
       }
-      if (entry instanceof RegExp && entry.test(value)) {
+      if (entry instanceof RegExp && _testRegExp(entry, value)) {
         return true;
       }
     }
@@ -239,6 +242,19 @@ async function _matchClaim(matcher, value) {
     ErrorCode.INVALID_ARGUMENT,
     'claims matcher must be string | RegExp | array of either | async predicate function',
   );
+}
+
+/**
+ * `g` and `y` regexes remember `lastIndex` between calls, so one valid token
+ * would alternate between accepted and rejected. Start every test from 0.
+ *
+ * @param {RegExp} re
+ * @param {string} value
+ * @returns {boolean}
+ */
+function _testRegExp(re, value) {
+  re.lastIndex = 0;
+  return re.test(value);
 }
 
 /**
