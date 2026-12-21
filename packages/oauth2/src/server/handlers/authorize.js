@@ -252,9 +252,12 @@ async function requireClient(clientId, config) {
 }
 
 /**
- * Exact-match the presented `redirect_uri` against the client's
- * registered allowlist (RFC 6749 §3.1.2.3 / OAuth 2.1 — no prefix, no
- * wildcard). A mismatch must NOT redirect.
+ * Match the presented `redirect_uri` against the client's registered
+ * allowlist (RFC 6749 §3.1.2.3 / OAuth 2.1 — no prefix, no wildcard). A
+ * mismatch must NOT redirect. The one exception is a loopback IP literal
+ * (`http://127.0.0.1`, `http://[::1]`), where a native app binds an
+ * ephemeral port and RFC 8252 §7.3 requires any port to match; `localhost`
+ * is not covered. The presented URI is what gets bound to the code.
  *
  * @param {string | undefined} redirectUri
  * @param {import('../clients.js').Client} client
@@ -264,10 +267,46 @@ function requireRegisteredRedirectUri(redirectUri, client) {
   if (!isNonEmptyString(redirectUri)) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, 'missing redirect_uri');
   }
-  if (!client.redirectUris.includes(redirectUri)) {
+  if (!client.redirectUris.some(registered => redirectUriMatches(registered, redirectUri))) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, UNTRUSTED_CLIENT_MESSAGE);
   }
   return redirectUri;
+}
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]']);
+
+/**
+ * @param {string} registered
+ * @param {string} presented
+ * @returns {boolean}
+ */
+function redirectUriMatches(registered, presented) {
+  if (registered === presented) {
+    return true;
+  }
+  const reg = parseLoopback(registered);
+  const got = parseLoopback(presented);
+  if (!reg || !got) {
+    return false;
+  }
+  return reg.hostname === got.hostname && reg.pathname === got.pathname && reg.search === got.search;
+}
+
+/**
+ * @param {string} value
+ * @returns {URL | undefined} the URL when it is an http loopback IP literal
+ */
+function parseLoopback(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'http:' || !LOOPBACK_HOSTS.has(url.hostname) || url.username || url.password || url.hash) {
+    return undefined;
+  }
+  return url;
 }
 
 /**
