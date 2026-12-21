@@ -43,7 +43,13 @@ import { assertNonEmptyString, invalidArgument } from './internal/guards.js';
 export function createRemoteJWKS(uri, options = {}) {
   assertNonEmptyString(uri, 'createRemoteJWKS.uri');
 
-  const parsed = new URL(uri);
+  /** @type {URL} */
+  let parsed;
+  try {
+    parsed = new URL(uri);
+  } catch (cause) {
+    throw invalidArgument('createRemoteJWKS.uri is not a valid URL', { cause });
+  }
   // credentials and the query string must not reach error messages or logs
   const safeUri = redactUrl(uri);
   const {

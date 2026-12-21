@@ -265,6 +265,10 @@ export async function decryptJson(jwe, key, options) {
       if (resolverFailure) {
         throw resolverFailure.error;
       }
+      // only JweError means "this recipient did not match"; anything else is a bug
+      if (!(err instanceof JweError)) {
+        throw err;
+      }
       lastError = err;
     }
   }
@@ -273,7 +277,9 @@ export async function decryptJson(jwe, key, options) {
     if (lastError instanceof JweError) {
       throw lastError;
     }
-    throw new JweError(ErrorCode.KEY_NOT_FOUND, 'decryptJson: no recipient could be decrypted with the supplied key.');
+    throw new JweError(ErrorCode.KEY_NOT_FOUND, 'decryptJson: no recipient could be decrypted with the supplied key.', {
+      cause: lastError,
+    });
   }
 
   const plaintext = contentDecrypt(
