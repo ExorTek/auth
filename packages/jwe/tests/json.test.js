@@ -179,3 +179,11 @@ test('decryptJson still tries the next recipient when the resolver reports a mis
   });
   assert.deepEqual(payload, PAYLOAD);
 });
+
+test('encryptJson: a wrong-typed aad is INVALID_ARGUMENT', async () => {
+  const key = randomBytes(32);
+  await assert.rejects(
+    encryptJson(PAYLOAD, [{ key, alg: 'A256KW' }], { enc: 'A256GCM', aad: 5 }),
+    err => err instanceof JweError && err.code === ErrorCode.INVALID_ARGUMENT,
+  );
+});
