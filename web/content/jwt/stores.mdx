@@ -53,9 +53,12 @@ createStore('memory', {
 
 <Callout type="warning">
   This applies to a blacklist of signed JWTs, not to `tokenPair`. Refresh
-  tokens are opaque and are looked up by the hash of the plaintext, which
-  is correct. For signed access tokens, key the blacklist on `jti`, never
-  on the token string or a hash of it. ECDSA signatures (`ES256`, `ES384`,
+  tokens are looked up by the hash of the plaintext, which is correct. By
+  default they are opaque random strings; with `refresh.opaque: false`
+  they are signed JWTs, but rotation still hashes the full plaintext for
+  the store lookup, so that path is unaffected. For signed access tokens,
+  set `access.jwtId` so each token carries a `jti`, and key the blacklist
+  on it, never on the token string or a hash of it. ECDSA signatures (`ES256`, `ES384`,
   `ES512`, `ES256K`) are malleable: the twin `(r, n - s)` verifies for the
   same header and payload, so one token has two valid serializations and a
   hash-keyed entry is bypassed by flipping `s`.
