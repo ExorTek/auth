@@ -68,6 +68,26 @@ describe('createFingerprint()', () => {
     assert.notEqual(fp1, fp2);
   });
 
+  it('treats IPv4-mapped IPv6 like the plain IPv4 address', () => {
+    const fp = ip => createFingerprint({ ua: CHROME_WIN_UA, ip }, { subnet: true });
+    assert.notEqual(fp('::ffff:203.0.113.7'), fp('::ffff:198.51.100.9'));
+    assert.equal(fp('::ffff:203.0.113.7'), fp('::ffff:203.0.113.200'));
+    assert.equal(fp('::ffff:203.0.113.7'), fp('203.0.113.7'));
+  });
+
+  it('ignores an IPv6 zone id', () => {
+    const fp = ip => createFingerprint({ ua: CHROME_WIN_UA, ip }, { subnet: true });
+    assert.equal(fp('fe80::1%eth0'), fp('fe80::1'));
+    assert.notEqual(fp('fe80::1%eth0'), fp('2001:db8::1'));
+  });
+
+  it('keeps the /64 for compressed and dotted-quad IPv6 forms', () => {
+    const fp = ip => createFingerprint({ ua: CHROME_WIN_UA, ip }, { subnet: true });
+    assert.equal(fp('2001:db8:1:2::9'), fp('2001:db8:1:2:0:0:0:1'));
+    assert.notEqual(fp('2001:db8:1:2::9'), fp('2001:db8:1:3::9'));
+    assert.equal(fp('64:ff9b::198.51.100.1'), fp('64:ff9b:0:0:0:0:c633:6401'));
+  });
+
   it('handles IPv6 subnet', () => {
     const fp1 = createFingerprint({ ua: CHROME_WIN_UA, ip: '2001:db8:85a3:0:0:8a2e:370:7334' }, { subnet: true });
     const fp2 = createFingerprint({ ua: CHROME_WIN_UA, ip: '2001:db8:85a3:0:1:2:3:4' }, { subnet: true });

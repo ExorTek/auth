@@ -2,7 +2,14 @@ import { createHash } from 'node:crypto';
 import { parse } from './index.js';
 
 function expandIPv6(ip) {
-  const parts = ip.split(':');
+  // A trailing dotted quad (`64:ff9b::1.2.3.4`) is two hex groups.
+  let addr = ip;
+  const quad = addr.match(/^(.*:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (quad) {
+    const [a, b, c, d] = quad.slice(2).map(Number);
+    addr = quad[1] + ((a << 8) | b).toString(16) + ':' + ((c << 8) | d).toString(16);
+  }
+  const parts = addr.split(':');
   const emptyIdx = parts.indexOf('');
   if (emptyIdx !== -1) {
     const filled = parts.filter(Boolean);
@@ -13,6 +20,14 @@ function expandIPv6(ip) {
     .map(p => p.padStart(4, '0'))
     .slice(0, 8)
     .join(':');
+}
+
+// Drop an IPv6 zone id and unwrap an IPv4-mapped address so dual-stack
+// listeners, which report IPv4 peers as `::ffff:a.b.c.d`, key on the real IPv4.
+function normalizeIp(ip) {
+  const bare = ip.split('%')[0];
+  const mapped = bare.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+  return mapped ? mapped[1] : bare;
 }
 
 /**
@@ -82,7 +97,7 @@ export function createFingerprint(input, options) {
 
   // Volatile layer (opt-in)
   if (input.ip && (opts.includeIP || opts.subnet)) {
-    const ip = input.ip;
+    const ip = normalizeIp(input.ip);
     if (opts.subnet) {
       if (ip.includes(':')) {
         parts.push('net:' + expandIPv6(ip).split(':').slice(0, 4).join(':'));
