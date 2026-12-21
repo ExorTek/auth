@@ -25,6 +25,7 @@ const CUSTOM_STORE_REQUIRED = ['add', 'has', 'get', 'delete', 'deleteAll'];
  * @typedef {Object} RedisConfig
  * @property {unknown} client            ioredis or `redis@4` client
  * @property {string} [keyPrefix]
+ * @property {'ioredis' | 'node-redis'} [dialect]
  *
  * @typedef {Object} CustomConfig
  * @property {Store} impl                 caller's own store implementation
@@ -67,3 +68,5 @@ export function createStore(kind, options) {
       );
   }
 }
+
+export { createMemoryStore, createRedisStore };

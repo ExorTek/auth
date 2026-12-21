@@ -32,6 +32,21 @@ import { invalidArgument } from './internal/guards.js';
  */
 
 /**
+ * @overload
+ * @param {'memory'} kind
+ * @param {MemoryConfig} [options]
+ * @returns {Store}
+ *
+ * @overload
+ * @param {'redis'} kind
+ * @param {RedisConfig} options
+ * @returns {Store}
+ *
+ * @overload
+ * @param {'custom'} kind
+ * @param {CustomConfig} options
+ * @returns {Store}
+ *
  * @param {'memory' | 'redis' | 'custom'} kind
  * @param {MemoryConfig | RedisConfig | CustomConfig} [options]
  * @returns {Store}
