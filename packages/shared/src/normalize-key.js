@@ -21,6 +21,7 @@
  * package can share them from its PEM branch too.
  */
 
+import { EC_CURVES } from './curves.js';
 import { KeyObject, createPrivateKey, createPublicKey, createSecretKey } from 'node:crypto';
 
 /**
@@ -91,12 +92,7 @@ export function createImportCache({ maxStrings = 256 } = {}) {
 }
 
 /** JWK `crv` → node:crypto `namedCurve`, for the ECDSA curve binding of KeyObject / PEM keys. */
-const NODE_CURVE = Object.freeze({
-  'P-256': 'prime256v1',
-  'P-384': 'secp384r1',
-  'P-521': 'secp521r1',
-  secp256k1: 'secp256k1',
-});
+const NODE_CURVE = EC_CURVES;
 
 /** The OKP curves EdDSA signs with (RFC 8037); X25519 / X448 are key agreement only. */
 const EDDSA_CURVES = Object.freeze(['Ed25519', 'Ed448']);
