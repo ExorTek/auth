@@ -65,10 +65,11 @@ request. The contracts:
 
 | Store      | Methods                                                   |
 | ---------- | -------------------------------------------------------- |
-| `authCode` | `save(code, record, ttl)` · `consume(code)`              |
+| `authCode` | `save(code, record, ttl)` · `consume(code)` · `peek?` · `redeem?` |
 | `refresh`  | `save(record)` · `get(token)` · `rotate(old, next)` · `revokeFamily(familyId)` |
 | `par`      | `save(uri, params, ttl)` · `consume(uri)`                |
 | `device`   | `save(record, ttl)` · `getByDeviceCode` · `getByUserCode` · `update` · `redeem?` |
+| `revocation` | `revoke(key, ttl)` · `isRevoked(key)` (optional; access-token deny-list) |
 | `replay`   | `incr(key, ttl)` → `{ count }` (optional; shares jti replay checks) |
 
 `rotate(old, next)` must be a compare-and-set: resolve `false` when `old`
@@ -76,7 +77,37 @@ was already rotated or revoked, and the grant treats it as reuse. `update`
 must not extend a device record's lifetime; the optional `redeem(deviceCode)`
 flips `approved` → `redeemed` atomically. The built-in memory and Redis
 stores do all of this; `createRedisReplayStore(redis)` is the Redis
-`replay` store.
+`replay` store and `createRedisRevocationStore(redis)` the Redis `revocation`
+store.
+
+The optional `redeem(code)` claims a code atomically but **keeps** the record
+behind a `redeemed` marker until its TTL, resolving `{ record, replayed }`
+(`replayed` is true for every caller after the first). A replay then still
+finds the record's `familyId` and revokes everything the first redemption
+issued. Without `redeem` the server falls back to `consume` plus a marker
+written after the tokens are out.
+
+## Revocation
+
+Revoking a refresh token, replaying a code, or reusing a rotated refresh token
+burns the whole token family: its refresh tokens **and** the access tokens
+minted for it (they carry the family id as the `fid` claim). `/revoke` with an
+access token deny-lists its `jti` until it expires. `/introspect` and token
+exchange read the deny-list (`stores.revocation`, in-memory by default), so a
+revoked token reads back `active: false`.
+
+<Callout type="warning">
+  A resource server that validates JWTs locally never consults the deny-list.
+  It sees revocation only through introspection, or when the short-lived
+  access token expires.
+</Callout>
+
+## Secrets at rest
+
+Authorization codes, refresh tokens and device codes are stored under
+`base64url(sha256(secret))`; the raw value only ever reaches the client. This
+happens in the grant layer, so built-in, Redis and custom stores all hold
+digests. A store dump cannot be replayed against the token endpoint.
 
 Every method may be sync or return a Promise — a Redis-backed
 (Promise-returning) store drops in unchanged.

@@ -6,7 +6,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { buildServer, getAuthorizationCode, post, body } from './helpers/server.js';
+import { sign as jwtSign } from '@exortek/jwt';
+
+import { buildServer, getAuthorizationCode, assertionClient, get, form, post, body, ISSUER } from './helpers/server.js';
 
 const CREDS = { client_id: 'app', client_secret: 's3cret-value-strong' };
 
@@ -224,4 +226,76 @@ test('device_code reaches the store only as a digest, and the flow still complet
     );
   const res = await grant();
   assert.equal(res.status, 200);
+});
+
+// INTERACTION BEFORE CONSUMPTION
+
+const PKCE = {
+  redirect_uri: 'https://app.example.com/cb',
+  response_type: 'code',
+  code_challenge: 'a'.repeat(43),
+  code_challenge_method: 'S256',
+};
+const LOGIN = { status: 302, headers: { location: 'https://as.example.com/login' }, body: '' };
+
+/** authenticateUser that asks for a login the first `n` times, then allows. */
+function loginFirst(n) {
+  let calls = 0;
+  return () => (calls++ < n ? { response: LOGIN } : { subject: 'user-1' });
+}
+
+test('a PAR request_uri survives a login round-trip and is spent by the final decision', async () => {
+  const { server } = buildServer({ authenticateUser: loginFirst(1) });
+  const pushed = body(await server.par(post({ ...CREDS, ...PKCE })));
+  const visit = () => server.authorize(get('/authorize', { client_id: 'app', request_uri: pushed.request_uri }));
+
+  const first = await visit();
+  assert.equal(first.headers.location, LOGIN.headers.location);
+  const second = await visit();
+  assert.ok(new URL(second.headers.location).searchParams.get('code'));
+  // Spent now: a third use is refused.
+  assert.equal(body(await visit()).error, 'invalid_request');
+});
+
+test('a denied PAR request also spends the request_uri', async () => {
+  const { server } = buildServer({ authenticateUser: () => null });
+  const pushed = body(await server.par(post({ ...CREDS, ...PKCE })));
+  const visit = () => server.authorize(get('/authorize', { client_id: 'app', request_uri: pushed.request_uri }));
+  assert.equal(new URL((await visit()).headers.location).searchParams.get('error'), 'access_denied');
+  assert.equal(body(await visit()).error, 'invalid_request');
+});
+
+test('a request object jti survives a login round-trip and is spent by the final decision', async () => {
+  const client = await assertionClient('jarapp');
+  const { server } = buildServer({
+    clients: [
+      {
+        clientId: 'jarapp',
+        tokenEndpointAuthMethod: 'none',
+        jwks: { keys: [client.jwk] },
+        redirectUris: ['https://app/cb'],
+      },
+    ],
+    authenticateUser: loginFirst(1),
+  });
+  const requestObject = await jwtSign(
+    {
+      client_id: 'jarapp',
+      redirect_uri: 'https://app/cb',
+      response_type: 'code',
+      code_challenge: 'a'.repeat(43),
+      code_challenge_method: 'S256',
+      aud: ISSUER,
+      jti: 'jar-1',
+      exp: Math.floor(Date.now() / 1000) + 60,
+    },
+    client.kp.privateKey,
+    { alg: 'ES256', header: { kid: 'k1' } },
+  );
+  const visit = () =>
+    server.authorize({ method: 'GET', url: `/authorize?${form({ client_id: 'jarapp', request: requestObject })}` });
+
+  assert.equal((await visit()).headers.location, LOGIN.headers.location);
+  assert.ok(new URL((await visit()).headers.location).searchParams.get('code'));
+  assert.match(body(await visit()).error_description, /replay/);
 });

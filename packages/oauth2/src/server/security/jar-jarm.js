@@ -38,8 +38,9 @@ const REQUEST_OBJECT_ALGS = new Set([
 
 /**
  * Verify a JAR request object and return the authorization parameters it
- * carries. `outerClientId` is the `client_id` sent as a plain parameter
- * (RFC 9101 requires it alongside `request`).
+ * carries, spending its `jti` (a reuse is refused). `outerClientId` is the
+ * `client_id` sent as a plain parameter (RFC 9101 requires it alongside
+ * `request`).
  *
  * @param {string} requestJwt
  * @param {string | undefined} outerClientId
@@ -47,6 +48,23 @@ const REQUEST_OBJECT_ALGS = new Set([
  * @returns {Promise<Record<string, unknown>>}
  */
 export async function verifyRequestObject(requestJwt, outerClientId, config) {
+  const { params, claimJti } = await parseRequestObject(requestJwt, outerClientId, config);
+  await claimJti();
+  return params;
+}
+
+/**
+ * Verify a request object WITHOUT spending its `jti`. The caller invokes
+ * `claimJti()` once the request reaches a final decision — the authorization
+ * endpoint may have to send the user to a login page first and be called
+ * again with the same request object, which must not look like a replay.
+ *
+ * @param {string} requestJwt
+ * @param {string | undefined} outerClientId
+ * @param {Record<string, any>} config
+ * @returns {Promise<{ params: Record<string, unknown>, claimJti: () => Promise<void> }>}
+ */
+export async function parseRequestObject(requestJwt, outerClientId, config) {
   let unverified;
   try {
     unverified = jwtDecode(requestJwt);
@@ -95,9 +113,12 @@ export async function verifyRequestObject(requestJwt, outerClientId, config) {
   if (payload.exp * 1000 - Date.now() > MAX_REQUEST_OBJECT_LIFETIME_MS) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object lifetime exceeds the accepted maximum');
   }
-  if (isNonEmptyString(payload.jti) && (await config.replay.seen('jar', payload.jti, MAX_REQUEST_OBJECT_LIFETIME_MS))) {
-    throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object jti has already been used (replay)');
-  }
+  const jti = payload.jti;
+  const claimJti = async () => {
+    if (isNonEmptyString(jti) && (await config.replay.seen('jar', jti, MAX_REQUEST_OBJECT_LIFETIME_MS))) {
+      throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object jti has already been used (replay)');
+    }
+  };
 
   // Project the JWT claims onto authorization parameters. `iss` / `aud` /
   // `exp` / `nbf` are JWT envelope claims, not authorization params.
@@ -109,7 +130,7 @@ export async function verifyRequestObject(requestJwt, outerClientId, config) {
   delete params.iat;
   delete params.jti;
   params.client_id = clientId;
-  return params;
+  return { params, claimJti };
 }
 
 /**
