@@ -21,3 +21,13 @@ test('pasetoIssuer refuses raw buffers and swapped key purposes', () => {
   });
   assert.throws(() => pasetoIssuer({ secretKey: publicKey, publicKey: secretKey }), { code: 'INVALID_ARGUMENT' });
 });
+
+test('pasetoIssuer access tokens live for the configured lifetime, not milliseconds', async () => {
+  const { secretKey, publicKey } = generateKeyPair();
+  const issuer = pasetoIssuer({ secretKey, publicKey, expiresIn: '10m' });
+  const issued = await issuer.issue({ subject: 'u1', clientId: 'app' }, { issuer: 'https://as' });
+  const { claims } = await issuer.introspect(issued.accessToken, { issuer: 'https://as' });
+  const lifetimeSec = (Date.parse(claims.exp) - Date.parse(claims.iat)) / 1000;
+  assert.equal(lifetimeSec, 600);
+  assert.equal(issued.expiresIn, 600);
+});

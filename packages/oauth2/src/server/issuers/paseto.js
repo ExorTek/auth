@@ -74,7 +74,7 @@ export function pasetoIssuer(config) {
         subject: grant.subject,
         audience: audienceString(grant),
         jti,
-        expiresIn: expiresInSec,
+        expiresIn: `${expiresInSec}s`,
         // PASETO has no JWS `typ` header; the authenticated footer marks
         // this as an access token so introspection can refuse anything
         // else signed with the same key (mirrors the JWT `at+jwt` check).
