@@ -8,6 +8,7 @@ import { assertBytes, assertObject } from '../internal/guards.js';
 import { assertKeyObject } from '../internal/validate.js';
 import { toBuffer } from '../internal/bytes.js';
 import { ASYMMETRIC, ASYMMETRIC_ALGOS } from './algorithms.js';
+import { lookupOwn } from '@exortek/shared/lookup-own';
 
 /**
  * @typedef {import('node:crypto').KeyObject} KeyObject
@@ -99,7 +100,7 @@ export function decryptAsymmetric(ciphertext, privateKey, options) {
  * @private
  */
 function _resolveAsymmetric(options) {
-  const spec = ASYMMETRIC[options.algo];
+  const spec = lookupOwn(ASYMMETRIC, options.algo);
   if (!spec) {
     throw new CryptoError(
       ErrorCode.UNSUPPORTED_ALGORITHM,

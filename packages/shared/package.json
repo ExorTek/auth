@@ -19,6 +19,7 @@
     "./timing-safe": "./src/timing-safe.js",
     "./mutex": "./src/mutex.js",
     "./key-resolver": "./src/key-resolver.js",
+    "./lookup-own": "./src/lookup-own.js",
     "./normalize-key": "./src/normalize-key.js",
     "./predicates": "./src/predicates.js",
     "./redis-guard": "./src/redis-guard.js",

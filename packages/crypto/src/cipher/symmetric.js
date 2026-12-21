@@ -6,6 +6,7 @@ import { assertKeyObject } from '../internal/validate.js';
 import { toBuffer } from '../internal/bytes.js';
 import { decodeStrict } from '../internal/token-encoding.js';
 import { SYMMETRIC, SYMMETRIC_ALGOS } from './algorithms.js';
+import { lookupOwn } from '@exortek/shared/lookup-own';
 
 /**
  * @typedef {import('node:crypto').KeyObject} KeyObject
@@ -270,7 +271,7 @@ export function decryptFromString(token, key, options) {
  */
 function _resolveSymmetric(options) {
   const algo = options?.algo ?? 'aes-256-gcm';
-  const spec = SYMMETRIC[algo];
+  const spec = lookupOwn(SYMMETRIC, algo);
   if (!spec) {
     throw new CryptoError(
       ErrorCode.UNSUPPORTED_ALGORITHM,

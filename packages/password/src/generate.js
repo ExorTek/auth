@@ -53,7 +53,8 @@ export function generate(options = {}) {
     throw invalidArgument(`generate.options.length must be an integer in [1, 1024]; got ${length}`);
   }
   const alphabetInput = options.alphabet ?? 'crockford';
-  const alphabet = isString(alphabetInput) && alphabets[alphabetInput] ? alphabets[alphabetInput] : alphabetInput;
+  const alphabet =
+    isString(alphabetInput) && Object.hasOwn(alphabets, alphabetInput) ? alphabets[alphabetInput] : alphabetInput;
   if (!isString(alphabet) || alphabet.length < 2 || alphabet.length > 256) {
     throw invalidArgument(
       `generate.options.alphabet must be a string of 2-256 characters (or a named alphabet: ${Object.keys(alphabets).join(', ')}); got ${isString(alphabet) ? `length ${alphabet.length}` : typeof alphabet}`,

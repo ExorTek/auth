@@ -5,6 +5,7 @@ import { base64 } from './base64.js';
 import { hex } from './hex.js';
 import { crockford } from './crockford.js';
 import { base58 } from './base58.js';
+import { hasOwnKey } from '@exortek/shared/lookup-own';
 
 /** Registry of built-in encoders. Adding one here surfaces it via `options.encoding`. */
 const ENCODERS = Object.freeze({
@@ -80,7 +81,7 @@ export function token(size, options) {
         );
       }
     }
-    if (options.encoding !== undefined && !(options.encoding in ENCODERS)) {
+    if (options.encoding !== undefined && !hasOwnKey(ENCODERS, options.encoding)) {
       throw new CryptoError(
         ErrorCode.INVALID_ARGUMENT,
         `options.encoding must be one of: ${TOKEN_ENCODINGS.join(', ')}`,

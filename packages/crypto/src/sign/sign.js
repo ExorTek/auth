@@ -4,6 +4,7 @@ import { assertBytesOrString, assertEncoding, assertObject } from '../internal/g
 import { toBuffer } from '../internal/bytes.js';
 import { SIGN, SIGN_ALGOS } from './algorithms.js';
 import { assertKeyObject } from '../internal/validate.js';
+import { lookupOwn } from '@exortek/shared/lookup-own';
 
 const MIN_RSA_BITS = 2048;
 
@@ -128,7 +129,7 @@ export function _keyInput(key, spec) {
  * @private
  */
 function _resolveSpec(options) {
-  const spec = SIGN[options.algo];
+  const spec = lookupOwn(SIGN, options.algo);
   if (!spec) {
     throw new CryptoError(
       ErrorCode.UNSUPPORTED_ALGORITHM,
