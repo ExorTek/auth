@@ -186,6 +186,12 @@ async function _signOne(spec, encPayload, index) {
   const meta = lookupAlg(alg);
   const keyObj = await normalizeKey(key, alg, 'sign');
 
+  if (options.b64 === false) {
+    throw new JwsError(
+      ErrorCode.INVALID_ARGUMENT,
+      `signJson: signer[${index}] b64:false (RFC 7797) is not supported in the JSON serialisation`,
+    );
+  }
   const protectedHeader = _buildProtectedHeader(alg, options);
   assertCritSign(protectedHeader.crit, protectedHeader);
   const encProtected = Buffer.from(JSON.stringify(protectedHeader), 'utf8').toString('base64url');
