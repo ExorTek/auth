@@ -25,6 +25,8 @@ if (HAS_OPENSSL && !existsSync(WORK)) {
   mkdirSync(WORK, { recursive: true });
 }
 
+const SUBJECT = 'C = US\nCN = Packed Test\nOU = Authenticator Attestation\nO = Passkey Test';
+
 // AAGUID OID 1.3.6.1.4.1.45724.1.1.4 — inner OCTET STRING wraps the
 // 16-byte AAGUID.
 function encodeAaguidExt(aaguid16) {
@@ -39,7 +41,7 @@ function encodeAaguidExt(aaguid16) {
  *   aaguidExt       — 16-byte Uint8Array to embed in the AAGUID extension,
  *                     or null to omit the extension
  */
-function mintPackedLeaf({ tag, subject, ca = false, aaguidExt = null }) {
+function mintPackedLeaf({ tag, subject, ca = false, aaguidExt = null, aaguidCritical = false }) {
   const keyPath = join(WORK, `pk-${tag}.key`);
   const certPath = join(WORK, `pk-${tag}.pem`);
   const cnfPath = join(WORK, `pk-${tag}.cnf`);
@@ -48,7 +50,7 @@ function mintPackedLeaf({ tag, subject, ca = false, aaguidExt = null }) {
   const extLines = ['[v3_ext]', `basicConstraints = critical, CA:${ca ? 'TRUE' : 'FALSE'}`];
   if (aaguidExt) {
     const hexBytes = Buffer.from(encodeAaguidExt(aaguidExt)).toString('hex').match(/../g).join(':');
-    extLines.push(`1.3.6.1.4.1.45724.1.1.4 = DER:${hexBytes}`);
+    extLines.push(`1.3.6.1.4.1.45724.1.1.4 = ${aaguidCritical ? 'critical,' : ''}DER:${hexBytes}`);
   }
   writeFileSync(
     cnfPath,
@@ -141,7 +143,7 @@ describe('packed attestation — full mode (x5c)', { skip: !HAS_OPENSSL ? 'opens
   test('verifies a well-formed packed statement', () => {
     const cert = mintPackedLeaf({
       tag: 'ok',
-      subject: 'CN = Packed Test\nOU = Authenticator Attestation\nO = Passkey Test',
+      subject: SUBJECT,
       aaguidExt: aaguid,
     });
     const inputs = buildPackedInputs({ rpId: 'example.com', credentialId, cert, aaguid });
@@ -178,7 +180,7 @@ describe('packed attestation — full mode (x5c)', { skip: !HAS_OPENSSL ? 'opens
   test('rejects when leaf basicConstraints CA is TRUE', () => {
     const cert = mintPackedLeaf({
       tag: 'ca-true',
-      subject: 'CN = Packed Test\nOU = Authenticator Attestation\nO = Passkey Test',
+      subject: SUBJECT,
       ca: true,
     });
     const inputs = buildPackedInputs({ rpId: 'example.com', credentialId, cert, aaguid });
@@ -198,7 +200,7 @@ describe('packed attestation — full mode (x5c)', { skip: !HAS_OPENSSL ? 'opens
     const otherAaguid = hex('ffffffffffffffffffffffffffffffff');
     const cert = mintPackedLeaf({
       tag: 'wrong-aaguid',
-      subject: 'CN = Packed Test\nOU = Authenticator Attestation\nO = Passkey Test',
+      subject: SUBJECT,
       aaguidExt: otherAaguid,
     });
     const inputs = buildPackedInputs({ rpId: 'example.com', credentialId, cert, aaguid });
@@ -214,10 +216,53 @@ describe('packed attestation — full mode (x5c)', { skip: !HAS_OPENSSL ? 'opens
     );
   });
 
+  const stmtFor = (tag, opts) => {
+    const cert = mintPackedLeaf({ tag, subject: SUBJECT, aaguidExt: aaguid, ...opts });
+    const inputs = buildPackedInputs({ rpId: 'example.com', credentialId, cert, aaguid });
+    const sig = signPackedAttestation({ ...inputs, cert });
+    return {
+      inputs,
+      attStmt: new Map([
+        ['alg', -7],
+        ['sig', sig],
+        ['x5c', [cert.der]],
+      ]),
+    };
+  };
+  const invalid = err => err instanceof PasskeyError && err.code === ErrorCode.ATTESTATION_INVALID;
+
+  for (const [field, subject] of [
+    ['C', 'CN = Packed Test\nOU = Authenticator Attestation\nO = Passkey Test'],
+    ['O', 'C = US\nCN = Packed Test\nOU = Authenticator Attestation'],
+    ['CN', 'C = US\nOU = Authenticator Attestation\nO = Passkey Test'],
+  ]) {
+    test(`rejects a leaf subject without ${field} (§8.2 step 2.3), unless requireSubjectFields is off`, () => {
+      const { inputs, attStmt } = stmtFor(`no-${field}`, { subject });
+      assert.throws(() => verifyPacked({ attStmt, ...inputs }), invalid);
+      assert.equal(verifyPacked({ attStmt, ...inputs, requireSubjectFields: false }).format, 'packed');
+    });
+  }
+
+  test('rejects a leaf whose AAGUID extension is critical (§8.2.1)', () => {
+    const { inputs, attStmt } = stmtFor('crit-aaguid', { aaguidCritical: true });
+    assert.throws(
+      () => verifyPacked({ attStmt, ...inputs }),
+      err => invalid(err) && /critical/.test(err.message),
+    );
+  });
+
+  test('requireSubjectFields must be a boolean', () => {
+    const { inputs, attStmt } = stmtFor('arg', {});
+    assert.throws(
+      () => verifyPacked({ attStmt, ...inputs, requireSubjectFields: 'no' }),
+      err => err instanceof PasskeyError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+  });
+
   test('trust-anchor path succeeds when the leaf is registered as an anchor', () => {
     const cert = mintPackedLeaf({
       tag: 'anchored',
-      subject: 'CN = Packed Test\nOU = Authenticator Attestation\nO = Passkey Test',
+      subject: SUBJECT,
       aaguidExt: aaguid,
     });
     const inputs = buildPackedInputs({ rpId: 'example.com', credentialId, cert, aaguid });

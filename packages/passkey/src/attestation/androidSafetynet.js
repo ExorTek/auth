@@ -107,6 +107,8 @@ export function verifyAndroidSafetynet(params) {
     enforceCtsCheck = true,
     timestampWindowMs = DEFAULT_TIMESTAMP_WINDOW_MS,
     now = Date.now(),
+    allowCriticalExtensions,
+    allowWeakCertAlgorithms,
   } = params;
 
   if (!(attStmt instanceof Map)) {
@@ -233,7 +235,12 @@ export function verifyAndroidSafetynet(params) {
   let trustPath = 'no-anchor';
   if (trustAnchors && trustAnchors.length > 0) {
     try {
-      verifyChain({ x5c: chain, trustAnchors: toCertificates(trustAnchors) });
+      verifyChain({
+        x5c: chain,
+        trustAnchors: toCertificates(trustAnchors),
+        allowCriticalExtensions,
+        allowWeakCertAlgorithms,
+      });
       trustPath = 'trust-anchor';
     } catch (err) {
       throw new PasskeyError(ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING, `android-safetynet: ${err.message}`);

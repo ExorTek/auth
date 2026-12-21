@@ -35,17 +35,36 @@ if (HAS_OPENSSL && !existsSync(WORK)) {
  *     ENUMERATED 1,       -- keymasterSecurityLevel = TRUSTED_ENVIRONMENT
  *     OCTET STRING challenge (32 bytes),
  *     OCTET STRING uniqueId (0 bytes),
- *     SEQUENCE { }        -- softwareEnforced (empty for tests)
- *     SEQUENCE { }        -- hardwareEnforced (empty for tests)
+ *     SEQUENCE { }        -- softwareEnforced
+ *     SEQUENCE { purpose [1] {2}, origin [702] 0 }  -- hardwareEnforced (default)
  *   }
  */
-function encodeKeyDescription(challenge32, { allApplications = false } = {}) {
+function encodeKeyDescription(
+  challenge32,
+  { allApplications = false, origin = 0, purpose = [2], omitOrigin = false, scopeInSoftware = false } = {},
+) {
+  // purpose [1] EXPLICIT SET OF INTEGER, origin [702] EXPLICIT INTEGER (tag BF 85 3E).
+  const scope = Buffer.concat([
+    ...(purpose === null
+      ? []
+      : [
+          Buffer.from([
+            0xa1,
+            2 + 3 * purpose.length,
+            0x31,
+            3 * purpose.length,
+            ...purpose.flatMap(p => [0x02, 0x01, p]),
+          ]),
+        ]),
+    ...(omitOrigin ? [] : [Buffer.from([0xbf, 0x85, 0x3e, 0x03, 0x02, 0x01, origin])]),
+  ]);
+  const list = body => Buffer.concat([Buffer.from([0x30, body.length]), body]);
   // softwareEnforced: empty, or carrying allApplications [600] EXPLICIT
   // NULL (tag BF 84 58, then NULL 05 00) to exercise the §8.4 step-4
   // rejection.
-  const softwareEnforced = allApplications
-    ? Buffer.from([0x30, 0x06, 0xbf, 0x84, 0x58, 0x02, 0x05, 0x00])
-    : Buffer.from([0x30, 0x00]);
+  const allApps = allApplications ? Buffer.from([0xbf, 0x84, 0x58, 0x02, 0x05, 0x00]) : Buffer.alloc(0);
+  const softwareEnforced = list(Buffer.concat([allApps, scopeInSoftware ? scope : Buffer.alloc(0)]));
+  const hardwareEnforced = list(scopeInSoftware ? Buffer.alloc(0) : scope);
   const parts = [
     // INTEGER 3
     Buffer.from([0x02, 0x01, 0x03]),
@@ -59,10 +78,8 @@ function encodeKeyDescription(challenge32, { allApplications = false } = {}) {
     Buffer.concat([Buffer.from([0x04, challenge32.length]), Buffer.from(challenge32)]),
     // OCTET STRING (empty uniqueId)
     Buffer.from([0x04, 0x00]),
-    // SEQUENCE softwareEnforced (empty, or with allApplications [600])
     softwareEnforced,
-    // SEQUENCE hardwareEnforced (empty)
-    Buffer.from([0x30, 0x00]),
+    hardwareEnforced,
   ];
   const body = Buffer.concat(parts);
   const header = Buffer.from([0x30, body.length]); // Short-form (< 128 bytes)
@@ -242,3 +259,71 @@ describe('android-key attestation — rejections', { skip: !HAS_OPENSSL ? 'opens
     assert.throws(() => verifyAndroidKey({ attStmt, ...inputs }), /SPKI mismatch/);
   });
 });
+
+describe(
+  'android-key attestation — key scope (§8.4 step 4)',
+  { skip: !HAS_OPENSSL ? 'openssl not installed' : false },
+  () => {
+    const credentialId = hex('0b');
+    const clientDataHash = new Uint8Array(createHash('sha256').update('client-data-hash-here-32-bytes!!').digest());
+    const stmt = keyDescOpts => {
+      const cert = mintAndroidKeyCert(clientDataHash, keyDescOpts);
+      const inputs = buildAndroidKeyInputs({ rpId: 'example.com', credentialId, cert });
+      const sig = signAttestation({ ...inputs, cert });
+      return {
+        inputs,
+        attStmt: new Map([
+          ['alg', -7],
+          ['sig', sig],
+          ['x5c', [cert.der]],
+        ]),
+      };
+    };
+    const invalid = pattern => err =>
+      err instanceof PasskeyError && err.code === ErrorCode.ATTESTATION_INVALID && pattern.test(err.message);
+
+    test('a key whose origin is not KM_ORIGIN_GENERATED is refused', () => {
+      const { inputs, attStmt } = stmt({ origin: 2 }); // KM_ORIGIN_IMPORTED
+      assert.throws(() => verifyAndroidKey({ attStmt, ...inputs }), invalid(/origin/));
+    });
+
+    test('a key with no origin tag is refused', () => {
+      const { inputs, attStmt } = stmt({ omitOrigin: true });
+      assert.throws(() => verifyAndroidKey({ attStmt, ...inputs }), invalid(/origin/));
+    });
+
+    test('a key whose purpose lacks KM_PURPOSE_SIGN is refused', () => {
+      const { inputs, attStmt } = stmt({ purpose: [3] }); // verify-only
+      assert.throws(() => verifyAndroidKey({ attStmt, ...inputs }), invalid(/purpose/));
+    });
+
+    test('a key with no purpose tag is refused', () => {
+      const { inputs, attStmt } = stmt({ purpose: null });
+      assert.throws(() => verifyAndroidKey({ attStmt, ...inputs }), invalid(/purpose/));
+    });
+
+    test('purpose may list several values as long as SIGN is one of them', () => {
+      const { inputs, attStmt } = stmt({ purpose: [3, 2] });
+      assert.equal(verifyAndroidKey({ attStmt, ...inputs }).format, 'android-key');
+    });
+
+    test('scope found only in softwareEnforced passes, unless requireHardware', () => {
+      const { inputs, attStmt } = stmt({ scopeInSoftware: true });
+      assert.equal(verifyAndroidKey({ attStmt, ...inputs }).format, 'android-key');
+      assert.throws(() => verifyAndroidKey({ attStmt, ...inputs, requireHardware: true }), invalid(/hardware|origin/));
+    });
+
+    test('requireHardware accepts a key whose scope is teeEnforced', () => {
+      const { inputs, attStmt } = stmt({});
+      assert.equal(verifyAndroidKey({ attStmt, ...inputs, requireHardware: true }).format, 'android-key');
+    });
+
+    test('requireHardware must be a boolean', () => {
+      const { inputs, attStmt } = stmt({});
+      assert.throws(
+        () => verifyAndroidKey({ attStmt, ...inputs, requireHardware: 'yes' }),
+        err => err instanceof PasskeyError && err.code === ErrorCode.INVALID_ARGUMENT,
+      );
+    });
+  },
+);

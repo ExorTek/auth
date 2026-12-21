@@ -30,8 +30,8 @@
 
 import { X509Certificate } from 'node:crypto';
 import { PasskeyError, ErrorCode } from '../errors.js';
-import { findExtension, readChildren, readTlv, TAG } from '../asn1/der.js';
-import { isString, isArray } from '@exortek/shared/predicates';
+import { findExtension, listExtensions, readChildren, readTlv, signatureAlgorithmOid, TAG } from '../asn1/der.js';
+import { isString, isArray, isBoolean } from '@exortek/shared/predicates';
 
 /**
  * Parse a DER certificate taken from an attestation statement. Malformed
@@ -116,6 +116,98 @@ function findIssuerAnchor(cert, anchors) {
 // keyUsage keyCertSign needs no check of its own: X509Certificate#checkIssued
 // (OpenSSL X509_check_issued) already refuses an issuer without it.
 const BASIC_CONSTRAINTS_OID = '2.5.29.19';
+
+// Critical extensions a chain certificate may carry (RFC 5280 §4.2 plus the
+// ones WebAuthn attestation certificates use). A critical extension we do not
+// understand must make the certificate unacceptable (RFC 5280 §6.1.3 (a)(4)).
+const KNOWN_CRITICAL_OIDS = new Set([
+  '2.5.29.9', // subjectDirectoryAttributes
+  '2.5.29.14', // subjectKeyIdentifier
+  '2.5.29.15', // keyUsage
+  '2.5.29.17', // subjectAltName (TPM)
+  '2.5.29.18', // issuerAltName
+  '2.5.29.19', // basicConstraints
+  '2.5.29.30', // nameConstraints
+  '2.5.29.31', // cRLDistributionPoints
+  '2.5.29.32', // certificatePolicies
+  '2.5.29.33', // policyMappings
+  '2.5.29.35', // authorityKeyIdentifier
+  '2.5.29.36', // policyConstraints
+  '2.5.29.37', // extKeyUsage
+  '2.5.29.54', // inhibitAnyPolicy
+  '1.3.6.1.5.5.7.1.1', // authorityInfoAccess
+  '1.3.6.1.4.1.11129.2.1.17', // Android Key Attestation
+  '1.3.6.1.4.1.45724.1.1.4', // FIDO AAGUID
+  '1.3.6.1.4.1.45724.2.1.1', // FIDO transports
+  '1.2.840.113635.100.8.2', // Apple anonymous attestation nonce
+]);
+
+// Signature algorithms with a practical collision / preimage break.
+const WEAK_SIGNATURE_OIDS = new Map([
+  ['1.2.840.113549.1.1.2', 'md2WithRSA'],
+  ['1.2.840.113549.1.1.4', 'md5WithRSA'],
+  ['1.2.840.113549.1.1.5', 'sha1WithRSA (SHA-1)'],
+  ['1.2.840.10045.4.1', 'ecdsa-with-SHA1 (SHA-1)'],
+  ['1.2.840.10040.4.3', 'dsa-with-SHA1 (SHA-1)'],
+  ['1.3.14.3.2.29', 'sha1WithRSA (SHA-1)'],
+]);
+const MIN_RSA_BITS = 2048;
+
+/**
+ * Reject a chain certificate RFC 5280 §6.1.3 would: an unknown critical
+ * extension (or a duplicated extension).
+ *
+ * @param {X509Certificate} cert
+ * @param {number} position
+ * @param {Set<string>} allowed  extra critical OIDs the caller accepts
+ */
+function assertCriticalExtensionsKnown(cert, position, allowed) {
+  let extensions;
+  try {
+    extensions = listExtensions(new Uint8Array(cert.raw));
+  } catch (err) {
+    throw new PasskeyError(
+      ErrorCode.ATTESTATION_INVALID,
+      `x509.verifyChain: certificate ${position} has malformed extensions (${err.message})`,
+      { cause: err },
+    );
+  }
+  for (const { oid, critical } of extensions) {
+    if (critical && !KNOWN_CRITICAL_OIDS.has(oid) && !allowed.has(oid)) {
+      throw new PasskeyError(
+        ErrorCode.ATTESTATION_INVALID,
+        `x509.verifyChain: certificate ${position} has an unrecognised critical extension ${oid} (pass allowCriticalExtensions to accept it)`,
+      );
+    }
+  }
+}
+
+/**
+ * Reject a chain certificate signed with a broken hash, or carrying an RSA
+ * key under 2048 bits.
+ *
+ * @param {X509Certificate} cert
+ * @param {number} position
+ */
+function assertStrongAlgorithms(cert, position) {
+  const weak = WEAK_SIGNATURE_OIDS.get(signatureAlgorithmOid(new Uint8Array(cert.raw)));
+  if (weak) {
+    throw new PasskeyError(
+      ErrorCode.ATTESTATION_INVALID,
+      `x509.verifyChain: certificate ${position} is signed with a weak algorithm (${weak}); pass allowWeakCertAlgorithms to accept it`,
+    );
+  }
+  const key = cert.publicKey;
+  if (key.asymmetricKeyType === 'rsa') {
+    const bits = key.asymmetricKeyDetails?.modulusLength ?? 0;
+    if (bits < MIN_RSA_BITS) {
+      throw new PasskeyError(
+        ErrorCode.ATTESTATION_INVALID,
+        `x509.verifyChain: certificate ${position} has a ${bits}-bit RSA key (minimum ${MIN_RSA_BITS}); pass allowWeakCertAlgorithms to accept it`,
+      );
+    }
+  }
+}
 
 /**
  * Look up whether `cert` is in the anchor set. Byte-equal DER
@@ -211,8 +303,20 @@ function readPathLen(der) {
  *   throw. Callers that want to skip chain validation should not
  *   call this function.
  * @param {Date} [params.now]  clock reference for validity checks
+ * @param {string[]} [params.allowCriticalExtensions]
+ *   Extra critical-extension OIDs to accept. A critical extension that is
+ *   neither well known nor listed here makes the certificate unacceptable.
+ * @param {boolean} [params.allowWeakCertAlgorithms=false]
+ *   Accept chain certificates signed with SHA-1 / MD5, or with an RSA key
+ *   under 2048 bits. Trust anchors are never judged on their own algorithm.
  */
-export function verifyChain({ x5c, trustAnchors, now = new Date() }) {
+export function verifyChain({
+  x5c,
+  trustAnchors,
+  now = new Date(),
+  allowCriticalExtensions,
+  allowWeakCertAlgorithms = false,
+}) {
   const chain = toCertificates(x5c);
   const anchors = toCertificates(trustAnchors);
 
@@ -228,6 +332,20 @@ export function verifyChain({ x5c, trustAnchors, now = new Date() }) {
   if (!(now instanceof Date) || Number.isNaN(now.getTime())) {
     throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'x509.verifyChain: `now` must be a valid Date');
   }
+
+  if (
+    allowCriticalExtensions !== undefined &&
+    (!isArray(allowCriticalExtensions) || allowCriticalExtensions.some(o => !isString(o)))
+  ) {
+    throw new PasskeyError(
+      ErrorCode.INVALID_ARGUMENT,
+      'x509.verifyChain: allowCriticalExtensions must be an array of OID strings',
+    );
+  }
+  if (!isBoolean(allowWeakCertAlgorithms)) {
+    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'x509.verifyChain: allowWeakCertAlgorithms must be a boolean');
+  }
+  const allowedCritical = new Set(allowCriticalExtensions ?? []);
 
   const anchorFingerprints = new Set(anchors.map(c => c.fingerprint256));
 
@@ -248,6 +366,13 @@ export function verifyChain({ x5c, trustAnchors, now = new Date() }) {
     // trusts. Everything below has already been signature-verified.
     if (isAnchor(current, anchorFingerprints)) {
       return;
+    }
+
+    // Below this point `current` is a certificate the authenticator supplied
+    // (the caller trusts anchors explicitly, so those are exempt).
+    assertCriticalExtensionsKnown(current, i, allowedCritical);
+    if (!allowWeakCertAlgorithms) {
+      assertStrongAlgorithms(current, i);
     }
 
     // Locate the signer. Preference: the next certificate in the
@@ -279,6 +404,14 @@ export function verifyChain({ x5c, trustAnchors, now = new Date() }) {
         );
       }
       assertIssuerIsCa(signer, i);
+      // An anchor located by issuer lookup is not in x5c, so the loop never
+      // sees it: its own validity window has to be checked here.
+      if (now < signer.validFromDate || now > signer.validToDate) {
+        throw new PasskeyError(
+          ErrorCode.ATTESTATION_INVALID,
+          `x509.verifyChain: trust anchor outside validity window at ${now.toISOString()} (${signer.validFrom} – ${signer.validTo})`,
+        );
+      }
     }
 
     if (!current.verify(signer.publicKey)) {

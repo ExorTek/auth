@@ -22,8 +22,11 @@ import { verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { readCertAaguid } from './aaguid.js';
-import { hasSubjectAttribute } from '../x509/subject.js';
-import { isArray } from '@exortek/shared/predicates';
+import { listExtensions } from '../asn1/der.js';
+
+const AAGUID_EXTENSION_OID = '1.3.6.1.4.1.45724.1.1.4';
+import { hasSubjectAttribute, parseSubject } from '../x509/subject.js';
+import { isArray, isBoolean } from '@exortek/shared/predicates';
 
 /**
  * @param {object} params
@@ -39,7 +42,16 @@ import { isArray } from '@exortek/shared/predicates';
  *   aaguidExtensionOk?: boolean,
  * }}
  */
-export function verifyPacked({ attStmt, authDataBytes, clientDataHash, attestedCredentialData, trustAnchors }) {
+export function verifyPacked({
+  attStmt,
+  authDataBytes,
+  clientDataHash,
+  attestedCredentialData,
+  trustAnchors,
+  allowCriticalExtensions,
+  allowWeakCertAlgorithms,
+  requireSubjectFields = true,
+}) {
   if (!(attStmt instanceof Map)) {
     throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'packed attestation: attStmt is not a CBOR map');
   }
@@ -97,6 +109,24 @@ export function verifyPacked({ attStmt, authDataBytes, clientDataHash, attestedC
     );
   }
 
+  if (!isBoolean(requireSubjectFields)) {
+    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'packed attestation: requireSubjectFields must be a boolean');
+  }
+
+  // The AAGUID extension MUST NOT be marked critical (WebAuthn L3 §8.2.1).
+  let extensions;
+  try {
+    extensions = listExtensions(x5cRaw[0]);
+  } catch (err) {
+    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, `packed attestation: ${err.message}`, { cause: err });
+  }
+  if (extensions.some(e => e.oid === AAGUID_EXTENSION_OID && e.critical)) {
+    throw new PasskeyError(
+      ErrorCode.ATTESTATION_INVALID,
+      'packed attestation: the AAGUID extension must not be marked critical (§8.2.1)',
+    );
+  }
+
   // AAGUID extension: if present, must match authData.aaguid.
   const certAaguid = readCertAaguid(x5cRaw[0]);
   let aaguidExtensionOk;
@@ -123,6 +153,21 @@ export function verifyPacked({ attStmt, authDataBytes, clientDataHash, attestedC
       `packed attestation: leaf subject missing "OU=Authenticator Attestation" per §8.2 step 2.3 (got: ${subject.replace(/\n/g, ' ')})`,
     );
   }
+  if (requireSubjectFields) {
+    const present = new Set(
+      parseSubject(subject)
+        .filter(([, value]) => value.trim().length > 0)
+        .map(([type]) => type),
+    );
+    for (const field of ['C', 'O', 'CN']) {
+      if (!present.has(field)) {
+        throw new PasskeyError(
+          ErrorCode.ATTESTATION_INVALID,
+          `packed attestation: leaf subject missing a non-empty ${field} per §8.2 step 2.3 (pass requireSubjectFields: false to accept it)`,
+        );
+      }
+    }
+  }
   if (leaf.ca === true) {
     throw new PasskeyError(
       ErrorCode.ATTESTATION_INVALID,
@@ -134,7 +179,12 @@ export function verifyPacked({ attStmt, authDataBytes, clientDataHash, attestedC
   let trustPath = 'no-anchor';
   if (trustAnchors && trustAnchors.length > 0) {
     try {
-      verifyChain({ x5c: chain, trustAnchors: toCertificates(trustAnchors) });
+      verifyChain({
+        x5c: chain,
+        trustAnchors: toCertificates(trustAnchors),
+        allowCriticalExtensions,
+        allowWeakCertAlgorithms,
+      });
       trustPath = 'trust-anchor';
     } catch (err) {
       throw new PasskeyError(ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING, `packed attestation: ${err.message}`);

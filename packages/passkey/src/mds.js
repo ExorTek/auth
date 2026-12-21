@@ -23,7 +23,7 @@ import { createVerify, X509Certificate } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
 import { verifyChain, toCertificates } from './x509/chain.js';
 import { PasskeyError, ErrorCode } from './errors.js';
-import { isString, isArray, isObject } from '@exortek/shared/predicates';
+import { isString, isArray, isObject, isInteger } from '@exortek/shared/predicates';
 
 function decodeBase64UrlBytes(str, label) {
   try {
@@ -56,6 +56,9 @@ function decodeJsonSegment(str, label) {
  * @param {object} options
  * @param {Array<import('node:crypto').X509Certificate | Uint8Array | string>} options.rootAnchors
  * @param {number} [options.now]  epoch ms; defaults to Date.now()
+ * @param {boolean} [options.requireFresh=false]  refuse a blob past its `nextUpdate` (`MDS_BLOB_STALE`)
+ * @param {number} [options.graceMs=0]  how long past `nextUpdate` a blob is still accepted with `requireFresh`
+ * @param {number} [options.minNo]  refuse a blob whose serial `no` is lower (`MDS_BLOB_STALE`): store the last accepted `no` and pass it back to stop a replayed older blob
  * @returns {{
  *   header: Record<string, unknown>,
  *   payload: {
@@ -73,6 +76,15 @@ export function verifyMdsBlob(jwsCompact, options) {
   }
   if (!options || !isArray(options.rootAnchors) || options.rootAnchors.length === 0) {
     throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, 'mds: rootAnchors (non-empty array) is required');
+  }
+  if (options.requireFresh !== undefined && typeof options.requireFresh !== 'boolean') {
+    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'mds: requireFresh must be a boolean');
+  }
+  if (options.graceMs !== undefined && !(isInteger(options.graceMs) && options.graceMs >= 0)) {
+    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'mds: graceMs must be a non-negative integer (milliseconds)');
+  }
+  if (options.minNo !== undefined && !isInteger(options.minNo)) {
+    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'mds: minNo must be an integer');
   }
   const parts = jwsCompact.split('.');
   if (parts.length !== 3) {
@@ -128,21 +140,79 @@ export function verifyMdsBlob(jwsCompact, options) {
   if (typeof payload.no !== 'number') {
     throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, 'mds: payload.no must be a number');
   }
-  // nextUpdate is a plain YYYY-MM-DD string. We do not enforce
-  // freshness ourselves — callers who care compare Date.now() to it.
+  if (options.minNo !== undefined && payload.no < options.minNo) {
+    throw new PasskeyError(
+      ErrorCode.MDS_BLOB_STALE,
+      `mds: blob no ${payload.no} is older than the last accepted blob (minNo ${options.minNo}) — a replayed blob predates later REVOKED reports`,
+    );
+  }
+  if (options.requireFresh === true) {
+    // nextUpdate is a plain YYYY-MM-DD date; the blob is current for that whole day.
+    const day =
+      isString(payload.nextUpdate) && /^\d{4}-\d{2}-\d{2}$/.test(payload.nextUpdate) ? payload.nextUpdate : null;
+    const deadline = day === null ? Number.NaN : Date.parse(`${day}T23:59:59.999Z`);
+    if (Number.isNaN(deadline)) {
+      throw new PasskeyError(
+        ErrorCode.MDS_BLOB_INVALID,
+        'mds: requireFresh needs payload.nextUpdate to be a YYYY-MM-DD date',
+      );
+    }
+    if ((options.now ?? Date.now()) > deadline + (options.graceMs ?? 0)) {
+      throw new PasskeyError(ErrorCode.MDS_BLOB_STALE, `mds: blob is past its nextUpdate (${payload.nextUpdate})`);
+    }
+  }
 
   return { header, payload, certChain: chain };
 }
 
 /**
+ * FIDO statuses that mean an authenticator model must not be trusted:
+ * a revoked model, or any reported key / user-verification compromise.
+ */
+export const COMPROMISED_STATUSES = Object.freeze([
+  'REVOKED',
+  'ATTESTATION_KEY_COMPROMISE',
+  'USER_VERIFICATION_BYPASS',
+  'USER_KEY_REMOTE_COMPROMISE',
+  'USER_KEY_PHYSICAL_COMPROMISE',
+]);
+
+/**
+ * The status that is current: the report with the latest `effectiveDate`
+ * (MDS3 does not promise an array order), falling back to array position
+ * for reports without a date — MDS lists oldest first, and a later array
+ * element wins a tie.
+ *
+ * @param {Array<{ status?: unknown, effectiveDate?: unknown }>} reports
+ * @returns {string | undefined}
+ */
+function currentStatus(reports) {
+  let best;
+  let bestTime = Number.NEGATIVE_INFINITY;
+  for (const report of reports) {
+    if (!isString(report?.status)) {
+      continue;
+    }
+    const time = isString(report.effectiveDate) ? Date.parse(report.effectiveDate) : Number.NaN;
+    const t = Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
+    if (best === undefined || t >= bestTime) {
+      best = report.status;
+      bestTime = t;
+    }
+  }
+  return best;
+}
+
+/**
  * Build a `{ aaguid: entry }` index from an MDS3 payload.
  *
- * Each entry keeps the FIDO `statusReports` and the most recent `status`
- * (MDS3 lists them oldest first): an RP must see a `REVOKED` or
- * `*_COMPROMISE` authenticator model, not just its metadata statement.
+ * Each entry keeps the FIDO `statusReports`, the current `status` (latest
+ * `effectiveDate`) and `compromised`: true when ANY report is a
+ * {@link COMPROMISED_STATUSES} value — a model once reported compromised stays
+ * suspect even if a later report is a plain certification.
  *
  * @param {{ entries: Array<Record<string, unknown>> }} mdsPayload
- * @returns {Record<string, { name: string, statement: object, statusReports: object[], status: string | undefined }>}
+ * @returns {Record<string, { name: string, statement: object, statusReports: object[], status: string | undefined, compromised: boolean }>}
  */
 export function buildAaguidIndex(mdsPayload) {
   if (!mdsPayload || !isArray(mdsPayload.entries)) {
@@ -161,8 +231,13 @@ export function buildAaguidIndex(mdsPayload) {
     }
     const name = statement.description ?? aaguid;
     const statusReports = isArray(entry.statusReports) ? entry.statusReports : [];
-    const latest = statusReports.at(-1);
-    out[aaguid] = { name, statement, statusReports, status: isString(latest?.status) ? latest.status : undefined };
+    out[aaguid] = {
+      name,
+      statement,
+      statusReports,
+      status: currentStatus(statusReports),
+      compromised: statusReports.some(r => COMPROMISED_STATUSES.includes(r?.status)),
+    };
   }
   return out;
 }

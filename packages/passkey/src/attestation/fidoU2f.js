@@ -36,7 +36,15 @@ import { isArray } from '@exortek/shared/predicates';
  * @param {Array<unknown>} [params.trustAnchors]
  * @returns {{ format: 'fido-u2f', trustPath: 'trust-anchor' | 'no-anchor', certChain: import('node:crypto').X509Certificate[] }}
  */
-export function verifyFidoU2f({ attStmt, authDataBytes, clientDataHash, attestedCredentialData, trustAnchors }) {
+export function verifyFidoU2f({
+  attStmt,
+  authDataBytes,
+  clientDataHash,
+  attestedCredentialData,
+  trustAnchors,
+  allowCriticalExtensions,
+  allowWeakCertAlgorithms,
+}) {
   if (!(attStmt instanceof Map)) {
     throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'fido-u2f attestation: attStmt is not a CBOR map');
   }
@@ -123,7 +131,12 @@ export function verifyFidoU2f({ attStmt, authDataBytes, clientDataHash, attested
   let trustPath = 'no-anchor';
   if (trustAnchors && trustAnchors.length > 0) {
     try {
-      verifyChain({ x5c: [leaf], trustAnchors: toCertificates(trustAnchors) });
+      verifyChain({
+        x5c: [leaf],
+        trustAnchors: toCertificates(trustAnchors),
+        allowCriticalExtensions,
+        allowWeakCertAlgorithms,
+      });
       trustPath = 'trust-anchor';
     } catch (err) {
       throw new PasskeyError(ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING, `fido-u2f attestation: ${err.message}`);
