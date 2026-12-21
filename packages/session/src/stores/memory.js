@@ -17,6 +17,7 @@ import { ErrorCode, SessionError } from '../errors.js';
  * @property {string} [ip]
  * @property {string} [ua]
  * @property {string} [impersonatedBy]  Admin user ID if this is an impersonation.
+ * @property {string} [impersonationReason]  Why the admin impersonated, when given.
  * @property {boolean} isAnonymous
  * @property {boolean} revoked          `true` once `revoke` has been called.
  * @property {string} [revokedReason]

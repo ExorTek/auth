@@ -396,8 +396,8 @@ export function custom(predicate, message) {
 const DURATION_RE = /^\s*-?\d+(?:\.\d+)?\s*[a-z]*\s*$/i;
 
 /**
- * Accepts the same input shape as `parseDuration` from `time/duration.js`:
- * a number (interpreted as seconds by the parser) or a duration string
+ * Accepts the same input shape as `parseDuration` from `duration.js`:
+ * a number (interpreted as milliseconds by the parser) or a duration string
  * like `'15m'`. Does *not* invoke the parser — the schema only checks
  * shape; parsing runs downstream.
  */
