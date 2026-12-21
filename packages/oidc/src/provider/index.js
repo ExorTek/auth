@@ -34,7 +34,8 @@ const DEFAULT_HINT_MAX_AGE = '30d';
  * @property {string} issuer                       the OP issuer identifier (https URL).
  * @property {{ key: unknown, alg: string, kid?: string, expiresIn?: string|number }} signing  id_token signer.
  * @property {object[] | { keys: object[] }} [jwks]  public JWK Set to publish at `jwks_uri`.
- * @property {Record<string, string>} endpoints    endpoint URLs/paths to advertise (authorization + token required).
+ * @property {Record<string, string>} [endpoints]  endpoint URLs/paths to advertise (authorization + token required unless `server` supplies them).
+ * @property {{ metadataDocument: () => Record<string, unknown> }} [server]  the `createServer` result from `@exortek/oauth2/server`; the discovery document extends its metadata (grant types, auth methods, response modes, endpoints) instead of restating them.
  * @property {{ supported?: string[], id_token?: string[], userinfo?: string[] }} [claims]  claim policy.
  * @property {string[]} [scopes]                    advertised scopes (default openid/profile/email).
  * @property {string[]} [authMethods]              token_endpoint_auth_methods_supported.
@@ -56,7 +57,30 @@ export function createProvider(config) {
   if (!isObject(config)) {
     invalidArgument('createProvider(config): config must be an object.');
   }
-  const { issuer, signing, endpoints } = config;
+  const { issuer, signing } = config;
+  if (
+    config.server !== undefined &&
+    (!isObject(config.server) || typeof config.server.metadataDocument !== 'function')
+  ) {
+    invalidArgument('createProvider(config): `server` must be the result of createServer().');
+  }
+  const serverDoc = config.server ? config.server.metadataDocument() : undefined;
+  if (serverDoc && serverDoc.issuer !== issuer) {
+    invalidArgument(
+      `createProvider(config): server issuer ${JSON.stringify(serverDoc.issuer)} does not match the provider issuer ${JSON.stringify(issuer)}.`,
+    );
+  }
+  const endpoints = {
+    ...(serverDoc && {
+      authorization: serverDoc.authorization_endpoint,
+      token: serverDoc.token_endpoint,
+      jwks: serverDoc.jwks_uri,
+      revocation: serverDoc.revocation_endpoint,
+      introspection: serverDoc.introspection_endpoint,
+      registration: serverDoc.registration_endpoint,
+    }),
+    ...config.endpoints,
+  };
 
   if (!isNonEmptyString(issuer)) {
     invalidArgument('createProvider(config): `issuer` must be a non-empty string.');
@@ -108,6 +132,7 @@ export function createProvider(config) {
     claimsSupported: isArray(claimsPolicy.supported) ? claimsPolicy.supported : DEFAULT_CLAIMS_SUPPORTED,
     idTokenAlgs: [signing.alg],
     authMethods: config.authMethods,
+    base: serverDoc,
   });
 
   const publicJwks = normalizeJwks(config.jwks);

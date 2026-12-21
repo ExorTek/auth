@@ -15,10 +15,11 @@ import { isNonEmptyString } from '@exortek/shared/predicates';
  * @param {string[]} config.claimsSupported
  * @param {string[]} config.idTokenAlgs       `id_token_signing_alg_values_supported`
  * @param {string[]} [config.authMethods]     token_endpoint_auth_methods_supported
+ * @param {Record<string, unknown>} [config.base]  authorization-server metadata (`server.metadataDocument()`) to extend; its grant types, auth methods, response modes and other capabilities are kept as they are
  * @returns {Record<string, unknown>}
  */
 export function buildDiscoveryDocument(config) {
-  const { issuer, endpoints, scopes, claimsSupported, idTokenAlgs, authMethods } = config;
+  const { issuer, endpoints, scopes, claimsSupported, idTokenAlgs, authMethods, base } = config;
 
   /** @type {Record<string, unknown>} */
   const doc = {
@@ -28,7 +29,8 @@ export function buildDiscoveryDocument(config) {
     jwks_uri: endpoints.jwks,
     // OAuth 2.1 is code-only — no implicit/hybrid response types.
     response_types_supported: ['code'],
-    response_modes_supported: ['query', 'fragment'],
+    // The authorization server answers in the query (or `jwt` with JARM) only.
+    response_modes_supported: ['query'],
     grant_types_supported: ['authorization_code', 'refresh_token'],
     subject_types_supported: ['public'],
     id_token_signing_alg_values_supported: idTokenAlgs,
@@ -40,6 +42,28 @@ export function buildDiscoveryDocument(config) {
     // RFC 9207 — the AS returns `iss` on the authorization response.
     authorization_response_iss_parameter_supported: true,
   };
+
+  // Extending the authorization server's own document keeps every capability
+  // it derived from its configuration; the provider only layers the OpenID
+  // parts on top.
+  if (base) {
+    for (const key of [
+      'response_modes_supported',
+      'grant_types_supported',
+      'token_endpoint_auth_methods_supported',
+      'response_types_supported',
+      'code_challenge_methods_supported',
+    ]) {
+      if (base[key] !== undefined) {
+        doc[key] = base[key];
+      }
+    }
+    for (const [key, value] of Object.entries(base)) {
+      if (!(key in doc)) {
+        doc[key] = value;
+      }
+    }
+  }
 
   // Optional endpoints — advertised only when the provider serves them.
   if (isNonEmptyString(endpoints.userinfo)) {
