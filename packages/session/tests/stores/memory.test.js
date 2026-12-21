@@ -197,3 +197,25 @@ test('maxSessionsPerUser defaults to a finite cap and rejects bad values', async
   assert.throws(() => memoryStore({ maxSessionsPerUser: 0 }));
   assert.throws(() => memoryStore({ maxSessionsPerUser: 1.5 }));
 });
+
+test('records are copied in and out: caller mutations never reach the store', async () => {
+  const store = memoryStore();
+  const rec = makeRecord({ sid: 'c1', claims: { role: 'user' } });
+  await store.put(rec);
+  rec.claims.role = 'admin';
+  const got = await store.get('c1');
+  assert.equal(got.claims.role, 'user');
+  got.claims.role = 'root';
+  assert.equal((await store.get('c1')).claims.role, 'user');
+  store._stop();
+});
+
+test('listByUser and update return copies too', async () => {
+  const store = memoryStore();
+  await store.put(makeRecord({ sid: 'c2', uid: 'u9', claims: { n: 1 } }));
+  (await store.listByUser('u9'))[0].claims.n = 2;
+  const updated = await store.update('c2', { lastSeenAt: Date.now() });
+  updated.claims.n = 3;
+  assert.equal((await store.get('c2')).claims.n, 1);
+  store._stop();
+});

@@ -219,7 +219,7 @@ export function memoryStore(options = {}) {
   return {
     async get(sid) {
       const rec = map.get(sid);
-      return rec ?? null;
+      return rec ? structuredClone(rec) : null;
     },
 
     async put(record) {
@@ -238,9 +238,13 @@ export function memoryStore(options = {}) {
         }
         ensureRoom();
       }
-      map.set(record.sid, record);
-      addIndex(record);
-      trackAnonymous(record, true);
+      // Copy in: a caller holding on to `record.claims` must not be able to
+      // change a stored session behind the store's back (Redis can't
+      // either, because it serialises).
+      const stored = structuredClone(record);
+      map.set(stored.sid, stored);
+      addIndex(stored);
+      trackAnonymous(stored, true);
     },
 
     async update(sid, patch) {
@@ -248,7 +252,7 @@ export function memoryStore(options = {}) {
       if (!existing) {
         return null;
       }
-      const next = { ...existing, ...patch };
+      const next = { ...existing, ...structuredClone(patch) };
       if (patch.uid !== undefined && patch.uid !== existing.uid) {
         removeIndex(existing);
         addIndex(next);
@@ -261,7 +265,7 @@ export function memoryStore(options = {}) {
       }
       map.set(sid, next);
       trackAnonymous(next, touched);
-      return next;
+      return structuredClone(next);
     },
 
     async revoke(sid, reason) {
@@ -340,7 +344,7 @@ export function memoryStore(options = {}) {
       for (const sid of set) {
         const rec = map.get(sid);
         if (rec && isActive(rec, now)) {
-          out.push(rec);
+          out.push(structuredClone(rec));
         }
       }
       out.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
