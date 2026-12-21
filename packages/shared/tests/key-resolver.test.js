@@ -58,3 +58,28 @@ test('normalize errors propagate untouched', async () => {
   });
   await assert.rejects(r(publicKey, {}, 'EdDSA'), err => err === boom && err.keyNotFound === undefined);
 });
+
+test('array of bare KeyObjects: a lone key is used even when the token carries a kid', async () => {
+  const out = await resolveKey([publicKey], { kid: 'whatever' }, 'EdDSA');
+  assert.equal(out, publicKey);
+});
+
+test('array of bare KeyObjects with several entries and a kid: still not found', async () => {
+  const other = generateKeyPairSync('ed25519').publicKey;
+  await assert.rejects(resolveKey([publicKey, other], { kid: 'x' }, 'EdDSA'), { keyNotFound: true });
+});
+
+test('array: { kid, key } wrapper around a KeyObject matches by kid', async () => {
+  calls.length = 0;
+  const other = generateKeyPairSync('ed25519').publicKey;
+  const out = await resolveKey(
+    [
+      { kid: 'a', key: other },
+      { kid: 'b', key: publicKey },
+    ],
+    { kid: 'b' },
+    'EdDSA',
+  );
+  assert.equal(out, publicKey);
+  assert.equal(calls.at(-1).keyInput, publicKey);
+});
