@@ -79,6 +79,24 @@ await server.device.approve(userCode, { subject: 'user-1' });
 await server.device.deny(userCode);
 ```
 
+Pass the caller's identity (IP or session id) as `key` so guessing a
+`user_code` is bounded per caller (RFC 8628 §5.1):
+
+```js
+await server.device.getByUserCode(userCode, { key: req.ip });
+await server.device.approve(userCode, { subject: 'user-1' }, { key: req.ip });
+await server.device.deny(userCode, { key: req.ip });
+```
+
+Failed lookups are counted per `key`: after `max` failures (default `5`)
+within `window` (default `'15m'`), every call for that key throws an
+`OAuth2Error` with code `RATE_LIMITED` (HTTP `429`), even for a correct
+code. A successful lookup does not reset the count. Tune it with
+`device: { attemptLimit: { max, window } }`, or turn it off with
+`attemptLimit: false`. Calls without a `key` are not limited. The default
+counter is in memory; for several nodes pass a shared store as
+`stores.attempts` (`incr(key, windowMs)` and `peek(key)`).
+
 `user_code`s are drawn with rejection sampling from an unambiguous
 alphabet (no `0`/`O`/`1`/`I`), so every code is uniformly likely.
 
