@@ -2,7 +2,7 @@
  * Content-encryption algorithm registry — the JWE `enc` header parameter
  * (RFC 7516 §4.1, RFC 7518 §5). This file curates the supported table
  * and translates lookup failures into typed `JweError`s; the AEAD
- * encrypt / decrypt logic lands alongside the encryption core.
+ * encrypt / decrypt logic is in `content.js`.
  *
  *   - AES-GCM       (§5.3) — A128GCM · A192GCM · A256GCM  (Recommended)
  *   - AES-CBC-HMAC  (§5.2) — A128CBC-HS256 · A256CBC-HS512 (Required, interop)

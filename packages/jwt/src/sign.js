@@ -2,10 +2,9 @@
  * JWT signing (RFC 7519). Emits a compact JWS carrying the claims set.
  *
  * `alg` is **mandatory** on every call. `alg: 'none'` is refused up
- * front. Full claims injection (`exp` / `nbf` / `iat` / `iss` / `aud` /
- * `sub` / `jti` / `nonce`) + duration parsing and the metadata-return
- * shape land in the claims-layer / DX commits; this file already
- * accepts those options so their integration is additive.
+ * front. Claims injection (`exp` / `nbf` / `iat` / `iss` / `aud` /
+ * `sub` / `jti` / `nonce`) and duration parsing happen in `claims.js`;
+ * `returnMetadata` returns the token with its `jti`, `kid` and times.
  */
 
 import { assertSignSide as assertCritSign } from './internal/crit.js';

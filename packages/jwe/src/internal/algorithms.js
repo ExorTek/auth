@@ -3,7 +3,7 @@
  * (RFC 7516 §4.1, RFC 7518 §4). This file curates the supported table
  * and translates lookup failures into typed `JweError`s; the actual
  * wrap / unwrap logic (RSA-OAEP, AES-KW, ECDH-ES + Concat KDF, dir)
- * lands in the sibling `keywrap.js` / `ecdh.js` modules.
+ * is in `keymgmt.js` and `keywrap.js`.
  *
  *   - RSA-OAEP  (§4.3) — RSA-OAEP · RSA-OAEP-256
  *   - AES-KW    (§4.4) — A128KW · A256KW

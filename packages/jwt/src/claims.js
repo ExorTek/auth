@@ -33,10 +33,9 @@ import { parseDuration } from './internal/duration.js';
  */
 
 /**
- * Basic claim validation shared by verify. Phase-3 skeleton runs `exp`
- * / `nbf` / `iat` checks and enforces `typ` header consistency; the
- * broader claim surface (iss / aud / sub / nonce / maxAge /
- * requiredClaims / requiredScopes) lands in the claims-layer commit.
+ * Claim validation shared by verify: `exp` / `nbf` / `iat` / `maxAge`,
+ * `typ` header consistency, and the `iss` / `aud` / `sub` / `nonce` /
+ * `requiredClaims` / `requiredScopes` options.
  *
  * @param {Record<string, unknown>} payload
  * @param {Record<string, unknown>} header
