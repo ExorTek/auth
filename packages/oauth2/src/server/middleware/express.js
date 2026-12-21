@@ -163,6 +163,7 @@ function toRawRequest(req) {
     method: req.method,
     url: req.originalUrl ?? req.url,
     headers: req.headers,
+    ip: req.ip,
     // Express parses these when the app mounts `express.urlencoded()` /
     // `express.json()`; the core also handles a raw string body.
     query: req.query,

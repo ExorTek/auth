@@ -150,6 +150,7 @@ function adapt(handler) {
         method: request.method,
         url: request.url,
         headers: request.headers,
+        ip: request.ip,
         query: request.query,
         body: request.body,
         clientCertificate: readPeerCertificate(request),
