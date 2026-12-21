@@ -28,6 +28,7 @@
     "./errors": "./src/errors.js",
     "./validate": "./src/validate.js",
     "./algorithms": "./src/algorithms.js",
+    "./curves": "./src/curves.js",
     "./asserts": "./src/asserts.js",
     "./crit": "./src/crit.js",
     "./token-size": "./src/token-size.js",

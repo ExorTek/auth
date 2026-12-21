@@ -33,14 +33,19 @@ import {
   assertJwkUsage,
 } from './keys.js';
 import { encode as b64uEncode, decode as b64uDecode } from './base64url.js';
+import { EC_CURVES as ALL_EC_CURVES } from '@exortek/shared/curves';
 import { JweError, ErrorCode, decryptionFailed } from './errors.js';
 
 /** @typedef {import('./algorithms.js').KeyManagementDescriptor} AlgDescriptor */
 /** @typedef {import('./encryptions.js').ContentEncryptionDescriptor} EncDescriptor */
 /** @typedef {import('./keys.js').KeyInput} KeyInput */
 
-/** JOSE curve name → OpenSSL named curve. */
-const EC_CURVES = { 'P-256': 'prime256v1', 'P-384': 'secp384r1', 'P-521': 'secp521r1' };
+/** JOSE curve name → OpenSSL named curve; secp256k1 is not an ECDH-ES curve here. */
+const EC_CURVES = {
+  'P-256': ALL_EC_CURVES['P-256'],
+  'P-384': ALL_EC_CURVES['P-384'],
+  'P-521': ALL_EC_CURVES['P-521'],
+};
 
 /**
  * The wrap output: the CEK plus the Encrypted Key segment and any
