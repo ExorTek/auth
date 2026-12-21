@@ -90,7 +90,9 @@ export async function refreshTokenGrant(req, ctx) {
     clientId: client.clientId,
     scope,
     audience,
-    dpopJkt: record.dpopJkt,
+    // The access token follows the key that signed this request; for a
+    // key-bound (public client) record the check above made them equal.
+    dpopJkt: ctx.dpopJkt ?? record.dpopJkt,
     confirmation: ctx.confirmation,
     extra: withFamilyClaim(record.familyId),
   });

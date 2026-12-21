@@ -105,7 +105,8 @@ export async function deviceCodeGrant(req, ctx) {
       clientId: client.clientId,
       scope: record.scope,
       resource: record.resource,
-      dpopJkt: ctx.dpopJkt,
+      // RFC 9449 §8: only a public client's refresh token is key-bound.
+      dpopJkt: client.isPublic ? ctx.dpopJkt : undefined,
     });
   }
 

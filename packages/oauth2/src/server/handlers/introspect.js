@@ -18,7 +18,7 @@
  * unless `introspection.allowPublicClients` is set — otherwise anyone who
  * knows a public client's id could query its tokens.
  */
-import { isArray, isNonEmptyString, isObject } from '@exortek/shared/predicates';
+import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from '../errors.js';
 import { normalizeRequest } from '../request.js';
@@ -87,6 +87,9 @@ async function introspectRefresh(config, token, client) {
     scope: isArray(record.scope) ? record.scope.join(' ') : undefined,
     aud: record.resource,
     iss: config.issuer,
+    // RFC 7662 §2.2: NumericDate in seconds. The record keeps no issue
+    // time, so `iat` is left out rather than guessed.
+    exp: isNumber(record.expiresAt) ? Math.floor(record.expiresAt / 1000) : undefined,
   };
 }
 
