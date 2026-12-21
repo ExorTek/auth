@@ -42,6 +42,7 @@
 import crypto, { constants, createHmac, sign as _sign, verify as _verify } from 'node:crypto';
 
 import { EC_COORD_BYTES } from './ecdsa.js';
+import { lookupOwn } from './lookup-own.js';
 
 /** HMAC minimum secret sizes per RFC 7518 §3.2 — key must be ≥ hash output. */
 const HMAC_MIN_BYTES = { HS256: 32, HS384: 48, HS512: 64 };
@@ -62,6 +63,23 @@ const HMAC_MIN_BYTES = { HS256: 32, HS384: 48, HS512: 64 };
  */
 
 /**
+ * node:crypto verify that treats a key it cannot use for the algorithm
+ * (an X25519 key under EdDSA, an RSA key under ES256) as a signature that
+ * does not verify, so an attacker-chosen `kid` never surfaces a raw
+ * OpenSSL error.
+ *
+ * @param {Parameters<typeof _verify>} args
+ * @returns {Promise<boolean>}
+ */
+async function safeVerify(...args) {
+  try {
+    return _verify(...args);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Build a lookup registry over a caller-curated algorithm set.
  *
  * @param {Record<string, AlgDescriptor>} table
@@ -73,7 +91,7 @@ export function createRegistry(table) {
   return {
     SUPPORTED: supported,
     lookup(alg) {
-      const entry = frozen[/** @type {keyof typeof frozen} */ (alg)];
+      const entry = lookupOwn(frozen, alg);
       if (!entry) {
         throw new Error(
           `algorithms.lookup: unsupported alg ${JSON.stringify(alg)}. Supported: ${supported.join(', ')}`,
@@ -130,7 +148,7 @@ export function rsaPkcs1(alg, hash) {
       return _sign(hash, message, { key, padding: constants.RSA_PKCS1_PADDING });
     },
     async verify(key, message, signature) {
-      return _verify(hash, message, { key, padding: constants.RSA_PKCS1_PADDING }, signature);
+      return safeVerify(hash, message, { key, padding: constants.RSA_PKCS1_PADDING }, signature);
     },
   };
 }
@@ -160,7 +178,7 @@ export function rsaPss(alg, hash) {
       });
     },
     async verify(key, message, signature) {
-      return _verify(
+      return safeVerify(
         hash,
         message,
         { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: rsaSaltLength },
@@ -194,7 +212,7 @@ export function ecdsa(alg, hash, curve) {
       if (signature.length !== size * 2) {
         return false;
       }
-      return _verify(hash, message, { key, dsaEncoding: 'ieee-p1363' }, signature);
+      return safeVerify(hash, message, { key, dsaEncoding: 'ieee-p1363' }, signature);
     },
   };
 }
@@ -214,7 +232,7 @@ export function eddsa() {
       return _sign(null, message, key);
     },
     async verify(key, message, signature) {
-      return _verify(null, message, key, signature);
+      return safeVerify(null, message, key, signature);
     },
   };
 }
