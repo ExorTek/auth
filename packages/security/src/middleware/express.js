@@ -1,4 +1,4 @@
-import { appendSetCookieHeader } from '@exortek/shared/http';
+import { appendSetCookieHeader, mergeVary } from '@exortek/shared/http';
 import { isArray, isFunction } from '@exortek/shared/predicates';
 
 import {
@@ -34,6 +34,10 @@ import {
  * @returns {import('./core.js').AdapterContext}
  */
 function makeExpressContext(req, res) {
+  // `Vary` accumulates: an earlier middleware's value must survive.
+  const put = (name, value) => {
+    res.setHeader(name, name.toLowerCase() === 'vary' ? mergeVary(res.getHeader('Vary'), value) : value);
+  };
   const appendResponseCookie = value => {
     // Prefer `appendHeader` (Express 5) so multiple middlewares' Set-Cookie
     // headers don't clobber each other; on Express 4 read the current
@@ -53,9 +57,7 @@ function makeExpressContext(req, res) {
     },
     cookies: () => req.cookies ?? parseCookies(req.headers.cookie),
     body: () => req.body,
-    setHeader: (name, value) => {
-      res.setHeader(name, value);
-    },
+    setHeader: put,
     setHeaderIfAbsent: (name, value) => {
       if (!res.getHeader(name)) {
         res.setHeader(name, value);
@@ -68,7 +70,7 @@ function makeExpressContext(req, res) {
       res.statusCode = status;
       if (extraHeaders) {
         for (const [k, v] of Object.entries(extraHeaders)) {
-          res.setHeader(k, v);
+          put(k, v);
         }
       }
       res.setHeader('Content-Type', 'application/json');
@@ -79,7 +81,7 @@ function makeExpressContext(req, res) {
       res.statusCode = status;
       if (extraHeaders) {
         for (const [k, v] of Object.entries(extraHeaders)) {
-          res.setHeader(k, v);
+          put(k, v);
         }
       }
       res.end();

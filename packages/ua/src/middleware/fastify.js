@@ -1,4 +1,5 @@
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
+import { mergeVary } from '@exortek/shared/http';
 import { parse, ACCEPT_CH, VARY_CH } from '../index.js';
 import { detectBot } from '../bots.js';
 
@@ -45,7 +46,7 @@ export const uaPlugin = fastifyPlugin(
       fastify.addHook('onSend', async (_req, reply, payload) => {
         if (!reply.hasHeader('Accept-CH')) {
           reply.header('Accept-CH', ACCEPT_CH);
-          reply.header('Vary', VARY_CH);
+          reply.header('Vary', mergeVary(reply.getHeader('Vary'), VARY_CH));
         }
         return payload;
       });
