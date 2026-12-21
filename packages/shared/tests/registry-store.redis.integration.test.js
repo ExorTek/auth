@@ -89,4 +89,41 @@ forEachRedisDriver('registry store over redis', ({ test, client, ns, raw }) => {
     assert.equal(await wide.deleteAll({ familyId: 'x' }), 1);
     assert.equal(await neighbour.has('n'), true);
   });
+
+  test('deleteAll({ familyId }) uses the family index, not a keyspace scan', async () => {
+    const store = mkStore('fam-index');
+    await store.add('a', future(), { familyId: 'x' });
+    await store.add('b', future(), { familyId: 'x' });
+    await store.add('c', future(), { familyId: 'y' });
+    // Plant an unrelated record under the prefix that looks like family x;
+    // an indexed delete must not find it (a scan would).
+    await raw.setWithTTL(
+      `${ns('fam-index')}planted`,
+      JSON.stringify({ expiresAt: future(), metadata: { familyId: 'x' } }),
+      600_000,
+    );
+    assert.equal(await store.deleteAll({ familyId: 'x' }), 2);
+    assert.equal(await store.has('planted'), true);
+    assert.equal(await store.has('c'), true);
+  });
+
+  test('the family index key carries a TTL and extra filter keys still apply', async () => {
+    const store = mkStore('fam-ttl');
+    await store.add('a', future(), { familyId: 'x', kind: 'refresh' });
+    await store.add('b', future(), { familyId: 'x', kind: 'tomb' });
+    assert.ok(Number(await raw.pttl(`${ns('fam-ttl')}~fam~x`)) > 500_000);
+    assert.equal(await store.deleteAll({ familyId: 'x', kind: 'refresh' }), 1);
+    assert.equal(await store.has('b'), true);
+  });
+
+  test('a family with no index (pre-upgrade records) falls back to the scan', async () => {
+    const store = mkStore('fam-legacy');
+    await raw.setWithTTL(
+      `${ns('fam-legacy')}old`,
+      JSON.stringify({ expiresAt: future(), metadata: { familyId: 'x' } }),
+      600_000,
+    );
+    assert.equal(await store.deleteAll({ familyId: 'x' }), 1);
+    assert.equal(await store.has('old'), false);
+  });
 });
