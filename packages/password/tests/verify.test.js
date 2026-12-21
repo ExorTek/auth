@@ -98,3 +98,24 @@ test('constantTimeVerify: undefined / empty string also triggers decoy path', as
   assert.equal(await constantTimeVerify('anything', undefined), false);
   assert.equal(await constantTimeVerify('anything', ''), false);
 });
+
+test('needsRehash without a target keeps the stored algorithm (no perpetual rehash)', async () => {
+  const p256 = await pbkdf2.hash('pw', { hash: 'sha256' });
+  const p512 = await pbkdf2.hash('pw', { hash: 'sha512' });
+  const s = await scrypt.hash('pw');
+  const b = await bcrypt.hash('pw');
+  assert.equal(needsRehash(p256), false);
+  assert.equal(needsRehash(p512), false);
+  assert.equal(needsRehash(s), false);
+  assert.equal(needsRehash(b), false);
+});
+
+test('needsRehash without a target still flags weak parameters of the stored algorithm', async () => {
+  const weak = await scrypt.hash('pw', { N: 1 << 12 });
+  assert.equal(needsRehash(weak), true);
+});
+
+test('needsRehash with an explicit target still migrates across algorithms', async () => {
+  const s = await scrypt.hash('pw');
+  assert.equal(needsRehash(s, { target: 'bcrypt' }), true);
+});

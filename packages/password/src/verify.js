@@ -151,8 +151,9 @@ export async function constantTimeVerify(input, storedHash, options = {}) {
 
 /**
  * @typedef {object} NeedsRehashOptions
- * @property {'argon2id' | 'scrypt' | 'bcrypt' | 'pbkdf2-sha256' | 'pbkdf2-sha512'} [target='scrypt']
- *   The algorithm you'd rehash *to*. If the stored hash is on a
+ * @property {'argon2id' | 'argon2i' | 'argon2d' | 'scrypt' | 'bcrypt' | 'pbkdf2-sha256' | 'pbkdf2-sha512'} [target]
+ *   The algorithm you'd rehash *to*. Defaults to the stored hash's own
+ *   algorithm (compared against the current default parameters). If the stored hash is on a
  *   different algorithm we return `true` — that's the whole point of
  *   this helper in a migration scenario.
  * @property {object} [params]
@@ -165,21 +166,23 @@ export async function constantTimeVerify(input, storedHash, options = {}) {
  * either (a) on a different algorithm than the target or (b) on the same
  * algorithm but with weaker parameters than the target.
  *
- * The umbrella check defaults to targeting scrypt with this package's
- * OWASP-2024 defaults — matches the zero-dep hot path. If your
- * deployment uses argon2id, pass `{ target: 'argon2id' }`.
+ * Without `options.target` the check keeps the stored algorithm and only
+ * compares parameters against this package's current defaults, so an
+ * argon2id user is not flagged on every login. Pass `{ target }` to plan
+ * a migration to a different algorithm.
  *
  * @param {string} storedHash
  * @param {NeedsRehashOptions} [options]
  * @returns {boolean}
  */
 export function needsRehash(storedHash, options = {}) {
-  const target = options.target ?? 'scrypt';
   const params = options.params ?? {};
   const record = parseHash(storedHash);
   if (!record) {
     return true;
   }
+  // No explicit target means "same algorithm, current default parameters".
+  const target = options.target ?? record.algorithm;
   if (target === 'scrypt') {
     return scrypt.needsRehash(storedHash, params);
   }
