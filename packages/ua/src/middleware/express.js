@@ -1,3 +1,4 @@
+import { mergeVary } from '@exortek/shared/http';
 import { parse, ACCEPT_CH, VARY_CH } from '../index.js';
 import { detectBot } from '../bots.js';
 
@@ -45,7 +46,7 @@ export function uaMiddleware(options) {
       if (res.appendHeader) {
         res.appendHeader('Vary', VARY_CH);
       } else {
-        res.setHeader('Vary', VARY_CH);
+        res.setHeader('Vary', mergeVary(res.getHeader?.('Vary'), VARY_CH));
       }
     }
 

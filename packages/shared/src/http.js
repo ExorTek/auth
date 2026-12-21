@@ -28,3 +28,35 @@ export function appendSetCookieHeader(existing, value) {
   }
   return Array.isArray(existing) ? [...existing, value] : [existing, value];
 }
+
+/**
+ * Merge a `Vary` value into an existing one. Setting `Vary` with a plain
+ * `setHeader` replaces it, which drops whatever an earlier middleware added
+ * (`Accept-Encoding`, `Origin`, client hints) and lets a shared cache serve
+ * one variant to every client. Tokens are unioned case-insensitively, the
+ * first spelling wins, and `*` absorbs everything.
+ *
+ * @param {string | number | string[] | undefined | null} existing
+ * @param {string} value
+ * @returns {string}
+ */
+export function mergeVary(existing, value) {
+  const split = v =>
+    (Array.isArray(v) ? v.join(',') : String(v ?? ''))
+      .split(',')
+      .map(t => t.trim())
+      .filter(Boolean);
+  const out = [];
+  const seen = new Set();
+  for (const token of [...split(existing), ...split(value)]) {
+    if (token === '*') {
+      return '*';
+    }
+    const key = token.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(token);
+    }
+  }
+  return out.join(', ');
+}

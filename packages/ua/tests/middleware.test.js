@@ -254,3 +254,23 @@ describe('Express bot guard middleware', () => {
     assert.equal(res._status, 429);
   });
 });
+
+describe('uaMiddleware — Vary is merged, not replaced', () => {
+  it('keeps a Vary: Origin set earlier (res.appendHeader path)', () => {
+    const res = mockRes();
+    res.setHeader('Vary', 'Origin');
+    uaMiddleware()(mockReq('Mozilla/5.0 Chrome/120'), res, () => {});
+    assert.match(res._headers.Vary, /Origin/);
+    assert.match(res._headers.Vary, /Sec-CH-UA/i);
+  });
+
+  it('keeps a Vary: Origin on a response object without appendHeader', () => {
+    const res = mockRes();
+    delete res.appendHeader;
+    res.getHeader = name => res._headers[name];
+    res.setHeader('Vary', 'Origin');
+    uaMiddleware()(mockReq('Mozilla/5.0 Chrome/120'), res, () => {});
+    assert.match(res._headers.Vary, /Origin/);
+    assert.match(res._headers.Vary, /Sec-CH-UA/i);
+  });
+});

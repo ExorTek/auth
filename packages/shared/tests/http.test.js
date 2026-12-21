@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { appendSetCookieHeader } from '../src/http.js';
+import { appendSetCookieHeader, mergeVary } from '../src/http.js';
 
 describe('appendSetCookieHeader', () => {
   test('undefined → returns new value as string', () => {
@@ -27,5 +27,30 @@ describe('appendSetCookieHeader', () => {
     assert.deepEqual(out, ['a=1', 'b=2', 'c=3']);
     // Does not mutate the input.
     assert.deepEqual(existing, ['a=1', 'b=2']);
+  });
+});
+
+describe('mergeVary', () => {
+  test('nothing existing → the new value', () => {
+    assert.equal(mergeVary(undefined, 'Origin'), 'Origin');
+    assert.equal(mergeVary('', 'Origin'), 'Origin');
+  });
+
+  test('tokens are unioned, case-insensitively, keeping the first spelling', () => {
+    assert.equal(mergeVary('Accept-Encoding', 'Origin'), 'Accept-Encoding, Origin');
+    assert.equal(mergeVary('origin, Accept-Encoding', 'Origin, Sec-CH-UA'), 'origin, Accept-Encoding, Sec-CH-UA');
+  });
+
+  test('an array of header values is accepted', () => {
+    assert.equal(mergeVary(['Accept-Encoding', 'Origin'], 'Cookie'), 'Accept-Encoding, Origin, Cookie');
+  });
+
+  test('* wins in either direction', () => {
+    assert.equal(mergeVary('*', 'Origin'), '*');
+    assert.equal(mergeVary('Origin', '*'), '*');
+  });
+
+  test('no change when every token is already there', () => {
+    assert.equal(mergeVary('Origin, Accept-Encoding', 'accept-encoding'), 'Origin, Accept-Encoding');
   });
 });

@@ -318,3 +318,65 @@ test('express: onDenied returning false lets the request continue (explicit opt-
   assert.equal(counter.n, 2);
   store._stop();
 });
+
+test('express: CORS keeps a Vary an earlier middleware already set', async () => {
+  const app = makeApp(a => {
+    a.use((_req, res, next) => {
+      res.setHeader('Vary', 'Accept-Encoding');
+      next();
+    });
+    a.use(corsMiddleware({ origin: 'https://app.example.com' }));
+  });
+  const r = await fetchTest(app, { path: '/ping', headers: { origin: 'https://app.example.com' } });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.vary, /Accept-Encoding/i);
+  assert.match(r.headers.vary, /Origin/i);
+});
+
+test('express: a denied origin still carries Vary: Origin next to the earlier Vary', async () => {
+  const app = makeApp(a => {
+    a.use((_req, res, next) => {
+      res.setHeader('Vary', 'Accept-Encoding');
+      next();
+    });
+    a.use(corsMiddleware({ origin: 'https://app.example.com' }));
+  });
+  const r = await fetchTest(app, { path: '/ping', headers: { origin: 'https://evil.example' } });
+  assert.equal(r.status, 403);
+  assert.match(r.headers.vary, /Accept-Encoding/i);
+  assert.match(r.headers.vary, /Origin/i);
+});
+
+test('express: req.csrfToken() reuses a valid cookie and sets no new one', async () => {
+  const app = makeApp(a => {
+    a.use(cookieParser());
+    a.use(csrfMiddleware({ secret: SECRET }));
+    a.get('/form', (req, res) => res.json({ token: req.csrfToken() }));
+  });
+  const first = await fetchTest(app, { path: '/form' });
+  const cookie = first.headers['set-cookie'].match(/__Host-csrf=([^;]+)/)[1];
+  assert.equal(first.body.token, cookie);
+
+  const second = await fetchTest(app, { path: '/form', headers: { cookie: `__Host-csrf=${cookie}` } });
+  assert.equal(second.body.token, cookie, 'a second tab gets the same token');
+  assert.equal(second.headers['set-cookie'], undefined, 'no cookie rotation');
+});
+
+test('express: the draft rate-limit preset sends delta-seconds and the limit, not an epoch', async () => {
+  const store = rateLimit.stores.memory();
+  const app = makeApp(a =>
+    a.use(
+      rateLimitMiddleware({
+        limiter: rateLimit.fixed({ requests: 5, window: '1m', store }),
+        keyGenerator: () => 'k',
+        headers: 'draft',
+      }),
+    ),
+  );
+  const r = await fetchTest(app, { path: '/ping' });
+  assert.equal(r.headers['ratelimit-limit'], '5');
+  assert.equal(r.headers['ratelimit-remaining'], '4');
+  const reset = Number(r.headers['ratelimit-reset']);
+  assert.ok(Number.isInteger(reset) && reset >= 0 && reset <= 60, `delta seconds, got ${reset}`);
+  store._stop();
+});

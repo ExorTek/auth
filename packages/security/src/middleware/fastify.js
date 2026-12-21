@@ -1,3 +1,4 @@
+import { mergeVary } from '@exortek/shared/http';
 import { isArray } from '@exortek/shared/predicates';
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
 import {
@@ -40,6 +41,10 @@ import { SecurityError, ErrorCode } from '../internal/errors.js';
  * @returns {import('./core.js').AdapterContext}
  */
 function makeFastifyContext(request, reply) {
+  // `Vary` accumulates: an earlier hook's value must survive.
+  const put = (name, value) => {
+    reply.header(name, name.toLowerCase() === 'vary' ? mergeVary(reply.getHeader('Vary'), value) : value);
+  };
   return {
     method: () => request.method,
     getHeader: name => {
@@ -48,7 +53,7 @@ function makeFastifyContext(request, reply) {
     },
     cookies: () => request.cookies ?? parseCookies(request.headers.cookie),
     body: () => request.body,
-    setHeader: (name, value) => reply.header(name, value),
+    setHeader: put,
     setHeaderIfAbsent: (name, value) => {
       if (!reply.hasHeader(name)) {
         reply.header(name, value);
@@ -60,7 +65,7 @@ function makeFastifyContext(request, reply) {
     json: (status, body, extraHeaders) => {
       if (extraHeaders) {
         for (const [k, v] of Object.entries(extraHeaders)) {
-          reply.header(k, v);
+          put(k, v);
         }
       }
       reply.code(status).send(body);
@@ -69,7 +74,7 @@ function makeFastifyContext(request, reply) {
     noContent: (status, extraHeaders) => {
       if (extraHeaders) {
         for (const [k, v] of Object.entries(extraHeaders)) {
-          reply.header(k, v);
+          put(k, v);
         }
       }
       reply.code(status).send();

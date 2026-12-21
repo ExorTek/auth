@@ -292,3 +292,23 @@ test('fastify: onDenied returning false lets the request continue (explicit opt-
   await app.close();
   store._stop();
 });
+
+test('fastify: CORS keeps a Vary an earlier hook already set, on allowed and denied origins', async () => {
+  const app = Fastify({ logger: false });
+  app.addHook('onRequest', async (_req, reply) => {
+    reply.header('Vary', 'Accept-Encoding');
+  });
+  await app.register(corsPlugin, { origin: 'https://app.example.com' });
+  app.get('/ping', async () => ({ ok: true }));
+  await app.ready();
+
+  const ok = await app.inject({ method: 'GET', url: '/ping', headers: { origin: 'https://app.example.com' } });
+  assert.match(ok.headers.vary, /Accept-Encoding/i);
+  assert.match(ok.headers.vary, /Origin/i);
+
+  const denied = await app.inject({ method: 'GET', url: '/ping', headers: { origin: 'https://evil.example' } });
+  assert.equal(denied.statusCode, 403);
+  assert.match(denied.headers.vary, /Accept-Encoding/i);
+  assert.match(denied.headers.vary, /Origin/i);
+  await app.close();
+});
