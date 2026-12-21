@@ -895,3 +895,25 @@ test('client assertion jti replay is scoped per client', async () => {
   // Same client, same jti is still a replay.
   assert.equal((await call(a)).status, 401);
 });
+
+test('createServer rejects unknown grant names', () => {
+  for (const grants of [['client_credential'], ['client_credentials', 'password'], [42], ['']]) {
+    assert.throws(
+      () => buildServer({ grants }),
+      err => err.code === 'INVALID_ARGUMENT' && /grant/i.test(err.message),
+      JSON.stringify(grants),
+    );
+  }
+  // Every known grant is still accepted.
+  assert.doesNotThrow(() =>
+    buildServer({
+      grants: [
+        'authorization_code',
+        'refresh_token',
+        'client_credentials',
+        'urn:ietf:params:oauth:grant-type:device_code',
+        'urn:ietf:params:oauth:grant-type:token-exchange',
+      ],
+    }),
+  );
+});

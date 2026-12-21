@@ -64,8 +64,11 @@ export function createTokenHandler(config) {
   };
 }
 
+/** The grant_type values the token endpoint can dispatch. */
+export const KNOWN_GRANTS = Object.freeze(Object.keys(buildGrantTable()));
+
 /**
- * @param {Record<string, any>} _config
+ * @param {Record<string, any>} [_config]
  * @returns {Record<string, (req: any, ctx: any) => Promise<Record<string, unknown>>>}
  */
 function buildGrantTable(_config) {
