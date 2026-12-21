@@ -37,7 +37,8 @@
       "types": "./dist/validate.d.ts",
       "import": "./dist/validate.mjs",
       "require": "./dist/validate.cjs"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
