@@ -21,7 +21,7 @@
 
 import { createVerify, X509Certificate } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
-import { verifyChain, toCertificates } from './x509/chain.js';
+import { chainFailure, verifyChain, toCertificates } from './x509/chain.js';
 import { PasskeyError, ErrorCode } from './errors.js';
 import { isString, isArray, isObject, isInteger } from '@exortek/shared/predicates';
 
@@ -131,7 +131,7 @@ export function verifyMdsBlob(jwsCompact, options) {
       now: options.now ? new Date(options.now) : undefined,
     });
   } catch (err) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING, `mds: ${err.message}`);
+    throw chainFailure('mds', err);
   }
 
   if (!isObject(payload) || !isArray(payload.entries)) {

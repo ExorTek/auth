@@ -107,7 +107,7 @@ describe('mds — verifyMdsBlob', { skip: !HAS_OPENSSL ? 'openssl not installed'
     const jws = signBlob(signer, header, payload);
     assert.throws(
       () => verifyMdsBlob(jws, { rootAnchors: [other.pem] }),
-      err => err instanceof PasskeyError && err.code === ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING,
+      err => err instanceof PasskeyError && err.code === ErrorCode.ATTESTATION_INVALID,
     );
   });
 
