@@ -89,9 +89,11 @@ auth (umbrella) → re-exports everything above
 ```
 
 **Current policy: new packages are fully standalone.** Cross-`@exortek/*`
-runtime dependencies are **not** taken for new work — utility duplication
-(e.g. `base64url` in both `jwk` and `jws`) is accepted deliberately so a
-user who installs a single package pulls no transitive workspace deps.
+runtime dependencies are **not** taken for new work, so a user who installs a
+single package pulls no transitive workspace deps. Shared helpers (e.g. the
+`base64url` codec) live in `@exortek/shared/<module>` and are inlined at build;
+a package keeps only a thin typed binding in `src/internal/`, never a second
+implementation.
 The layering above tells you the *semantic* order, not the runtime import
 graph.
 
@@ -116,7 +118,7 @@ than the transitive dep. Each is declared in `package.json` `dependencies`:
   re-export.
 
 These are the *only* sanctioned edges. **Do not add new ones** for new work —
-prefer a plain-object boundary or accept the deliberate utility duplication. Use
+prefer a plain-object boundary or a helper in `@exortek/shared`. Use
 `workspace:^` for a sanctioned edge (it publishes as a caret range that dedupes;
 `workspace:*` pins an exact version and can force a duplicate copy in the
 consumer's tree). If `session` ever gets a major refactor, inline the seal
@@ -181,8 +183,11 @@ packages/<name>/
   - `@exortek/jwk` — `./generate`, `./import`, `./export`, `./thumbprint`, `./validate`
   - `@exortek/jws` — `./sign`, `./verify`, `./decode`, `./json`
   - `@exortek/jwt` — `./token-pair`, `./stores`
-  - `@exortek/oauth2` — `./providers/<name>` (planned)
-  - `@exortek/passkey` — `./server` (planned; no `/client`)
+  - `@exortek/jwe` — `./encrypt`, `./decrypt`, `./decode`, `./json`
+  - `@exortek/jwks` — `./local`, `./remote`
+  - `@exortek/paseto` — `./token-pair`, `./stores`
+  - `@exortek/oauth2` — `./server`, `./providers/<name>`, plus `./express` and `./fastify` adapters
+  - `@exortek/passkey` — `./mds`, `./aaguid` (no `/client`)
 - All builds externalise `node:*` plus declared deps / peerDeps via
   `rollup.config.base.js#createConfig`.
 
@@ -318,7 +323,8 @@ build-out goes:
 3. **Internal utility layer — one commit per concern (or one topical commit
    if concerns are tightly coupled).** `internal/errors.js` (the `ErrorCode`
    enum is a contract — freeze it early), `internal/base64url.js` if the
-   package handles JOSE, algorithm registries, key normalisers, etc.
+   package handles JOSE (bind the shared codec with `bindBase64url` from
+   `@exortek/shared/base64url`, as `packages/jws/src/internal/base64url.js` does), algorithm registries, key normalisers, etc.
 4. **Public surface — one commit per module.** `sign.js`, `verify.js`,
    `decode.js`, etc. — each with its own real implementation replacing the
    stub. Aim to keep each commit self-verifying: the tests you add here

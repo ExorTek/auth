@@ -35,11 +35,12 @@ nothing else, with no external-dependency exceptions.
 ### 2. Fully standalone packages (with sanctioned exceptions)
 
 **Leaf packages do not import from another `@exortek/*` package at runtime.**
-Utility duplication (a `base64url` helper in every JOSE package, an
-`ErrorCode` enum per package) is accepted deliberately, and the private
-`@exortek/shared` workspace is **bundled** into each package's `dist` rather
-than published — so a user who installs a leaf package pulls no workspace
-peers.
+Shared helpers (such as the `base64url` codec) live in the private
+`@exortek/shared` workspace, which is **bundled** into each package's `dist`
+rather than published — so a user who installs a leaf package pulls no
+workspace peers. A package keeps only a thin typed binding in `src/internal/`,
+never a second implementation. Each package still has its own `ErrorCode`
+enum.
 
 The sanctioned exceptions are packages that compose the published stack and
 cannot reasonably re-bundle it:
