@@ -1,12 +1,14 @@
 import { OtpError, ErrorCode } from './internal/errors.js';
 import { assertNonEmptyString, assertObject, invalidArgument } from './internal/guards.js';
-import { isString } from '@exortek/shared/predicates';
+import { isInteger, isString, isUndefined } from '@exortek/shared/predicates';
 
 // Google's Key URI Format (the de facto QR standard used by every
 // mainstream 2FA app) only lists SHA1 / SHA256 / SHA512. SHA224 and
 // SHA384 work at the HMAC layer but no Authenticator app will parse
 // them from a QR — refuse them here so a caller can't accidentally
 // mint an unusable enrollment code.
+const BASE32_SECRET = /^[A-Za-z2-7]+$/;
+
 const URI_SUPPORTED_ALGORITHMS = new Set(['SHA1', 'SHA256', 'SHA512']);
 
 /**
@@ -51,8 +53,25 @@ export function provisioningUri(options) {
   }
   assertNonEmptyString(options.label, 'provisioningUri.options.label');
   assertNonEmptyString(options.secret, 'provisioningUri.options.secret', { hint: 'base32 string' });
-  if (type === 'hotp' && !Number.isInteger(options.counter)) {
-    throw invalidArgument('provisioningUri.options.counter must be an integer when type is hotp');
+  if (type === 'hotp' && (!isInteger(options.counter) || options.counter < 0)) {
+    throw invalidArgument('provisioningUri.options.counter must be an integer >= 0 when type is hotp');
+  }
+  // The Key URI Format uses ':' to split "Issuer:Account", so a ':' in either
+  // part lets an attacker-chosen account name pose as another issuer.
+  if (options.label.includes(':')) {
+    throw invalidArgument("provisioningUri.options.label must not contain ':'");
+  }
+  if (!isUndefined(options.issuer)) {
+    assertNonEmptyString(options.issuer, 'provisioningUri.options.issuer');
+    if (options.issuer.includes(':')) {
+      throw invalidArgument("provisioningUri.options.issuer must not contain ':'");
+    }
+  }
+  if (!isUndefined(options.digits) && (!isInteger(options.digits) || options.digits < 6 || options.digits > 10)) {
+    throw invalidArgument('provisioningUri.options.digits must be an integer from 6 to 10');
+  }
+  if (!isUndefined(options.period) && (!isInteger(options.period) || options.period < 1 || options.period > 3600)) {
+    throw invalidArgument('provisioningUri.options.period must be an integer from 1 to 3600');
   }
   if (options.algorithm && !URI_SUPPORTED_ALGORITHMS.has(options.algorithm)) {
     throw new OtpError(
@@ -69,7 +88,9 @@ export function provisioningUri(options) {
     ? `${encodeURIComponent(options.issuer)}:${encodeURIComponent(options.label)}`
     : encodeURIComponent(options.label);
 
-  const params = new URLSearchParams();
+  // Built by hand: URLSearchParams encodes a space as '+', which several
+  // authenticator apps show literally (RFC 3986 wants %20).
+  const params = [];
   // Strip padding for max compatibility — some scanners choke on `=`.
   // Linear scan, not `/=+$/` (which backtracks O(n^2) on hostile input).
   const secret = options.secret;
@@ -77,24 +98,28 @@ export function provisioningUri(options) {
   while (secEnd > 0 && secret.charCodeAt(secEnd - 1) === 0x3d /* '=' */) {
     secEnd -= 1;
   }
-  params.set('secret', secEnd === secret.length ? secret : secret.slice(0, secEnd));
+  const bareSecret = secEnd === secret.length ? secret : secret.slice(0, secEnd);
+  if (!BASE32_SECRET.test(bareSecret)) {
+    throw invalidArgument('provisioningUri.options.secret must be a base32 string (A-Z, 2-7)');
+  }
+  params.push(`secret=${bareSecret}`);
   if (options.issuer) {
-    params.set('issuer', options.issuer);
+    params.push(`issuer=${encodeURIComponent(options.issuer)}`);
   }
   if (options.algorithm && options.algorithm !== 'SHA1') {
-    params.set('algorithm', options.algorithm);
+    params.push(`algorithm=${options.algorithm}`);
   }
   if (options.digits && options.digits !== 6) {
-    params.set('digits', String(options.digits));
+    params.push(`digits=${options.digits}`);
   }
   if (type === 'totp' && options.period && options.period !== 30) {
-    params.set('period', String(options.period));
+    params.push(`period=${options.period}`);
   }
   if (type === 'hotp') {
-    params.set('counter', String(options.counter));
+    params.push(`counter=${options.counter}`);
   }
 
-  return `otpauth://${type}/${label}?${params.toString()}`;
+  return `otpauth://${type}/${label}?${params.join('&')}`;
 }
 
 /**

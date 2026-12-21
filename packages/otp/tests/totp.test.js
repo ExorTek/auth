@@ -192,3 +192,11 @@ test('verifyTotp: wide window accepts skewed codes within tolerance only', async
   // Just outside the window must still be rejected.
   assert.equal(await verifyTotp(future, SHA1_SECRET, { timestamp: t, window: 5 }), false);
 });
+
+test('totp / verifyTotp: a too-short secret throws INVALID_SECRET', async () => {
+  assert.throws(() => totp('AA'), { code: 'INVALID_SECRET' });
+  await assert.rejects(() => verifyTotp('501315', Buffer.alloc(0)), { code: 'INVALID_SECRET' });
+  await assert.rejects(() => verifyTotp('501315', Buffer.alloc(12, 1), { minSecretBytes: 16 }), {
+    code: 'INVALID_SECRET',
+  });
+});

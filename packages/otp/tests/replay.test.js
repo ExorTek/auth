@@ -103,3 +103,25 @@ test('replay: the marker outlives the code when it matched ahead of the window c
   const acceptableUntilMs = (centre + 1 + 1 + 1) * period * 1000;
   assert.ok(ttls[0] >= acceptableUntilMs - t, `ttl ${ttls[0]} ms ends before the code stops being valid`);
 });
+
+test('replay: honours minSecretBytes below the default floor', async () => {
+  const store = makeStore();
+  const secret = Buffer.from('12345678'); // 8 bytes, under the default 10
+  const t = 1234567890 * 1000;
+  const code = totp(secret, { timestamp: t, minSecretBytes: 8 });
+  const opts = { timestamp: t, window: 1, minSecretBytes: 8, replay: { store, key: 'user:9' } };
+
+  assert.equal(await verifyTotp(code, secret, opts), true);
+  assert.equal(await verifyTotp(code, secret, opts), false);
+});
+
+test('replay: honours an explicit secret encoding', async () => {
+  const store = makeStore();
+  const secret = '3132333435363738393031323334353637383930'; // hex of 20 ASCII bytes
+  const t = 1234567890 * 1000;
+  const code = totp(secret, { timestamp: t, encoding: 'hex' });
+  const opts = { timestamp: t, window: 1, encoding: 'hex', replay: { store, key: 'user:10' } };
+
+  assert.equal(await verifyTotp(code, secret, opts), true);
+  assert.equal(await verifyTotp(code, secret, opts), false);
+});

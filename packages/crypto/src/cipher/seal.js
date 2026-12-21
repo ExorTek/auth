@@ -24,6 +24,12 @@ const DURATION_RE = /^(\d+)(ms|s|m|h|d|w)$/;
  *   `'15m'`, `'1h'`, `'30d'`.
  * @property {number} [now=Date.now()]
  *   Injectable clock for tests. Milliseconds since Unix epoch.
+ * @property {string} [context]
+ *   Flow label, 1-128 bytes of UTF-8 (`'pw-reset'`, `'verify-email'`).
+ *   Mixed into the key derivation, so a token sealed for one context
+ *   fails with `TOKEN_TAMPERED` in any other, even under the same secret.
+ *   Use one context per flow. Tokens sealed without a context only open
+ *   without one.
  */
 
 /**
@@ -33,6 +39,12 @@ const DURATION_RE = /^(\d+)(ms|s|m|h|d|w)$/;
  * @property {number} [clockSkew=0]
  *   Allowed clock skew in seconds — permits tokens up to this many seconds
  *   past their nominal expiry.
+ * @property {string} [context]
+ *   Flow label, 1-128 bytes of UTF-8 (`'pw-reset'`, `'verify-email'`).
+ *   Mixed into the key derivation, so a token sealed for one context
+ *   fails with `TOKEN_TAMPERED` in any other, even under the same secret.
+ *   Use one context per flow. Tokens sealed without a context only open
+ *   without one.
  */
 
 /**
@@ -82,8 +94,9 @@ function assertSealSecret(secret) {
  *
  * @param {any}                          payload   Any JSON-serialisable value.
  * @param {string | Buffer | Uint8Array} secret    Key material. Anything with
- *                                                  ≥ 16 bytes of entropy is fine;
- *                                                  short passphrases weaken it.
+ *                                                  ≥ 32 bytes required; use
+ *                                                  random bytes or a long
+ *                                                  high-entropy string.
  * @param {SealOptions}                  options
  * @returns {string}                                base64url token.
  * @throws {CryptoError}   With code:
@@ -119,8 +132,9 @@ export function seal(payload, secret, options) {
       `expiry (now + ttl) exceeds Number.MAX_SAFE_INTEGER — pick a shorter ttl or a smaller now (got ${now} + ${ttlMs})`,
     );
   }
+  const context = _assertContext(options.context);
   const plaintext = _serialise(payload);
-  const key = _deriveKey(secret);
+  const key = _deriveKey(secret, context);
   const iv = crypto.randomBytes(IV_LEN);
   const header = Buffer.alloc(HEADER_LEN);
   header[0] = VERSION;
@@ -187,6 +201,7 @@ export function unseal(token, secret, options) {
     assertSealSecret(s);
   }
   assertOptionalObject(options, 'options');
+  const context = _assertContext(options?.context);
   const bytes = decodeStrict(token, ErrorCode.TOKEN_MALFORMED);
   if (bytes.length < HEADER_LEN + TAG_LEN) {
     throw new CryptoError(
@@ -209,8 +224,8 @@ export function unseal(token, secret, options) {
   let plaintext = null;
   let lastCause;
   for (const s of secrets) {
-    const key = _deriveKey(s);
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    const key = _deriveKey(s, context);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_LEN });
     decipher.setAAD(header);
     decipher.setAuthTag(tag);
     try {
@@ -318,17 +333,45 @@ const KEY_CACHE_MAX = 8;
 /** @type {Map<string, Buffer>} */
 const _keyCache = new Map();
 
-function _deriveKey(secret) {
+const MAX_CONTEXT_BYTES = 128;
+
+/**
+ * @param {unknown} context
+ * @returns {string | undefined}
+ */
+function _assertContext(context) {
+  if (isUndefined(context)) {
+    return undefined;
+  }
+  if (
+    !isString(context) ||
+    Buffer.byteLength(context, 'utf8') < 1 ||
+    Buffer.byteLength(context, 'utf8') > MAX_CONTEXT_BYTES
+  ) {
+    throw invalidArgument(
+      `options.context must be a string of 1-${MAX_CONTEXT_BYTES} bytes (one label per flow, e.g. 'pw-reset'); got ${_describe(context)}`,
+    );
+  }
+  return context;
+}
+
+function _deriveKey(secret, context) {
   const cacheable = isString(secret);
+  // Length-prefixed context keeps (secret, context) pairs unambiguous.
+  const cacheKey = cacheable
+    ? context === undefined
+      ? `n:${secret}`
+      : `c:${context.length}:${context}:${secret}`
+    : undefined;
   if (cacheable) {
-    const hit = _keyCache.get(secret);
+    const hit = _keyCache.get(cacheKey);
     if (hit) {
       return hit;
     }
   }
   const key = hkdf(toBuffer(secret, 'secret'), {
     salt: Buffer.of(VERSION),
-    info: HKDF_INFO,
+    info: context === undefined ? HKDF_INFO : Buffer.concat([HKDF_INFO, Buffer.of(0), Buffer.from(context, 'utf8')]),
     length: 32,
     hash: 'sha256',
   });
@@ -339,7 +382,7 @@ function _deriveKey(secret) {
       // steady-state path.
       _keyCache.delete(_keyCache.keys().next().value);
     }
-    _keyCache.set(secret, key);
+    _keyCache.set(cacheKey, key);
   }
   return key;
 }

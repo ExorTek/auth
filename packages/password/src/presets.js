@@ -65,7 +65,7 @@ export const presets = Object.freeze({
       keyLength: 32,
       saltLength: 16,
     }),
-    bcrypt: Object.freeze({ rounds: 14, mode: 'prehash' }),
+    bcrypt: Object.freeze({ rounds: 14, mode: 'prehash-v2' }),
     pbkdf2: Object.freeze({
       hash: 'sha512',
       iterations: 1_000_000,
@@ -75,16 +75,18 @@ export const presets = Object.freeze({
   }),
 
   /**
-   * Interactive-latency mode. Halves the OWASP defaults for verify
-   * targets around 50-80ms — appropriate for high-throughput login
-   * endpoints where you're accepting a small hardness-cost reduction
-   * for a big UX win.
+   * Interactive-latency mode. Trades memory for CPU time to keep verify
+   * near the OWASP defaults' strength at lower memory: argon2id m=12 MiB
+   * with t=3 and scrypt N=2^15 with p=3 are the OWASP Password Storage
+   * Cheat Sheet's equivalent parameter sets for m=19 MiB / t=2 and
+   * N=2^17 / p=1. Appropriate for high-throughput login endpoints that
+   * cannot afford the default memory per in-flight verify.
    */
   interactive: Object.freeze({
     argon2: Object.freeze({
       type: 'argon2id',
       memoryCost: 12 * 1024,
-      timeCost: 2,
+      timeCost: 3,
       parallelism: 1,
       hashLength: 32,
       saltLength: 16,
@@ -92,10 +94,10 @@ export const presets = Object.freeze({
     scrypt: Object.freeze({
       N: 1 << 15,
       r: 8,
-      p: 1,
+      p: 3,
       keyLength: 32,
       saltLength: 16,
     }),
-    bcrypt: Object.freeze({ rounds: 10, mode: 'prehash' }),
+    bcrypt: Object.freeze({ rounds: 10, mode: 'prehash-v2' }),
   }),
 });

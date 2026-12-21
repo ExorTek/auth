@@ -122,10 +122,12 @@ app.get('/login/callback', async (req, res) => {
 Default query param names checked, in order:
 
 ```ts
-['next', 'return_to', 'returnTo', 'redirect', 'redirect_uri'];
+['next', 'return_to', 'returnTo', 'redirect'];
 ```
 
-Override with `queryParams` if your convention differs.
+`redirect_uri` is not checked by default: it is an OAuth protocol parameter,
+and reading it as a post-login return URL mixes the two flows. Override with
+`queryParams` if your convention differs, including to opt it back in.
 
 ## `isSameOrigin`
 

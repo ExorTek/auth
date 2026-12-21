@@ -141,7 +141,8 @@ function runCPU(safe, lower) {
 
 /**
  * Parse a User-Agent string and optional Client Hints headers.
- * Results are cached (LRU) and lazily computed per section.
+ * Results are cached (LRU) and lazily computed per section. The cached
+ * result is shared between callers, so each section object is frozen.
  *
  *   import { parse } from '@exortek/ua';
  *
@@ -182,34 +183,34 @@ export function parse(ua, options) {
     get browser() {
       if (!_browser) {
         const browser = runBrowser(safe, lower);
-        _browser = ch ? applyBrowserHints(ch, browser) : browser;
+        _browser = Object.freeze(ch ? applyBrowserHints(ch, browser) : browser);
       }
       return _browser;
     },
     get os() {
       if (!_os) {
         const os = runOS(safe, lower);
-        _os = ch ? applyOsHints(ch, os) : os;
+        _os = Object.freeze(ch ? applyOsHints(ch, os) : os);
       }
       return _os;
     },
     get device() {
       if (!_device) {
         const device = runDevice(safe, lower);
-        _device = ch ? applyDeviceHints(ch, device) : device;
+        _device = Object.freeze(ch ? applyDeviceHints(ch, device) : device);
       }
       return _device;
     },
     get engine() {
       if (!_engine) {
-        _engine = runEngine(safe, lower);
+        _engine = Object.freeze(runEngine(safe, lower));
       }
       return _engine;
     },
     get cpu() {
       if (!_cpu) {
         const cpu = runCPU(safe, lower);
-        _cpu = ch ? applyCpuHints(ch, cpu) : cpu;
+        _cpu = Object.freeze(ch ? applyCpuHints(ch, cpu) : cpu);
       }
       return _cpu;
     },

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { CryptoError, ErrorCode } from '../errors.js';
 import { SIGN, SIGN_ALGOS } from './algorithms.js';
+import { lookupOwn } from '@exortek/shared/lookup-own';
 
 const generateKeyPairAsync = promisify(crypto.generateKeyPair);
 
@@ -32,7 +33,7 @@ const generateKeyPairAsync = promisify(crypto.generateKeyPair);
  * const sig = sign(payload, privateKey, { algo: 'es256' })
  */
 export async function generateSignKeyPair(algo) {
-  const spec = SIGN[algo];
+  const spec = lookupOwn(SIGN, algo);
   if (!spec) {
     throw new CryptoError(
       ErrorCode.UNSUPPORTED_ALGORITHM,

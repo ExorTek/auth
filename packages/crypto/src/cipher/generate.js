@@ -9,6 +9,7 @@ import {
   ASYMMETRIC_ALGOS,
   KEY_AGREEMENT_ALGOS,
 } from './algorithms.js';
+import { lookupOwn } from '@exortek/shared/lookup-own';
 
 const generateKeyPairAsync = promisify(crypto.generateKeyPair);
 const generateSecretKeyAsync = promisify(crypto.generateKey);
@@ -42,7 +43,7 @@ const generateSecretKeyAsync = promisify(crypto.generateKey);
  * const chachaKey = await generateKey('chacha20-poly1305')
  */
 export async function generateKey(algo = 'aes-256-gcm') {
-  const spec = SYMMETRIC[algo];
+  const spec = lookupOwn(SYMMETRIC, algo);
   if (!spec) {
     throw new CryptoError(
       ErrorCode.UNSUPPORTED_ALGORITHM,
@@ -70,11 +71,11 @@ export async function generateKey(algo = 'aes-256-gcm') {
  * const { publicKey: alicePk, privateKey: aliceSk } = await generateKeyPair('x25519')
  */
 export async function generateKeyPair(algo) {
-  const rsaSpec = ASYMMETRIC[algo];
+  const rsaSpec = lookupOwn(ASYMMETRIC, algo);
   if (rsaSpec) {
     return generateKeyPairAsync('rsa', { modulusLength: rsaSpec.modulusLength });
   }
-  const kaSpec = KEY_AGREEMENT[algo];
+  const kaSpec = lookupOwn(KEY_AGREEMENT, algo);
   if (kaSpec) {
     if (kaSpec.type === 'x25519') {
       return generateKeyPairAsync('x25519');

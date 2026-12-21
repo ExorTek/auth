@@ -29,10 +29,17 @@ test('enroll: honors backupCodeCount: 0', () => {
 test('enroll: threads secretOptions through to generateSecret', () => {
   const bundle = enroll({
     label: 'alice',
-    secretOptions: { bytes: 32, encoding: 'hex' },
+    secretOptions: { bytes: 32 },
   });
-  // 32 bytes hex = 64 chars.
-  assert.equal(bundle.secret.length, 64);
+  // 32 bytes base32 = 52 chars (unpadded).
+  assert.equal(bundle.secret.replace(/=+$/, '').length, 52);
+});
+
+test('enroll: refuses a non-base32 secret encoding (authenticator apps only read base32)', () => {
+  assert.throws(
+    () => enroll({ label: 'alice', secretOptions: { bytes: 32, encoding: 'hex' } }),
+    err => err.code === 'INVALID_ARGUMENT',
+  );
 });
 
 test('enroll: hotp variant emits counter', () => {

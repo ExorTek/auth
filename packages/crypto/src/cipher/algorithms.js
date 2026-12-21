@@ -9,17 +9,18 @@
  * Registry of supported symmetric algorithms.
  *
  * `mode: 'aead'` produces an authentication tag alongside the ciphertext
- * (returned as `tag` and required for decryption). `mode: 'cbc'` produces
- * no tag — use it only when interoperating with legacy systems; prefer
- * `aes-256-gcm` for new code.
+ * (returned as `tag` and required for decryption). `mode: 'cbc-hmac'` is
+ * AES-256-CBC with encrypt-then-MAC: the 32-byte `tag` is an HMAC-SHA256
+ * over the algorithm id, iv and ciphertext, verified before any padding is
+ * looked at. Prefer `aes-256-gcm` for new code.
  */
 export const SYMMETRIC = Object.freeze(
-  /** @type {Record<SymmetricAlgorithm, { keyLength: number, ivLength: number, tagLength: number, mode: 'aead' | 'cbc' }>} */ ({
+  /** @type {Record<SymmetricAlgorithm, { keyLength: number, ivLength: number, tagLength: number, mode: 'aead' | 'cbc-hmac' }>} */ ({
     'aes-256-gcm': { keyLength: 32, ivLength: 12, tagLength: 16, mode: 'aead' },
     'aes-192-gcm': { keyLength: 24, ivLength: 12, tagLength: 16, mode: 'aead' },
     'aes-128-gcm': { keyLength: 16, ivLength: 12, tagLength: 16, mode: 'aead' },
     'chacha20-poly1305': { keyLength: 32, ivLength: 12, tagLength: 16, mode: 'aead' },
-    'aes-256-cbc': { keyLength: 32, ivLength: 16, tagLength: 0, mode: 'cbc' },
+    'aes-256-cbc': { keyLength: 32, ivLength: 16, tagLength: 32, mode: 'cbc-hmac' },
   }),
 );
 

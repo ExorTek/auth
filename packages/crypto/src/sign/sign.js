@@ -4,6 +4,9 @@ import { assertBytesOrString, assertEncoding, assertObject } from '../internal/g
 import { toBuffer } from '../internal/bytes.js';
 import { SIGN, SIGN_ALGOS } from './algorithms.js';
 import { assertKeyObject } from '../internal/validate.js';
+import { lookupOwn } from '@exortek/shared/lookup-own';
+
+const MIN_RSA_BITS = 2048;
 
 /**
  * @typedef {import('node:crypto').KeyObject} KeyObject
@@ -56,6 +59,7 @@ export function sign(data, privateKey, options) {
   assertObject(options, 'options');
   const spec = _resolveSpec(options);
   assertKeyObject(privateKey, 'private', 'privateKey');
+  assertKeyMatchesSpec(privateKey, spec, options.algo, 'privateKey');
 
   const encoding = options.encoding ?? 'buffer';
   assertEncoding(encoding, 'options.encoding');
@@ -65,6 +69,42 @@ export function sign(data, privateKey, options) {
 
   const signature = crypto.sign(spec.hash, dataBuf, keyInput);
   return encoding === 'buffer' ? signature : signature.toString(encoding);
+}
+
+/**
+ * Bind `options.algo` to the key: type, named curve and RSA modulus size.
+ * Without this `algo` only picked a hash, so `eddsa` with an RSA key signed
+ * RSA, `es256` accepted a P-384 key, and 512-bit RSA was fine — an "algorithm
+ * allowlist" enforced by passing `algo` meant nothing.
+ *
+ * @private
+ * @param {import('node:crypto').KeyObject} key
+ * @param {{ type: string, namedCurve?: string, padding?: number }} spec
+ * @param {string} algo
+ * @param {string} name
+ */
+export function assertKeyMatchesSpec(key, spec, algo, name) {
+  const type = key.asymmetricKeyType;
+  const details = key.asymmetricKeyDetails ?? {};
+  const bad = why => {
+    throw new CryptoError(ErrorCode.INVALID_KEY, `${name} cannot be used with algo '${algo}': ${why}`);
+  };
+  if (spec.type === 'rsa') {
+    // rsa-pss keys are restricted to PSS; they cannot do PKCS#1 v1.5.
+    const pss = spec.padding === crypto.constants.RSA_PKCS1_PSS_PADDING;
+    if (type !== 'rsa' && !(pss && type === 'rsa-pss')) {
+      bad(`expected an RSA key, got ${type}`);
+    }
+    if ((details.modulusLength ?? 0) < MIN_RSA_BITS) {
+      bad(`RSA modulus must be at least ${MIN_RSA_BITS} bits, got ${details.modulusLength}`);
+    }
+  } else if (spec.type === 'ec') {
+    if (type !== 'ec' || details.namedCurve !== spec.namedCurve) {
+      bad(`expected an EC key on curve ${spec.namedCurve}, got ${type === 'ec' ? details.namedCurve : type}`);
+    }
+  } else if (type !== spec.type) {
+    bad(`expected an ${spec.type} key, got ${type}`);
+  }
 }
 
 /**
@@ -89,7 +129,7 @@ export function _keyInput(key, spec) {
  * @private
  */
 function _resolveSpec(options) {
-  const spec = SIGN[options.algo];
+  const spec = lookupOwn(SIGN, options.algo);
   if (!spec) {
     throw new CryptoError(
       ErrorCode.UNSUPPORTED_ALGORITHM,

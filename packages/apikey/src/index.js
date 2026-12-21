@@ -289,7 +289,7 @@ export async function verifyApiKey(rawKey, options) {
     valid: true,
     id: record.id,
     userId: record.userId,
-    scopes: record.scopes,
+    scopes: Object.freeze([...record.scopes]),
     prefix: record.prefix,
   };
   if (record.name) {

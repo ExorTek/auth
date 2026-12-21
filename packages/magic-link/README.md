@@ -41,9 +41,9 @@ Default prefix `mlink_v1`. Payload is intentionally minimal:
 
 - `id`  — 128-bit random, the store lookup key.
 - `iat` / `exp` — seconds since epoch.
-- `eh`  — `SHA-256(secret ‖ email)` when `hashEmail: true` (default).
+- `eh`  — `HMAC-SHA256(secret, email)` when `hashEmail: true` (default).
 
-The email never appears in the URL — only in the store. `redirectTo` (if any) also stays in the store, so it cannot be tampered with by editing the link. If your `/request-magic-link` endpoint accepts `redirectTo` from user input, validate it before passing it to `createMagicLink` — treat it like any redirect target (e.g. with `@exortek/security`'s `safeRedirect`).
+The email never appears in the URL — only in the store. `redirectTo` (if any) also stays in the store, so it cannot be tampered with by editing the link. `createMagicLink` accepts only a same-origin path (`/dashboard`) by default and throws `INVALID_ARGUMENT` for anything else (`https://…`, `//host`, `javascript:`, backslashes, control characters); list trusted absolute targets in `allowedRedirectOrigins: ['https://app.example']`. `baseUrl` must be `https:` (plain `http:` only for `localhost`, or with `allowInsecureBaseUrl`).
 
 ## Quick start
 
@@ -92,9 +92,12 @@ createMagicLink({
   secret:      string | Buffer | Uint8Array,   // ≥ 32 bytes
   email:       string,
   baseUrl:     string,                          // where /auth/verify lives
-  expiresIn:   string | number,                 // '15m' / '1h' / ms
+  expiresIn:   string | number,                 // '15m' / '1h' / ms — a bare number is MILLISECONDS
+  maxExpiresIn?: string | number,               // ceiling for expiresIn, default '24h'
 
-  redirectTo?: string,                          // stored in the record, not the URL
+  redirectTo?: string,                          // same-origin path, stored in the record, not the URL
+  allowedRedirectOrigins?: string[],            // exact origins an absolute redirectTo may use
+  allowInsecureBaseUrl?: boolean,               // permit an http: baseUrl outside localhost
   metadata?:   Record<string, unknown>,
 
   hashEmail?:  boolean,                         // default true

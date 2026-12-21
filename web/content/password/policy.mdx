@@ -47,7 +47,9 @@ if (!result.valid) {
 | Value                    | Trigger                                                                      |
 | ------------------------ | ---------------------------------------------------------------------------- |
 | `too-short`              | Length &lt; `minLength` after NFKC normalization                             |
-| `too-long`               | Length &gt; `maxLength` after NFKC normalization                             |
+| `too-long`               | UTF-8 bytes &gt; `maxLength` after NFKC normalization (the unit `hash()` caps)  |
+| `whitespace-only`        | Nothing but whitespace                                                        |
+| `control-characters`     | Contains a control character (NUL, newline, tab, DEL, ...)                    |
 | `missing-class`          | Any class in `requireClasses` is absent                                      |
 | `in-deny-list`           | Case-insensitive substring match against any `denyList` entry (min 3 chars)  |
 | `contains-user-info`     | Case-insensitive substring match against any `userInfo` entry (min 3 chars)  |

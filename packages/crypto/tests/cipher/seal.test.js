@@ -307,3 +307,55 @@ describe('unseal — now', () => {
     );
   });
 });
+
+describe('seal context', () => {
+  it('round-trips with the same context', () => {
+    const token = seal({ userId: 42 }, SECRET, { ttl: '1h', context: 'pw-reset' });
+    assert.deepEqual(unseal(token, SECRET, { context: 'pw-reset' }).payload, { userId: 42 });
+  });
+
+  it('a token sealed for one flow does not open in another under the same secret', () => {
+    const token = seal({ userId: 42 }, SECRET, { ttl: '1h', context: 'verify-email' });
+    for (const options of [{ context: 'pw-reset' }, {}, undefined]) {
+      assert.throws(
+        () => unseal(token, SECRET, options),
+        err => err instanceof CryptoError && err.code === ErrorCode.TOKEN_TAMPERED,
+      );
+    }
+  });
+
+  it('a token sealed without a context does not open under one', () => {
+    const token = seal({ userId: 42 }, SECRET, { ttl: '1h' });
+    assert.throws(
+      () => unseal(token, SECRET, { context: 'pw-reset' }),
+      err => err instanceof CryptoError && err.code === ErrorCode.TOKEN_TAMPERED,
+    );
+    assert.deepEqual(unseal(token, SECRET).payload, { userId: 42 });
+  });
+
+  it('works for Buffer secrets and secret rotation lists', () => {
+    const buf = Buffer.alloc(32, 7);
+    const token = seal('x', buf, { ttl: '1h', context: 'a' });
+    assert.equal(unseal(token, [SECRET, buf], { context: 'a' }).payload, 'x');
+  });
+
+  it('does not serve a cached key across contexts that concatenate alike', () => {
+    const a = seal('x', SECRET, { ttl: '1h', context: 'a:b' });
+    assert.throws(() => unseal(a, SECRET, { context: 'a' }));
+    assert.equal(unseal(a, SECRET, { context: 'a:b' }).payload, 'x');
+  });
+
+  it('rejects an empty, oversized or non-string context', () => {
+    for (const context of ['', 'x'.repeat(129), 5, {}]) {
+      assert.throws(
+        () => seal('x', SECRET, { ttl: '1h', context }),
+        err => err instanceof CryptoError && err.code === ErrorCode.INVALID_ARGUMENT,
+      );
+      const token = seal('x', SECRET, { ttl: '1h' });
+      assert.throws(
+        () => unseal(token, SECRET, { context }),
+        err => err instanceof CryptoError && err.code === ErrorCode.INVALID_ARGUMENT,
+      );
+    }
+  });
+});

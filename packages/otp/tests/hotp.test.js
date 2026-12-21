@@ -97,3 +97,14 @@ test('hotp: SHA256 + SHA512 emit stable codes', () => {
   assert.notEqual(c1, c256);
   assert.notEqual(c256, c512);
 });
+
+test('hotp / verifyHotp: a too-short secret throws INVALID_SECRET instead of yielding a constant code', () => {
+  assert.throws(() => hotp('AA', 0), { code: 'INVALID_SECRET' });
+  assert.throws(() => hotp(Buffer.alloc(0), 0), { code: 'INVALID_SECRET' });
+  assert.throws(() => verifyHotp('501315', 'AA', 0), { code: 'INVALID_SECRET' });
+});
+
+test('hotp: minSecretBytes option is forwarded', () => {
+  assert.throws(() => hotp(Buffer.alloc(12, 1), 0, { minSecretBytes: 16 }), { code: 'INVALID_SECRET' });
+  assert.equal(hotp(Buffer.alloc(12, 1), 0, { minSecretBytes: 12 }).length, 6);
+});

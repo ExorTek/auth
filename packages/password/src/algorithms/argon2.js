@@ -2,7 +2,7 @@ import { PasswordError, ErrorCode } from '../errors.js';
 import { assertPositiveInt } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
 import { parseHash } from '../phc.js';
-import { isSaneHashLength } from '../internal/limits.js';
+import { isSaneHashLength, resolveVerifyLimits } from '../internal/limits.js';
 import { isString } from '@exortek/shared/predicates';
 
 // OWASP Password Storage Cheat Sheet (2024) Argon2id first-line
@@ -162,30 +162,27 @@ export async function hash(password, options = {}) {
   return impl.hash(pwBytes, argonOptions);
 }
 
-// Verify-side ceilings for parameters read from a stored hash: 1 GiB of
-// memory (m is in KiB), 10 passes, 16 lanes.
-const MAX_VERIFY_MEMORY_KIB = 1024 * 1024;
-const MAX_VERIFY_PASSES = 10;
-const MAX_VERIFY_LANES = 16;
-
 /**
+ * Ceilings for parameters read from a stored hash (m is in KiB).
+ *
  * @param {Record<string, string>} params
+ * @param {Required<import('../internal/limits.js').VerifyLimits>} limits
  * @returns {boolean}
  */
-function withinVerifyLimits(params) {
+function withinVerifyLimits(params, limits) {
   const m = Number(params.m);
   const t = Number(params.t);
   const p = Number(params.p);
   return (
     Number.isInteger(m) &&
     m >= 1 &&
-    m <= MAX_VERIFY_MEMORY_KIB &&
+    m <= limits.argon2MemoryKiB &&
     Number.isInteger(t) &&
     t >= 1 &&
-    t <= MAX_VERIFY_PASSES &&
+    t <= limits.argon2Passes &&
     Number.isInteger(p) &&
     p >= 1 &&
-    p <= MAX_VERIFY_LANES
+    p <= limits.argon2Parallelism
   );
 }
 
@@ -196,9 +193,10 @@ function withinVerifyLimits(params) {
  *
  * @param {string | Buffer | Uint8Array} password
  * @param {string} phcHash
+ * @param {{ limits?: import('../internal/limits.js').VerifyLimits }} [options]
  * @returns {Promise<boolean>}
  */
-export async function verify(password, phcHash) {
+export async function verify(password, phcHash, options = {}) {
   if (!isString(phcHash) || !phcHash.startsWith('$argon2')) {
     return false;
   }
@@ -206,7 +204,12 @@ export async function verify(password, phcHash) {
   // (4 GiB) or t=1000 turns one login into a process-wide DoS. Parse and
   // cap them before handing the hash to the native implementation.
   const record = parseHash(phcHash);
-  if (!record || !record.hash || !withinVerifyLimits(record.params) || !isSaneHashLength(record.hash)) {
+  if (
+    !record ||
+    !record.hash ||
+    !withinVerifyLimits(record.params, resolveVerifyLimits(options.limits)) ||
+    !isSaneHashLength(record.hash)
+  ) {
     return false;
   }
   const impl = await loadArgon2();

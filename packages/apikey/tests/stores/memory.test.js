@@ -77,3 +77,23 @@ test('listByUser: returns every record for the user', async () => {
   const ids = rows.map(r => r.id).sort();
   assert.deepEqual(ids, ['a', 'b']);
 });
+
+test('getById: mutating a returned record does not change the stored one', async () => {
+  const store = memoryStore();
+  await store.put({ ...record('id1', 'u1'), metadata: { tier: { plan: 'free' } } });
+  const first = await store.getById('id1');
+  first.scopes.push('admin:*');
+  first.metadata.tier.plan = 'pro';
+  const second = await store.getById('id1');
+  assert.deepEqual(second.scopes, ['read']);
+  assert.equal(second.metadata.tier.plan, 'free');
+});
+
+test('put: mutating the input record afterwards does not change the stored one', async () => {
+  const store = memoryStore();
+  const input = record('id1', 'u1');
+  await store.put(input);
+  input.scopes.push('admin:*');
+  const stored = await store.getById('id1');
+  assert.deepEqual(stored.scopes, ['read']);
+});

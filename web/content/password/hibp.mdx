@@ -33,8 +33,10 @@ i.e., more dangerous.
 
 ```ts
 createHibpClient({
-  endpoint?:  'https://api.pwnedpasswords.com/range/',      // override for mirrors
+  endpoint?:  'https://api.pwnedpasswords.com/range/',      // override for mirrors; https: only
+  allowInsecureEndpoint?: false,                            // permit an http: mirror you trust
   timeoutMs?: 5000,
+  maxBytes?:  262144,                                       // largest response body read
   userAgent?: '@exortek/password',                          // set your app name in prod
   fetch?:     typeof fetch,                                 // inject for tests
 }): { check(password, options?) }

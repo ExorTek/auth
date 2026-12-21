@@ -55,15 +55,20 @@ export function fingerprint(value, options) {
   return hash(canonical, options);
 }
 
+// Recursion guard: a 20 000-deep object would otherwise overflow the stack
+// with a raw RangeError.
+const MAX_DEPTH = 64;
+
 /**
  * @private
  * @param {unknown}  value
  * @param {WeakSet<object>} seen
  * @param {string}   path      Dotted path from root — surfaced in error messages
  *                             so callers can pinpoint the offending field.
+ * @param {number}   [depth]   Current nesting depth.
  * @returns {string}
  */
-function _canonicalize(value, seen, path) {
+function _canonicalize(value, seen, path, depth = 0) {
   if (value === null) {
     return 'null';
   }
@@ -96,9 +101,12 @@ function _canonicalize(value, seen, path) {
   if (seen.has(value)) {
     throw invalidArgument(`${path} contains a cyclic reference`);
   }
+  if (depth >= MAX_DEPTH) {
+    throw invalidArgument(`${path} is nested deeper than ${MAX_DEPTH} levels; not hashable`);
+  }
   seen.add(value);
   try {
-    return _canonicalizeObject(value, seen, path);
+    return _canonicalizeObject(value, seen, path, depth + 1);
   } finally {
     seen.delete(value);
   }
@@ -108,16 +116,17 @@ function _canonicalize(value, seen, path) {
  * @param {object} value
  * @param {WeakSet<object>} seen
  * @param {string} path
+ * @param {number} depth
  * @returns {string}
  */
-function _canonicalizeObject(value, seen, path) {
+function _canonicalizeObject(value, seen, path, depth) {
   // Reject bytes before .toJSON — Buffer's .toJSON returns `{ type, data: [...] }`
   // which would silently produce a stable but surprising fingerprint.
   if (isBytes(value)) {
     throw invalidArgument(`${path} is a Buffer/Uint8Array; encode as base64/hex first for a stable fingerprint`);
   }
   if (isFunction(value.toJSON)) {
-    return _canonicalize(value.toJSON(path), seen, path);
+    return _canonicalize(value.toJSON(path), seen, path, depth);
   }
   if (isArray(value)) {
     let out = '[';
@@ -125,7 +134,7 @@ function _canonicalizeObject(value, seen, path) {
       if (i > 0) {
         out += ',';
       }
-      out += _canonicalize(value[i], seen, `${path}[${i}]`);
+      out += _canonicalize(value[i], seen, `${path}[${i}]`, depth);
     }
     return out + ']';
   }
@@ -137,7 +146,7 @@ function _canonicalizeObject(value, seen, path) {
     if (i > 0) {
       out += ',';
     }
-    out += JSON.stringify(k) + ':' + _canonicalize(value[k], seen, `${path}.${k}`);
+    out += JSON.stringify(k) + ':' + _canonicalize(value[k], seen, `${path}.${k}`, depth);
   }
   return out + '}';
 }

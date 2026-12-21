@@ -37,6 +37,10 @@ const r = parse(uaString, {
 | `headers`      | none    | Pass `req.headers` to enable Client Hints. |
 | `clientHints`  | `true`  | Set `false` to skip Client Hints even if headers are present. |
 
+`parse()` results are cached and shared between callers of the same UA, so
+each section object (`browser`, `os`, `device`, `engine`, `cpu`) is frozen.
+Copy a section (`{ ...result.browser }`) before changing it.
+
 ## Per-section parsers
 
 When you only need one section, skip the full parse:

@@ -1,6 +1,6 @@
 import { generateSecret } from './secret.js';
 import { provisioningUri } from './uri.js';
-import { backupCodes } from './backup.js';
+import { backupCodes, hashBackupCodes } from './backup.js';
 import { assertNonEmptyString, assertObject } from './internal/guards.js';
 
 /**
@@ -21,6 +21,9 @@ import { assertNonEmptyString, assertObject } from './internal/guards.js';
  *   Set to `0` to skip generating backup codes.
  * @property {import('./backup.js').BackupCodesOptions} [backupCodeOptions]
  *   Passed straight to `backupCodes` — shape, alphabet, groups.
+ * @property {string | Buffer | Uint8Array} [backupCodeSecret]
+ *   Server secret (at least 32 bytes). When set, the bundle also carries
+ *   `backupCodeHashes` — HMAC digests to store instead of the plaintext.
  */
 
 /**
@@ -29,6 +32,9 @@ import { assertNonEmptyString, assertObject } from './internal/guards.js';
  * @property {string} uri               `otpauth://` URI — render as QR.
  * @property {string[]} backupCodes     One-time recovery codes. Empty
  *                                      array when `backupCodeCount: 0`.
+ * @property {string[]} [backupCodeHashes]
+ *                                      Hashes of `backupCodes` to persist;
+ *                                      present only with `backupCodeSecret`.
  */
 
 /**
@@ -39,7 +45,7 @@ import { assertNonEmptyString, assertObject } from './internal/guards.js';
  *     label: 'alice@example.com',
  *     issuer: 'MyApp',
  *   })
- *   // Save `secret` and hashed(backupCodes) server-side.
+ *   // Save `secret` and the hashed backup codes (pass `backupCodeSecret`) server-side.
  *   // Render `uri` as a QR on the enrollment page.
  *
  * The bundle is composed from `generateSecret` + `provisioningUri` +
@@ -69,5 +75,8 @@ export function enroll(options) {
   });
   const codes = backupCodeCount > 0 ? backupCodes(backupCodeCount, options.backupCodeOptions) : [];
 
+  if (options.backupCodeSecret !== undefined) {
+    return { secret, uri, backupCodes: codes, backupCodeHashes: hashBackupCodes(codes, options.backupCodeSecret) };
+  }
   return { secret, uri, backupCodes: codes };
 }

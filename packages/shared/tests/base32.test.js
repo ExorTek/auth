@@ -53,3 +53,22 @@ test('decode: strips heavy trailing padding without ReDoS (linear)', () => {
   const decoded = decode('MZXW6' + '='.repeat(500000));
   assert.equal(Buffer.from(decoded).toString('utf8'), 'foo');
 });
+
+test('decode: strict mode rejects impossible lengths and non-zero trailing bits', () => {
+  // Canonical form of "fooba" is MZXW6YTB; the others decode to the same bytes in lenient mode.
+  assert.equal(decode('MZXW6YTB', { strict: true }).toString(), 'fooba');
+  assert.equal(decode('MZXW6YTBOI', { strict: true }).toString(), 'foobar');
+  assert.throws(() => decode('MZXW6YTBO', { strict: true }), /base32/);
+  assert.throws(() => decode('MZXW6YTBP', { strict: true }), /base32/);
+  // 'MZ' leaves non-zero bits; 'MY' is the canonical form of 'f'.
+  assert.throws(() => decode('MZ', { strict: true }), /base32/);
+  assert.equal(decode('MY', { strict: true }).toString(), 'f');
+  assert.equal(decode('MY======', { strict: true }).toString(), 'f');
+  // A single character can never be valid.
+  assert.throws(() => decode('A', { strict: true }), /base32/);
+});
+
+test('decode: lenient mode stays lenient by default', () => {
+  assert.equal(decode('MZXW6YTBO').toString(), 'fooba');
+  assert.equal(decode('MZXW6YTBP').toString(), 'fooba');
+});

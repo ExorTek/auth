@@ -1,3 +1,4 @@
+import { KeyObject } from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
 import { isBytes, isFunction, isObject, isString } from '@exortek/shared/predicates';
 
@@ -50,7 +51,9 @@ export function assertKeyObject(key, expectedType, name) {
       `${name} must be a ${expectedType} KeyObject; got a ${key.type} KeyObject`,
     );
   }
-  if (!key || !isObject(key) || key.type !== expectedType) {
+  // `instanceof`, not duck-typing: `{ type: 'secret' }` would otherwise pass
+  // and then surface as a raw TypeError from node:crypto.
+  if (!(key instanceof KeyObject) || key.type !== expectedType) {
     throw new CryptoError(
       ErrorCode.INVALID_KEY,
       `${name} must be a ${expectedType} KeyObject; ${_describeKeyProblem(key)}`,

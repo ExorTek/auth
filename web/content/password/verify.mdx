@@ -16,7 +16,7 @@ what algorithm minted the stored hash, only that it's yours.
 verify(
   input:      string | Buffer | Uint8Array,
   storedHash: string,
-  options?:   { bcryptMode?: 'prehash' | 'strict' | 'truncate' }
+  options?:   { bcryptMode?: 'prehash-v2' | 'prehash' | 'strict' | 'truncate', limits?: VerifyLimits }
 ): Promise<boolean>
 ```
 
@@ -27,10 +27,15 @@ algorithm needs `argon2` or `bcryptjs` and neither is installed.
 
 The cost parameters come from the stored hash, so a tampered row could
 otherwise demand gigabytes of memory per login. `verify` refuses (returns
-`false` before deriving anything) when they exceed sane ceilings: scrypt
-`128·N·r` > 1 GiB or `128·N·r·p` > 4 GiB, Argon2 `m` > 1 GiB / `t` > 10 /
-`p` > 16, PBKDF2 iterations > 10 million, or a stored digest outside
-16–64 bytes.
+`false` before deriving anything) when they exceed the default ceilings
+(about 4× the `sensitive` preset): bcrypt rounds > 16, scrypt `128·N·r` >
+512 MiB or `p` > 4, Argon2 `m` > 256 MiB / `t` > 6 / `p` > 8, PBKDF2
+iterations > 2 million (SHA-256) or 1.5 million (SHA-512), or a stored
+digest outside 16–64 bytes. Raise or lower them per call with
+`options.limits` (`bcryptRounds`, `pbkdf2Sha256Iterations`,
+`pbkdf2Sha512Iterations`, `scryptMemoryBytes`, `scryptParallelism`,
+`argon2MemoryKiB`, `argon2Passes`, `argon2Parallelism`); `limits` is also
+accepted by `constantTimeVerify` and `createHistory`.
 
 ```js
 import { password } from '@exortek/password';

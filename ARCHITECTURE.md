@@ -127,8 +127,8 @@ Status legend: ✅ shipped to npm · 🛠 on disk, pre-release · ⏳ planned.
 | 19 | `@exortek/oidc`        |   ✅   | OpenID Connect Core 1.0 on `@exortek/oauth2` — discovery-first RP + OP add-ons (discovery · UserInfo · JWKS · RP-Initiated Logout · Session Management) |
 | 20 | `@exortek/auth`        |   ✅   | Umbrella — re-exports every package above                                          |
 
-Not versioned in this table: `@exortek/shared` — internal consolidation
-workspace (see `PLAN.md`), not published on its own.
+Not versioned in this table: `@exortek/shared` — private workspace of helpers
+inlined into each package at build time, never published on its own.
 
 ## Dependency layering
 

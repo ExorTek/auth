@@ -5,7 +5,7 @@ import { PasswordError, ErrorCode } from '../errors.js';
 import { assertPositiveInt } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
 import { parseHash, serialiseHash } from '../phc.js';
-import { isSaneHashLength } from '../internal/limits.js';
+import { isSaneHashLength, resolveVerifyLimits } from '../internal/limits.js';
 
 const pbkdf2Async = promisify(pbkdf2Cb);
 
@@ -27,12 +27,6 @@ const HASH_ITERATIONS = Object.freeze({
 });
 
 const SUPPORTED_HASHES = new Set(['sha256', 'sha512']);
-
-// Sanity ceiling on iterations read back from a stored PHC hash. A
-// poisoned row with i=10^9 would otherwise turn every login attempt
-// into a multi-second CPU DoS. 10M covers OWASP's outer target by ~16×
-// and still returns in well under a second on commodity hardware.
-const MAX_VERIFY_ITERATIONS = 10_000_000;
 
 /**
  * @typedef {'sha256' | 'sha512'} Pbkdf2HashName
@@ -98,9 +92,10 @@ export async function hash(password, options = {}) {
  *
  * @param {string | Buffer | Uint8Array} password
  * @param {string} phcHash
+ * @param {{ limits?: import('../internal/limits.js').VerifyLimits }} [options]
  * @returns {Promise<boolean>}
  */
-export async function verify(password, phcHash) {
+export async function verify(password, phcHash, options = {}) {
   const record = parseHash(phcHash);
   if (
     !record ||
@@ -112,7 +107,11 @@ export async function verify(password, phcHash) {
   }
   const hashName = record.algorithm === 'pbkdf2-sha256' ? 'sha256' : 'sha512';
   const iterations = Number(record.params.i);
-  if (!Number.isInteger(iterations) || iterations < 1 || iterations > MAX_VERIFY_ITERATIONS) {
+  // Ceiling on iterations read back from a stored hash: a poisoned row with
+  // i=10^9 would otherwise turn every login attempt into a CPU DoS.
+  const limits = resolveVerifyLimits(options.limits);
+  const maxIterations = hashName === 'sha256' ? limits.pbkdf2Sha256Iterations : limits.pbkdf2Sha512Iterations;
+  if (!Number.isInteger(iterations) || iterations < 1 || iterations > maxIterations) {
     return false;
   }
   // Each extra output block repeats all `iterations` rounds, so an

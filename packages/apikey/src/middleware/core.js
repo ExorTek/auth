@@ -46,12 +46,24 @@ import { verifyApiKey } from '../index.js';
  *   Property name attached to the request object on success.
  * @property {(ctx: AdapterContext) => string | undefined} [tokenFromRequest]
  *   Override the default extraction entirely.
+ * @property {boolean} [exposeReason=false]
+ *   Put the verify failure reason (`not_found`, `bad_secret`, `revoked`, ...)
+ *   in the response body. Off by default: telling a client "no such key id"
+ *   apart from "wrong secret" is an existence oracle. Read the reason in
+ *   `onFailure` for logs instead.
+ * @property {(ctx: AdapterContext, result: import('../index.js').VerifyApiKeyResult) => void | Promise<void>} [onFailure]
+ *   Called once per rejected request with the real verify result. Its
+ *   errors are swallowed, so a broken log sink cannot change the outcome.
  */
 
 /**
  * @typedef {{
  *   verifyResult: import('../index.js').VerifyApiKeyResult,
- *   response?: { status: number, body: { error: string, reason?: string } }
+ *   response?: {
+ *     status: number,
+ *     body: { error: string, reason?: string },
+ *     headers?: Record<string, string>
+ *   }
  * }} AdapterResult
  */
 
@@ -74,6 +86,9 @@ export function normalizeOptions(options) {
   if (!isUndefined(options.tokenFromRequest) && !isFunction(options.tokenFromRequest)) {
     throw invalidArgument('apiKey middleware options.tokenFromRequest must be a function when provided');
   }
+  if (!isUndefined(options.onFailure) && !isFunction(options.onFailure)) {
+    throw invalidArgument('apiKey middleware options.onFailure must be a function when provided');
+  }
   const attach = options.attach ?? 'apiKey';
   if (!isString(attach) || attach.length === 0) {
     throw invalidArgument('apiKey middleware options.attach must be a non-empty string');
@@ -90,6 +105,8 @@ export function normalizeOptions(options) {
     queryParamName: options.queryParamName ?? DEFAULT_QUERY,
     attach,
     tokenFromRequest: options.tokenFromRequest,
+    exposeReason: options.exposeReason === true,
+    onFailure: options.onFailure,
   };
 }
 
@@ -139,9 +156,12 @@ export function extractKey(ctx, config) {
 export async function runApiKey(ctx, config) {
   const raw = extractKey(ctx, config);
   if (!raw) {
+    /** @type {import('../index.js').VerifyApiKeyResult} */
+    const verifyResult = { valid: false, reason: 'malformed' };
+    await _notify(config, ctx, verifyResult);
     return {
-      verifyResult: { valid: false, reason: 'malformed' },
-      response: { status: 401, body: { error: 'missing_api_key' } },
+      verifyResult,
+      response: _withChallenge(config, { status: 401, body: { error: 'missing_api_key' } }, 'Bearer'),
     };
   }
   const verifyResult = await verifyApiKey(raw, {
@@ -152,13 +172,51 @@ export async function runApiKey(ctx, config) {
     updateLastUsed: config.updateLastUsed,
   });
   if (!verifyResult.valid) {
+    await _notify(config, ctx, verifyResult);
     const status = _statusFor(verifyResult.reason);
+    if (status === 403) {
+      const scope = (config.requiredScopes ?? []).join(' ');
+      return {
+        verifyResult,
+        response: _withChallenge(
+          config,
+          { status, body: _body(config, 'insufficient_scope', verifyResult.reason) },
+          `Bearer error="insufficient_scope"${scope ? `, scope="${scope}"` : ''}`,
+        ),
+      };
+    }
+    const response = { status, body: _body(config, 'invalid_api_key', verifyResult.reason) };
     return {
       verifyResult,
-      response: { status, body: { error: 'invalid_api_key', reason: verifyResult.reason } },
+      response: status === 401 ? _withChallenge(config, response, 'Bearer error="invalid_token"') : response,
     };
   }
   return { verifyResult };
+}
+
+// A 503 means the store is down, which tells a caller nothing about any key,
+// so its reason stays in the body; every key-dependent reason is hidden.
+function _body(config, error, reason) {
+  return config.exposeReason || reason === 'store_unavailable' ? { error, reason } : { error };
+}
+
+// RFC 6750 section 3 challenge. Only for the bearer scheme: a custom header
+// such as X-API-Key has no registered challenge.
+function _withChallenge(config, response, challenge) {
+  return config.scheme === 'bearer' && !config.tokenFromRequest
+    ? { ...response, headers: { 'www-authenticate': challenge } }
+    : response;
+}
+
+async function _notify(config, ctx, verifyResult) {
+  if (!config.onFailure) {
+    return;
+  }
+  try {
+    await config.onFailure(ctx, verifyResult);
+  } catch {
+    // A failing log hook must not turn a rejection into a crash or a pass.
+  }
 }
 
 function _statusFor(reason) {

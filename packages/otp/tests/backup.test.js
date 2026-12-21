@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backupCodes, normalizeBackupCode, compareBackupCode, OtpError } from '../src/index.js';
+import { backupCodes, normalizeBackupCode, compareBackupCode, verifyBackupCode, OtpError } from '../src/index.js';
 
 test('backupCodes: default 10 codes, dash-grouped', () => {
   const codes = backupCodes();
@@ -12,7 +12,7 @@ test('backupCodes: default 10 codes, dash-grouped', () => {
   }
 });
 
-test('backupCodes: unambiguous alphabet (Crockford — no 0/O/1/I/L)', () => {
+test('backupCodes: Crockford alphabet (no I, L, O, U)', () => {
   const codes = backupCodes(100);
   const raw = codes.join('').replace(/-/g, '');
   // Explicitly forbidden characters:
@@ -110,4 +110,19 @@ test('backupPresets: spread + override composes cleanly', () => {
     assert.equal(c.replace(/-/g, '').length, 8);
     assert.equal(c.split('-').length, 4);
   }
+});
+
+test('normalizeBackupCode: Crockford look-alikes read as their digit', () => {
+  assert.equal(normalizeBackupCode('vvqxa-hgvbO'), 'VVQXAHGVB0');
+  assert.equal(normalizeBackupCode('abcl Iab'), 'ABC11AB');
+});
+
+test('normalizeBackupCode: crockford:false keeps O, I and L', () => {
+  assert.equal(normalizeBackupCode('OIL-x', { crockford: false }), 'OILX');
+});
+
+test('compareBackupCode / verifyBackupCode: a hand-typed O matches the stored 0', () => {
+  assert.equal(compareBackupCode('VVQXA-HGVBO', 'VVQXA-HGVB0'), true);
+  assert.equal(verifyBackupCode('vvqxa-hgvbo', ['AAAAA-AAAAA', 'VVQXA-HGVB0']), 1);
+  assert.equal(compareBackupCode('OOOO', '0000', { crockford: false }), false);
 });

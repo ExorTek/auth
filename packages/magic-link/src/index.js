@@ -10,7 +10,9 @@
 
 import { isStoreFull } from '@exortek/shared/bounded-map';
 import { parseDuration } from '@exortek/shared/duration';
+import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import {
+  isArray,
   isBytes,
   isBuffer,
   isFunction,
@@ -70,12 +72,26 @@ const invalidPrefix = msg => new MagicLinkError(ErrorCode.INVALID_PREFIX, msg);
  * @property {string} baseUrl
  *   The URL your `/auth/verify` route lives at. The returned `url`
  *   appends `?token=<token>` (or `&token=` if `baseUrl` already has a
- *   query string).
- * @property {string | number} expiresIn      `'15m'` / `'1h'` / ms integer.
+ *   query string). Must be `https:`; plain `http:` is accepted for
+ *   `localhost` / `127.0.0.1` / `[::1]`, or anywhere with
+ *   `allowInsecureBaseUrl`.
+ * @property {boolean} [allowInsecureBaseUrl=false]
+ * @property {string | number} expiresIn
+ *   `'15m'` / `'1h'` / a number of **milliseconds** (`900` is 0.9 s, not 15
+ *   minutes; `seal` in `@exortek/crypto` reads a bare number as seconds).
+ *   Longer than `maxExpiresIn` is refused.
+ * @property {string | number} [maxExpiresIn='24h']
+ *   Ceiling for `expiresIn`, so a typo like `'365d'` cannot mint a
+ *   year-long login link.
  * @property {string} [redirectTo]
  *   Stored in the record and returned on a successful verify — never
  *   embedded in the token / URL, so it cannot be tampered with by
- *   editing the link.
+ *   editing the link. Must be a same-origin path (`/dashboard`) or, with
+ *   `allowedRedirectOrigins`, an absolute URL on one of those origins;
+ *   anything else is refused so a forgotten check in the caller cannot
+ *   become an open redirect.
+ * @property {string[]} [allowedRedirectOrigins]
+ *   Exact origins (`'https://app.example'`) a `redirectTo` may point at.
  * @property {Record<string, unknown>} [metadata]
  * @property {boolean} [hashEmail=true]
  *   When true (default), the token's payload carries
@@ -164,13 +180,22 @@ export async function createMagicLink(options) {
   }
   const secret = _coerceSecret(options.secret, 'createMagicLink.options.secret');
   const email = _requireEmail(options.email, 'createMagicLink.options.email');
-  const baseUrl = _requireString(options.baseUrl, 'createMagicLink.options.baseUrl');
+  const baseUrl = _requireBaseUrl(options.baseUrl, options.allowInsecureBaseUrl === true);
   const ttlMs = _requireDuration(options.expiresIn, 'createMagicLink.options.expiresIn');
+  const maxTtlMs = _requireDuration(
+    options.maxExpiresIn ?? DEFAULT_MAX_EXPIRES_IN,
+    'createMagicLink.options.maxExpiresIn',
+  );
+  if (ttlMs > maxTtlMs) {
+    throw invalidArgument(
+      `createMagicLink.options.expiresIn is ${ttlMs}ms, above maxExpiresIn (${maxTtlMs}ms). A bare number means milliseconds; raise maxExpiresIn if a longer link is intended.`,
+    );
+  }
   _assertStore(options.store, 'createMagicLink.options.store');
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
     : assertPrefix(options.prefix, 'createMagicLink.options.prefix', invalidPrefix);
-  _assertStringOrUndef(options.redirectTo, 'createMagicLink.options.redirectTo');
+  _assertRedirectTo(options.redirectTo, options.allowedRedirectOrigins);
   if (!isUndefined(options.metadata) && !isObject(options.metadata)) {
     throw invalidArgument('createMagicLink.options.metadata must be a plain object when provided');
   }
@@ -274,7 +299,7 @@ export async function verifyMagicLink(token, options) {
     }
     if (isString(payload.eh)) {
       const expected = hashEmailValue(secret, normalizeEmail(options.expectedEmail));
-      if (expected !== payload.eh) {
+      if (!_sameDigest(expected, payload.eh)) {
         return { valid: false, reason: 'email_mismatch' };
       }
     }
@@ -294,7 +319,7 @@ export async function verifyMagicLink(token, options) {
   }
   // Cross-check the stored email against the payload's hash — protects
   // against a poisoned store row swapping the email under a valid id.
-  if (isString(payload.eh) && hashEmailValue(secret, record.email) !== payload.eh) {
+  if (isString(payload.eh) && !_sameDigest(hashEmailValue(secret, record.email), payload.eh)) {
     return { valid: false, reason: 'email_binding_mismatch' };
   }
   if (!isUndefined(options.expectedEmail) && record.email !== normalizeEmail(options.expectedEmail)) {
@@ -380,12 +405,6 @@ function _requireString(v, name) {
     throw invalidArgument(`${name} must be a non-empty string`);
   }
   return v;
-}
-
-function _assertStringOrUndef(v, name) {
-  if (!isUndefined(v) && !isString(v)) {
-    throw invalidArgument(`${name} must be a string when provided`);
-  }
 }
 
 function _requireEmail(v, name) {
@@ -498,6 +517,86 @@ async function _applyRateLimit(config, email, store, name) {
       { details: { count: res.count, cap: config.count } },
     );
   }
+}
+
+const DEFAULT_MAX_EXPIRES_IN = '24h';
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+function _sameDigest(a, b) {
+  return timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
+
+function _requireBaseUrl(input, allowInsecure) {
+  const baseUrl = _requireString(input, 'createMagicLink.options.baseUrl');
+  let url;
+  try {
+    url = new URL(baseUrl);
+  } catch (cause) {
+    throw invalidArgument('createMagicLink.options.baseUrl must be an absolute URL', { cause });
+  }
+  const secure = url.protocol === 'https:';
+  const insecureOk = url.protocol === 'http:' && (allowInsecure || LOOPBACK_HOSTS.has(url.hostname));
+  if (!secure && !insecureOk) {
+    throw invalidArgument(
+      `createMagicLink.options.baseUrl must be https: (got ${url.protocol}); http: is only accepted for localhost or with allowInsecureBaseUrl`,
+    );
+  }
+  return baseUrl;
+}
+
+// Control characters and backslashes are rejected outright: browsers treat
+// "\\" like "/", and CR/LF/tab are stripped from URLs, so "/\evil.example"
+// and "/\tevil.example" both escape a naive "starts with a single slash" check.
+const UNSAFE_REDIRECT_CHARS = /[\u0000-\u001f\u007f\\]/;
+
+function _assertRedirectTo(redirectTo, allowedOrigins) {
+  if (isUndefined(redirectTo)) {
+    if (!isUndefined(allowedOrigins)) {
+      _requireOrigins(allowedOrigins);
+    }
+    return;
+  }
+  const origins = isUndefined(allowedOrigins) ? [] : _requireOrigins(allowedOrigins);
+  if (!isString(redirectTo) || redirectTo.length === 0 || UNSAFE_REDIRECT_CHARS.test(redirectTo)) {
+    throw invalidArgument(
+      'createMagicLink.options.redirectTo must be a non-empty string without control characters or backslashes',
+    );
+  }
+  if (/^\/(?![/\\])/.test(redirectTo)) {
+    return;
+  }
+  let url;
+  try {
+    url = new URL(redirectTo);
+  } catch {
+    url = null;
+  }
+  if (url && origins.includes(url.origin) && !url.username && !url.password) {
+    return;
+  }
+  throw invalidArgument(
+    'createMagicLink.options.redirectTo must be a same-origin path like "/dashboard", or an absolute URL on one of options.allowedRedirectOrigins',
+  );
+}
+
+function _requireOrigins(list) {
+  if (!isArray(list)) {
+    throw invalidArgument('createMagicLink.options.allowedRedirectOrigins must be an array of origins');
+  }
+  return list.map(entry => {
+    let url;
+    try {
+      url = new URL(entry);
+    } catch {
+      url = null;
+    }
+    if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== entry) {
+      throw invalidArgument(
+        `createMagicLink.options.allowedRedirectOrigins entries must be bare http(s) origins like 'https://app.example'; got ${JSON.stringify(entry)}`,
+      );
+    }
+    return url.origin;
+  });
 }
 
 function _appendTokenParam(baseUrl, token) {

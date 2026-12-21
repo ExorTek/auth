@@ -10,6 +10,7 @@ function mockFetchWithSuffix(suffix, count) {
   return async () => ({
     ok: true,
     status: 200,
+    headers: new Headers(),
     text: async () => `${suffix}:${count}\r\nABCDEF0000000000000000000000000000000:1`,
   });
 }
@@ -54,7 +55,7 @@ test('hibp.check: failOpen returns { pwned: false } on network failure', async (
 
 test('hibp.check: non-200 response → HIBP_UNAVAILABLE', async () => {
   const client = createHibpClient({
-    fetch: async () => ({ ok: false, status: 503, text: async () => 'busy' }),
+    fetch: async () => ({ ok: false, status: 503, headers: new Headers(), text: async () => 'busy' }),
   });
   await assert.rejects(client.check('password'));
 });
@@ -72,4 +73,73 @@ test('hibp: rejects missing fetch when no global available', () => {
   // globalThis.fetch exists on Node 22 so this normally doesn't fire.
   // Verify by injecting an obviously-wrong value:
   assert.throws(() => createHibpClient({ fetch: 'not-a-function' }));
+});
+
+function sha1Prefix(bytes) {
+  return createHash('sha1').update(bytes).digest('hex').toUpperCase().slice(0, 5);
+}
+
+test('hibp.check: checks the NFKC-normalised password, like hash() stores it', async () => {
+  let requested;
+  const client = createHibpClient({
+    fetch: async url => {
+      requested = url;
+      return { ok: true, status: 200, headers: new Headers(), text: async () => '' };
+    },
+  });
+  await client.check('\uFB01sh'); // "ﬁsh" with the fi ligature normalises to "fish"
+  assert.equal(requested.endsWith(sha1Prefix(Buffer.from('fish'))), true);
+});
+
+test('hibp.check: a NUL byte is rejected like hash() rejects it', async () => {
+  const client = createHibpClient({ fetch: mockFetchWithSuffix('A'.repeat(35), 1) });
+  await assert.rejects(client.check('pass\u0000word'), err => err instanceof PasswordError);
+});
+
+test('hibp: refuses a cleartext http endpoint unless allowInsecureEndpoint is set', () => {
+  assert.throws(
+    () => createHibpClient({ endpoint: 'http://hibp.internal/range/' }),
+    err => err instanceof PasswordError && err.code === ErrorCode.INVALID_ARGUMENT,
+  );
+  assert.doesNotThrow(() => createHibpClient({ endpoint: 'http://hibp.internal/range/', allowInsecureEndpoint: true }));
+});
+
+test('hibp: rejects an endpoint that is not a URL', () => {
+  assert.throws(() => createHibpClient({ endpoint: 'not a url/' }));
+});
+
+test('hibp.check: a response over maxBytes is refused as HIBP_UNAVAILABLE', async () => {
+  const big = 'A'.repeat(300 * 1024);
+  const client = createHibpClient({
+    fetch: async () => ({ ok: true, status: 200, headers: new Headers(), text: async () => big }),
+  });
+  await assert.rejects(
+    client.check('password'),
+    err => err instanceof PasswordError && err.code === ErrorCode.HIBP_UNAVAILABLE,
+  );
+  const lenient = createHibpClient({
+    maxBytes: 1024 * 1024,
+    fetch: async () => ({ ok: true, status: 200, headers: new Headers(), text: async () => big }),
+  });
+  assert.deepEqual(await lenient.check('password'), { pwned: false, count: 0 });
+});
+
+test('hibp.check: a redirect is refused', async () => {
+  let init;
+  const client = createHibpClient({
+    fetch: async (url, i) => {
+      init = i;
+      return { ok: false, status: 302, headers: new Headers({ location: 'http://evil.example/' }) };
+    },
+  });
+  await assert.rejects(
+    client.check('password'),
+    err => err instanceof PasswordError && err.code === ErrorCode.HIBP_UNAVAILABLE,
+  );
+  assert.equal(init.redirect, 'manual');
+});
+
+test('hibp: rejects an invalid maxBytes', () => {
+  assert.throws(() => createHibpClient({ maxBytes: 10 }));
+  assert.throws(() => createHibpClient({ maxBytes: 1.5 }));
 });

@@ -174,6 +174,16 @@ test('extractReturnUrl: custom param list', () => {
   assert.equal(extractReturnUrl(req, { queryParams: ['goto'] }), '/x');
 });
 
+test('extractReturnUrl: ignores the OAuth redirect_uri parameter by default', () => {
+  const req = { query: { redirect_uri: 'https://evil.example/cb' } };
+  assert.equal(extractReturnUrl(req), undefined);
+});
+
+test('extractReturnUrl: redirect_uri is read when listed explicitly', () => {
+  const req = { query: { redirect_uri: '/cb' } };
+  assert.equal(extractReturnUrl(req, { queryParams: ['redirect_uri'] }), '/cb');
+});
+
 test('extractReturnUrl: falls back to header', () => {
   const req = { query: {}, headers: { 'x-return-to': '/from-header' } };
   assert.equal(extractReturnUrl(req, { headerName: 'X-Return-To' }), '/from-header');

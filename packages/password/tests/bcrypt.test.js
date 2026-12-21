@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import * as bcrypt from '../src/algorithms/bcrypt.js';
 import { preparePasswordForBcrypt } from '../src/algorithms/bcrypt.js';
@@ -92,3 +93,58 @@ test('bcrypt.verify: rejects poisoned rounds beyond verify ceiling (DoS)', async
   assert.equal(ok, false);
   assert.ok(elapsed < 100, `poisoned verify should short-circuit, took ${elapsed}ms`);
 });
+
+const LONG = 'correct horse battery staple '.repeat(4);
+const sha256b64 = pw => createHash('sha256').update(pw).digest('base64');
+
+test(
+  'bcrypt prehash-v2: base64(sha256(pw)) is not an equivalent password (shucking)',
+  { skip: !available && 'bcryptjs not installed' },
+  async () => {
+    const stored = await bcrypt.hash(LONG, FAST);
+    assert.equal(await bcrypt.verify(LONG, stored), true);
+    assert.equal(await bcrypt.verify(sha256b64(LONG), stored), false);
+  },
+);
+
+test('bcrypt prehash-v2 is the default hash mode', { skip: !available && 'bcryptjs not installed' }, async () => {
+  const stored = await bcrypt.hash(LONG, FAST);
+  assert.equal(await bcrypt.verify(LONG, stored, { mode: 'prehash-v2' }), true);
+  assert.equal(await bcrypt.verify(LONG, stored, { mode: 'prehash' }), false);
+});
+
+test(
+  'bcrypt.verify still accepts legacy prehash hashes by default',
+  { skip: !available && 'bcryptjs not installed' },
+  async () => {
+    const legacy = await bcrypt.hash(LONG, { ...FAST, mode: 'prehash' });
+    assert.equal(await bcrypt.verify(LONG, legacy), true);
+    assert.equal(await bcrypt.verify(LONG + 'x', legacy), false);
+    // An explicit mode pins the check to that mode only.
+    assert.equal(await bcrypt.verify(LONG, legacy, { mode: 'prehash-v2' }), false);
+  },
+);
+
+test(
+  'bcrypt.verifyDetailed reports when only the legacy prehash form matched',
+  { skip: !available && 'bcryptjs not installed' },
+  async () => {
+    const legacy = await bcrypt.hash(LONG, { ...FAST, mode: 'prehash' });
+    const current = await bcrypt.hash(LONG, FAST);
+    assert.deepEqual(await bcrypt.verifyDetailed(LONG, legacy), { valid: true, needsRehash: true });
+    assert.deepEqual(await bcrypt.verifyDetailed(LONG, current), { valid: true, needsRehash: false });
+    assert.deepEqual(await bcrypt.verifyDetailed('wrong', legacy), { valid: false, needsRehash: false });
+    const short = await bcrypt.hash('short', FAST);
+    assert.deepEqual(await bcrypt.verifyDetailed('short', short), { valid: true, needsRehash: false });
+  },
+);
+
+test(
+  'bcrypt prehash-v2: passwords up to 72 bytes are unaffected',
+  { skip: !available && 'bcryptjs not installed' },
+  async () => {
+    const stored = await bcrypt.hash('short', FAST);
+    assert.equal(await bcrypt.verify('short', stored, { mode: 'prehash' }), true);
+    assert.equal(await bcrypt.verify('short', stored, { mode: 'prehash-v2' }), true);
+  },
+);

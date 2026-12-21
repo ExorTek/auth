@@ -1,7 +1,16 @@
 import { describe, it, before } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { cipher, encryptSymmetric, decryptSymmetric, SYMMETRIC_ALGOS } from '../../src/cipher/index.js';
+import crypto from 'node:crypto';
+
+import {
+  cipher,
+  encryptSymmetric,
+  decryptSymmetric,
+  encryptToString,
+  decryptFromString,
+  SYMMETRIC_ALGOS,
+} from '../../src/cipher/index.js';
 import { CryptoError, ErrorCode } from '../../src/errors.js';
 
 describe('cipher symmetric (AES-256-GCM default)', () => {
@@ -120,11 +129,11 @@ describe('cipher symmetric — algorithm variants', () => {
     assert.equal(cipher.decrypt(ciphertext, key, { iv, tag, algo: 'chacha20-poly1305' }).toString('utf8'), 'hello');
   });
 
-  it('supports aes-256-cbc (no auth tag)', async () => {
+  it('aes-256-cbc is encrypt-then-MAC: 32-byte tag, round-trips', async () => {
     const key = await cipher.generateKey('aes-256-cbc');
     const { ciphertext, iv, tag } = cipher.encrypt('hello', key, { algo: 'aes-256-cbc' });
-    assert.equal(tag.length, 0);
-    assert.equal(cipher.decrypt(ciphertext, key, { iv, algo: 'aes-256-cbc' }).toString('utf8'), 'hello');
+    assert.equal(tag.length, 32);
+    assert.equal(cipher.decrypt(ciphertext, key, { iv, tag, algo: 'aes-256-cbc' }).toString('utf8'), 'hello');
   });
 
   it('rejects unsupported algorithm', async () => {
@@ -191,6 +200,96 @@ describe('symmetric — AAD on a non-AEAD mode', () => {
     assert.throws(
       () => encryptSymmetric('x', key, { algo: 'aes-256-cbc', aad: 'ctx' }),
       err => err instanceof CryptoError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+  });
+});
+
+describe('cipher symmetric — aes-256-cbc authentication (CORE-04)', () => {
+  const algo = 'aes-256-cbc';
+  let key;
+  before(async () => {
+    key = await cipher.generateKey(algo);
+  });
+
+  function failure(fn) {
+    try {
+      fn();
+    } catch (err) {
+      return err;
+    }
+    assert.fail('expected decryption to throw');
+  }
+
+  it('a flipped IV byte (the CBC bit-flip attack) → DECRYPT_FAILED', () => {
+    const { ciphertext, iv, tag } = encryptSymmetric('amount=0000100;to=alice', key, { algo });
+    const forged = Buffer.from(iv);
+    forged[7] ^= 0x80;
+    const err = failure(() => decryptSymmetric(ciphertext, key, { algo, iv: forged, tag }));
+    assert.ok(err instanceof CryptoError);
+    assert.equal(err.code, ErrorCode.DECRYPT_FAILED);
+  });
+
+  it('a flipped ciphertext or tag byte → DECRYPT_FAILED', () => {
+    const { ciphertext, iv, tag } = encryptSymmetric('hello world, this spans blocks', key, { algo });
+    const ct = Buffer.from(ciphertext);
+    ct[0] ^= 1;
+    assert.equal(failure(() => decryptSymmetric(ct, key, { algo, iv, tag })).code, ErrorCode.DECRYPT_FAILED);
+    const badTag = Buffer.from(tag);
+    badTag[31] ^= 1;
+    assert.equal(
+      failure(() => decryptSymmetric(ciphertext, key, { algo, iv, tag: badTag })).code,
+      ErrorCode.DECRYPT_FAILED,
+    );
+  });
+
+  it('padding-oracle guesses on the last byte all fail identically', () => {
+    const { ciphertext, iv, tag } = encryptSymmetric('x'.repeat(40), key, { algo });
+    const seen = new Set();
+    for (let guess = 0; guess < 256; guess++) {
+      const ct = Buffer.from(ciphertext);
+      if (ct[ct.length - 17] === guess) {
+        continue; // the untouched ciphertext is valid
+      }
+      ct[ct.length - 17] = guess; // byte of the previous block that steers the last padding byte
+      const err = failure(() => decryptSymmetric(ct, key, { algo, iv, tag }));
+      seen.add(`${err.code}|${err.message}`);
+    }
+    assert.equal(seen.size, 1);
+  });
+
+  it('a wrong key fails', async () => {
+    const other = await cipher.generateKey(algo);
+    const { ciphertext, iv, tag } = encryptSymmetric('hello', key, { algo });
+    assert.equal(failure(() => decryptSymmetric(ciphertext, other, { algo, iv, tag })).code, ErrorCode.DECRYPT_FAILED);
+  });
+
+  it('encryptToString / decryptFromString round-trip and reject tampering', () => {
+    const token = encryptToString('state', key, { algo });
+    assert.equal(decryptFromString(token, key, { algo }).toString('utf8'), 'state');
+    const raw = Buffer.from(token, 'base64url');
+    raw[3] ^= 1;
+    assert.equal(
+      failure(() => decryptFromString(raw.toString('base64url'), key, { algo })).code,
+      ErrorCode.DECRYPT_FAILED,
+    );
+  });
+
+  it('unsafeNoAuth decrypts legacy unauthenticated ciphertext on decryptSymmetric only', () => {
+    const iv = crypto.randomBytes(16);
+    const c = crypto.createCipheriv('aes-256-cbc', key, iv);
+    const legacy = Buffer.concat([c.update('legacy data'), c.final()]);
+    assert.equal(failure(() => decryptSymmetric(legacy, key, { algo, iv })).code, ErrorCode.INVALID_ARGUMENT);
+    assert.equal(decryptSymmetric(legacy, key, { algo, iv, unsafeNoAuth: true }).toString('utf8'), 'legacy data');
+    const token = Buffer.concat([iv, legacy]).toString('base64url');
+    assert.ok(failure(() => decryptFromString(token, key, { algo, unsafeNoAuth: true })) instanceof CryptoError);
+  });
+
+  it('unsafeNoAuth is refused for AEAD algorithms', async () => {
+    const gcmKey = await cipher.generateKey();
+    const { ciphertext, iv, tag } = encryptSymmetric('x', gcmKey);
+    assert.equal(
+      failure(() => decryptSymmetric(ciphertext, gcmKey, { iv, tag, unsafeNoAuth: true })).code,
+      ErrorCode.INVALID_ARGUMENT,
     );
   });
 });

@@ -38,10 +38,17 @@ import { randomBytes } from 'node:crypto';
  * @throws {Error} on bad alphabet or bad length.
  */
 export function sampleAlphabet(alphabet, length) {
-  if (typeof alphabet !== 'string' || alphabet.length === 0 || alphabet.length > 256) {
-    throw new Error(
-      `sampleAlphabet: alphabet must be a string of 1-256 characters; got ${typeof alphabet === 'string' ? `length ${alphabet.length}` : typeof alphabet}`,
-    );
+  if (typeof alphabet !== 'string') {
+    throw new Error(`sampleAlphabet: alphabet must be a string of 1-256 characters; got ${typeof alphabet}`);
+  }
+  // Code points, not UTF-16 units: indexing a string splits astral
+  // characters into lone surrogates.
+  const chars = [...alphabet];
+  if (chars.length === 0 || chars.length > 256) {
+    throw new Error(`sampleAlphabet: alphabet must be a string of 1-256 characters; got length ${chars.length}`);
+  }
+  if (new Set(chars).size !== chars.length) {
+    throw new Error('sampleAlphabet: alphabet must not repeat a character (repeats skew the distribution)');
   }
   if (!Number.isSafeInteger(length) || length < 0) {
     throw new Error(`sampleAlphabet: length must be a non-negative safe integer; got ${length}`);
@@ -50,16 +57,18 @@ export function sampleAlphabet(alphabet, length) {
     return '';
   }
 
-  const alphabetLen = alphabet.length;
+  const alphabetLen = chars.length;
   const threshold = 256 - (256 % alphabetLen);
 
   let out = '';
-  while (out.length < length) {
-    const remaining = length - out.length;
+  let produced = 0;
+  while (produced < length) {
+    const remaining = length - produced;
     const batch = randomBytes(Math.max(1, remaining * 2));
-    for (let i = 0; i < batch.length && out.length < length; i++) {
+    for (let i = 0; i < batch.length && produced < length; i++) {
       if (batch[i] < threshold) {
-        out += alphabet[batch[i] % alphabetLen];
+        out += chars[batch[i] % alphabetLen];
+        produced++;
       }
     }
   }

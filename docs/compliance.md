@@ -67,7 +67,7 @@ building blocks (constant-time compare, timing-safe verify).
 | V6.2.2 | Key management via KMS / HSM         |   🟡   | Library accepts secrets as `Buffer                                        | string` — caller supplies from KMS    |
 | V6.2.3 | Keys rotated                         |   ✅    | `unseal(token, [new, old])`, `createPepper({ secret: [new, old] })`, JWKS |
 | V6.2.4 | Algorithm agility (rehash on log-in) |   ✅    | `password.needsRehash` + cross-algo router                                |
-| V6.4.1 | AEAD ciphers, no CBC without HMAC    |   🟡   | AEAD by default (AES-256-GCM / ChaCha20-Poly1305); `aes-256-cbc` is an explicit legacy opt-in — wrap it with an HMAC yourself |
+| V6.4.1 | AEAD ciphers, no CBC without HMAC    |   ✅   | AEAD by default (AES-256-GCM / ChaCha20-Poly1305); `aes-256-cbc` is encrypt-then-MAC (HMAC-SHA256 checked before decryption); raw CBC only via `unsafeNoAuth` |
 | V6.4.2 | HMAC output ≥ 128 bits               |   ✅    | Minimum SHA-256 (256 bits)                                                |
 
 ## NIST SP 800-63B — Digital Identity Guidelines

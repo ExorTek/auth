@@ -24,7 +24,9 @@ app.use(middleware);
 
 app.post('/auth/login', async (req, res) => {
   const user = await db.users.findByEmail(req.body.email);
-  const ok = await password.constantTimeVerify(req.body.password, user?.pw_hash);
+  const ok = await password.constantTimeVerify(req.body.password, user?.pw_hash, {
+    decoy: { algorithm: 'scrypt' }, // match the algorithm you store
+  });
   if (!ok) return res.status(401).json({ error: 'invalid_credentials' });
 
   const { cookie } = await sessions.issue({
@@ -131,7 +133,9 @@ const trusted = createTrustedDeviceCookie({
 
 app.post('/auth/login', async (req, res) => {
   const user = await db.users.findByEmail(req.body.email);
-  const ok = await password.constantTimeVerify(req.body.password, user?.pw_hash);
+  const ok = await password.constantTimeVerify(req.body.password, user?.pw_hash, {
+    decoy: { algorithm: 'scrypt' }, // match the algorithm you store
+  });
   if (!ok) return res.status(401).end();
 
   // Trusted-device cookie present + valid → skip TOTP

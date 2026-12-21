@@ -53,18 +53,24 @@ export function generate(options = {}) {
     throw invalidArgument(`generate.options.length must be an integer in [1, 1024]; got ${length}`);
   }
   const alphabetInput = options.alphabet ?? 'crockford';
-  const alphabet = isString(alphabetInput) && alphabets[alphabetInput] ? alphabets[alphabetInput] : alphabetInput;
-  if (!isString(alphabet) || alphabet.length < 2 || alphabet.length > 256) {
+  const alphabet =
+    isString(alphabetInput) && Object.hasOwn(alphabets, alphabetInput) ? alphabets[alphabetInput] : alphabetInput;
+  const chars = isString(alphabet) ? [...alphabet] : [];
+  if (!isString(alphabet) || chars.length < 2 || chars.length > 256) {
     throw invalidArgument(
-      `generate.options.alphabet must be a string of 2-256 characters (or a named alphabet: ${Object.keys(alphabets).join(', ')}); got ${isString(alphabet) ? `length ${alphabet.length}` : typeof alphabet}`,
+      `generate.options.alphabet must be a string of 2-256 characters (or a named alphabet: ${Object.keys(alphabets).join(', ')}); got ${isString(alphabet) ? `length ${chars.length}` : typeof alphabet}`,
     );
+  }
+  if (new Set(chars).size !== chars.length) {
+    throw invalidArgument('generate.options.alphabet must not repeat a character');
   }
   return sampleAlphabet(alphabet, length);
 }
 
 // Short word list — 256 words, so each word carries exactly 8 bits and the
-// default 6-word phrase ~48 bits. That is fine for something memorable
-// behind a rate-limited login, not for an offline-attackable secret.
+// default 8-word phrase 64 bits. Fine for something memorable behind a
+// rate-limited login; for an offline-attackable secret pass more words or
+// a larger list.
 //
 // The list is intentionally hand-curated and short so it fits in the
 // bundle without a data file. For higher-entropy passphrases pass more
@@ -330,7 +336,7 @@ const DEFAULT_WORDS = [
 
 /**
  * @typedef {object} PassphraseOptions
- * @property {number} [words=6]           Number of words. 6 × 8 bits/word ≈ 48 bits
+ * @property {number} [words=8]           Number of words. 8 × 8 bits/word = 64 bits
  *                                        with the default 256-word list; use a longer
  *                                        list (via {@link PassphraseOptions.wordList})
  *                                        for higher entropy.
@@ -345,14 +351,14 @@ const DEFAULT_WORDS = [
  * sampling to pick words with zero modulo bias.
  *
  * @example
- * password.passphrase()                                   // 'boat-drew-fire-lake-hold-just'
- * password.passphrase({ words: 8, separator: ' ' })       // 'wave river ...'
+ * password.passphrase()                                  // 'boat-drew-fire-lake-hold-just-wave-mail'
+ * password.passphrase({ words: 5, separator: ' ' })       // 'wave river ...'
  *
  * @param {PassphraseOptions} [options]
  * @returns {string}
  */
 export function passphrase(options = {}) {
-  const count = options.words ?? 6;
+  const count = options.words ?? 8;
   if (!Number.isInteger(count) || count < 1 || count > 64) {
     throw invalidArgument(`passphrase.options.words must be an integer in [1, 64]; got ${count}`);
   }
@@ -365,6 +371,17 @@ export function passphrase(options = {}) {
     throw invalidArgument(
       `passphrase.options.wordList must be an array of ≥ 128 words; got ${isArray(list) ? list.length : typeof list}`,
     );
+  }
+  // Every word must be a non-empty string, and the list unique: an empty entry
+  // crashes capitalize with a raw TypeError, and duplicates silently shrink
+  // the entropy the caller computed from `list.length`.
+  if (options.wordList !== undefined) {
+    if (!list.every(w => typeof w === 'string' && w.length > 0)) {
+      throw invalidArgument('passphrase.options.wordList must contain only non-empty strings');
+    }
+    if (new Set(list).size !== list.length) {
+      throw invalidArgument('passphrase.options.wordList must not contain duplicate words');
+    }
   }
   const capitalize = options.capitalize === true;
   const indices = sampleUint16Indices(list.length, count);

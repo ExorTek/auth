@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { provisioningUri, OtpError } from '../src/index.js';
+import { provisioningUri, parseProvisioningUri, OtpError, ErrorCode } from '../src/index.js';
 
 test('provisioningUri: minimal totp', () => {
   const uri = provisioningUri({
@@ -122,8 +122,6 @@ test('provisioningUri: rejects SHA224/SHA384 as Key URI Format non-standard', ()
 
 // parseProvisioningUri — inverse of provisioningUri
 
-import { parseProvisioningUri } from '../src/index.js';
-
 test('parseProvisioningUri: round-trips a minimal totp', () => {
   const uri = provisioningUri({
     label: 'alice@example.com',
@@ -190,4 +188,62 @@ test('parseProvisioningUri: label with Issuer: prefix decomposes cleanly', () =>
   const info = parseProvisioningUri('otpauth://totp/Acme:alice%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Acme');
   assert.equal(info.label, 'alice@example.com');
   assert.equal(info.issuer, 'Acme');
+});
+
+test('provisioningUri: rejects a colon in the label (it would spoof an issuer)', () => {
+  assert.throws(
+    () => provisioningUri({ label: 'Google:victim@gmail.com', secret: 'JBSWY3DPEHPK3PXP' }),
+    err => err instanceof OtpError && err.code === ErrorCode.INVALID_ARGUMENT,
+  );
+});
+
+test('provisioningUri: rejects a colon in the issuer', () => {
+  assert.throws(
+    () => provisioningUri({ label: 'bob', issuer: 'Acme:EU', secret: 'JBSWY3DPEHPK3PXP' }),
+    err => err instanceof OtpError && err.code === ErrorCode.INVALID_ARGUMENT,
+  );
+});
+
+test('provisioningUri: rejects a secret that is not base32', () => {
+  for (const secret of ['not base32 !!!', 'abc189', 'JBSW-Y3DP']) {
+    assert.throws(
+      () => provisioningUri({ label: 'a', secret }),
+      err => err instanceof OtpError && err.code === ErrorCode.INVALID_ARGUMENT,
+      secret,
+    );
+  }
+});
+
+test('provisioningUri: rejects out-of-range digits, period and counter', () => {
+  const base = { label: 'a', secret: 'JBSWY3DPEHPK3PXP' };
+  const bad = [
+    { digits: 3 },
+    { digits: 11 },
+    { digits: 6.5 },
+    { period: -5 },
+    { period: 0.5 },
+    { period: 3601 },
+    { type: 'hotp', counter: -1 },
+  ];
+  for (const extra of bad) {
+    assert.throws(
+      () => provisioningUri({ ...base, ...extra }),
+      err => err instanceof OtpError && err.code === ErrorCode.INVALID_ARGUMENT,
+      JSON.stringify(extra),
+    );
+  }
+});
+
+test('provisioningUri: accepts the documented boundaries', () => {
+  const base = { label: 'a', secret: 'jbswy3dpehpk3pxp====' };
+  assert.doesNotThrow(() => provisioningUri({ ...base, digits: 10, period: 3600 }));
+  assert.doesNotThrow(() => provisioningUri({ ...base, digits: 6, period: 1 }));
+  assert.doesNotThrow(() => provisioningUri({ ...base, type: 'hotp', counter: 0 }));
+});
+
+test('provisioningUri: encodes spaces as %20 in the issuer parameter, never +', () => {
+  const uri = provisioningUri({ label: 'alice', issuer: 'My Company', secret: 'JBSWY3DPEHPK3PXP' });
+  assert.match(uri, /issuer=My%20Company/);
+  assert.doesNotMatch(uri, /\+/);
+  assert.equal(parseProvisioningUri(uri).issuer, 'My Company');
 });
