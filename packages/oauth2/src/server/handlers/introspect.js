@@ -24,6 +24,7 @@ import { ProtocolError, ServerError } from '../errors.js';
 import { normalizeRequest } from '../request.js';
 import { json, jsonError } from '../response.js';
 import { authenticateClient } from '../security/client-auth.js';
+import { isAccessRevoked } from '../grants/_issue.js';
 
 const INACTIVE = Object.freeze({ active: false });
 
@@ -104,6 +105,10 @@ async function introspectAccess(config, token, client) {
     return undefined;
   }
   if (!ownsToken(config, client, claims.client_id)) {
+    return undefined;
+  }
+  // Revoked individually (/revoke) or through its token family.
+  if (await isAccessRevoked(config, claims)) {
     return undefined;
   }
   return {

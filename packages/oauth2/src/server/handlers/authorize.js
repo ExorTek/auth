@@ -112,6 +112,8 @@ export function createAuthorizeHandler(config) {
           resource,
           authorizationDetails,
           dpopJkt: isNonEmptyString(params.dpop_jkt) ? params.dpop_jkt : undefined,
+          // Minted now so a replay of the code can revoke what it produced.
+          familyId: randomState(),
         },
         config.authorizationCodeTtlMs,
       );

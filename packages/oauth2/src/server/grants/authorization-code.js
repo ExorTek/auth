@@ -7,11 +7,17 @@
  */
 import { isNonEmptyString } from '@exortek/shared/predicates';
 
-import { randomState } from '../../internal/state.js';
 import { ProtocolError, ServerError } from '../errors.js';
 import { verifyCodeVerifier } from '../security/pkce.js';
 import { resolveTokenAudience } from '../security/resource.js';
-import { buildAccessResponse, refreshAllowed, mintRefreshToken, maybeIssueIdToken } from './_issue.js';
+import {
+  buildAccessResponse,
+  refreshAllowed,
+  mintRefreshToken,
+  maybeIssueIdToken,
+  revokeFamilyTokens,
+  withFamilyClaim,
+} from './_issue.js';
 
 /**
  * @param {import('../request.js').ServerRequest} req
@@ -30,12 +36,13 @@ export async function authorizationCodeGrant(req, ctx) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, 'missing code');
   }
 
-  // Single-use: consuming the code here is what makes redemption atomic.
-  // A redeemed code leaves a short-lived marker under the same key, so a
-  // replay finds it and revokes the refresh family the code produced
-  // (RFC 6749 §4.1.2: tokens issued for a reused code SHOULD be revoked).
-  // Refresh tokens are revocable; self-contained access tokens simply run
-  // out their (short) lifetime.
+  // Single-use. With `redeem` the claim is atomic and the record stays behind
+  // a `redeemed` marker until its TTL, so a replay always finds it — even
+  // one that arrives while the first redemption is still issuing, or after
+  // it failed on a bad verifier. A replay revokes the token family the code
+  // produced: refresh tokens and, through the `fid` claim, the access tokens
+  // (RFC 6749 §4.1.2). Stores without `redeem` fall back to `consume` plus a
+  // marker written once the tokens are out.
   //
   // When the store can `peek`, the presenting client and redirect_uri are
   // checked first: any other authenticated client that learns a code could
@@ -52,10 +59,20 @@ export async function authorizationCodeGrant(req, ctx) {
       }
     }
   }
-  const record = await config.stores.authCode.consume(code);
-  if (record?.redeemed === true) {
-    if (isNonEmptyString(record.familyId)) {
-      await config.stores.refresh.revokeFamily(record.familyId);
+  const atomic = typeof config.stores.authCode.redeem === 'function';
+  let record;
+  let replayed = false;
+  if (atomic) {
+    const claimed = await config.stores.authCode.redeem(code);
+    record = claimed?.record;
+    replayed = claimed?.replayed === true;
+  } else {
+    record = await config.stores.authCode.consume(code);
+    replayed = record?.redeemed === true;
+  }
+  if (replayed) {
+    if (isNonEmptyString(record?.familyId)) {
+      await revokeFamilyTokens(config, record.familyId);
     }
     throw new ServerError(ProtocolError.INVALID_GRANT, 'authorization code has already been used');
   }
@@ -95,7 +112,7 @@ export async function authorizationCodeGrant(req, ctx) {
     audience,
     dpopJkt,
     confirmation: ctx.confirmation,
-    extra: buildExtraClaims(record),
+    extra: withFamilyClaim(record.familyId, buildExtraClaims(record)),
   });
 
   // OIDC: an `openid`-scoped request on an OpenID Provider gets an id_token
@@ -109,12 +126,9 @@ export async function authorizationCodeGrant(req, ctx) {
     authTime: record.authTime,
   });
 
-  /** @type {string | undefined} */
-  let familyId;
   if (refreshAllowed(config, client)) {
-    familyId = randomState();
     body.refresh_token = await mintRefreshToken(config, {
-      familyId,
+      familyId: record.familyId,
       subject: record.subject,
       clientId: client.clientId,
       scope: record.scope,
@@ -122,7 +136,13 @@ export async function authorizationCodeGrant(req, ctx) {
       dpopJkt,
     });
   }
-  await config.stores.authCode.save(code, { redeemed: true, familyId }, config.authorizationCodeTtlMs);
+  if (!atomic) {
+    await config.stores.authCode.save(
+      code,
+      { redeemed: true, familyId: record.familyId },
+      config.authorizationCodeTtlMs,
+    );
+  }
 
   return body;
 }

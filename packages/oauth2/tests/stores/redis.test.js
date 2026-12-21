@@ -8,6 +8,7 @@ import {
   createRedisRefreshStore,
   createRedisParStore,
   createRedisDeviceStore,
+  createRedisRevocationStore,
 } from '../../src/server/index.js';
 
 /** A minimal in-memory stand-in for ioredis / node-redis. */
@@ -77,6 +78,25 @@ test('redis auth-code store: save then single-use consume', async () => {
   const first = await store.consume('code-1');
   assert.equal(first.clientId, 'app');
   assert.equal(await store.consume('code-1'), undefined); // burned
+});
+
+test('redis auth-code store: redeem keeps the record, first caller wins, replay sees it', async () => {
+  const store = createRedisAuthCodeStore(fakeClient());
+  await store.save('code-2', { clientId: 'app', familyId: 'fam-1' }, 60_000);
+  const first = await store.redeem('code-2');
+  assert.equal(first.replayed, false);
+  const second = await store.redeem('code-2');
+  assert.equal(second.replayed, true);
+  assert.equal(second.record.familyId, 'fam-1');
+  assert.equal(await store.redeem('missing'), undefined);
+});
+
+test('redis revocation store: revoke then isRevoked, unknown key is not revoked', async () => {
+  const store = createRedisRevocationStore(fakeClient());
+  assert.equal(await store.isRevoked('jti:a'), false);
+  await store.revoke('jti:a', 60_000);
+  assert.equal(await store.isRevoked('jti:a'), true);
+  assert.equal(await store.isRevoked('jti:b'), false);
 });
 
 test('redis PAR store: pushed params round-trip once', async () => {

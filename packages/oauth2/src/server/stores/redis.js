@@ -31,6 +31,7 @@ import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
 
 const DEFAULT_PREFIX = 'oauth2:';
 // Claim-key lifetime for a family that carries no expiry (legacy records).
+const REDEEM_FALLBACK_TTL_MS = 10 * 60 * 1000;
 const CLAIM_FALLBACK_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 const GETDEL_SCRIPT = `
@@ -87,7 +88,27 @@ function singleUseStore(client, prefix) {
     async peek(key) {
       return helpers.parseRecord(await client.get(prefix + key)) ?? undefined;
     },
+    // Claim without deleting: the record stays until its TTL, and a
+    // `SET NX` marker decides which caller is first — a replay still reads
+    // the record (and its familyId) so it can revoke what was issued.
+    async redeem(key) {
+      const record = helpers.parseRecord(await client.get(prefix + key));
+      if (!record) {
+        return undefined;
+      }
+      const ttl = await remainingTtlMs(client, prefix + key);
+      const first = await helpers.setIfAbsent(`${prefix}redeemed:${key}`, '1', ttl);
+      return { record, replayed: !first };
+    },
   };
+}
+
+// Remaining lifetime of `key` in ms; a short fallback when the client cannot
+// report one (the marker only needs to outlive the record).
+async function remainingTtlMs(client, key) {
+  const pttl = isFunction(client.pttl) ? client.pttl.bind(client) : client.pTTL?.bind(client);
+  const ms = pttl ? await pttl(key) : -1;
+  return Number.isFinite(ms) && ms > 0 ? ms : REDEEM_FALLBACK_TTL_MS;
 }
 
 /**
@@ -250,6 +271,27 @@ export function createRedisDeviceStore(client, options = {}) {
     },
   };
   return self;
+}
+
+/**
+ * Access-token deny-list (`stores.revocation`): a revoked `jti` or token
+ * family, held until the longest access token it could cover has expired.
+ *
+ * @param {any} client
+ * @param {{ keyPrefix?: string }} [options]
+ * @returns {import('../stores.js').RevocationStore}
+ */
+export function createRedisRevocationStore(client, options = {}) {
+  const prefix = `${options.keyPrefix ?? DEFAULT_PREFIX}revoked:`;
+  const helpers = createRedisHelpers(client);
+  return {
+    async revoke(key, ttlMs) {
+      await helpers.setWithTTL(prefix + key, '1', ttlMs);
+    },
+    async isRevoked(key) {
+      return (await client.get(prefix + key)) !== null;
+    },
+  };
 }
 
 /**

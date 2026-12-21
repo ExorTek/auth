@@ -17,7 +17,14 @@ import { isArray, isFunction, isNonEmptyString, isObject } from '@exortek/shared
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { requireNonEmptyString } from '../internal/guards.js';
 import { resolveRegistry, AUTH_METHODS } from './clients.js';
-import { createAuthCodeStore, createRefreshStore, createParStore, createDeviceStore, isStoreShaped } from './stores.js';
+import {
+  createAuthCodeStore,
+  createRefreshStore,
+  createParStore,
+  createDeviceStore,
+  createRevocationStore,
+  isStoreShaped,
+} from './stores.js';
 import { createMetadataHandler, buildMetadata } from './handlers/metadata.js';
 import { createAuthorizeHandler } from './handlers/authorize.js';
 import { createTokenHandler } from './handlers/token.js';
@@ -47,6 +54,7 @@ export {
   createRedisParStore,
   createRedisDeviceStore,
   createRedisReplayStore,
+  createRedisRevocationStore,
 } from './stores/redis.js';
 
 const DEFAULT_GRANTS = ['authorization_code', 'refresh_token', 'client_credentials'];
@@ -112,6 +120,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {ReturnType<typeof createRefreshStore>} refresh
  * @property {ReturnType<typeof createParStore>} par
  * @property {ReturnType<typeof createDeviceStore>} device
+ * @property {ReturnType<typeof createRevocationStore>} revocation  access-token deny-list (`jti:` / `fid:` keys)
  * @property {import('./security/replay.js').ReplayStore} [replay]  IncrStore-shaped (`incr(key, ttlMs)`) — shares DPoP / client-assertion / request-object jti replay checks across nodes
  *
  * @typedef {Object} ResolvedServerConfig
@@ -165,6 +174,7 @@ export function createServer(config) {
       'getByUserCode',
       'update',
     ]),
+    revocation: resolveStore(config.stores?.revocation, createRevocationStore, 'revocation', ['revoke', 'isRevoked']),
   };
 
   const replayStore = config.stores?.replay;
