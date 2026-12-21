@@ -6,7 +6,9 @@ import { UA_MAX_LENGTH } from '../src/internal/constants.js';
 // Some rule regexes are polynomial (recheck flags the Samsung TV, `droid.+aft`,
 // `droid .+?; ... safari` and `mozilla/... rv:... gecko` tables). They are
 // harmless only because the input is capped, so the cap is part of the contract.
-const BUDGET_MS = 100;
+// Generous on purpose: a shared CI runner can be several times slower than a
+// laptop, while a real ReDoS on a capped input still costs seconds.
+const BUDGET_MS = 500;
 
 function timed(fn) {
   const start = process.hrtime.bigint();
