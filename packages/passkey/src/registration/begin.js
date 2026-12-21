@@ -14,12 +14,85 @@
 import { base64url } from '@exortek/crypto/encode';
 import { issuePasskeyChallenge } from '../internal/challenge.js';
 import { buildRegistrationExtensions } from '../webauthn/extensions.js';
-import { DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
+import { ALGORITHMS, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
-import { isString, isFunction, isArray, isObject } from '@exortek/shared/predicates';
+import {
+  isString,
+  isNonEmptyString,
+  isFunction,
+  isArray,
+  isObject,
+  isBoolean,
+  isInteger,
+  isUint8Array,
+} from '@exortek/shared/predicates';
 
 const HINT_VALUES = new Set(['security-key', 'client-device', 'hybrid']);
+// 'indirect' is deliberately absent: it has no meaning to a server that
+// verifies the statement itself, and browsers treat it like 'direct'.
 const ATTESTATION_VALUES = new Set(['none', 'direct', 'enterprise']);
+const ATTACHMENT_VALUES = new Set(['platform', 'cross-platform']);
+const RESIDENT_KEY_VALUES = new Set(['discouraged', 'preferred', 'required']);
+const UV_VALUES = new Set(['required', 'preferred', 'discouraged']);
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
+
+/** @param {string} message */
+function invalid(message) {
+  return new PasskeyError(ErrorCode.INVALID_ARGUMENT, `registration.begin: ${message}`);
+}
+
+/**
+ * @param {unknown} value
+ * @param {Set<string>} allowed
+ * @param {string} name
+ */
+function assertOneOf(value, allowed, name) {
+  if (value !== undefined && !allowed.has(/** @type {string} */ (value))) {
+    throw invalid(`${name} must be one of ${[...allowed].join(' | ')}`);
+  }
+}
+
+/** @param {unknown} selection */
+function checkAuthenticatorSelection(selection) {
+  if (selection === undefined) {
+    return;
+  }
+  if (!isObject(selection)) {
+    throw invalid('authenticatorSelection must be an object');
+  }
+  assertOneOf(selection.authenticatorAttachment, ATTACHMENT_VALUES, 'authenticatorSelection.authenticatorAttachment');
+  assertOneOf(selection.residentKey, RESIDENT_KEY_VALUES, 'authenticatorSelection.residentKey');
+  assertOneOf(selection.userVerification, UV_VALUES, 'authenticatorSelection.userVerification');
+  if (selection.requireResidentKey !== undefined && !isBoolean(selection.requireResidentKey)) {
+    throw invalid('authenticatorSelection.requireResidentKey must be a boolean');
+  }
+}
+
+/** @param {unknown} list */
+function checkExcludeCredentials(list) {
+  if (list === undefined) {
+    return;
+  }
+  if (!isArray(list)) {
+    throw invalid('excludeCredentials must be an array');
+  }
+  list.forEach((c, i) => {
+    const at = `excludeCredentials[${i}]`;
+    if (!isObject(c)) {
+      throw invalid(`${at} must be an object`);
+    }
+    const ok = isUint8Array(c.id) ? c.id.byteLength > 0 : isNonEmptyString(c.id) && BASE64URL.test(c.id);
+    if (!ok) {
+      throw invalid(`${at}.id must be non-empty bytes or a base64url string`);
+    }
+    if (c.type !== undefined && c.type !== 'public-key') {
+      throw invalid(`${at}.type must be 'public-key'`);
+    }
+    if (c.transports !== undefined && !(isArray(c.transports) && c.transports.every(isString))) {
+      throw invalid(`${at}.transports must be an array of strings`);
+    }
+  });
+}
 
 /**
  * @param {object} params
@@ -87,7 +160,21 @@ export async function begin(params) {
   }
 
   const timeout = params.timeoutMs ?? 60_000;
-  const algorithms = params.supportedAlgorithms ?? DEFAULT_SUPPORTED_ALGORITHMS;
+  if (!isInteger(timeout) || timeout <= 0) {
+    throw invalid('timeoutMs must be a positive integer');
+  }
+  checkAuthenticatorSelection(params.authenticatorSelection);
+  checkExcludeCredentials(params.excludeCredentials);
+  const supported = params.supportedAlgorithms;
+  if (
+    supported !== undefined &&
+    !(isArray(supported) && supported.length > 0 && supported.every(a => isInteger(a) && String(a) in ALGORITHMS))
+  ) {
+    throw invalid(
+      `supportedAlgorithms must be a non-empty array of supported COSE algorithm ids (${Object.keys(ALGORITHMS).join(', ')})`,
+    );
+  }
+  const algorithms = [...new Set(supported ?? DEFAULT_SUPPORTED_ALGORITHMS)];
   const extensions = buildRegistrationExtensions(params.extensions ?? {});
 
   const { challengeToken, challengeBase64Url } = await issuePasskeyChallenge({
@@ -121,7 +208,7 @@ export async function begin(params) {
     })),
   };
   if (hints !== undefined) {
-    options.hints = hints;
+    options.hints = [...new Set(hints)];
   }
   if (Object.keys(extensions).length > 0) {
     options.extensions = extensions;
