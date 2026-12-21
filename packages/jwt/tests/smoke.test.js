@@ -146,6 +146,13 @@ test('sign: jwtId: true → hex jti', async () => {
   assert.equal(payload.jti.length, 32); // 16 bytes hex
 });
 
+test("sign: jwtId { encoding: 'uuid' } → UUID v4 jti", async () => {
+  const secret = randomBytes(32);
+  const token = await sign({}, secret, { alg: 'HS256', jwtId: { encoding: 'uuid' } });
+  const { payload } = await verify(token, secret, { alg: ['HS256'] });
+  assert.match(payload.jti, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+});
+
 test('sign: custom jwtId function', async () => {
   const secret = randomBytes(32);
   const token = await sign({}, secret, {

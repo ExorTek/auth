@@ -9,7 +9,7 @@
  * `_resolveJti` generates a random `jti` when the caller opts in.
  */
 
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import { isArray, isFiniteNumber, isFunction, isObject, isString } from '@exortek/shared/predicates';
 
@@ -364,10 +364,8 @@ async function _resolveJti(spec) {
         return randomBytes(size).toString('hex');
       case 'base64url':
         return randomBytes(size).toString('base64url');
-      case 'uuid': {
-        const { randomUUID } = await import('node:crypto');
+      case 'uuid':
         return randomUUID();
-      }
       default:
         throw new JwtError(
           ErrorCode.INVALID_PAYLOAD,
