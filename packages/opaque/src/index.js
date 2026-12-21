@@ -32,6 +32,9 @@ export { generate } from './token.js';
  * }} CreateOptions
  */
 
+// Reserved record field holding the absolute expiry (ms since epoch).
+const EXP_FIELD = '_exp';
+
 function hashToken(token, hashAlgo) {
   return /** @type {string} */ (hash(token, { algo: hashAlgo }));
 }
@@ -63,7 +66,16 @@ export async function create(options) {
   const expiresMs = expiresIn !== null ? parseDuration(expiresIn) : undefined;
   const expiresAt = expiresMs !== undefined ? new Date(now + expiresMs) : undefined;
 
-  await store.set(hashedToken, metadata ?? {}, { expiresIn: expiresMs });
+  if (metadata !== undefined) {
+    assertObject(metadata, 'create.options.metadata');
+    if (Object.hasOwn(metadata, EXP_FIELD)) {
+      throw invalidArgument(`create.options.metadata may not use the reserved key "${EXP_FIELD}"`);
+    }
+  }
+  // The expiry rides inside the record so `verify` enforces it even when the
+  // store never drops the entry (a custom store that ignores `expiresIn`).
+  const record = expiresMs !== undefined ? { ...metadata, [EXP_FIELD]: now + expiresMs } : (metadata ?? {});
+  await store.set(hashedToken, record, { expiresIn: expiresMs });
 
   return { token, hash: hashedToken, expiresAt };
 }
@@ -92,7 +104,12 @@ export async function verify(token, options) {
   if (record === null || record === undefined) {
     return { valid: false, reason: 'not_found' };
   }
-  return { valid: true, metadata: record };
+  const { [EXP_FIELD]: exp, ...metadata } = record;
+  if (typeof exp === 'number' && exp <= Date.now()) {
+    // Same outcome as unknown/revoked: expiry must not be a distinguishable state.
+    return { valid: false, reason: 'not_found' };
+  }
+  return { valid: true, metadata };
 }
 
 /**

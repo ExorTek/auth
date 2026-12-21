@@ -6,18 +6,22 @@
  * {@link redisStore} or bring your own implementation of the
  * `OpaqueStore` interface (`set` / `get` / `delete`).
  *
- * A plain `Map<hash, { value, expiresAt }>`. Expired entries are
- * pruned lazily on `get`, plus a background `setInterval` sweep
- * (unref'd so it never blocks process exit) for entries nobody reads
- * again before they expire.
+ * Records are copied on the way in and out, so a caller mutating what it
+ * passed to `set` or got from `get` never changes the stored token. Expired
+ * entries are pruned lazily on `get`, plus a background `setInterval` sweep
+ * (unref'd so it never blocks process exit). At `maxEntries` expired entries
+ * are dropped first; if the store is still full of live tokens, `set` throws
+ * `STORE_FULL` instead of silently evicting someone's session.
  */
 
 import { parseDuration } from '@exortek/shared/duration';
+import { createBoundedMap } from '@exortek/shared/bounded-map';
+import { invalidArgument } from '../internal/guards.js';
 
 /**
  * @typedef {object} MemoryStoreOptions
  * @property {number} [sweepMs=60000]  Interval for the background TTL sweep.
- * @property {number} [maxEntries=100000]  Oldest tokens are evicted beyond this — a memory store must not grow without bound.
+ * @property {number} [maxEntries=100000]  Live-token cap. A new token beyond it is refused with `STORE_FULL` (a memory store must not grow without bound, and must not drop live tokens to make room).
  */
 
 /**
@@ -27,20 +31,18 @@ import { parseDuration } from '@exortek/shared/duration';
 export function memoryStore(options = {}) {
   const { sweepMs = 60000, maxEntries = 100_000 } = options;
 
-  /** @type {Map<string, { value: Record<string, unknown>, expiresAt: number | null }>} */
-  const map = new Map();
+  const map = createBoundedMap(
+    {
+      maxKeys: maxEntries,
+      name: 'opaque memoryStore',
+      isExpired: (entry, now) => entry.expiresAt !== null && entry.expiresAt <= now,
+    },
+    msg => {
+      throw invalidArgument(msg);
+    },
+  );
 
-  function isExpired(entry) {
-    return entry.expiresAt !== null && entry.expiresAt <= Date.now();
-  }
-
-  const timer = setInterval(() => {
-    for (const [key, entry] of map) {
-      if (isExpired(entry)) {
-        map.delete(key);
-      }
-    }
-  }, sweepMs);
+  const timer = setInterval(() => map.sweep(), sweepMs);
   if (typeof timer.unref === 'function') {
     timer.unref();
   }
@@ -48,24 +50,12 @@ export function memoryStore(options = {}) {
   return {
     async set(key, value, opts = {}) {
       const expiresAt = opts.expiresIn !== undefined ? Date.now() + parseDuration(opts.expiresIn) : null;
-      map.delete(key);
-      if (map.size >= maxEntries) {
-        // Map iteration order is insertion order: the first key is the oldest.
-        map.delete(map.keys().next().value);
-      }
-      map.set(key, { value, expiresAt });
+      map.set(key, { value: structuredClone(value), expiresAt });
     },
 
     async get(key) {
       const entry = map.get(key);
-      if (!entry) {
-        return null;
-      }
-      if (isExpired(entry)) {
-        map.delete(key);
-        return null;
-      }
-      return entry.value;
+      return entry === undefined ? null : structuredClone(entry.value);
     },
 
     async delete(key) {

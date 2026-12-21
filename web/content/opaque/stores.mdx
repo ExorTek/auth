@@ -13,7 +13,7 @@ matching the `OpaqueStore` interface works.
 ```js
 import { memoryStore } from '@exortek/opaque/stores';
 
-const store = memoryStore({ sweepMs: 60_000, maxEntries: 100_000 }); // defaults shown — oldest evicted beyond maxEntries
+const store = memoryStore({ sweepMs: 60_000, maxEntries: 100_000 }); // defaults shown — a new token beyond maxEntries throws STORE_FULL (live tokens are never evicted)
 ```
 
 In-process `Map`, lazy expiry check on `get` plus a background sweep.
