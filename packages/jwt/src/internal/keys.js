@@ -135,11 +135,6 @@ function _fromString(key, meta, direction, alg) {
     );
   }
   const bytes = Buffer.from(key, 'utf8');
-  if (meta.hmacMinBytes && bytes.byteLength < meta.hmacMinBytes) {
-    throw new JwtError(
-      ErrorCode.INVALID_KEY,
-      `alg ${alg} requires a secret of at least ${meta.hmacMinBytes} bytes (RFC 7518 §3.2); got ${bytes.byteLength}`,
-    );
-  }
+  shared.assertHmacLength(bytes.byteLength, meta, alg);
   return createSecretKey(bytes);
 }
