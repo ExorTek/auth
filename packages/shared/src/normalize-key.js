@@ -32,12 +32,6 @@ import { KeyObject, createPrivateKey, createPublicKey, createSecretKey } from 'n
  */
 
 /**
- * @param {object} opts
- * @param {new (code: string, message: string, options?: object) => Error} opts.ErrorClass
- * @param {{ INVALID_KEY: string }} opts.ErrorCode
- * @param {(alg: string) => AlgDescriptor} opts.lookupAlg
- */
-/**
  * Memoise imported keys so a verifier handed the same JWK object or PEM
  * string on every request doesn't re-parse it each time (~35 % of an
  * ES256 verify). Only successful imports are cached, per alg + direction
@@ -120,6 +114,16 @@ function jwkFingerprint(jwk) {
     .join('.');
 }
 
+/**
+ * Build the key normaliser for one package: `normalizeKey` plus the PEM
+ * helpers named in the module header, all bound to the package's own
+ * error class, code map and algorithm lookup.
+ *
+ * @param {object} opts
+ * @param {new (code: string, message: string, options?: object) => Error} opts.ErrorClass
+ * @param {{ INVALID_KEY: string }} opts.ErrorCode
+ * @param {(alg: string) => AlgDescriptor} opts.lookupAlg
+ */
 export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
   const imports = createImportCache();
 
