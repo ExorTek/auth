@@ -26,7 +26,7 @@ createLocalKeySet(
 | Field | Type | Description |
 |---|---|---|
 | `alg` | `string` | Algorithm identifier (required) |
-| `kid` | `string?` | Explicit kid — auto-generated if omitted |
+| `kid` | `string?` | Explicit kid — defaults to the key's RFC 7638 thumbprint |
 | `use` | `string?` | JWK `use` parameter (default `'sig'`) |
 | `curve` | `string?` | EC/OKP curve override |
 | `modulusLength` | `number?` | RSA modulus length (default 2048) |
@@ -70,8 +70,10 @@ keys stay in `toJSON()` and `resolve()` during the grace period.
 
 ### `addKey(privateJwk)`
 
-Import an existing key pair. The JWK must have `kid` and `alg` properties. Throws on duplicate
-`kid`.
+Import an existing key pair. The JWK must have `kid` and `alg` properties. The key is checked
+right away — valid private JWK, `use` absent or `sig`, `alg` fitting the key type and curve —
+and a bad key throws `INVALID_ARGUMENT` instead of failing later at `resolve`. Throws on
+duplicate `kid`.
 
 ### `handler(options?)`
 
@@ -94,7 +96,7 @@ resolve({
 ```
 
 Resolver function compatible with `jwt.verify(token, resolver)`. Looks up by `kid`, validates
-`alg` if provided. Throws `JwksError` with `KID_NOT_FOUND` on miss or alg mismatch.
+`alg` if provided. Throws `JwksError` with `KID_NOT_FOUND` on a miss and `ALG_MISMATCH` when the `alg` differs.
 
 ## Example — full rotation flow
 

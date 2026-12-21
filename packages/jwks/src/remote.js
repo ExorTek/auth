@@ -8,7 +8,7 @@
 import { importJWK } from '@exortek/jwk/import';
 import { validate } from '@exortek/jwk/validate';
 import { parseDuration } from '@exortek/shared/duration';
-import { fetchCapped } from '@exortek/shared/fetch-capped';
+import { fetchCapped, redactUrl } from '@exortek/shared/fetch-capped';
 import { isString, isFunction, isObject } from '@exortek/shared/predicates';
 import { JwksError, ErrorCode } from './errors.js';
 import { assertNonEmptyString, invalidArgument } from './internal/guards.js';
@@ -44,6 +44,8 @@ export function createRemoteJWKS(uri, options = {}) {
   assertNonEmptyString(uri, 'createRemoteJWKS.uri');
 
   const parsed = new URL(uri);
+  // credentials and the query string must not reach error messages or logs
+  const safeUri = redactUrl(uri);
   const {
     cache: cacheEnabled = true,
     cacheTtl: cacheTtlInput = '10m',
@@ -132,7 +134,7 @@ export function createRemoteJWKS(uri, options = {}) {
       );
 
       if (!res.ok) {
-        throw new JwksError(ErrorCode.FETCH_FAILED, `JWKS fetch failed: ${uri} responded with ${res.status}`);
+        throw new JwksError(ErrorCode.FETCH_FAILED, `JWKS fetch failed: ${safeUri} responded with ${res.status}`);
       }
 
       /** @type {unknown} */
@@ -140,12 +142,12 @@ export function createRemoteJWKS(uri, options = {}) {
       try {
         body = JSON.parse(text);
       } catch {
-        throw new JwksError(ErrorCode.FETCH_FAILED, `JWKS response from ${uri} is not valid JSON`);
+        throw new JwksError(ErrorCode.FETCH_FAILED, `JWKS response from ${safeUri} is not valid JSON`);
       }
       if (!isObject(body) || !Array.isArray(body.keys)) {
         throw new JwksError(
           ErrorCode.FETCH_FAILED,
-          `JWKS response from ${uri} is not a valid JWK Set (missing "keys" array)`,
+          `JWKS response from ${safeUri} is not a valid JWK Set (missing "keys" array)`,
         );
       }
 
@@ -237,10 +239,11 @@ export function createRemoteJWKS(uri, options = {}) {
   /**
    * @param {{ kid?: string, alg?: string }} header
    * @param {string} message
+   * @param {string} [code]
    * @returns {JwksError}
    */
-  function selectionError(header, message) {
-    const err = new JwksError(ErrorCode.KID_NOT_FOUND, message);
+  function selectionError(header, message, code = ErrorCode.KID_NOT_FOUND) {
+    const err = new JwksError(code, message);
     if (onInvalidKey) {
       onInvalidKey(header, err);
     }
@@ -282,12 +285,13 @@ export function createRemoteJWKS(uri, options = {}) {
       throw selectionError(
         header,
         `kid=${JSON.stringify(kid)} found but alg mismatch: key has ${usable.map(k => k.alg).join('/')}, token has ${alg}`,
+        ErrorCode.ALG_MISMATCH,
       );
     }
     if (compatible.length > 1) {
       throw selectionError(
         header,
-        `${compatible.length} keys in the JWKS at ${uri} match this token (kid=${JSON.stringify(kid)}, alg=${alg}) — refusing to guess`,
+        `${compatible.length} keys in the JWKS at ${safeUri} match this token (kid=${JSON.stringify(kid)}, alg=${alg}) — refusing to guess`,
       );
     }
     return compatible[0];
@@ -315,7 +319,10 @@ export function createRemoteJWKS(uri, options = {}) {
           }
         }
       } else if (!jwksCache) {
-        throw new JwksError(ErrorCode.FETCH_FAILED, `JWKS at ${uri} has not been fetched yet and cooldown is active`);
+        throw new JwksError(
+          ErrorCode.FETCH_FAILED,
+          `JWKS at ${safeUri} has not been fetched yet and cooldown is active`,
+        );
       } else if (lastFetchError && !mayServeStale()) {
         // The last refetch failed and stale keys are not allowed (or have
         // aged out): the cooldown must not turn that into a stale answer.
@@ -347,8 +354,8 @@ export function createRemoteJWKS(uri, options = {}) {
     throw selectionError(
       header,
       isString(kid) && kid !== ''
-        ? `no key with kid=${JSON.stringify(kid)} in the JWKS at ${uri}`
-        : `no key matching alg=${JSON.stringify(header?.alg)} in the JWKS at ${uri}`,
+        ? `no key with kid=${JSON.stringify(kid)} in the JWKS at ${safeUri}`
+        : `no key matching alg=${JSON.stringify(header?.alg)} in the JWKS at ${safeUri}`,
     );
   }
 
