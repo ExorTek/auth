@@ -51,3 +51,42 @@ export function assertVerifySide(crit, protectedHeader, extraKnown) {
     );
   }
 }
+
+/**
+ * Resolve the RFC 7797 `b64` header parameter. One decision point for
+ * compact, detached and decode: `b64` must be a boolean, and `false`
+ * is only honoured when `crit` lists `b64` (RFC 7797 §6).
+ *
+ * @param {Record<string, unknown>} header
+ * @returns {boolean} `true` when the payload is base64url-encoded (default)
+ */
+export function resolveB64(header) {
+  if (!('b64' in header)) {
+    return true;
+  }
+  if (typeof header.b64 !== 'boolean') {
+    throw new JwsError(ErrorCode.INVALID_HEADER, 'b64 header parameter must be a boolean (RFC 7797 §3)');
+  }
+  if (header.b64 === false && !(Array.isArray(header.crit) && header.crit.includes('b64'))) {
+    throw new JwsError(ErrorCode.INVALID_HEADER, 'b64:false requires "b64" in crit (RFC 7797 §6)');
+  }
+  return header.b64;
+}
+
+/**
+ * `alg`, `crit` and `b64` have dedicated sign options; accepting them in
+ * the free-form `header` bag would let a caller bypass those checks.
+ *
+ * @param {Record<string, unknown>} extra
+ * @param {string} where
+ */
+export function assertNoReservedHeaders(extra, where) {
+  for (const name of ['alg', 'crit', 'b64']) {
+    if (name in extra) {
+      throw new JwsError(
+        ErrorCode.INVALID_HEADER,
+        `${where}: "${name}" is set through its dedicated option, not options.header`,
+      );
+    }
+  }
+}

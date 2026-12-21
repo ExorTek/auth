@@ -15,7 +15,12 @@ import { JwsError, ErrorCode } from './internal/errors.js';
 import { assertNonEmptyString } from './internal/guards.js';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { normalizeKey } from './internal/keys.js';
-import { assertSignSide as assertCritSign, assertVerifySide as assertCritVerify } from './internal/crit.js';
+import {
+  assertSignSide as assertCritSign,
+  assertVerifySide as assertCritVerify,
+  assertNoReservedHeaders,
+  resolveB64,
+} from './internal/crit.js';
 import { encode as b64uEncode, decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
 import { resolveKey } from './internal/resolver.js';
 
@@ -218,10 +223,8 @@ function _buildProtectedHeader(alg, options) {
     header.kid = options.kid;
   }
   if (isObject(options.header)) {
+    assertNoReservedHeaders(options.header, 'signJson');
     for (const [k, v] of Object.entries(options.header)) {
-      if (k === 'alg') {
-        continue;
-      }
       header[k] = v;
     }
   }
@@ -340,6 +343,12 @@ async function _verifyOne(sig, encPayload, payloadBytes, keyish, allowlist, opti
   }
 
   assertCritVerify(header.crit, header, options.knownCriticalHeaders);
+  if (resolveB64(header) === false) {
+    throw new JwsError(
+      ErrorCode.CRIT_UNSUPPORTED,
+      'verifyJson: b64:false (RFC 7797) is not supported in the JSON serialisation',
+    );
+  }
 
   const meta = lookupAlg(alg);
   const keyObj = await resolveKey(keyish, header, alg);

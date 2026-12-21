@@ -13,7 +13,7 @@ import { JwsError, ErrorCode } from './internal/errors.js';
 import { assertNonEmptyString, assertObject } from './internal/guards.js';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { normalizeKey } from './internal/keys.js';
-import { assertSignSide as assertCritSign } from './internal/crit.js';
+import { assertSignSide as assertCritSign, assertNoReservedHeaders } from './internal/crit.js';
 import { encode as b64uEncode, encodeJson as b64uEncodeJson } from './internal/base64url.js';
 
 /**
@@ -135,10 +135,8 @@ function _buildHeader(alg, options) {
     header.kid = options.kid;
   }
   if (isObject(options.header)) {
+    assertNoReservedHeaders(options.header, 'sign');
     for (const [k, v] of Object.entries(options.header)) {
-      if (k === 'alg') {
-        continue;
-      } // caller's `header.alg` must not override the top-level.
       header[k] = v;
     }
   }
