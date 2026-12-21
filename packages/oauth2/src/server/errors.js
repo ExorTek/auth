@@ -33,6 +33,9 @@ export const ProtocolError = Object.freeze({
   SERVER_ERROR: 'server_error',
   TEMPORARILY_UNAVAILABLE: 'temporarily_unavailable',
 
+  // OIDC Core §3.1.2.6 — authorization-endpoint errors for prompt / max_age.
+  LOGIN_REQUIRED: 'login_required',
+
   // RFC 7009 — revocation.
   UNSUPPORTED_TOKEN_TYPE: 'unsupported_token_type',
 

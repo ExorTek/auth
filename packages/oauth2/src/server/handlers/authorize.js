@@ -11,7 +11,7 @@
  * handler only once the user has authenticated and approved the request.
  * A `null` result is treated as the user declining (`access_denied`).
  */
-import { isInteger, isNonEmptyString, isObject } from '@exortek/shared/predicates';
+import { isArray, isInteger, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 
 import { randomState } from '../../internal/state.js';
 import { ProtocolError, ServerError } from '../errors.js';
@@ -90,7 +90,16 @@ export function createAuthorizeHandler(config) {
         redirectableState: state,
       });
 
-      const authn = await config.authenticateUser(req);
+      const oidc = scope.includes('openid') ? parseOidcParams(params, state) : undefined;
+      const authn = await config.authenticateUser(req, {
+        clientId: client.clientId,
+        scope,
+        prompt: oidc?.prompt ?? [],
+        maxAge: oidc?.maxAge,
+        acrValues: oidc?.acrValues ?? [],
+        loginHint: oidc?.loginHint,
+        idTokenHint: oidc?.idTokenHint,
+      });
       // "Needs interaction": the host sends the user to log in / consent and
       // sends them back to this same URL. The pushed request or request object
       // is kept for that return trip; only a final decision spends it.
@@ -99,11 +108,20 @@ export function createAuthorizeHandler(config) {
       }
       await spend();
       if (!authn || !isNonEmptyString(authn.subject)) {
+        // OIDC Core §3.1.2.6: prompt=none must never show UI, so a missing
+        // session is reported as login_required rather than a refusal.
+        if (oidc?.prompt.includes('none')) {
+          throw new ServerError(ProtocolError.LOGIN_REQUIRED, 'prompt=none but no user is signed in', {
+            redirectable: true,
+            state,
+          });
+        }
         throw new ServerError(ProtocolError.ACCESS_DENIED, 'the resource owner did not authorize the request', {
           redirectable: true,
           state,
         });
       }
+      enforceMaxAge(oidc?.maxAge, authn.authTime, state);
 
       const code = randomState();
       await config.stores.authCode.save(
@@ -116,6 +134,9 @@ export function createAuthorizeHandler(config) {
           nonce: isNonEmptyString(params.nonce) ? params.nonce : undefined,
           subject: authn.subject,
           authTime: authn.authTime,
+          acr: isNonEmptyString(authn.acr) ? authn.acr : undefined,
+          amr: isArray(authn.amr) ? authn.amr : undefined,
+          sid: isNonEmptyString(authn.sid) ? authn.sid : undefined,
           resource,
           authorizationDetails,
           dpopJkt: isNonEmptyString(params.dpop_jkt) ? params.dpop_jkt : undefined,
@@ -142,6 +163,60 @@ export function createAuthorizeHandler(config) {
       throw err;
     }
   };
+}
+
+// OIDC REQUEST PARAMETERS
+
+/**
+ * Parse the OIDC Core §3.1.2.1 parameters the authorization server acts on.
+ * Only called for `openid` requests; plain OAuth requests ignore them.
+ *
+ * @param {Record<string, any>} params
+ * @param {string | undefined} state
+ */
+function parseOidcParams(params, state) {
+  const fail = message => new ServerError(ProtocolError.INVALID_REQUEST, message, { redirectable: true, state });
+  const prompt = isNonEmptyString(params.prompt) ? params.prompt.split(' ').filter(Boolean) : [];
+  if (prompt.includes('none') && prompt.length > 1) {
+    throw fail('prompt=none must not be combined with another prompt value');
+  }
+  let maxAge;
+  if (params.max_age !== undefined) {
+    if (typeof params.max_age !== 'string' || !/^\d{1,10}$/.test(params.max_age)) {
+      throw fail('max_age must be a non-negative integer number of seconds');
+    }
+    maxAge = Number(params.max_age);
+  }
+  return {
+    prompt,
+    maxAge,
+    acrValues: isNonEmptyString(params.acr_values) ? params.acr_values.split(' ').filter(Boolean) : [],
+    loginHint: isNonEmptyString(params.login_hint) ? params.login_hint : undefined,
+    idTokenHint: isNonEmptyString(params.id_token_hint) ? params.id_token_hint : undefined,
+  };
+}
+
+/**
+ * OIDC Core §3.1.2.1: `max_age` makes `auth_time` required and the
+ * authentication must be no older than the limit. The hook is the one that
+ * knows when the user last authenticated; a missing or stale `authTime`
+ * cannot be accepted.
+ *
+ * @param {number | undefined} maxAge
+ * @param {unknown} authTime
+ * @param {string | undefined} state
+ */
+function enforceMaxAge(maxAge, authTime, state) {
+  if (maxAge === undefined) {
+    return;
+  }
+  const fresh = isNumber(authTime) && Date.now() / 1000 - authTime <= maxAge;
+  if (!fresh) {
+    throw new ServerError(ProtocolError.LOGIN_REQUIRED, 'the authentication is older than max_age', {
+      redirectable: true,
+      state,
+    });
+  }
 }
 
 // PARAMS
@@ -252,9 +327,12 @@ async function requireClient(clientId, config) {
 }
 
 /**
- * Exact-match the presented `redirect_uri` against the client's
- * registered allowlist (RFC 6749 §3.1.2.3 / OAuth 2.1 — no prefix, no
- * wildcard). A mismatch must NOT redirect.
+ * Match the presented `redirect_uri` against the client's registered
+ * allowlist (RFC 6749 §3.1.2.3 / OAuth 2.1 — no prefix, no wildcard). A
+ * mismatch must NOT redirect. The one exception is a loopback IP literal
+ * (`http://127.0.0.1`, `http://[::1]`), where a native app binds an
+ * ephemeral port and RFC 8252 §7.3 requires any port to match; `localhost`
+ * is not covered. The presented URI is what gets bound to the code.
  *
  * @param {string | undefined} redirectUri
  * @param {import('../clients.js').Client} client
@@ -264,10 +342,46 @@ function requireRegisteredRedirectUri(redirectUri, client) {
   if (!isNonEmptyString(redirectUri)) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, 'missing redirect_uri');
   }
-  if (!client.redirectUris.includes(redirectUri)) {
+  if (!client.redirectUris.some(registered => redirectUriMatches(registered, redirectUri))) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, UNTRUSTED_CLIENT_MESSAGE);
   }
   return redirectUri;
+}
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]']);
+
+/**
+ * @param {string} registered
+ * @param {string} presented
+ * @returns {boolean}
+ */
+function redirectUriMatches(registered, presented) {
+  if (registered === presented) {
+    return true;
+  }
+  const reg = parseLoopback(registered);
+  const got = parseLoopback(presented);
+  if (!reg || !got) {
+    return false;
+  }
+  return reg.hostname === got.hostname && reg.pathname === got.pathname && reg.search === got.search;
+}
+
+/**
+ * @param {string} value
+ * @returns {URL | undefined} the URL when it is an http loopback IP literal
+ */
+function parseLoopback(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'http:' || !LOOPBACK_HOSTS.has(url.hostname) || url.username || url.password || url.hash) {
+    return undefined;
+  }
+  return url;
 }
 
 /**

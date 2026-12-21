@@ -122,7 +122,7 @@ export function refreshAllowed(config, client) {
  *
  * @param {Record<string, any>} config
  * @param {Record<string, unknown>} body            the token response being assembled (mutated on issue)
- * @param {{ subject: string, clientId: string, scope: string[], nonce?: string, authTime?: number }} grant
+ * @param {{ subject: string, clientId: string, scope: string[], nonce?: string, authTime?: number, acr?: string, amr?: string[], sid?: string }} grant
  * @returns {Promise<void>}
  */
 export async function maybeIssueIdToken(config, body, grant) {
@@ -135,6 +135,9 @@ export async function maybeIssueIdToken(config, body, grant) {
     issuer: config.issuer,
     nonce: grant.nonce,
     authTime: grant.authTime,
+    acr: grant.acr,
+    amr: grant.amr,
+    sid: grant.sid,
     accessToken: isNonEmptyString(body.access_token) ? body.access_token : undefined,
   });
 }

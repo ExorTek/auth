@@ -13,7 +13,7 @@
  */
 import { sign } from '@exortek/jwt';
 import { parseDuration } from '@exortek/shared/duration';
-import { isNonEmptyString, isNullish, isNumber, isObject } from '@exortek/shared/predicates';
+import { isArray, isNonEmptyString, isNullish, isNumber, isObject } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
 import { requireNonEmptyString } from '../../internal/guards.js';
@@ -56,6 +56,9 @@ const ASYMMETRIC_ALGS = Object.freeze([
  * @property {string} issuer         the AS issuer identifier → `iss`
  * @property {string} [nonce]        the authorization-request `nonce` (replay guard)
  * @property {number} [authTime]     unix seconds of the authentication event → `auth_time`
+ * @property {string} [acr]          authentication context class reference → `acr`
+ * @property {string[]} [amr]        authentication methods references → `amr`
+ * @property {string} [sid]          session identifier → `sid`
  * @property {string} [accessToken]  present → bind it via `at_hash`
  */
 export function createIdTokenSigner(config) {
@@ -91,6 +94,15 @@ export function createIdTokenSigner(config) {
       }
       if (isNumber(input.authTime)) {
         claims.auth_time = input.authTime;
+      }
+      if (isNonEmptyString(input.acr)) {
+        claims.acr = input.acr;
+      }
+      if (isArray(input.amr) && input.amr.length > 0) {
+        claims.amr = input.amr;
+      }
+      if (isNonEmptyString(input.sid)) {
+        claims.sid = input.sid;
       }
       // at_hash binds the paired access token (OIDC Core §3.1.3.6).
       if (isNonEmptyString(input.accessToken)) {

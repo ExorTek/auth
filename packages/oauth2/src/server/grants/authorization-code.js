@@ -124,6 +124,9 @@ export async function authorizationCodeGrant(req, ctx) {
     scope: record.scope,
     nonce: record.nonce,
     authTime: record.authTime,
+    acr: record.acr,
+    amr: record.amr,
+    sid: record.sid,
   });
 
   if (refreshAllowed(config, client)) {
