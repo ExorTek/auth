@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import { JwkError, ErrorCode } from './internal/errors.js';
 import { EC_CURVES, OKP_CURVES } from './internal/curves.js';
 import { encode as b64uEncode } from './internal/base64url.js';
+import { applyMetadata, parseMetadata } from './internal/metadata.js';
 
 const generateKeyPair = promisify(_generateKeyPair);
 const randomBytes = promisify(_randomBytes);
@@ -88,6 +89,8 @@ const randomBytes = promisify(_randomBytes);
  */
 export async function generate(kty, options) {
   const opts = options || {};
+  // Validate before spending time on key generation.
+  parseMetadata(opts, 'generate.options');
   switch (kty) {
     case 'EC':
       return _generateEC(/** @type {GenerateOptionsEC} */ (opts));
@@ -185,16 +188,5 @@ function _keyPairToJwk(publicKey, privateKey, opts) {
  * @param {GenerateOptionsCommon} opts
  */
 function _decorate(jwk, opts) {
-  if (opts.kid !== undefined) {
-    jwk.kid = opts.kid;
-  }
-  if (opts.use !== undefined) {
-    jwk.use = opts.use;
-  }
-  if (opts.alg !== undefined) {
-    jwk.alg = opts.alg;
-  }
-  if (opts.key_ops !== undefined) {
-    jwk.key_ops = [...opts.key_ops];
-  }
+  applyMetadata(jwk, opts);
 }
