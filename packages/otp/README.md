@@ -155,7 +155,7 @@ understand. Non-default parameters are omitted for maximum scanner compatibility
 backupCodes(n = 10, {
   length?:   number,               // default 10 chars per code
   groups?:   number,               // default 2 — 'ABCD-EFGH' style
-  alphabet?: string,               // default Crockford (no O/0/1/I/L)
+  alphabet?: string,               // default Crockford (no I, L, O, U; typed O, I, L read as 0, 1, 1)
 }): string[]
 ```
 

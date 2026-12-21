@@ -140,16 +140,22 @@ export function backupCodes(n = 10, options = {}) {
 /**
  * Normalize a user-supplied code to the format `backupCodes` returns
  * so timing-safe compare works. Strips whitespace, uppercases, and
- * removes dashes.
+ * removes dashes. With the default Crockford reading it also maps the
+ * look-alikes a user types by hand: `O` to `0`, `I` and `L` to `1`.
  *
  * @param {string} input
+ * @param {{ crockford?: boolean }} [options]
+ *   `crockford` (default `true`) enables the look-alike mapping. Pass
+ *   `false` for a custom alphabet that uses `O`, `I` or `L` as real
+ *   characters.
  * @returns {string}
  */
-export function normalizeBackupCode(input) {
+export function normalizeBackupCode(input, options = {}) {
   if (!isString(input) || input.length === 0) {
     return '';
   }
-  return input.replace(/[\s-]+/g, '').toUpperCase();
+  const clean = input.replace(/[\s-]+/g, '').toUpperCase();
+  return options.crockford === false ? clean : clean.replace(/O/g, '0').replace(/[IL]/g, '1');
 }
 
 /**
@@ -162,11 +168,12 @@ export function normalizeBackupCode(input) {
  *
  * @param {string} candidate  What the user submitted.
  * @param {string} stored     One of the codes you saved at enrollment.
+ * @param {{ crockford?: boolean }} [options]  See {@link normalizeBackupCode}.
  * @returns {boolean}
  */
-export function compareBackupCode(candidate, stored) {
-  const a = normalizeBackupCode(candidate);
-  const b = normalizeBackupCode(stored);
+export function compareBackupCode(candidate, stored, options) {
+  const a = normalizeBackupCode(candidate, options);
+  const b = normalizeBackupCode(stored, options);
   if (a.length === 0 || b.length === 0) {
     return false;
   }
@@ -195,15 +202,16 @@ export function compareBackupCode(candidate, stored) {
  * @param {string} candidate       User-supplied code (any case / spacing).
  * @param {string[]} storedList    Your saved codes (in the order you
  *                                 want indices reported).
+ * @param {{ crockford?: boolean }} [options]  See {@link normalizeBackupCode}.
  * @returns {number | null}        Zero-based index of the match, or null.
  */
-export function verifyBackupCode(candidate, storedList) {
+export function verifyBackupCode(candidate, storedList, options) {
   if (!isArray(storedList) || storedList.length === 0) {
     return null;
   }
   let matchIndex = null;
   for (let i = 0; i < storedList.length; i++) {
-    const eq = compareBackupCode(candidate, storedList[i]);
+    const eq = compareBackupCode(candidate, storedList[i], options);
     if (eq && matchIndex === null) {
       matchIndex = i;
     }
