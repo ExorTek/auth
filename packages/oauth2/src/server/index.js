@@ -126,6 +126,10 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {string[]} acrValues                  OIDC `acr_values`, in preference order
  * @property {string} [loginHint]
  * @property {string} [idTokenHint]
+ * @property {string[]} uiLocales                    OIDC `ui_locales`, in preference order
+ * @property {string[]} claimsLocales              OIDC `claims_locales`, in preference order
+ * @property {'page' | 'popup' | 'touch' | 'wap'} [display]  OIDC `display`
+ * @property {Record<string, unknown>} [claims]    OIDC `claims` request, parsed; the server does not act on it
  *
  * @typedef {Object} Endpoints
  * @property {string} authorization
