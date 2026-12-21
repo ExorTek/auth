@@ -73,6 +73,8 @@ if (!res.valid) {
 
 The default prefix is `chall_v1`. It's deliberately **not** a JWT: the versioned prefix lets a caller cheaply refuse a non-challenge token (or a future `chall_v2`) before ever running the HMAC. HMAC covers `<prefix>.<b64u payload>` — any change to prefix or payload invalidates the signature.
 
+The payload is **signed, not encrypted**: anyone holding the token can base64url-decode it and read `userId`, `ip`, `ua` and `metadata`. Keep the token server-side or in an encrypted cookie, and do not put anything in `metadata` that the holder should not see.
+
 You can override the prefix at both `createChallenge` and `verifyChallenge` — e.g. `prefix: 'server_challenge'` or `prefix: 'myapp_v1'` — to brand the wire format for your service. The value must match `/^[A-Za-z0-9_-]{1,32}$/` (no `.` since it's the delimiter), and the same prefix must be used on both sides or verification returns `reason: 'malformed'`.
 
 ## API

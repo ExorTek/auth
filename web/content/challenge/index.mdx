@@ -41,6 +41,10 @@ A challenge is what belongs there: a **short, signed envelope** —
 Attacker can't forge it (HMAC), can't replay it (opt-in single-use),
 can't use it from another network (opt-in IP binding).
 
+The payload is signed, **not encrypted**: whoever holds the token can read
+`userId`, `ip`, `ua` and `metadata`. Keep it server-side or in an encrypted
+cookie.
+
 ## Is it safe to trust?
 
 - **HMAC-SHA256, timing-safe compare.** `verifyChallenge` uses

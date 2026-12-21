@@ -77,3 +77,9 @@ describe('registration.begin pass-through validation', () => {
     assert.deepEqual(ok.options.hints, ['hybrid', 'security-key']);
   });
 });
+
+describe('registration.begin user.id', () => {
+  test('an empty user.id is INVALID_ARGUMENT from passkey itself', async () => {
+    await bad({ user: { id: '', name: 'a', displayName: 'A' } }, /user\.id/);
+  });
+});

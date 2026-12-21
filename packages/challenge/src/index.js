@@ -176,10 +176,12 @@ export async function createChallenge(options) {
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
     : assertPrefix(options.prefix, 'createChallenge.options.prefix', invalidArgument);
-  _assertStringOrUndef(options.userId, 'createChallenge.options.userId');
+  // Empty strings are refused: an omitted field and an empty one must not look
+  // alike, or `expectedUserId: ''` could never match a token issued for ''.
+  _assertNonEmptyStringOrUndef(options.userId, 'createChallenge.options.userId');
   _assertMethod(options.method, 'createChallenge.options.method');
-  _assertStringOrUndef(options.step, 'createChallenge.options.step');
-  _assertStringOrUndef(options.nextStep, 'createChallenge.options.nextStep');
+  _assertNonEmptyStringOrUndef(options.step, 'createChallenge.options.step');
+  _assertNonEmptyStringOrUndef(options.nextStep, 'createChallenge.options.nextStep');
   _assertStringOrUndef(options.ua, 'createChallenge.options.ua');
 
   const singleUse = options.singleUse === true;
@@ -267,6 +269,11 @@ export async function verifyChallenge(token, options) {
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
     : assertPrefix(options.prefix, 'verifyChallenge.options.prefix', invalidArgument);
+
+  _assertNonEmptyStringOrUndef(options.expectedUserId, 'verifyChallenge.options.expectedUserId');
+  _assertNonEmptyStringOrUndef(options.expectedMethod, 'verifyChallenge.options.expectedMethod');
+  _assertNonEmptyStringOrUndef(options.expectedStep, 'verifyChallenge.options.expectedStep');
+  _assertNonEmptyStringOrUndef(options.expectedNextStep, 'verifyChallenge.options.expectedNextStep');
 
   const parsed = decode(token, secret, prefix);
   if ('reason' in parsed) {
@@ -360,12 +367,18 @@ function _assertStringOrUndef(v, name) {
   }
 }
 
+function _assertNonEmptyStringOrUndef(v, name) {
+  if (!isUndefined(v) && !(isString(v) && v.length > 0)) {
+    throw invalidArgument(`${name} must be a non-empty string when provided`);
+  }
+}
+
 function _assertMethod(v, name) {
   if (isUndefined(v)) {
     return;
   }
-  if (!isString(v)) {
-    throw invalidArgument(`${name} must be a string when provided`);
+  if (!isString(v) || v.length === 0) {
+    throw invalidArgument(`${name} must be a non-empty string when provided`);
   }
   if (!KNOWN_METHODS.has(v)) {
     // Not fatal — some callers have custom methods. Just note it.
