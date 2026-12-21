@@ -6,9 +6,13 @@
  * `https://app.example.com.evil.net`.
  *
  * `statelessPattern` strips the stateful flags (memoised per pattern) and
- * warns once about a pattern with no `$` end anchor — the omission that lets
- * an attacker append their own domain. (A `^`-less suffix pattern like
- * `/\.example\.com$/` is a deliberate subdomain match and stays quiet.)
+ * warns once per hazard:
+ *   - no `$` end anchor: an attacker appends their own domain;
+ *   - no `^` start anchor (`/example\.com$/` matches `https://evilexample.com`);
+ *   - an unescaped `.` before a name character (`/^https:\/\/app.example\.com$/`
+ *     matches `https://appxexample.com`).
+ * A suffix pattern that starts with a literal dot, like `/\.example\.com$/`,
+ * is a deliberate subdomain match and stays quiet, as does a `.*` wildcard.
  */
 
 /** @type {WeakMap<RegExp, RegExp>} */
@@ -25,10 +29,25 @@ export function statelessPattern(pattern, where) {
     return out;
   }
   out = /[gy]/.test(pattern.flags) ? new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, '')) : pattern;
-  if (!pattern.source.endsWith('$')) {
+  const { source } = pattern;
+  if (!source.endsWith('$')) {
     process.emitWarning(
       `${where} pattern ${pattern} has no $ end anchor, so it also matches origins with anything appended`,
       { code: 'EXORTEK_SECURITY_UNANCHORED_ORIGIN' },
+    );
+  }
+  if (!source.startsWith('^') && !source.startsWith('\\.') && !source.startsWith('\\/\\/')) {
+    process.emitWarning(
+      `${where} pattern ${pattern} has no ^ start anchor, so it also matches origins with anything prepended (for example evil-example.com)`,
+      { code: 'EXORTEK_SECURITY_UNANCHORED_ORIGIN_START' },
+    );
+  }
+  // Drop escapes and character classes, then look for a bare `.` in front of
+  // a host-name character (`.*` and `.+` are intentional wildcards).
+  if (/\.(?=[a-z0-9-])/i.test(source.replace(/\\./g, '').replace(/\[[^\]]*\]/g, ''))) {
+    process.emitWarning(
+      `${where} pattern ${pattern} contains an unescaped "." in a host name, which matches any character — write \\.`,
+      { code: 'EXORTEK_SECURITY_UNESCAPED_DOT_ORIGIN' },
     );
   }
   compiled.set(pattern, out);

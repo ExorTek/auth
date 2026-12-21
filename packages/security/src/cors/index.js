@@ -116,6 +116,24 @@ function assertOptions(options) {
       );
     }
   }
+  if (options.credentials === true && isFunction(options.origin)) {
+    // A predicate that says yes to an origin nobody could ever configure is a
+    // reflect-any-origin policy in disguise; with credentials that lets any
+    // site read authenticated responses. Sync predicates only: an async one
+    // cannot be probed without awaiting at construction time.
+    let verdict;
+    try {
+      verdict = options.origin('https://exortek-cors-probe.invalid');
+    } catch {
+      verdict = false;
+    }
+    if (verdict && !isFunction(verdict.then)) {
+      throw new SecurityError(
+        ErrorCode.INVALID_ARGUMENT,
+        'cors: `credentials: true` with an `origin` function that accepts every origin is reflect-any-origin with cookies — return true only for origins you trust.',
+      );
+    }
+  }
   if (options.maxAge !== undefined) {
     if (!Number.isFinite(options.maxAge) || options.maxAge < 0) {
       throw new SecurityError(

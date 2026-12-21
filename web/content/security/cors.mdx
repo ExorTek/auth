@@ -93,6 +93,13 @@ cors({
 
 - **`credentials: true` + `origin: true`** → **throws at boot** with a `SecurityError`. Browsers reject that combo;
   better to fail at config time than at first request.
+- **`credentials: true` + a sync `origin` function that accepts every origin** → **throws at boot** too. The check calls
+  the function once with a made-up origin; a function that says yes to that is reflect-any-origin with cookies. Async
+  functions are not probed.
+- **Regex allowlists are linted.** A one-time process warning fires for a pattern with no `$`, no `^` (unless it starts
+  with a literal `\.` for a deliberate subdomain match), or an unescaped `.` in a host name:
+  `/example\.com$/` also matches `https://evilexample.com`, and `/^https:\/\/app.example\.com$/` matches
+  `https://appxexample.com`. Prefer exact strings.
 - **`Vary: Origin`** is emitted whenever the Allow-Origin value depends on the request (required by RFC 9110 §12.5.5 so
   shared caches don't mix responses from different origins).
 - **Wildcard `*` is only used when explicitly reflecting-any AND credentials are off.** Everything else echoes the
