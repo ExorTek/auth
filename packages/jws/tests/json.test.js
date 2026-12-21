@@ -185,3 +185,20 @@ test('verifyJson: size and signature-count limits apply before any verification'
   const big = { ...flat, payload: 'A'.repeat(70_000) };
   await assert.rejects(verifyJson(big, key, { alg: ['HS256'] }), err => err.code === 'TOKEN_TOO_LARGE');
 });
+
+// b64:false is compact-only
+test('signJson refuses options.b64:false', async () => {
+  const secret = randomBytes(32);
+  await assert.rejects(
+    signJson({ a: 1 }, [{ key: secret, options: { alg: 'HS256', b64: false, crit: ['b64'] } }]),
+    err => err instanceof JwsError && err.code === ErrorCode.INVALID_ARGUMENT,
+  );
+});
+
+test('signJson refuses b64 smuggled through options.header', async () => {
+  const secret = randomBytes(32);
+  await assert.rejects(
+    signJson({ a: 1 }, [{ key: secret, options: { alg: 'HS256', header: { b64: false }, crit: ['b64'] } }]),
+    err => err instanceof JwsError && err.code === ErrorCode.INVALID_HEADER,
+  );
+});
