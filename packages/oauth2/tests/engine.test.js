@@ -117,6 +117,38 @@ test('provider error is surfaced, not crashed', async () => {
     err => {
       assert.equal(err.code, ErrorCode.PROVIDER_ERROR);
       assert.match(err.message, /access_denied/);
+      assert.doesNotMatch(err.message, /nope/); // free text stays in details
+      assert.equal(err.details.error_description, 'nope');
+      return true;
+    },
+  );
+});
+
+test('provider error is only interpreted after state is validated', async () => {
+  const provider = oidcProvider();
+  const { session } = await startFlow(provider);
+  await assert.rejects(
+    handleCallback(provider, {
+      redirectUri: REDIRECT,
+      query: { error: 'access_denied', error_description: '<script>x</script>', state: 'forged' },
+      session,
+    }),
+    err => {
+      assert.equal(err.code, ErrorCode.STATE_MISMATCH);
+      assert.doesNotMatch(err.message, /script/);
+      return true;
+    },
+  );
+});
+
+test('an OIDC callback whose session carries no nonce is refused', async () => {
+  const provider = oidcProvider();
+  const { session } = await startFlow(provider);
+  const { nonce: _drop, ...noNonce } = session;
+  await assert.rejects(
+    handleCallback(provider, { redirectUri: REDIRECT, query: { code: 'c', state: session.state }, session: noNonce }),
+    err => {
+      assert.equal(err.code, ErrorCode.NONCE_MISMATCH);
       return true;
     },
   );

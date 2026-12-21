@@ -60,6 +60,8 @@ export function createJwksResolver(jwksUri, options) {
  * @property {string[]} [algs]        signature alg allowlist
  * @property {string} [accessToken]   present → `at_hash` is enforced
  * @property {string} [code]          present → `c_hash` is enforced
+ * @property {boolean} [requireAtHash] with `accessToken`, a token lacking `at_hash` is refused
+ * @property {string|number} [maxAge]  refuse a token whose `iat` is older than this (plus clock tolerance)
  */
 
 /**
@@ -70,7 +72,18 @@ export function createJwksResolver(jwksUri, options) {
  * @returns {Promise<{ claims: Record<string, unknown>, header: Record<string, unknown>, sub: string }>}
  */
 export async function verifyIdToken(idToken, options) {
-  const { jwks, issuer, clientId, nonce, clockTolerance, algs = DEFAULT_ID_TOKEN_ALGS, accessToken, code } = options;
+  const {
+    jwks,
+    issuer,
+    clientId,
+    nonce,
+    clockTolerance,
+    algs = DEFAULT_ID_TOKEN_ALGS,
+    accessToken,
+    code,
+    requireAtHash,
+    maxAge,
+  } = options;
 
   /** @type {{ header: Record<string, unknown>, payload: Record<string, unknown> }} */
   let result;
@@ -81,6 +94,7 @@ export async function verifyIdToken(idToken, options) {
       audience: clientId,
       nonce,
       clockTolerance,
+      maxAge,
     });
   } catch (err) {
     const mapped = isObject(err) && 'code' in err ? JWT_CODE_MAP[err.code] : undefined;
@@ -93,15 +107,16 @@ export async function verifyIdToken(idToken, options) {
 
   const { header, payload } = result;
 
-  // Multi-audience tokens must name us as the authorized party.
-  if (isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== clientId) {
-    throw new OAuth2Error(
-      ErrorCode.AUDIENCE_MISMATCH,
-      'id_token has multiple audiences and azp does not match the client_id',
-    );
+  // Multi-audience tokens must name us as the authorized party, and any
+  // `azp` that is present must be us (OIDC Core §3.1.3.7 step 4-5).
+  if (payload.azp !== undefined ? payload.azp !== clientId : isArray(payload.aud) && payload.aud.length > 1) {
+    throw new OAuth2Error(ErrorCode.AUDIENCE_MISMATCH, 'id_token azp does not match the client_id');
   }
 
   const alg = /** @type {string} */ (header.alg);
+  if (requireAtHash === true && isString(accessToken) && !isString(payload.at_hash)) {
+    throw new OAuth2Error(ErrorCode.ID_TOKEN_INVALID, 'id_token has no at_hash to bind the access token');
+  }
   if (isString(accessToken) && isString(payload.at_hash)) {
     if (tokenHash(accessToken, alg) !== payload.at_hash) {
       throw new OAuth2Error(ErrorCode.ID_TOKEN_INVALID, 'id_token at_hash does not match the access token');
