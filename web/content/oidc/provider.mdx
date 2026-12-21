@@ -46,7 +46,7 @@ const provider = createProvider({
 | `claims` | `{ supported?, id_token?, userinfo? }` | Claim policy. |
 | `scopes` | `string[]?` | Advertised scopes (default `openid`/`profile`/`email`). |
 | `userinfo` | `{ resolve }` | `accessToken → { sub, scope, claims }`. Enables the UserInfo endpoint. |
-| `logout` | `{ postLogoutRedirectUris?, onLogout? }` | See [RP-Initiated Logout](/oidc/logout). |
+| `logout` | `{ postLogoutRedirectUris?, onLogout?, allowUnauthenticated? }` | See [RP-Initiated Logout](/oidc/logout). |
 | `session` | `{ cookieName? }` | See [Session Management](/oidc/session). |
 
 ## Handlers

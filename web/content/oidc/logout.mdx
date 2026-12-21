@@ -48,8 +48,13 @@ const provider = createProvider({
 
 The handler:
 
-- calls `onLogout({ sub, clientId, idTokenHint })` (best-effort — never
-  blocks the redirect) to clear the OP session,
+- calls `onLogout({ sub, clientId, idTokenHint, hintVerified, req })`
+  (best-effort — never blocks the redirect) to clear the OP session, but
+  only when the `id_token_hint` verified. A request with no or an invalid
+  hint cannot trigger it, so a cross-site `<img>` cannot log users out. Set
+  `logout.allowUnauthenticated: true` to call it anyway (`hintVerified` is
+  then `false` and `sub` is `undefined`). Compare `sub` with the browser's
+  own session, or ask the user to confirm, before ending it,
 - redirects to a **registered** `post_logout_redirect_uri`, echoing `state`,
 - returns a `{ logged_out: true }` confirmation when no redirect is
   requested.

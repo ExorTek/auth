@@ -36,6 +36,22 @@ export async function authorizationCodeGrant(req, ctx) {
   // (RFC 6749 §4.1.2: tokens issued for a reused code SHOULD be revoked).
   // Refresh tokens are revocable; self-contained access tokens simply run
   // out their (short) lifetime.
+  //
+  // When the store can `peek`, the presenting client and redirect_uri are
+  // checked first: any other authenticated client that learns a code could
+  // otherwise burn it. A wrong code_verifier from the right client still
+  // burns it (it signals a guessing attack).
+  if (typeof config.stores.authCode.peek === 'function') {
+    const peeked = await config.stores.authCode.peek(code);
+    if (peeked && peeked.redeemed !== true) {
+      if (peeked.clientId !== client.clientId) {
+        throw new ServerError(ProtocolError.INVALID_GRANT, 'authorization code was issued to a different client');
+      }
+      if (req.form.redirect_uri !== peeked.redirectUri) {
+        throw new ServerError(ProtocolError.INVALID_GRANT, 'redirect_uri does not match the authorization request');
+      }
+    }
+  }
   const record = await config.stores.authCode.consume(code);
   if (record?.redeemed === true) {
     if (isNonEmptyString(record.familyId)) {

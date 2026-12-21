@@ -165,6 +165,15 @@ async function resolveRequestParams(req, config) {
     if (!isNonEmptyString(src.client_id)) {
       throw new ServerError(ProtocolError.INVALID_REQUEST, 'client_id is required alongside request_uri');
     }
+    // Check the presenting client on a non-destructive read first: the
+    // request_uri travels in the browser URL, so anyone who sees it must not
+    // be able to burn it with a mismatched client_id.
+    if (typeof config.stores.par.peek === 'function') {
+      const peeked = await config.stores.par.peek(requestUri);
+      if (peeked && peeked.client_id !== src.client_id) {
+        throw new ServerError(ProtocolError.INVALID_REQUEST, 'request_uri was pushed by a different client');
+      }
+    }
     const pushed = await config.stores.par.consume(requestUri);
     if (!pushed) {
       throw new ServerError(ProtocolError.INVALID_REQUEST, 'request_uri is unknown, expired, or already used');
@@ -181,6 +190,8 @@ async function resolveRequestParams(req, config) {
   return { params: { ...src }, fromPar: false };
 }
 
+const UNTRUSTED_CLIENT_MESSAGE = 'client_id or redirect_uri is not valid';
+
 /**
  * @param {string | undefined} clientId
  * @param {Record<string, any>} config
@@ -191,7 +202,10 @@ async function requireClient(clientId, config) {
   }
   const client = await config.registry.getClient(clientId);
   if (!client) {
-    throw new ServerError(ProtocolError.INVALID_CLIENT, `unknown client ${JSON.stringify(clientId)}`);
+    // Same answer as a bad redirect_uri, and no `invalid_client` (which
+    // carries a Basic challenge): the front channel must not reveal which
+    // client ids exist.
+    throw new ServerError(ProtocolError.INVALID_REQUEST, UNTRUSTED_CLIENT_MESSAGE);
   }
   return client;
 }
@@ -210,7 +224,7 @@ function requireRegisteredRedirectUri(redirectUri, client) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, 'missing redirect_uri');
   }
   if (!client.redirectUris.includes(redirectUri)) {
-    throw new ServerError(ProtocolError.INVALID_REQUEST, 'redirect_uri does not match a registered value');
+    throw new ServerError(ProtocolError.INVALID_REQUEST, UNTRUSTED_CLIENT_MESSAGE);
   }
   return redirectUri;
 }

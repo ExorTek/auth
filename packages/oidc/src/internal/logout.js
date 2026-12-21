@@ -10,6 +10,8 @@
 import { verify } from '@exortek/jwt';
 import { isArray, isNonEmptyString } from '@exortek/shared/predicates';
 
+const NBF_SKEW_SECONDS = 60;
+
 /**
  * Build the RP-Initiated Logout URL for the OP's end-session endpoint.
  *
@@ -61,6 +63,12 @@ export async function verifyIdTokenHint(idTokenHint, { issuer, keys, alg, maxAge
       issuer,
       clockTolerance: maxAge,
     });
+    // The tolerance above is for old expiries; a hint that is not valid yet
+    // is never genuine, so only a small skew is allowed on nbf.
+    const now = Math.floor(Date.now() / 1000);
+    if (typeof payload.nbf === 'number' && payload.nbf > now + NBF_SKEW_SECONDS) {
+      return null;
+    }
     return {
       sub: /** @type {string|undefined} */ (payload.sub),
       aud: /** @type {string|string[]|undefined} */ (payload.aud),

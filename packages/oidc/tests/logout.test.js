@@ -124,12 +124,50 @@ describe('provider.endSessionHandler — id_token_hint verification', () => {
     return { provider, signer, seen };
   }
 
-  it('a hint signed by anyone else names no subject', async () => {
+  it('a hint signed by anyone else does not fire onLogout', async () => {
     const { provider, seen } = await providerWith({});
     const attacker = await makeSigner({ kid: 'test-key-1' });
     const forged = await attacker.mint({ iss: ISSUER, sub: 'victim', aud: CLIENT_ID });
-    await provider.endSessionHandler()({ query: { id_token_hint: forged } });
+    const res = await provider.endSessionHandler()({ query: { id_token_hint: forged } });
+    assert.equal(res.status, 200);
+    assert.equal(seen.length, 0);
+  });
+
+  it('a request with no hint does not fire onLogout', async () => {
+    const { provider, seen } = await providerWith({});
+    await provider.endSessionHandler()({ query: {} });
+    assert.equal(seen.length, 0);
+  });
+
+  it('allowUnauthenticated restores the hook for hint-less requests, flagged as unverified', async () => {
+    const { provider, seen } = await providerWith({ allowUnauthenticated: true });
+    await provider.endSessionHandler()({ query: {} });
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].hintVerified, false);
     assert.equal(seen[0].sub, undefined);
+  });
+
+  it('a verified hint reaches onLogout with hintVerified and the request', async () => {
+    const { provider, signer, seen } = await providerWith({});
+    const hint = await signer.mint({ iss: ISSUER, sub: 'user-1', aud: CLIENT_ID });
+    await provider.endSessionHandler()({ query: { id_token_hint: hint } });
+    assert.equal(seen[0].hintVerified, true);
+    assert.equal(typeof seen[0].req.param, 'function');
+  });
+
+  it('a not-yet-valid hint is refused even though maxAge tolerates old expiry', async () => {
+    const { provider, signer, seen } = await providerWith({});
+    const now = Math.floor(Date.now() / 1000);
+    const hint = await signer.mint({
+      iss: ISSUER,
+      sub: 'user-1',
+      aud: CLIENT_ID,
+      iat: now,
+      nbf: now + 20 * 86400,
+      exp: now + 21 * 86400,
+    });
+    await provider.endSessionHandler()({ query: { id_token_hint: hint } });
+    assert.equal(seen.length, 0);
   });
 
   it('an expired but genuine hint still identifies the user', async () => {
