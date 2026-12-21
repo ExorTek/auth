@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { redisStore } from '../../src/stores/redis.js';
+import { createSessionManager } from '../../src/index.js';
 
 // Fake ioredis client — implements the minimum surface redisStore uses.
 // Deliberately in-memory; matches the string-args SET signature.
@@ -20,10 +21,22 @@ function fakeIoredis() {
     },
     async set(key, value, ...rest) {
       let px = 0;
+      let nx = false;
       for (let i = 0; i < rest.length; i++) {
         if (rest[i] === 'PX' && typeof rest[i + 1] === 'number') {
           px = rest[i + 1];
         }
+        if (rest[i] === 'NX') {
+          nx = true;
+        }
+        if (rest[i] && typeof rest[i] === 'object') {
+          px = rest[i].PX ?? px;
+          nx = rest[i].NX === true || nx;
+        }
+      }
+      const live = kv.get(key);
+      if (nx && live && live.expiresAt > Date.now()) {
+        return null;
       }
       kv.set(key, { value, expiresAt: Date.now() + (px || 60_000) });
       return 'OK';
@@ -269,4 +282,35 @@ test('redisStore: update with the current record skips the re-read', async () =>
   assert.equal(next.lastSeenAt, 42);
   assert.equal(reads, 0);
   assert.equal((await store.get('a')).lastSeenAt, 42);
+});
+
+test('redisStore: consume claims a session exactly once', async () => {
+  const store = redisStore(fakeIoredis());
+  await store.put(makeRecord({ sid: 'a' }));
+  const results = await Promise.all([store.consume('a', 'rotated'), store.consume('a', 'rotated')]);
+  assert.deepEqual(results.sort(), [false, true]);
+  const got = await store.get('a');
+  assert.equal(got.revoked, true);
+  assert.equal(got.revokedReason, 'rotated');
+});
+
+test('redisStore: consume refuses a missing or already revoked session', async () => {
+  const store = redisStore(fakeIoredis());
+  assert.equal(await store.consume('nope'), false);
+  await store.put(makeRecord({ sid: 'a' }));
+  await store.revoke('a');
+  assert.equal(await store.consume('a'), false);
+});
+
+test('rotate: two managers rotating one token against one Redis fork no session', async () => {
+  const client = fakeIoredis();
+  const secret = 'thirty-two-byte-secret-for-session-tests';
+  const make = () => createSessionManager({ secret, ttl: '7d', idleTtl: '30m', store: redisStore(client) });
+  const a = make();
+  const b = make();
+  const first = await a.issue({ userId: 'carol' });
+  const req = () => ({ headers: { cookie: `__Host-sid=${encodeURIComponent(first.token)}` } });
+  const settled = await Promise.allSettled([a.rotate(req()), b.rotate(req())]);
+  assert.deepEqual(settled.map(r => r.status).sort(), ['fulfilled', 'rejected']);
+  assert.equal(await a.store.countActive('carol'), 1);
 });

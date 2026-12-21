@@ -249,3 +249,29 @@ test('createSessionManager rejects an empty or short secret', () => {
     );
   }
 });
+
+test('cookie: a session without rememberMe is a browser-session cookie', async () => {
+  const sessions = createSessionManager({ secret: SECRET, ttl: '7d', idleTtl: '30m' });
+  const { cookie } = await sessions.issue({ userId: 'u1' });
+  assert.doesNotMatch(cookie, /Max-Age|Expires/i);
+  sessions.store._stop();
+});
+
+test('cookie: rememberMe makes the cookie persistent for the doubled TTL', async () => {
+  const sessions = createSessionManager({ secret: SECRET, ttl: '7d', idleTtl: '30m' });
+  const { cookie } = await sessions.issue({ userId: 'u1', rememberMe: true });
+  assert.match(cookie, new RegExp(`Max-Age=${14 * 24 * 3600}`));
+  sessions.store._stop();
+});
+
+test('cookie: rotate keeps a plain session non-persistent and a remembered one persistent', async () => {
+  const sessions = createSessionManager({ secret: SECRET, ttl: '7d', idleTtl: '30m' });
+  const rotateCookie = async options => {
+    const first = await sessions.issue({ userId: 'u1', ...options });
+    const req = { headers: { cookie: `__Host-sid=${encodeURIComponent(first.token)}` } };
+    return (await sessions.rotate(req)).cookie;
+  };
+  assert.doesNotMatch(await rotateCookie({}), /Max-Age|Expires/i);
+  assert.match(await rotateCookie({ rememberMe: true }), /Max-Age=\d+/);
+  sessions.store._stop();
+});

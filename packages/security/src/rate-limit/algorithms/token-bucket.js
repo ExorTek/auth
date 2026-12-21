@@ -30,6 +30,8 @@ export function tokenBucket(config) {
   const refillRate = config.refillRate; // tokens / second
   const store = config.store;
   const ns = namespacePrefix(config, 'tokenBucket', `${capacity}-${refillRate}`);
+  // The window is the time a drained bucket takes to refill completely.
+  const quota = { limit: capacity, window: capacity / refillRate };
   // Keep state for at least a full refill cycle after last write so idle
   // callers don't lose their history under LRU pressure.
   const ttlMs = Math.max(60_000, Math.ceil((capacity / refillRate) * 1000 * 4));
@@ -84,6 +86,7 @@ export function tokenBucket(config) {
           result = {
             allowed: false,
             remaining: 0,
+            ...quota,
             reset: new Date(now + retryAfter * 1000),
             retryAfter,
           };
@@ -95,6 +98,7 @@ export function tokenBucket(config) {
           result = {
             allowed: true,
             remaining: Math.floor(tokens),
+            ...quota,
             reset: new Date(now + secondsUntilFull * 1000),
             retryAfter: null,
           };
@@ -116,7 +120,7 @@ export function tokenBucket(config) {
 
       // CAS never succeeded across every attempt — only reachable with a
       // store whose compareAndSet is broken. Deny without writing state.
-      return { allowed: false, remaining: 0, reset: new Date(Date.now() + 1000), retryAfter: 1 };
+      return { allowed: false, remaining: 0, ...quota, reset: new Date(Date.now() + 1000), retryAfter: 1 };
     },
   };
 }

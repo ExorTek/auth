@@ -130,7 +130,7 @@ createSessionManager({
 
 ### Lifecycle
 
-- `issue({ userId, claims?, deviceLabel?, rememberMe?, req?, now? })` — mint a new session, return `{ token, cookie, session }`
+- `issue({ userId, claims?, deviceLabel?, rememberMe?, req?, now? })` — mint a new session, return `{ token, cookie, session }`. Only `rememberMe: true` gets a persistent cookie (`Max-Age`, doubled TTL); other sessions end with the browser session
 - `verify(req, { now? })` — decrypt + validate + touch. Returns `Session` or `null`
 - `rotate(req, { claims?, now? })` — new token, old revoked. For privilege escalation
 - `touch(sessionId, { now? })` — refresh idle TTL manually
@@ -246,7 +246,7 @@ const sessions = createSessionManager({
 
 ```js
 import { sessionStore } from '@exortek/session';
-const store = sessionStore.memory({ maxSessions: 100_000, sweepMs: 60_000 });
+const store = sessionStore.memory({ maxSessions: 100_000, maxSessionsPerUser: 50, sweepMs: 60_000 });
 ```
 
 Single-process only. Full LRU eviction, background sweep for expired entries.

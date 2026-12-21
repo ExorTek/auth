@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { generateSessionId, encodeToken, decodeToken } from '../src/token.js';
 import { SessionError, ErrorCode } from '../src/errors.js';
 import { seal } from '@exortek/crypto';
+import { createTrustedDeviceCookie } from '../src/trusted-device.js';
 
 const SECRET = 'thirty-two-byte-secret-for-session-tests';
 
@@ -89,4 +90,29 @@ test('decode: rejects payloads without sid', () => {
     () => decodeToken(token, SECRET, { now }),
     err => err instanceof SessionError && err.code === ErrorCode.INVALID_TOKEN,
   );
+});
+
+test('decodeToken: a trusted-device cookie carrying a sid is not a session token', () => {
+  const td = createTrustedDeviceCookie({ secret: SECRET, ttl: '30d' });
+  const setCookie = td.issue('alice', { extraClaims: { sid: 'victim-sid' } });
+  const value = decodeURIComponent(setCookie.match(/__Host-td=([^;]+)/)[1]);
+  assert.throws(
+    () => decodeToken(value, SECRET),
+    err => err instanceof SessionError && err.code === ErrorCode.INVALID_TOKEN,
+  );
+});
+
+test('decodeToken: a sealed payload without the session type is refused', () => {
+  const now = 1_000_000_000_000;
+  const token = seal({ sid: 'sid-abc', iat: now, exp: now + 60_000 }, SECRET, { ttl: 60, now });
+  assert.throws(
+    () => decodeToken(token, SECRET, { now }),
+    err => err instanceof SessionError && err.code === ErrorCode.INVALID_TOKEN,
+  );
+});
+
+test('encodeToken: typ cannot be overridden by the payload', () => {
+  const now = 1_000_000_000_000;
+  const token = encodeToken({ sid: 's', typ: 'td', iat: now, exp: now + 60_000 }, SECRET, { now });
+  assert.equal(decodeToken(token, SECRET, { now }).typ, 'sess');
 });

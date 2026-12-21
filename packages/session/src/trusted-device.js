@@ -6,6 +6,9 @@ import { assertSecretLength } from './internal/secret.js';
 import { parseCookies, serialiseCookie, serialiseDeleteCookie } from './cookie.js';
 import { parseDuration } from './internal/duration.js';
 
+// Purpose tag: a session token must not pass as a device cookie, nor the reverse.
+const TRUSTED_DEVICE_TYP = 'td';
+
 /**
  * "Trusted device" cookie — long-lived, opaque, HMAC-authenticated
  * cookie separate from the session cookie. The classic use case is the
@@ -69,7 +72,7 @@ export function createTrustedDeviceCookie(config) {
     }
     try {
       const { payload } = unseal(token, secret, { now });
-      return payload && payload.uid === userId ? payload : null;
+      return payload && payload.typ === TRUSTED_DEVICE_TYP && payload.uid === userId ? payload : null;
     } catch {
       return null;
     }
@@ -111,6 +114,7 @@ export function createTrustedDeviceCookie(config) {
         uid: userId,
         iat: now,
         exp: now + ttlMs,
+        typ: TRUSTED_DEVICE_TYP,
       };
       const token = seal(payload, secret[0], { ttl: Math.max(1, Math.ceil(ttlMs / 1000)), now });
       return serialiseCookie(cookieName, token, {

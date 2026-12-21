@@ -113,6 +113,15 @@ throw by fetching a fresh session from the winning request's cookie
 (if they came through the same client) or by asking the user to sign
 back in.
 
+### Rotation across processes
+
+The in-process lock only serialises rotations inside one Node process. A
+store that implements `consume(sid, reason)` (the Redis store does, with
+`SET NX`) makes the revoke an atomic claim, so two workers rotating the
+same cookie cannot both succeed: one gets the new session, the other
+gets `SESSION_NOT_FOUND`. A custom store without `consume` keeps the
+old behaviour.
+
 ### Rotation + concurrent limit
 
 If `concurrentLimit` is set, rotation does not count against the limit

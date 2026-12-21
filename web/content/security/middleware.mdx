@@ -132,6 +132,7 @@ Both adapters accept the same `securityMiddleware(options)` shape:
     ipv6Subnet?:   number,                         // default 64 — IPv6 clients keyed by prefix
     onDenied?:     (req, res, result) => unknown,  // denial always ends the request; return false to continue
     headers?:      'legacy' | 'draft' | false | {  // default 'legacy'
+      limit?:      string | false,                 // default false ('RateLimit-Limit' with 'draft')
       remaining?:  string | false,                 // default 'X-RateLimit-Remaining'
       reset?:      string | false,                 // default 'X-RateLimit-Reset'
       retryAfter?: string | false,                 // default 'Retry-After'

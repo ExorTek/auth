@@ -97,6 +97,11 @@ test('fastify: rateLimitPlugin honors headers preset "draft"', async () => {
   const r = await app.inject({ method: 'GET', url: '/ping' });
   assert.ok(r.headers['ratelimit-remaining'], 'draft preset emits RateLimit-Remaining');
   assert.equal(r.headers['x-ratelimit-remaining'], undefined);
+  assert.equal(r.headers['ratelimit-limit'], '5');
+  assert.equal(r.headers['ratelimit-remaining'], '4');
+  // draft-06: Reset is delta-seconds, not an epoch timestamp.
+  const reset = Number(r.headers['ratelimit-reset']);
+  assert.ok(Number.isInteger(reset) && reset >= 0 && reset <= 60, `delta seconds, got ${reset}`);
   await app.close();
   store._stop();
 });
@@ -168,6 +173,28 @@ test('fastify: csrfPlugin issues cookie on GET, verifies on POST', async () => {
     payload: { hello: 'world' },
   });
   assert.equal(ok.statusCode, 200);
+  await app.close();
+});
+
+test('fastify: req.csrfToken() reuses a valid cookie and sets no new one', async () => {
+  const app = Fastify({ logger: false });
+  await app.register(fastifyCookie);
+  await app.register(csrfPlugin, { secret: SECRET });
+  app.get('/form', async req => ({ token: req.csrfToken() }));
+  await app.ready();
+
+  const first = await app.inject({ method: 'GET', url: '/form' });
+  const cookie = [first.headers['set-cookie']].flat()[0].match(/__Host-csrf=([^;]+)/)[1];
+  assert.equal(first.json().token, cookie);
+
+  const second = await app.inject({ method: 'GET', url: '/form', headers: { cookie: `__Host-csrf=${cookie}` } });
+  assert.equal(second.json().token, cookie, 'second tab must get the same token');
+  assert.equal(second.headers['set-cookie'], undefined, 'no cookie rotation');
+
+  // A forged or stale cookie is not reused.
+  const forged = await app.inject({ method: 'GET', url: '/form', headers: { cookie: '__Host-csrf=bogus.value' } });
+  assert.notEqual(forged.json().token, 'bogus.value');
+  assert.ok(forged.headers['set-cookie']);
   await app.close();
 });
 

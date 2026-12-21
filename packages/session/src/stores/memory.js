@@ -12,6 +12,7 @@ import { ErrorCode, SessionError } from '../errors.js';
  * @property {number} expiresAt         Absolute TTL — after this the session is dead.
  * @property {number} lastSeenAt        Refreshed on `touch`; drives the idle-TTL check.
  * @property {number} [freshAt]         Last fresh-auth timestamp (sudo mode).
+ * @property {boolean} [rememberMe]    Issued with `rememberMe` — rotate keeps its cookie persistent.
  * @property {string} [deviceLabel]
  * @property {string} [ip]
  * @property {string} [ua]
@@ -35,6 +36,12 @@ import { ErrorCode, SessionError } from '../errors.js';
  *   Mark a single session as revoked. Returns `true` if it was already
  *   in the store (whether previously revoked or not), `false` if not
  *   present.
+ * @property {(sid: string, reason?: string) => Promise<boolean>} [consume]
+ *   Optional atomic claim used by `rotate()`. Revoke `sid` and resolve
+ *   `true` only for the one caller that performed the revocation; resolve
+ *   `false` when the session is missing or already revoked. A store shared
+ *   by several processes should implement it with a compare-and-set so two
+ *   workers rotating one token cannot both succeed.
  * @property {(uid: string, reason?: string) => Promise<number>} revokeAllForUser
  *   Revoke every session belonging to `uid`. Returns the count revoked.
  * @property {(uid: string, keepSid: string, reason?: string) => Promise<number>} revokeAllExcept
@@ -59,6 +66,12 @@ import { ErrorCode, SessionError } from '../errors.js';
  *   evicted before any authenticated one — so an anonymous-session
  *   flood can't force-logout real users. With `anonymous: true`, still
  *   pair this store with an IP rate limit on session creation.
+ * @property {number} [maxSessionsPerUser=50]
+ *   Cap on stored sessions per user. A user going over it loses their own
+ *   oldest session, so one account logging in over and over cannot fill
+ *   the store and push other users' sessions out. Pair it with a login
+ *   rate limit; `concurrentLimit` on the manager is the stricter,
+ *   user-facing version of the same idea.
  * @property {number} [sweepMs=60000]
  *   How often the store scans for expired entries and drops them.
  *   Deferred cleanup is fine — expired records never verify, and
@@ -77,6 +90,13 @@ import { ErrorCode, SessionError } from '../errors.js';
 export function memoryStore(options = {}) {
   const maxSessions = options.maxSessions ?? 100_000;
   const sweepMs = options.sweepMs ?? 60_000;
+  const maxSessionsPerUser = options.maxSessionsPerUser ?? 50;
+  if (!Number.isInteger(maxSessionsPerUser) || maxSessionsPerUser < 1) {
+    throw new SessionError(
+      ErrorCode.INVALID_ARGUMENT,
+      `memoryStore: maxSessionsPerUser must be a positive integer; got ${maxSessionsPerUser}`,
+    );
+  }
   if (!Number.isInteger(maxSessions) || maxSessions < 1) {
     throw new SessionError(
       ErrorCode.INVALID_ARGUMENT,
@@ -199,7 +219,7 @@ export function memoryStore(options = {}) {
   return {
     async get(sid) {
       const rec = map.get(sid);
-      return rec ?? null;
+      return rec ? structuredClone(rec) : null;
     },
 
     async put(record) {
@@ -210,11 +230,21 @@ export function memoryStore(options = {}) {
       if (existing) {
         removeIndex(existing);
       } else {
+        // A user over their own cap loses their oldest session first, so
+        // the global LRU below is not what a login flood ends up evicting.
+        const own = record.uid == null ? undefined : byUser.get(record.uid);
+        if (own && own.size >= maxSessionsPerUser) {
+          evict(own.values().next().value);
+        }
         ensureRoom();
       }
-      map.set(record.sid, record);
-      addIndex(record);
-      trackAnonymous(record, true);
+      // Copy in: a caller holding on to `record.claims` must not be able to
+      // change a stored session behind the store's back (Redis can't
+      // either, because it serialises).
+      const stored = structuredClone(record);
+      map.set(stored.sid, stored);
+      addIndex(stored);
+      trackAnonymous(stored, true);
     },
 
     async update(sid, patch) {
@@ -222,7 +252,7 @@ export function memoryStore(options = {}) {
       if (!existing) {
         return null;
       }
-      const next = { ...existing, ...patch };
+      const next = { ...existing, ...structuredClone(patch) };
       if (patch.uid !== undefined && patch.uid !== existing.uid) {
         removeIndex(existing);
         addIndex(next);
@@ -235,7 +265,7 @@ export function memoryStore(options = {}) {
       }
       map.set(sid, next);
       trackAnonymous(next, touched);
-      return next;
+      return structuredClone(next);
     },
 
     async revoke(sid, reason) {
@@ -248,6 +278,18 @@ export function memoryStore(options = {}) {
         rec.revokedReason = reason;
       }
       map.set(sid, rec);
+      return true;
+    },
+
+    async consume(sid, reason) {
+      const rec = map.get(sid);
+      if (!rec || rec.revoked) {
+        return false;
+      }
+      rec.revoked = true;
+      if (reason) {
+        rec.revokedReason = reason;
+      }
       return true;
     },
 
@@ -302,7 +344,7 @@ export function memoryStore(options = {}) {
       for (const sid of set) {
         const rec = map.get(sid);
         if (rec && isActive(rec, now)) {
-          out.push(rec);
+          out.push(structuredClone(rec));
         }
       }
       out.sort((a, b) => b.lastSeenAt - a.lastSeenAt);

@@ -30,6 +30,7 @@ export function leakyBucket(config) {
   const leakRate = config.leakRate; // requests / second
   const store = config.store;
   const ns = namespacePrefix(config, 'leakyBucket', `${capacity}-${leakRate}`);
+  const quota = { limit: capacity, window: capacity / leakRate };
   const ttlMs = Math.max(60_000, Math.ceil((capacity / leakRate) * 1000 * 4));
 
   const hasCas = isFunction(store.compareAndSet);
@@ -77,6 +78,7 @@ export function leakyBucket(config) {
           result = {
             allowed: false,
             remaining: 0,
+            ...quota,
             reset: new Date(now + retryAfter * 1000),
             retryAfter,
           };
@@ -88,6 +90,7 @@ export function leakyBucket(config) {
           result = {
             allowed: true,
             remaining: Math.floor(capacity - level),
+            ...quota,
             reset: new Date(now + secondsUntilEmpty * 1000),
             retryAfter: null,
           };
@@ -109,7 +112,7 @@ export function leakyBucket(config) {
 
       // CAS never succeeded across every attempt — only reachable with a
       // store whose compareAndSet is broken. Deny without writing state.
-      return { allowed: false, remaining: 0, reset: new Date(Date.now() + 1000), retryAfter: 1 };
+      return { allowed: false, remaining: 0, ...quota, reset: new Date(Date.now() + 1000), retryAfter: 1 };
     },
   };
 }

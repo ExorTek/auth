@@ -149,12 +149,13 @@ X-RateLimit-Reset:     1735689600
 Retry-After:           30
 ```
 
-Adopt the **RFC 9331 draft** on new APIs — the ecosystem is moving there:
+Adopt the **ratelimit-headers draft** on new APIs — the ecosystem is moving there:
 
 ```js
 rateLimitMiddleware({ limiter, headers: 'draft' });
+// RateLimit-Limit:     100
 // RateLimit-Remaining: 42
-// RateLimit-Reset:     1735689600
+// RateLimit-Reset:     30      (seconds until reset)
 // Retry-After:         30
 ```
 

@@ -5,7 +5,8 @@
  *
  * Required: `get`, `put`, `update`, `revoke`, `revokeAllForUser`,
  * `revokeAllExcept`, `listByUser`, `countActive`.
- * Optional: `_stop` — wrapped verbatim (a sync cleanup, not promisified).
+ * Optional: `consume` — atomic single-claim revoke used by `rotate()`;
+ * `_stop` — wrapped verbatim (a sync cleanup, not promisified).
  *
  * @param {Partial<import('./memory.js').SessionStore>} impl
  * @returns {import('./memory.js').SessionStore}
@@ -16,6 +17,7 @@ import { invalidArgument } from '../internal/guards.js';
 
 const validate = createCustomStoreValidator({
   required: ['get', 'put', 'update', 'revoke', 'revokeAllForUser', 'revokeAllExcept', 'listByUser', 'countActive'],
+  optional: ['consume'],
   wrap: invalidArgument,
 });
 

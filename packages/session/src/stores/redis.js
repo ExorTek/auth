@@ -232,6 +232,33 @@ export function redisStore(client, options = {}) {
       return true;
     },
 
+    // Atomic single-claim revoke for rotation: the tombstone is written with
+    // `SET … NX`, so of any number of workers racing on one sid exactly one
+    // sees `true`. `revoke()` cannot give that guarantee — it is a plain
+    // overwrite, so every racer "succeeds".
+    async consume(sid, reason) {
+      const existing = await readRecord(sid);
+      if (!existing || existing.revoked) {
+        return false;
+      }
+      const ttlMs = Math.max(1, existing.expiresAt - Date.now());
+      const claimed = await helpers.setIfAbsent(
+        revKey(sid),
+        JSON.stringify({ reason: reason ?? null, at: Date.now() }),
+        ttlMs,
+      );
+      if (!claimed) {
+        return false;
+      }
+      existing.revoked = true;
+      if (reason) {
+        existing.revokedReason = reason;
+      }
+      await writeRecord(existing, ttlMs);
+      await publish(sid, reason);
+      return true;
+    },
+
     async revokeAllForUser(uid, reason) {
       const pairs = await fetchUserRecords(uid);
       const targets = pairs.map(([, rec]) => rec).filter(rec => rec && !rec.revoked);

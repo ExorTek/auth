@@ -848,3 +848,26 @@ test('namespace: rejects a bad name', () => {
   }
   store._stop();
 });
+
+test('limiter results carry the configured limit and window (seconds)', async () => {
+  const store = rateLimit.stores.memory();
+  const win = { requests: 5, window: '1m', store };
+  const cases = [
+    [rateLimit.fixed(win), 5, 60],
+    [rateLimit.sliding(win), 5, 60],
+    [rateLimit.tokenBucket({ capacity: 10, refillRate: 2, store }), 10, 5],
+    [rateLimit.leakyBucket({ capacity: 10, leakRate: 2, store }), 10, 5],
+  ];
+  for (const [limiter, limit, window] of cases) {
+    const r = await limiter.check({ key: 'k' });
+    assert.equal(r.limit, limit);
+    assert.equal(r.window, window);
+  }
+  const layered = rateLimit.multi({
+    limiters: [rateLimit.fixed({ requests: 100, window: '1h', store }), rateLimit.fixed({ ...win, name: 'burst' })],
+  });
+  const m = await layered.check({ key: 'm' });
+  assert.equal(m.limit, 5, 'multi reports the tightest limiter');
+  assert.equal(m.window, 60);
+  store._stop();
+});

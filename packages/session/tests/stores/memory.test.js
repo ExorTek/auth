@@ -172,3 +172,50 @@ test('update(lastSeenAt) refreshes LRU position', async () => {
   assert.equal(await store.get('b'), null);
   store._stop();
 });
+
+test('one account cannot fill the store and evict other users', async () => {
+  const store = memoryStore({ maxSessions: 20, maxSessionsPerUser: 5 });
+  await store.put(makeRecord({ sid: 'victim', uid: 'victim' }));
+  for (let i = 0; i < 100; i++) {
+    await store.put(makeRecord({ sid: `atk-${i}`, uid: 'attacker' }));
+  }
+  assert.notEqual(await store.get('victim'), null);
+  assert.equal(await store.countActive('attacker'), 5);
+  // The attacker keeps its newest sessions; the oldest are the ones dropped.
+  assert.equal(await store.get('atk-0'), null);
+  assert.notEqual(await store.get('atk-99'), null);
+  store._stop();
+});
+
+test('maxSessionsPerUser defaults to a finite cap and rejects bad values', async () => {
+  const store = memoryStore({ maxSessions: 1000 });
+  for (let i = 0; i < 60; i++) {
+    await store.put(makeRecord({ sid: `s-${i}`, uid: 'u1' }));
+  }
+  assert.equal(await store.countActive('u1'), 50);
+  store._stop();
+  assert.throws(() => memoryStore({ maxSessionsPerUser: 0 }));
+  assert.throws(() => memoryStore({ maxSessionsPerUser: 1.5 }));
+});
+
+test('records are copied in and out: caller mutations never reach the store', async () => {
+  const store = memoryStore();
+  const rec = makeRecord({ sid: 'c1', claims: { role: 'user' } });
+  await store.put(rec);
+  rec.claims.role = 'admin';
+  const got = await store.get('c1');
+  assert.equal(got.claims.role, 'user');
+  got.claims.role = 'root';
+  assert.equal((await store.get('c1')).claims.role, 'user');
+  store._stop();
+});
+
+test('listByUser and update return copies too', async () => {
+  const store = memoryStore();
+  await store.put(makeRecord({ sid: 'c2', uid: 'u9', claims: { n: 1 } }));
+  (await store.listByUser('u9'))[0].claims.n = 2;
+  const updated = await store.update('c2', { lastSeenAt: Date.now() });
+  updated.claims.n = 3;
+  assert.equal((await store.get('c2')).claims.n, 1);
+  store._stop();
+});

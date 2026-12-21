@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTrustedDeviceCookie } from '../src/trusted-device.js';
+import { encodeToken } from '../src/token.js';
 
 const SECRET = 'thirty-two-byte-secret-for-trusted-device';
 
@@ -150,4 +151,11 @@ test('verifyAsync also accepts a sync revokedBefore and a bad cookie', async () 
   const cookie = td.issue('u1', { now: 1_000 }).split(';')[0];
   assert.equal(await td.verifyAsync({ headers: { cookie } }, 'u1', { now: 2_000 }), false);
   assert.equal(await td.verifyAsync({ headers: {} }, 'u1', { now: 2_000 }), false);
+});
+
+test('verify: a session token is not accepted as a trusted-device cookie', () => {
+  const now = Date.now();
+  const token = encodeToken({ sid: 's1', uid: 'u1', iat: now, exp: now + 60_000 }, SECRET, { now });
+  const td = createTrustedDeviceCookie({ secret: SECRET, ttl: '30d' });
+  assert.equal(td.verify(mkReq(`__Host-td=${token}`), 'u1'), false);
 });

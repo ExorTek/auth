@@ -19,6 +19,8 @@ export function fixed(config) {
   const limit = config.requests;
   const store = config.store;
   const ns = namespacePrefix(config, 'fixed', `${limit}-${windowMs}`);
+  // Reported on every result so header presets can state the quota.
+  const quota = { limit, window: windowMs / 1000 };
 
   return {
     namespace: ns,
@@ -36,12 +38,13 @@ export function fixed(config) {
         return {
           allowed: false,
           remaining: 0,
+          ...quota,
           reset,
           retryAfter: Math.max(1, Math.ceil((expiresAt - Date.now()) / 1000)),
         };
       }
 
-      return { allowed: true, remaining, reset, retryAfter: null };
+      return { allowed: true, remaining, ...quota, reset, retryAfter: null };
     },
   };
 }
