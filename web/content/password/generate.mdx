@@ -69,7 +69,7 @@ handwritten transcription.
 
 ```ts
 passphrase({
-  words?:      number,           // default 6
+  words?:      number,           // default 8 (64 bits)
   separator?:  string,           // default '-'
   wordList?:   string[],         // custom list, must be ≥ 128 words
   capitalize?: boolean,          // default false
@@ -77,14 +77,15 @@ passphrase({
 ```
 
 Diceware-style random passphrase. Uses a built-in 256-word list
-(short, common English words) for ~8 bits of entropy per word.
+(short, common English words) for 8 bits of entropy per word, so the
+default 8 words carry 64 bits.
 
 ```js
 password.passphrase();
-// → 'boat-drew-fire-lake-hold-just'
+// → 'boat-drew-fire-lake-hold-just-wave-mail'
 
-password.passphrase({ words: 8, separator: ' ' });
-// → 'wave river field grow lake corn hold seed'
+password.passphrase({ words: 5, separator: ' ' });
+// → 'wave river field grow lake'
 
 password.passphrase({ words: 4, capitalize: true });
 // → 'Boat-Drew-Fire-Lake'

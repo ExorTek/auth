@@ -57,9 +57,9 @@ test('alphabets object is frozen', () => {
   assert.ok(Object.isFrozen(alphabets));
 });
 
-test('passphrase: default 6 words separated by -', () => {
+test('passphrase: default 8 words separated by - (64 bits from the 256-word list)', () => {
   const p = passphrase();
-  assert.equal(p.split('-').length, 6);
+  assert.equal(p.split('-').length, 8);
 });
 
 test('passphrase: custom separator + words', () => {
