@@ -380,3 +380,26 @@ test('express: the draft rate-limit preset sends delta-seconds and the limit, no
   assert.ok(Number.isInteger(reset) && reset >= 0 && reset <= 60, `delta seconds, got ${reset}`);
   store._stop();
 });
+
+test('express: csrf cookie response is marked private, no-store', async () => {
+  const app = makeApp(a => {
+    a.use(cookieParser());
+    a.use(csrfMiddleware({ secret: SECRET }));
+  });
+  const g = await fetchTest(app, { path: '/ping' });
+  assert.match(g.headers['set-cookie'], /__Host-csrf=/);
+  assert.equal(g.headers['cache-control'], 'private, no-store');
+});
+
+test('express: csrf keeps a Cache-Control the app already set', async () => {
+  const app = makeApp(a => {
+    a.use(cookieParser());
+    a.use((_req, res, next) => {
+      res.setHeader('Cache-Control', 'max-age=60');
+      next();
+    });
+    a.use(csrfMiddleware({ secret: SECRET }));
+  });
+  const g = await fetchTest(app, { path: '/ping' });
+  assert.equal(g.headers['cache-control'], 'max-age=60');
+});

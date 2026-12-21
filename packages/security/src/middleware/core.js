@@ -518,6 +518,8 @@ export async function runCsrf(csrf, ctx) {
   let pending = null;
   const scheduleSetCookie = value => {
     ctx.setCookie(csrf.cookieName, value, csrf.cookieOptions);
+    // A cached copy of this response would hand one visitor's token to the next.
+    ctx.setHeaderIfAbsent('Cache-Control', 'private, no-store');
   };
   ctx.decorate('csrfToken', () => {
     // A cookie the caller already holds and whose HMAC checks out is reused,
