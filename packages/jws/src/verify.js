@@ -15,7 +15,7 @@ import { assertVerifySide as assertCritVerify, resolveB64 } from './internal/cri
 import { decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
 import { requireAllowlist, assertHeaderShape } from './internal/allowlist.js';
 import { resolveKey } from './internal/resolver.js';
-import { _splitCompact, _decodePayload } from './decode.js';
+import { splitCompact, decodePayload } from './internal/compact.js';
 
 /**
  * @typedef {import('./internal/keys.js').KeyInput} KeyInput
@@ -46,7 +46,7 @@ export async function verify(token, keyish, options) {
   const allowlist = requireAllowlist(options, 'verify', ' (e.g. { alg: ["ES256"] })');
   _sizeCheck(token, options?.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE);
 
-  const { encHeader, encPayload, encSig } = _splitCompact(token);
+  const { encHeader, encPayload, encSig } = splitCompact(token);
   const header = /** @type {Record<string, unknown>} */ (b64uDecodeJson(encHeader, 'header'));
   assertHeaderShape(header, 'verify');
 
@@ -67,7 +67,7 @@ export async function verify(token, keyish, options) {
     throw new JwsError(ErrorCode.INVALID_SIGNATURE, `verify: signature does not match (alg=${alg})`);
   }
 
-  const payload = _decodePayload(b64, encPayload);
+  const payload = decodePayload(b64, encPayload);
   return { header, payload, kid: /** @type {string | undefined} */ (header.kid) };
 }
 
@@ -94,7 +94,7 @@ export async function verifyDetached(token, detachedPayload, keyish, options) {
   const allowlist = requireAllowlist(options, 'verify', ' (e.g. { alg: ["ES256"] })');
   _sizeCheck(token, options?.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE);
 
-  const { encHeader, encPayload, encSig } = _splitCompact(token);
+  const { encHeader, encPayload, encSig } = splitCompact(token);
   if (encPayload !== '') {
     throw new JwsError(
       ErrorCode.INVALID_TOKEN,

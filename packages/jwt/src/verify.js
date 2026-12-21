@@ -16,7 +16,7 @@ import { lookup as lookupAlg } from './internal/algorithms.js';
 import { assertVerifySide as assertCritVerify } from './internal/crit.js';
 import { decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
 import { resolveKey } from './internal/resolver.js';
-import { _splitCompact } from './decode.js';
+import { splitCompact } from './internal/compact.js';
 import { validateClaims } from './claims.js';
 
 /**
@@ -78,7 +78,7 @@ async function _verifySignature(token, keyish, options) {
   const allowlist = _requireAllowlist(options);
   _sizeCheck(token, options?.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE);
 
-  const { encHeader, encPayload, encSig } = _splitCompact(token);
+  const { encHeader, encPayload, encSig } = splitCompact(token);
   const header = /** @type {Record<string, unknown>} */ (b64uDecodeJson(encHeader, 'header'));
   _assertHeaderShape(header);
 
