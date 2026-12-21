@@ -184,6 +184,8 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
  *     publicKey: import('node:crypto').KeyObject,
  *     publicKeyJwk: Record<string, unknown>,
  *     publicKeyCose: Map<unknown, unknown>,
+ *     publicKeyBytes: Uint8Array,
+ *     publicKeyBase64Url: string,
  *     algorithm: number,
  *     counter: number,
  *     transports?: string[],
@@ -429,6 +431,10 @@ export async function finish(params) {
       publicKey: importedKey.publicKey,
       publicKeyJwk: importedKey.jwk,
       publicKeyCose: authData.attestedCredentialData.credentialPublicKey,
+      // The JSON-safe forms: store `publicKeyBase64Url` (a string) and pass it
+      // back to authentication.finish as `credential.publicKeyBase64Url`.
+      publicKeyBytes: authData.attestedCredentialData.credentialPublicKeyBytes,
+      publicKeyBase64Url: base64url.encode(authData.attestedCredentialData.credentialPublicKeyBytes),
       algorithm: credAlg,
       counter: authData.signCount,
       transports: isArray(response.response.transports) ? response.response.transports : undefined,

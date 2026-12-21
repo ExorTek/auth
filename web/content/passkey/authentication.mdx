@@ -41,9 +41,12 @@ authentication.finish({
     id: string,                // REQUIRED — base64url credential id from registration; must equal response.rawId
     userId?: string,           // the owner (your user id) — required with expectedUserId
     userHandle?: string | Uint8Array, // stored WebAuthn user.id — compared with the response's userHandle
-    publicKey?: KeyObject,     // one of publicKey OR publicKeyCose
+    publicKeyBase64Url?: string, // from registration.finish — the JSON-safe form (or publicKeyBytes)
+    publicKeyBytes?: Uint8Array,
+    publicKeyJwk?: object,     // needs `algorithm`
     publicKeyCose?: Map,
-    algorithm?: number,        // required when publicKeyCose is used
+    publicKey?: KeyObject,     // needs `algorithm`
+    algorithm?: number,        // required with publicKeyJwk / publicKey; must match the COSE key if given
     counter: number,           // stored signCount
   },
   expectedUserId?: string,     // the user this ceremony is for — the credential must belong to them

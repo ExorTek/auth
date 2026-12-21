@@ -14,7 +14,7 @@
  *   8. counter monotonicity check (roll-back detection)
  */
 
-import { createHash, createVerify, verify as verifyRaw } from 'node:crypto';
+import { createHash, createPublicKey, createVerify, verify as verifyRaw } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
 import { parseAuthData } from '../webauthn/authData.js';
 import { parseClientData } from '../webauthn/clientData.js';
@@ -23,6 +23,7 @@ import { matchRpId } from '../webauthn/rpIdMatch.js';
 import { enforceFlags, deviceTypeFromFlags } from '../webauthn/flags.js';
 import { readClientExtensionResults, readAuthenticatorExtensions } from '../webauthn/extensions.js';
 import { importCoseKey, algorithmForId, assertKeyMatchesAlgorithm } from '../cose/key.js';
+import { decode as decodeCbor } from '../cbor/decode.js';
 import { consumePasskeyChallenge } from '../internal/challenge.js';
 import { concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
@@ -46,9 +47,9 @@ function decodeB64uField(value, field) {
 }
 
 function importCredentialKey(credential) {
-  // The RP stores whatever we handed back at register-time —
-  // typically the COSE Map. Accept either the raw COSE map or a
-  // pre-imported KeyObject (via credential.publicKey).
+  // The RP hands back whatever it stored at registration. Forms, in order:
+  // a ready KeyObject, the COSE Map, the raw COSE bytes (or their base64url
+  // string — the JSON-safe form), or the JWK plus its algorithm.
   if (isObject(credential.publicKey) && 'export' in credential.publicKey) {
     // Node's KeyObject exposes an `export` method — treat as ready.
     if (!isInteger(credential.algorithm)) {
@@ -60,22 +61,89 @@ function importCredentialKey(credential) {
     assertKeyMatchesAlgorithm(credential.publicKey, credential.algorithm);
     return { publicKey: credential.publicKey, algorithm: credential.algorithm };
   }
-  if (credential.publicKeyCose instanceof Map) {
+  let cose = credential.publicKeyCose instanceof Map ? credential.publicKeyCose : undefined;
+  if (cose === undefined && (credential.publicKeyBytes !== undefined || credential.publicKeyBase64Url !== undefined)) {
+    cose = decodeStoredCose(credential);
+  }
+  if (cose !== undefined) {
     let imported;
     try {
-      imported = importCoseKey(credential.publicKeyCose);
+      imported = importCoseKey(cose);
     } catch (err) {
       throw new PasskeyError(
         ErrorCode.PUBLIC_KEY_UNSUPPORTED,
         `authentication.finish: stored credential public key is unusable (${err.message})`,
       );
     }
+    // The COSE key names its own algorithm; a stored one must agree.
+    if (credential.algorithm !== undefined && credential.algorithm !== imported.algorithm) {
+      throw new PasskeyError(
+        ErrorCode.UNSUPPORTED_ALGORITHM,
+        `authentication.finish: credential.algorithm (${credential.algorithm}) does not match the stored key (${imported.algorithm})`,
+      );
+    }
     return { publicKey: imported.publicKey, algorithm: imported.algorithm };
+  }
+  if (isObject(credential.publicKeyJwk)) {
+    if (!isInteger(credential.algorithm)) {
+      throw new PasskeyError(
+        ErrorCode.INVALID_ARGUMENT,
+        'authentication.finish: credential.algorithm (a COSE algorithm id) is required with `publicKeyJwk`',
+      );
+    }
+    let publicKey;
+    try {
+      publicKey = createPublicKey({ key: credential.publicKeyJwk, format: 'jwk' });
+    } catch (err) {
+      throw new PasskeyError(
+        ErrorCode.PUBLIC_KEY_UNSUPPORTED,
+        `authentication.finish: stored credential JWK is unusable (${err.message})`,
+      );
+    }
+    assertKeyMatchesAlgorithm(publicKey, credential.algorithm);
+    return { publicKey, algorithm: credential.algorithm };
   }
   throw new PasskeyError(
     ErrorCode.INVALID_ARGUMENT,
-    'authentication.finish: credential must expose either `publicKey` (Node KeyObject) or `publicKeyCose` (COSE Map)',
+    'authentication.finish: credential must expose one of `publicKeyBase64Url`, `publicKeyBytes`, `publicKeyJwk` (+ algorithm), `publicKeyCose` (COSE Map) or `publicKey` (Node KeyObject)',
   );
+}
+
+/**
+ * Decode the stored COSE key bytes (`publicKeyBytes`, or the base64url string
+ * `publicKeyBase64Url`) into the Map `importCoseKey` takes.
+ *
+ * @param {{ publicKeyBytes?: Uint8Array, publicKeyBase64Url?: string }} credential
+ * @returns {Map<unknown, unknown>}
+ */
+function decodeStoredCose(credential) {
+  let bytes = credential.publicKeyBytes;
+  if (bytes === undefined) {
+    try {
+      bytes = new Uint8Array(base64url.decode(String(credential.publicKeyBase64Url)));
+    } catch (err) {
+      throw new PasskeyError(
+        ErrorCode.PUBLIC_KEY_UNSUPPORTED,
+        `authentication.finish: credential.publicKeyBase64Url is not valid base64url (${err.message})`,
+      );
+    }
+  }
+  let cose;
+  try {
+    cose = decodeCbor(bytes);
+  } catch (err) {
+    throw new PasskeyError(
+      ErrorCode.PUBLIC_KEY_UNSUPPORTED,
+      `authentication.finish: stored credential public key is not valid COSE (${err.message})`,
+    );
+  }
+  if (!(cose instanceof Map)) {
+    throw new PasskeyError(
+      ErrorCode.PUBLIC_KEY_UNSUPPORTED,
+      'authentication.finish: stored credential public key is not a COSE map',
+    );
+  }
+  return cose;
 }
 
 /**
@@ -90,6 +158,9 @@ function importCredentialKey(credential) {
  *   id: string,
  *   userId?: string,
  *   userHandle?: string | Uint8Array,
+ *   publicKeyBase64Url?: string,
+ *   publicKeyBytes?: Uint8Array,
+ *   publicKeyJwk?: import('node:crypto').JsonWebKey,
  *   publicKey?: import('node:crypto').KeyObject,
  *   publicKeyCose?: Map<unknown, unknown>,
  *   algorithm?: number,

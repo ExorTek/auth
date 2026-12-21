@@ -62,6 +62,8 @@ registration.finish({
   credential: {
     id: string, idBytes: Uint8Array,
     publicKey: KeyObject, publicKeyJwk, publicKeyCose,
+    publicKeyBytes: Uint8Array,   // the raw COSE key
+    publicKeyBase64Url: string,   // the same, as a string — store this
     algorithm: number, counter: number, transports?: string[],
   },
   userHandle?: string,  // base64url of the user.id begin() encoded — store it, pass it back as credential.userHandle
@@ -74,9 +76,9 @@ registration.finish({
 }>
 ```
 
-Persist `credential` (at minimum `id`, `publicKeyCose`, `algorithm`,
-`counter`, `transports`). The COSE map serialises via
-`[...map.entries()]` and rehydrates with `new Map(rows)`.
+Persist `credential` (at minimum `id`, `publicKeyBase64Url`, `algorithm`,
+`counter`, `transports`). `publicKeyBase64Url` is a plain string, so it
+survives a JSON/JSONB column; the `Map` and `KeyObject` forms do not.
 
 ## Cross-origin ceremonies
 

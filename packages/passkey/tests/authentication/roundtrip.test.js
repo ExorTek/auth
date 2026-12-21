@@ -453,3 +453,106 @@ describe('authentication.finish credential key / algorithm agreement', () => {
     );
   });
 });
+
+describe('authentication.finish with a JSON-stored credential', () => {
+  async function loginWith(pick, algorithmOverride) {
+    const store = memoryIncrStore();
+    const { credential, privateKey } = await register(store);
+    // A database row: JSON in, JSON out — no Maps, no KeyObjects, no Uint8Arrays.
+    const row = JSON.parse(JSON.stringify(pick(credential)));
+    const beginRes = await authBegin({ rpId: RP_ID, challengeSecret: SECRET, challengeStore: store });
+    const assertion = makeAssertionResponse({
+      rpId: RP_ID,
+      challengeBase64Url: beginRes.options.challenge,
+      origin: ORIGIN,
+      privateKey,
+      counter: 5,
+      credentialId: credential.idBytes,
+    });
+    return authFinish({
+      response: assertion,
+      challengeToken: beginRes.challengeToken,
+      expectedRpId: RP_ID,
+      expectedOrigin: ORIGIN,
+      challengeSecret: SECRET,
+      challengeStore: store,
+      credential: { id: credential.id, counter: 0, ...row, ...(algorithmOverride && { algorithm: algorithmOverride }) },
+    });
+  }
+
+  test('registration returns publicKeyBytes and publicKeyBase64Url for the same COSE key', async () => {
+    const { credential } = await register(memoryIncrStore());
+    assert.ok(credential.publicKeyBytes instanceof Uint8Array);
+    assert.equal(credential.publicKeyBase64Url, Buffer.from(credential.publicKeyBytes).toString('base64url'));
+  });
+
+  test('publicKeyBase64Url survives JSON and verifies', async () => {
+    const res = await loginWith(c => ({ publicKeyBase64Url: c.publicKeyBase64Url, counter: c.counter }));
+    assert.equal(res.verified, true);
+  });
+
+  test('publicKeyBytes (rebuilt from a JSON number array) verifies', async () => {
+    const store = memoryIncrStore();
+    const { credential, privateKey } = await register(store);
+    const row = JSON.parse(JSON.stringify({ publicKeyBytes: [...credential.publicKeyBytes] }));
+    const beginRes = await authBegin({ rpId: RP_ID, challengeSecret: SECRET, challengeStore: store });
+    const assertion = makeAssertionResponse({
+      rpId: RP_ID,
+      challengeBase64Url: beginRes.options.challenge,
+      origin: ORIGIN,
+      privateKey,
+      counter: 5,
+      credentialId: credential.idBytes,
+    });
+    const res = await authFinish({
+      response: assertion,
+      challengeToken: beginRes.challengeToken,
+      expectedRpId: RP_ID,
+      expectedOrigin: ORIGIN,
+      challengeSecret: SECRET,
+      challengeStore: store,
+      credential: { id: credential.id, counter: 0, publicKeyBytes: new Uint8Array(row.publicKeyBytes) },
+    });
+    assert.equal(res.verified, true);
+  });
+
+  test('publicKeyJwk + algorithm survives JSON and verifies', async () => {
+    const res = await loginWith(c => ({ publicKeyJwk: c.publicKeyJwk, algorithm: c.algorithm }));
+    assert.equal(res.verified, true);
+  });
+
+  test('publicKeyJwk without an algorithm is INVALID_ARGUMENT', async () => {
+    await assert.rejects(
+      loginWith(c => ({ publicKeyJwk: c.publicKeyJwk })),
+      err => err instanceof PasskeyError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+  });
+
+  test('publicKeyJwk with a mismatched algorithm is UNSUPPORTED_ALGORITHM', async () => {
+    await assert.rejects(
+      loginWith(c => ({ publicKeyJwk: c.publicKeyJwk, algorithm: -257 })),
+      err => err instanceof PasskeyError && err.code === ErrorCode.UNSUPPORTED_ALGORITHM,
+    );
+  });
+
+  test('corrupt stored bytes are PUBLIC_KEY_UNSUPPORTED, not a raw error', async () => {
+    await assert.rejects(
+      loginWith(() => ({ publicKeyBase64Url: 'AAAA' })),
+      err => err instanceof PasskeyError && err.code === ErrorCode.PUBLIC_KEY_UNSUPPORTED,
+    );
+  });
+
+  test('a stored algorithm that disagrees with the COSE key is UNSUPPORTED_ALGORITHM', async () => {
+    await assert.rejects(
+      loginWith(c => ({ publicKeyBase64Url: c.publicKeyBase64Url }), -257),
+      err => err instanceof PasskeyError && err.code === ErrorCode.UNSUPPORTED_ALGORITHM,
+    );
+  });
+
+  test('no key form at all is INVALID_ARGUMENT', async () => {
+    await assert.rejects(
+      loginWith(() => ({})),
+      err => err instanceof PasskeyError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+  });
+});
