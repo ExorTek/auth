@@ -36,3 +36,19 @@ test('rejects an issuer that does not match the document', async () => {
     await as.close();
   }
 });
+
+test('rejects a discovered endpoint that is not https', async () => {
+  const signer = await makeSigner();
+  const as = await startStubAS({
+    publicJwks: [signer.publicJwk],
+    extraDiscovery: { token_endpoint: 'http://as.example.com/token' },
+  });
+  try {
+    await assert.rejects(discover(as.issuer), err => {
+      assert.equal(err.code, ErrorCode.DISCOVERY_FAILED);
+      return true;
+    });
+  } finally {
+    await as.close();
+  }
+});
