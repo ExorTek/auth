@@ -104,9 +104,6 @@ Express, `({ request, reply, error })` with `oidcLoginPlugin`.
 `@exortek/oauth2/server` `createServer` (which already issues the
 `id_token` off the `openid` scope):
 
-> The `adapt` export of `@exortek/oidc/provider/fastify` is deprecated and will
-> be removed in the next major release. Register `oidcProviderPlugin` instead.
-
 ```js
 import { createProvider } from '@exortek/oidc/provider';
 import { mountOidcProvider } from '@exortek/oidc/provider/express';

@@ -150,24 +150,19 @@ describe('provider adapter error boundary', () => {
   });
 
   it('fastify: a throwing handler becomes a 500 server_error', async () => {
-    const { adapt } = await import('../src/provider/fastify.js');
-    const reply = {
-      code: 0,
-      headers: {},
-      status(c) {
-        this.code = c;
-        return this;
-      },
-      header(k, v) {
-        this.headers[k] = v;
-      },
-      send(b) {
-        this.body = b;
-      },
-    };
-    await adapt(boom)({ method: 'GET', url: '/x', headers: {}, query: {} }, reply);
-    assert.equal(reply.code, 500);
-    assert.equal(JSON.parse(reply.body).error, 'server_error');
+    const app = Fastify();
+    cleanups.push(() => app.close());
+    const provider = await providerFor();
+    await app.register(oidcProviderPlugin, { provider: { ...provider, discoveryHandler: () => boom } });
+    const res = await app.inject({ method: 'GET', url: '/.well-known/openid-configuration' });
+    assert.equal(res.statusCode, 500);
+    assert.equal(res.json().error, 'server_error');
+    assert.ok(!res.body.includes('secret internal detail'));
+  });
+
+  it('fastify: the adapter entry exports the plugin only', async () => {
+    const entry = await import('../src/provider/fastify.js');
+    assert.deepEqual(Object.keys(entry), ['oidcProviderPlugin']);
   });
 
   it('mounts userinfo for POST as well as GET', async () => {
