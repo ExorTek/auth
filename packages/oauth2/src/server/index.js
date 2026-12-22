@@ -71,6 +71,10 @@ export {
  * @property {OidcConfig} [oidc]                   make this an OpenID Provider (issue id_token on the `openid` scope)
  * @property {RegistrationConfig} [registration]   enable RFC 7591 dynamic client registration (opt-in)
  * @property {{ audiences?: string[] }} [tokenExchange]  RFC 8693: the `resource` / `audience` values a token may be exchanged for (default: none)
+ * @property {{ signingKey?: unknown, alg?: string }} [jarm]  JARM (signed authorization responses); ignored without a `signingKey`
+ * @property {{ ttl?: string|number, interval?: number, verificationUri?: string, attemptLimit?: false | { max?: number, window?: string|number } }} [device]  RFC 8628 device grant settings
+ * @property {{ allowPublicClients?: boolean, allowCrossClient?: boolean }} [introspection]
+ * @property {string[] | '*'} [authorizationDetailsTypes]  accepted RFC 9396 `authorization_details` types
  * @property {(err: unknown, info: { endpoint: string }) => void} [onError]  observe every failed request, once: `err` is the `ServerError` behind the response (`err.detail`, when set, holds the precise reason) or the unexpected error that becomes `server_error`. `endpoint` is one of authorize, token, revoke, introspect, par, deviceAuthorization, register. It cannot change the response; its return value and errors are ignored. Error messages may contain driver text
  *
  * @typedef {Object} RegistrationConfig
@@ -122,6 +126,7 @@ export {
  * @property {string} [revocation]
  * @property {string} [par]
  * @property {string} [deviceAuthorization]
+ * @property {string} [registration]
  *
  * @typedef {Object} ServerStores
  * @property {ReturnType<typeof createAuthCodeStore>} authCode
