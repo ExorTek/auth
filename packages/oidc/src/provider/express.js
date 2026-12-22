@@ -40,7 +40,7 @@ export function expressHandler(handler) {
     } catch {
       out = serverError();
     }
-    sendExpressResponse(res, out);
+    sendExpressResponse(res, /** @type {import('../internal/http-io.js').OidcResponse} */ (out));
   };
 }
 

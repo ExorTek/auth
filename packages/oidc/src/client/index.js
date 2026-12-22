@@ -44,7 +44,7 @@ const AUTH_PARAM_NAMES = {
  * @property {string|number} [clockTolerance]  Leeway for `exp`/`nbf`/`iat` (and `auth_time` against `maxAge`).
  * @property {number}   [maxAge]       Default `max_age` (seconds) for every authorization request; enforced on `auth_time` at the callback.
  * @property {string}   [acrValues]    Default `acr_values` for every authorization request; the returned `acr` must be one of them.
- * @property {import('@exortek/jwks').RemoteJWKSOptions} [jwksOptions]  Forwarded to the id_token JWKS resolver.
+ * @property {import('@exortek/jwks/remote').RemoteJWKSOptions} [jwksOptions]  Forwarded to the id_token JWKS resolver.
  * @property {string} [endSessionEndpoint]  RP-Initiated Logout endpoint; auto-discovered from OP metadata when omitted.
  * @property {typeof fetch} [fetch]          Override used only for the logout-endpoint metadata fetch (tests / proxies).
  * @property {{ set: Function, get: Function, delete: Function }} [store]  Flow-session store keyed by `state`. To complete a callback from the store (no `session`),
@@ -91,11 +91,15 @@ export function createClient(config) {
     redirectUri,
   });
 
-  const oauth = createOAuth({
-    providers: [provider],
-    store: config.store,
-    security: config.clockTolerance === undefined ? {} : { clockTolerance: config.clockTolerance },
-  });
+  // oauth2 types `baseUrl` / `callback` as required, but neither is needed when
+  // the provider carries its own `redirectUri`.
+  const oauth = createOAuth(
+    /** @type {Parameters<typeof createOAuth>[0]} */ ({
+      providers: [provider],
+      store: config.store,
+      security: config.clockTolerance === undefined ? {} : { clockTolerance: config.clockTolerance },
+    }),
+  );
 
   return {
     issuer,
@@ -226,9 +230,13 @@ async function discoverEndSessionEndpoint(issuer, fetchImpl) {
   try {
     document = await discover(issuer, { fetchImpl });
   } catch (err) {
-    throw new OidcError(ErrorCode.DISCOVERY_FAILED, `OP metadata fetch for ${issuer} failed: ${err.message}`, {
-      cause: err,
-    });
+    throw new OidcError(
+      ErrorCode.DISCOVERY_FAILED,
+      `OP metadata fetch for ${issuer} failed: ${/** @type {Error} */ (err).message}`,
+      {
+        cause: err,
+      },
+    );
   }
   const endpoint = document.raw.end_session_endpoint;
   if (!isNonEmptyString(endpoint)) {
@@ -240,7 +248,11 @@ async function discoverEndSessionEndpoint(issuer, fetchImpl) {
   return endpoint;
 }
 
-/** https, or http on a loopback host so local test servers keep working. */
+/**
+ * https, or http on a loopback host so local test servers keep working.
+ *
+ * @param {string} value
+ */
 function isSecureUrl(value) {
   let url;
   try {

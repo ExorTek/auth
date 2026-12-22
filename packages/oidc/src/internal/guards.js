@@ -10,6 +10,7 @@ import {
 
 import { ErrorCode, OidcError } from './errors.js';
 
+/** @type {import('@exortek/shared/asserts').WrapFn} */
 const wrap = (message, extra) => new OidcError(ErrorCode.INVALID_ARGUMENT, message, extra);
 
 export const assertNonEmptyString = makeAssertNonEmptyString(wrap);

@@ -43,9 +43,15 @@ export function oidcLogin(config) {
   }
   const client = config.client;
   const { name: cookieName, options: cookieOptions, secret, seal } = resolveFlowCookie(config.cookie, 'oidcLogin');
-  const clear = res => appendSetCookieExpress(res, serialiseDeleteCookie(cookieName, { path: cookieOptions.path }));
+  const clear = /** @param {any} res */ res =>
+    appendSetCookieExpress(res, serialiseDeleteCookie(cookieName, { path: cookieOptions.path }));
 
   return {
+    /**
+     * @param {any} req
+     * @param {any} res
+     * @param {any} next
+     */
     async start(req, res, next) {
       try {
         const options = isFunction(config.authorizeOptions) ? config.authorizeOptions(req) : {};
@@ -60,6 +66,11 @@ export function oidcLogin(config) {
       }
     },
 
+    /**
+     * @param {any} req
+     * @param {any} res
+     * @param {any} next
+     */
     async callback(req, res, next) {
       try {
         const carried = parseCookies(req.headers.cookie)[cookieName];
@@ -93,6 +104,13 @@ export function mountOidcLogin(app, config) {
   app.get(config.callbackPath ?? '/callback', callback);
 }
 
+/**
+ * @param {OidcLoginConfig} config
+ * @param {any} req
+ * @param {any} res
+ * @param {unknown} err
+ * @param {any} next
+ */
 function onError(config, req, res, err, next) {
   if (isFunction(config.onError)) {
     return config.onError({ req, res, error: err });

@@ -41,7 +41,7 @@ const SCOPE_CLAIMS = Object.freeze({
 function releasableClaims(grantedScopes, allowList) {
   const names = new Set();
   for (const scope of grantedScopes) {
-    const claims = SCOPE_CLAIMS[scope];
+    const claims = /** @type {Record<string, string[]>} */ (SCOPE_CLAIMS)[scope];
     if (claims) {
       for (const name of claims) {
         names.add(name);

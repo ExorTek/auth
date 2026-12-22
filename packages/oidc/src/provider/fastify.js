@@ -25,7 +25,7 @@ import { providerRoutes } from './routes.js';
  * @param {(raw: object) => (object | Promise<object>)} handler
  */
 function adapt(handler) {
-  return async function oidcFastifyRoute(request, reply) {
+  return async function oidcFastifyRoute(/** @type {any} */ request, /** @type {any} */ reply) {
     let out;
     try {
       out = await handler({
@@ -38,7 +38,7 @@ function adapt(handler) {
     } catch {
       out = serverError();
     }
-    sendFastifyResponse(reply, out);
+    sendFastifyResponse(reply, /** @type {import('../internal/http-io.js').OidcResponse} */ (out));
   };
 }
 
