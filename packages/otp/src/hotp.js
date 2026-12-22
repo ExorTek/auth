@@ -2,7 +2,8 @@ import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { OtpError, ErrorCode } from './internal/errors.js';
 import { invalidArgument } from './internal/guards.js';
 import { decodeSecret } from './secret.js';
-import { assertAlgorithm, assertCounter, assertDigits, hotpFromKey, verifyHotpForward } from './internal/hotp-core.js';
+import { hotpFromKey, verifyHotpForward } from './internal/hotp-core.js';
+import { assertAlgorithm, assertCounter, assertDigits } from './internal/params.js';
 import { isArray, isString } from '@exortek/shared/predicates';
 
 /**

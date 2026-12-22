@@ -1,6 +1,7 @@
 import { hotp } from './hotp.js';
 import { verifyHotpForward } from './internal/hotp-core.js';
 import { invalidArgument, assertNonEmptyString } from './internal/guards.js';
+import { assertPeriod, assertT0 } from './internal/params.js';
 import { decodeSecret } from './secret.js';
 import { createHash } from 'node:crypto';
 import { isString } from '@exortek/shared/predicates';
@@ -77,20 +78,8 @@ const DEFAULT_PERIOD = 30;
  *   `delta` is its offset from the current step, in periods.
  */
 
-function assertPeriod(period) {
-  if (!Number.isInteger(period) || period < 1 || period > 3600) {
-    throw invalidArgument(`totp.options.period must be an integer in [1, 3600] seconds; got ${period}`);
-  }
-}
-
 function counterForTimestamp(timestampMs, period, t0 = 0) {
   return Math.floor((timestampMs / 1000 - t0) / period);
-}
-
-function assertT0(t0) {
-  if (!Number.isFinite(t0)) {
-    throw invalidArgument(`totp.options.t0 must be a finite number of seconds; got ${t0}`);
-  }
 }
 
 /**
