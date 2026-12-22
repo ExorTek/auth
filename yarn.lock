@@ -590,12 +590,21 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@exortek/security@workspace:packages/security"
   peerDependencies:
+    "@fastify/cookie": ">=9.0.0"
     express: ">=4"
     fastify: ">=4"
+    ioredis: ">=5.0.0"
+    redis: ">=4.0.0"
   peerDependenciesMeta:
+    "@fastify/cookie":
+      optional: true
     express:
       optional: true
     fastify:
+      optional: true
+    ioredis:
+      optional: true
+    redis:
       optional: true
   languageName: unknown
   linkType: soft

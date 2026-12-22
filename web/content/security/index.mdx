@@ -75,12 +75,10 @@ Requires **Node.js 22 or newer**.
 
 ```js
 import Fastify from 'fastify';
-import fastifyCookie from '@fastify/cookie';
 import { securityPlugin } from '@exortek/security/fastify';
 import { rateLimit } from '@exortek/security';
 
 const app = Fastify();
-await app.register(fastifyCookie);
 await app.register(securityPlugin, {
   headers: {}, // secure defaults
   cors: { origin: ['https://app.example.com'], credentials: true },

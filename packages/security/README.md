@@ -44,12 +44,10 @@ Requires **Node.js 22 or newer**.
 
 ```js
 import Fastify from 'fastify';
-import fastifyCookie from '@fastify/cookie';
 import { securityPlugin } from '@exortek/security/fastify';
 import { rateLimit } from '@exortek/security';
 
 const app = Fastify();
-await app.register(fastifyCookie);
 await app.register(securityPlugin, {
   headers: {}, // secure defaults
   cors: { origin: ['https://app.example.com'], credentials: true },
@@ -63,6 +61,8 @@ await app.register(securityPlugin, {
   },
 });
 ```
+
+CSRF on Fastify does not need `@fastify/cookie`; if you register it, the cookie goes through `reply.setCookie`.
 
 Same shape works on Express (`securityMiddleware`) — see the docs, or the runnable demo servers at
 [`examples/express-server.js`](./examples/express-server.js) and
