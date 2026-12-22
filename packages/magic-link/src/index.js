@@ -14,7 +14,7 @@ import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { isArray, isFunction, isInteger, isNumber, isObject, isString, isUndefined } from '@exortek/shared/predicates';
 
 import { MagicLinkError, ErrorCode } from './errors.js';
-import { coerceSecret, invalidArgument } from './internal/guards.js';
+import { coerceSecret, invalidArgument, assertNonEmptyString } from './internal/guards.js';
 import {
   DEFAULT_PREFIX,
   assertPrefix,
@@ -402,13 +402,6 @@ function _now(override) {
   return isNumber(override) ? override : Date.now();
 }
 
-function _requireString(v, name) {
-  if (!isString(v) || v.length === 0) {
-    throw invalidArgument(`${name} must be a non-empty string`);
-  }
-  return v;
-}
-
 function _requireEmail(v, name) {
   // Reject over-long input before the regex (RFC 5321 caps an address at 254
   // chars) so no pathological string can reach EMAIL_RE at all.
@@ -506,7 +499,8 @@ function _sameDigest(a, b) {
 }
 
 function _requireBaseUrl(input, allowInsecure) {
-  const baseUrl = _requireString(input, 'createMagicLink.options.baseUrl');
+  assertNonEmptyString(input, 'createMagicLink.options.baseUrl');
+  const baseUrl = input;
   let url;
   try {
     url = new URL(baseUrl);

@@ -8,10 +8,8 @@
 
 import {
   makeInvalidArgument,
-  makeParse,
-  makeAssertObject,
-  makeAssertNonEmptyString,
-  makeAssertBytes,
+  makeAssertOptionalString,
+  makeAssertOptionalNonEmptyString,
 } from '@exortek/shared/asserts';
 import { makeCoerceSecret } from '@exortek/shared/secret';
 import { ChallengeError, ErrorCode } from '../errors.js';
@@ -25,10 +23,8 @@ import { ChallengeError, ErrorCode } from '../errors.js';
 const wrap = (message, extra) => new ChallengeError(ErrorCode.INVALID_ARGUMENT, message, extra);
 
 export const invalidArgument = makeInvalidArgument(wrap);
-export const parse = makeParse(wrap);
-export const assertObject = makeAssertObject(wrap);
-export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
-export const assertBytes = makeAssertBytes(wrap);
+export const assertOptionalString = makeAssertOptionalString(wrap);
+export const assertOptionalNonEmptyString = makeAssertOptionalNonEmptyString(wrap);
 
 /**
  * Secret coercion bound to ChallengeError: a short secret raises `INVALID_SECRET`,

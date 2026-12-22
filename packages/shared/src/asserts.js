@@ -147,6 +147,15 @@ export const makeAssertString = guard(v => typeof v === 'string', 'a string');
 /** Assert that `value` is a non-empty string. */
 export const makeAssertNonEmptyString = guard(v => typeof v === 'string' && v.length > 0, 'a non-empty string');
 
+/** Assert that `value` is either `undefined` or a string (may be empty). */
+export const makeAssertOptionalString = guard(v => v === undefined || typeof v === 'string', 'a string when provided');
+
+/** Assert that `value` is either `undefined` or a non-empty string. */
+export const makeAssertOptionalNonEmptyString = guard(
+  v => v === undefined || (typeof v === 'string' && v.length > 0),
+  'a non-empty string when provided',
+);
+
 /** Assert that `value` is a boolean. */
 export const makeAssertBoolean = guard(v => typeof v === 'boolean', 'a boolean');
 
