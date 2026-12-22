@@ -110,6 +110,11 @@ csrfMiddleware({
 it: `same-origin` and `none` pass without a token, `cross-site` is refused. `same-site`, or no header, needs the token.
 Do not enable it on routes another site must `POST` to, such as an OAuth `form_post` callback.
 
+### Session-bound tokens
+
+`csrfMiddleware({ secret, mode: 'session', getSessionId: req => req.session.id })` derives the token from the session id,
+so there is no CSRF cookie. Register the session middleware first; `getSessionId` is synchronous.
+
 ## Modules
 
 | Module                           | Purpose                                                                                                                                                                                                                                                              |

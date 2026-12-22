@@ -158,6 +158,8 @@ Middleware options:
 | Option             | Default                                               | What                                                 |
 | ------------------ | ----------------------------------------------------- | ---------------------------------------------------- |
 | `secret`           | _required_                                            | ≥ 32 bytes                                           |
+| `mode`             | `'double-submit'`                                     | `'session'` binds the token to the session id        |
+| `getSessionId`     | required with `mode: 'session'`                       | `(req) => string \| undefined`, synchronous          |
 | `cookieName`       | `'__Host-csrf'`                                       | Set-Cookie name. Without the `__Host-` prefix a sibling subdomain can plant a valid token pair, so the middleware warns (`EXORTEK_SECURITY_CSRF_COOKIE_PREFIX`) — keep it in production or bind tokens with `generateForSession` |
 | `headerName`       | `'x-csrf-token'`                                      | Header the client submits                            |
 | `ignoreMethods`    | `['GET','HEAD','OPTIONS']`                            | Methods NOT verified                                 |
@@ -167,6 +169,22 @@ Middleware options:
 
 On safe methods, the middleware ensures the browser has a cookie for the next unsafe request. On unsafe methods, it
 verifies the cookie-vs-header pair.
+
+### Session mode
+
+With `mode: 'session'` the middleware uses `generateForSession` / `verifyForSession`: no CSRF cookie, and the token stops
+verifying when the session id changes. Register your session middleware first.
+
+```js
+app.use(session({ secret: process.env.SESSION_SECRET }));
+app.use(csrfMiddleware({ secret: process.env.CSRF_SECRET, mode: 'session', getSessionId: req => req.session.id }));
+
+app.get('/form', (req, res) => res.json({ csrf: req.csrfToken() }));
+```
+
+`req.csrfToken()` returns `undefined` without a session, and an unsafe request without one is refused. For pre-login
+forms, create the session before rendering the form, and make sure it is saved: a session id that changes on every
+request never verifies.
 
 ### `fetchMetadata`
 

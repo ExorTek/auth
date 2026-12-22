@@ -119,6 +119,8 @@ Both adapters accept the same `securityMiddleware(options)` shape:
   cors?:      CorsOptions | false,
   csrf?: {
     secret:          string | Buffer,           // ≥ 32 bytes
+    mode?:           'double-submit' | 'session', // default 'double-submit'
+    getSessionId?:   (req) => string | undefined, // required with 'session', synchronous
     cookieName?:     string,                    // default '__Host-csrf'
     headerName?:     string,                    // default 'x-csrf-token'
     ignoreMethods?:  string[],                  // default ['GET','HEAD','OPTIONS']

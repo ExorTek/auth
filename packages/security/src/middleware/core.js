@@ -7,7 +7,12 @@ import { isStoreFull } from '@exortek/shared/bounded-map';
 import { cors as buildCorsCheck } from '../cors/index.js';
 import { headers as buildHeaders } from '../headers/index.js';
 import { isSameOrigin } from '../redirect/index.js';
-import { generate as csrfGenerate, verify as csrfVerify } from '../csrf/index.js';
+import {
+  generate as csrfGenerate,
+  generateForSession as csrfGenerateForSession,
+  verify as csrfVerify,
+  verifyForSession as csrfVerifyForSession,
+} from '../csrf/index.js';
 import { assertSecret } from '../internal/csrf-secret.js';
 import { invalidArgument } from '../internal/guards.js';
 import { SAFE_METHODS } from '../internal/patterns.js';
@@ -16,6 +21,12 @@ import { assertLimiter } from '../rate-limit/options.js';
 /**
  * @typedef {object} CsrfMiddlewareOptions
  * @property {string | Buffer} secret       Minimum 32 bytes of entropy.
+ * @property {'double-submit' | 'session'} [mode='double-submit']
+ *   `'session'` derives the token from the session id (`generateForSession`)
+ *   instead of a cookie; `cookieName` / `cookieOptions` are then unused.
+ * @property {(req: unknown) => string | undefined} [getSessionId]
+ *   Required with `mode: 'session'`, rejected otherwise. Synchronous: run your
+ *   session middleware first and read the id it left on the request.
  * @property {string} [cookieName='__Host-csrf']
  * @property {string} [headerName='x-csrf-token']
  * @property {string} [formField]           Form body field name. Defaults to
@@ -75,9 +86,20 @@ const CSRF_DEFAULT_COOKIE_FLAGS = Object.freeze({
  */
 export function normalizeCsrf(options) {
   assertSecret(options.secret, 'csrf.secret');
+  const mode = options.mode ?? 'double-submit';
+  if (mode !== 'double-submit' && mode !== 'session') {
+    throw invalidArgument("csrf.mode must be 'double-submit' or 'session'");
+  }
+  const session = mode === 'session';
+  if (session && !isFunction(options.getSessionId)) {
+    throw invalidArgument("csrf.getSessionId must be a function with mode: 'session'");
+  }
+  if (!session && options.getSessionId !== undefined) {
+    throw invalidArgument("csrf.getSessionId needs mode: 'session'");
+  }
   const cookieName = options.cookieName ?? '__Host-csrf';
   // Browsers match the prefix case-insensitively (RFC 6265bis).
-  if (!cookieName.toLowerCase().startsWith('__host-')) {
+  if (!session && !cookieName.toLowerCase().startsWith('__host-')) {
     // The signed double-submit token is not bound to a session; what stops
     // an attacker planting their own valid cookie+token pair is the
     // __Host- prefix (no Domain, Secure, Path=/ — unwritable from a
@@ -93,8 +115,11 @@ export function normalizeCsrf(options) {
   }
   const cookieOptions = { ...CSRF_DEFAULT_COOKIE_FLAGS, ...(options.cookieOptions ?? {}) };
   // Serialise once and discard: a bad name or attribute throws at boot, not on the first request.
-  serializeCookie(cookieName, '', cookieOptions);
+  if (!session) {
+    serializeCookie(cookieName, '', cookieOptions);
+  }
   return {
+    getSessionId: session ? options.getSessionId : null,
     secret: options.secret,
     cookieName,
     headerName: (options.headerName ?? 'x-csrf-token').toLowerCase(),
@@ -518,9 +543,78 @@ export async function runRateLimit(rateLimit, ctx) {
 /**
  * @param {ReturnType<typeof normalizeCsrf>} csrf
  * @param {AdapterContext} ctx
+ * @returns {unknown}  `undefined` when the token still has to decide.
+ */
+function checkFetchMetadata(csrf, ctx) {
+  if (!csrf.fetchMetadata) {
+    return undefined;
+  }
+  // Browser-controlled: page script cannot set or forge it.
+  const site = ctx.getHeader('sec-fetch-site');
+  if (site === 'same-origin' || site === 'none') {
+    return null;
+  }
+  if (site === 'cross-site') {
+    return ctx.json(403, { error: 'CsrfInvalid' });
+  }
+  return undefined;
+}
+
+/**
+ * @param {ReturnType<typeof normalizeCsrf>} csrf
+ * @param {AdapterContext} ctx
+ * @returns {string | undefined}
+ */
+function sessionIdOf(csrf, ctx) {
+  const id = csrf.getSessionId(ctx.rawReq());
+  if (id && isFunction(id.then)) {
+    throw invalidArgument('csrf.getSessionId must be synchronous');
+  }
+  return isString(id) && id.length > 0 ? id : undefined;
+}
+
+/**
+ * Session-bound tokens: nothing is stored, so there is no cookie to issue.
+ *
+ * @param {ReturnType<typeof normalizeCsrf>} csrf
+ * @param {AdapterContext} ctx
+ * @returns {Promise<unknown>}
+ */
+async function runSessionCsrf(csrf, ctx) {
+  ctx.decorate('csrfToken', () => {
+    // Looked up per call: the handler may have just created or rotated the session.
+    const id = sessionIdOf(csrf, ctx);
+    if (id === undefined) {
+      return undefined;
+    }
+    ctx.setHeaderIfAbsent('Cache-Control', 'private, no-store');
+    return csrfGenerateForSession(id, csrf.secret);
+  });
+
+  if (csrf.ignoreMethods.has(ctx.method().toUpperCase())) {
+    return null;
+  }
+  const decided = checkFetchMetadata(csrf, ctx);
+  if (decided !== undefined) {
+    return decided;
+  }
+  const id = sessionIdOf(csrf, ctx);
+  const submitted = await _rawExtractCsrf(csrf, ctx);
+  if (id === undefined || !submitted || !csrfVerifyForSession(submitted, id, csrf.secret)) {
+    return ctx.json(403, { error: 'CsrfInvalid' });
+  }
+  return null;
+}
+
+/**
+ * @param {ReturnType<typeof normalizeCsrf>} csrf
+ * @param {AdapterContext} ctx
  * @returns {Promise<unknown>}
  */
 export async function runCsrf(csrf, ctx) {
+  if (csrf.getSessionId) {
+    return runSessionCsrf(csrf, ctx);
+  }
   const cookies = ctx.cookies();
   const cookieToken = cookies[csrf.cookieName];
 
@@ -552,15 +646,9 @@ export async function runCsrf(csrf, ctx) {
     return null;
   }
 
-  if (csrf.fetchMetadata) {
-    // Browser-controlled: page script cannot set or forge it.
-    const site = ctx.getHeader('sec-fetch-site');
-    if (site === 'same-origin' || site === 'none') {
-      return null;
-    }
-    if (site === 'cross-site') {
-      return ctx.json(403, { error: 'CsrfInvalid' });
-    }
+  const decided = checkFetchMetadata(csrf, ctx);
+  if (decided !== undefined) {
+    return decided;
   }
 
   const submitted = await _rawExtractCsrf(csrf, ctx);

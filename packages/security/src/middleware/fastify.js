@@ -142,11 +142,13 @@ export const headersPlugin = fastifyPlugin(
   { name: '@exortek/security/headers', fastify: '>=4' },
 );
 
-/** Only-CSRF plugin. Requires `@fastify/cookie`. */
+/** Only-CSRF plugin. Requires `@fastify/cookie` unless `mode: 'session'`. */
 export const csrfPlugin = fastifyPlugin(
   async function csrfPluginImpl(fastify, options) {
     const csrf = normalizeCsrf(options);
-    requireCookiePlugin(fastify);
+    if (!csrf.getSessionId) {
+      requireCookiePlugin(fastify);
+    }
     // preHandler, not onRequest: the form-field token lives in the body,
     // which Fastify has not parsed yet during onRequest.
     attachRunner(fastify, ctx => runCsrf(csrf, ctx), 'preHandler');
@@ -187,7 +189,9 @@ export const securityPlugin = fastifyPlugin(
       attachRunner(fastify, ctx => runRateLimit(cfg.rateLimit, ctx));
     }
     if (cfg.csrf) {
-      requireCookiePlugin(fastify);
+      if (!cfg.csrf.getSessionId) {
+        requireCookiePlugin(fastify);
+      }
       attachRunner(fastify, ctx => runCsrf(cfg.csrf, ctx), 'preHandler');
     }
   },
