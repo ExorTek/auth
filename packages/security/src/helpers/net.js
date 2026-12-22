@@ -1,5 +1,4 @@
 import { hmac } from '@exortek/shared/hmac';
-import { createHmac } from 'node:crypto';
 import { parseBearer } from '@exortek/shared/http';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { isArray, isBuffer, isInteger, isString } from '@exortek/shared/predicates';
