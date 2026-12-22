@@ -24,10 +24,14 @@ import {
   assertStore,
   parseDuration,
 } from './internal/guards.js';
+import { ChallengeError, ErrorCode } from './errors.js';
 import { DEFAULT_PREFIX, assertPrefix, decode, newJti, sign } from './token.js';
 
 export { ChallengeError, ErrorCode } from './errors.js';
 export { DEFAULT_PREFIX } from './token.js';
+
+/** Makes `assertPrefix` throw `INVALID_PREFIX` rather than the generic `INVALID_ARGUMENT`. */
+const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCode.INVALID_PREFIX, msg);
 
 /**
  * @typedef {'totp' | 'hotp' | 'email_otp' | 'sms_otp' | 'backup_code'
@@ -149,7 +153,7 @@ export async function createChallenge(options) {
   const ttlMs = parseDuration(options.expiresIn, 'createChallenge.options.expiresIn');
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
-    : assertPrefix(/** @type {string} */ (options.prefix), 'createChallenge.options.prefix', invalidArgument);
+    : assertPrefix(/** @type {string} */ (options.prefix), 'createChallenge.options.prefix', invalidPrefix);
   // Empty strings are refused: an omitted field and an empty one must not look
   // alike, or `expectedUserId: ''` could never match a token issued for ''.
   assertOptionalNonEmptyString(options.userId, 'createChallenge.options.userId');
@@ -242,7 +246,7 @@ export async function verifyChallenge(token, options) {
   }
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
-    : assertPrefix(/** @type {string} */ (options.prefix), 'verifyChallenge.options.prefix', invalidArgument);
+    : assertPrefix(/** @type {string} */ (options.prefix), 'verifyChallenge.options.prefix', invalidPrefix);
 
   assertOptionalNonEmptyString(options.expectedUserId, 'verifyChallenge.options.expectedUserId');
   assertOptionalNonEmptyString(options.expectedMethod, 'verifyChallenge.options.expectedMethod');

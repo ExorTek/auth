@@ -223,7 +223,7 @@ test('prefix validation: rejects illegal chars / length / shape', async () => {
   for (const bad of ['', 'has.dot', 'has space', 'x'.repeat(33), 42, null]) {
     await assert.rejects(
       createChallenge({ secret: SECRET, expiresIn: '5m', prefix: bad }),
-      err => err instanceof ChallengeError && err.code === ErrorCode.INVALID_ARGUMENT,
+      err => err instanceof ChallengeError && err.code === ErrorCode.INVALID_PREFIX,
       `prefix=${JSON.stringify(bad)}`,
     );
   }

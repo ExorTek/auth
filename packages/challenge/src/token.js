@@ -33,7 +33,7 @@ const PREFIX_RE = /^[A-Za-z0-9_-]{1,32}$/;
 /**
  * Assert a prefix is well-shaped. Throws via the caller's `invalidArg`
  * function so `createChallenge` / `verifyChallenge` can raise
- * `ChallengeError` with the right code — this module stays free of the
+ * `ChallengeError` with `INVALID_PREFIX` — this module stays free of the
  * error class dependency.
  *
  * @param {string} prefix
