@@ -78,6 +78,8 @@ const CSRF_DEFAULT_COOKIE_FLAGS = Object.freeze({
 
 /**
  * Normalize the CSRF options into a fully-populated config with defaults.
+ *
+ * @param {CsrfMiddlewareOptions} options
  */
 export function normalizeCsrf(options) {
   assertSecret(options.secret, 'csrf.secret');
@@ -119,7 +121,9 @@ export function normalizeCsrf(options) {
     cookieName,
     headerName: (options.headerName ?? 'x-csrf-token').toLowerCase(),
     formField: options.formField ?? options.cookieName ?? '__Host-csrf',
-    ignoreMethods: new Set((options.ignoreMethods ?? [...SAFE_METHODS]).map(m => m.toUpperCase())),
+    ignoreMethods: new Set(
+      (options.ignoreMethods ?? [...SAFE_METHODS]).map((/** @type {string} */ m) => m.toUpperCase()),
+    ),
     cookieOptions,
     tokenFromRequest: options.tokenFromRequest,
     fetchMetadata,
@@ -128,10 +132,12 @@ export function normalizeCsrf(options) {
 
 /**
  * Normalize the rate-limit options. `limiter` is required.
+ *
+ * @param {RateLimitMiddlewareOptions} options
  */
 export function normalizeRateLimit(options) {
   assertLimiter(options.limiter, 'rateLimit.limiter');
-  if (options.trustProxy !== undefined) {
+  if (/** @type {{ trustProxy?: unknown }} */ (options).trustProxy !== undefined) {
     // Never read: the client IP comes from the framework, which owns proxy
     // trust. Failing loudly beats letting callers believe it does something.
     throw invalidArgument(
@@ -164,6 +170,17 @@ export function normalizeRateLimit(options) {
  * @property {string | false} [retryAfter] Header name for the deny hint.
  */
 
+/**
+ * @typedef {object} NormalizedRateLimitHeaders
+ * @property {string | false} limit
+ * @property {string | false} remaining
+ * @property {string | false} reset
+ * @property {boolean} resetDelta  Send `reset` as seconds from now, not epoch seconds.
+ * @property {string | false} retryAfter
+ * @property {boolean} [structured]  Send the draft-08 structured fields.
+ */
+
+/** @type {Readonly<Record<'legacy' | 'draft' | 'draft-8', NormalizedRateLimitHeaders>>} */
 const HEADER_PRESETS = Object.freeze({
   // Historical widely-deployed names — matches express-rate-limit / helmet
   // demos. Default for backward compatibility.
@@ -205,13 +222,16 @@ const HEADER_PRESETS = Object.freeze({
  *   - `'draft'`               — `RateLimit-*` per draft-ietf-httpapi-ratelimit-headers-06
  *   - `'draft-8'`             — `RateLimit` + `RateLimit-Policy` per draft-08
  *   - object                  — override individual names / disable individually
+ *
+ * @param {RateLimitMiddlewareOptions['headers']} input
+ * @returns {NormalizedRateLimitHeaders}
  */
 function normalizeRateLimitHeaders(input) {
   if (input === false) {
     return { limit: false, remaining: false, reset: false, resetDelta: false, retryAfter: false };
   }
   if (isString(input)) {
-    const preset = HEADER_PRESETS[input];
+    const preset = HEADER_PRESETS[/** @type {keyof typeof HEADER_PRESETS} */ (input)];
     if (!preset) {
       throw invalidArgument(`rateLimit.headers preset must be 'legacy', 'draft' or 'draft-8'; got '${input}'`);
     }

@@ -8,17 +8,29 @@ import {
 } from '../csrf/index.js';
 import { invalidArgument } from '../internal/guards.js';
 
-/** @typedef {import('./runners.js').AdapterContext} AdapterContext */
 /** @typedef {ReturnType<typeof import('./options.js').normalizeCsrf>} CsrfConfig */
 
+/**
+ * @param {CsrfConfig} csrfConfig
+ */
 function issueCsrfToken(csrfConfig) {
   return csrfGenerate(csrfConfig.secret);
 }
 
+/**
+ * @param {CsrfConfig} csrfConfig
+ * @param {string} cookie
+ * @param {string} headerValue
+ */
 function verifyCsrfPair(csrfConfig, cookie, headerValue) {
   return csrfVerify(cookie, headerValue, csrfConfig.secret);
 }
 
+/**
+ * @param {CsrfConfig} csrf
+ * @param {import('./runners.js').AdapterContext} ctx
+ * @returns {Promise<string | undefined>}
+ */
 async function _rawExtractCsrf(csrf, ctx) {
   if (isFunction(csrf.tokenFromRequest)) {
     return csrf.tokenFromRequest(ctx.rawReq());
@@ -41,7 +53,7 @@ async function _rawExtractCsrf(csrf, ctx) {
 
 /**
  * @param {CsrfConfig} csrf
- * @param {AdapterContext} ctx
+ * @param {import('./runners.js').AdapterContext} ctx
  * @returns {unknown}  `undefined` when the token still has to decide.
  */
 function checkFetchMetadata(csrf, ctx) {
@@ -61,12 +73,13 @@ function checkFetchMetadata(csrf, ctx) {
 
 /**
  * @param {CsrfConfig} csrf
- * @param {AdapterContext} ctx
+ * @param {import('./runners.js').AdapterContext} ctx
  * @returns {string | undefined}
  */
 function sessionIdOf(csrf, ctx) {
-  const id = csrf.getSessionId(ctx.rawReq());
-  if (id && isFunction(id.then)) {
+  // Only called on the session-mode path, where `getSessionId` is set.
+  const id = /** @type {NonNullable<CsrfConfig['getSessionId']>} */ (csrf.getSessionId)(ctx.rawReq());
+  if (id && isFunction(/** @type {any} */ (id).then)) {
     throw invalidArgument('csrf.getSessionId must be synchronous');
   }
   return isString(id) && id.length > 0 ? id : undefined;
@@ -76,7 +89,7 @@ function sessionIdOf(csrf, ctx) {
  * Session-bound tokens: nothing is stored, so there is no cookie to issue.
  *
  * @param {CsrfConfig} csrf
- * @param {AdapterContext} ctx
+ * @param {import('./runners.js').AdapterContext} ctx
  * @returns {Promise<unknown>}
  */
 async function runSessionCsrf(csrf, ctx) {
@@ -107,7 +120,7 @@ async function runSessionCsrf(csrf, ctx) {
 
 /**
  * @param {CsrfConfig} csrf
- * @param {AdapterContext} ctx
+ * @param {import('./runners.js').AdapterContext} ctx
  * @returns {Promise<unknown>}
  */
 export async function runCsrf(csrf, ctx) {
@@ -117,8 +130,9 @@ export async function runCsrf(csrf, ctx) {
   const cookies = ctx.cookies();
   const cookieToken = cookies[csrf.cookieName];
 
+  /** @type {string | null} */
   let pending = null;
-  const scheduleSetCookie = value => {
+  const scheduleSetCookie = (/** @type {string} */ value) => {
     ctx.setCookie(csrf.cookieName, value, csrf.cookieOptions);
     // A cached copy of this response would hand one visitor's token to the next.
     ctx.setHeaderIfAbsent('Cache-Control', 'private, no-store');
