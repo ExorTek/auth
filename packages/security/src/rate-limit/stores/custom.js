@@ -52,7 +52,7 @@ export function customStore(impl) {
     get: key => Promise.resolve(impl.get(key)),
     read: key => Promise.resolve(isFunction(impl.read) ? impl.read(key) : impl.get(key)),
     incr: (key, ttlMs) => Promise.resolve(impl.incr(key, ttlMs)),
-    set: (key, count, ttlMs) => Promise.resolve(impl.set(key, count, ttlMs)),
+    set: (key, count, ttlMs, hint) => Promise.resolve(impl.set(key, count, ttlMs, hint)),
     delete: key => Promise.resolve(impl.delete(key)),
     reset: key => Promise.resolve(isFunction(impl.reset) ? impl.reset(key) : impl.delete(key)),
   };
@@ -60,7 +60,7 @@ export function customStore(impl) {
   // algorithms feature-detect and fall back otherwise. Wrapping a missing
   // method in a stub would advertise atomicity the backend can't deliver.
   if (isFunction(impl.decr)) {
-    store.decr = key => Promise.resolve(impl.decr(key));
+    store.decr = (key, hint) => Promise.resolve(impl.decr(key, hint));
   }
   if (isFunction(impl.compareAndSet)) {
     store.compareAndSet = (key, expected, value, ttlMs) =>
