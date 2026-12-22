@@ -21,6 +21,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 import { encrypt as jweEncrypt, decrypt as jweDecrypt } from '@exortek/jwe';
+import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '@exortek/shared/cookie';
 import { hmac } from '@exortek/shared/hmac';
 import { encode as base64urlEncode } from '@exortek/shared/base64url';
 import { timingSafeEqualString } from '@exortek/shared/timing-safe';
@@ -438,16 +439,77 @@ async function unprotectSession(config, raw) {
 }
 
 /**
- * `web`-mode handoff: `onSuccess` if given, else attach to `req[attach]`
- * and continue (Express middleware chaining).
- *
- * @param {ReturnType<typeof normalizeLoginConfig>} config
- * @param {object} req @param {object} res @param {object} result @param {() => unknown} next
+ * @typedef {Object} LoginOutcome  what an adapter has to send
+ * @property {'redirect' | 'json' | 'result' | 'error'} type
+ * @property {string[]} setCookies               serialised `Set-Cookie` values to append
+ * @property {string} [location]                 `redirect`
+ * @property {object} [json]                     `json`: the body; `result`: the default body, without tokens
+ * @property {Record<string, any>} [result]      `result`: everything `onSuccess` receives
+ * @property {any} [error]                       `error`
  */
-export function handoff(config, req, res, result, next) {
-  if (isFunction(config.onSuccess)) {
-    return config.onSuccess({ req, res, ...result });
+
+/**
+ * The login flow of one config, free of any framework: adapters read the
+ * native request, call `start` / `callback` and send the outcome.
+ *
+ * @param {LoginConfig} config
+ */
+export function createLoginFlow(config) {
+  const cfg = normalizeLoginConfig(config);
+  const api = cfg.mode === 'api';
+  const expire = name => serialiseDeleteCookie(name, { path: cfg.cookieOptions.path });
+
+  /**
+   * @param {{ provider: string }} request
+   * @returns {Promise<LoginOutcome>}
+   */
+  async function start({ provider }) {
+    try {
+      const { authorizeUrl, session, warnings, setCookie } = await startLogin(cfg, provider);
+      if (api) {
+        return { type: 'json', json: { authorizeUrl, session, warnings }, setCookies: [] };
+      }
+      const setCookies = setCookie ? [serialiseCookie(setCookie.name, setCookie.value, setCookie.options)] : [];
+      return { type: 'redirect', location: authorizeUrl, setCookies };
+    } catch (error) {
+      return { type: 'error', error, setCookies: [] };
+    }
   }
-  req[config.attach] = result;
-  return next();
+
+  /**
+   * @param {object} request
+   * @param {string} request.provider
+   * @param {string} [request.method]              web mode: the HTTP method of the callback
+   * @param {Record<string, unknown>} [request.query]
+   * @param {unknown} [request.body]               api mode: `{ session, code, state, … }`
+   * @param {string} [request.cookieHeader]
+   * @param {any} [request.form]                   web mode POST: what {@link readFormBody} reads
+   * @returns {Promise<LoginOutcome>}
+   */
+  async function callback({ provider, method, query, body, cookieHeader, form }) {
+    try {
+      let done;
+      if (api) {
+        const { session, ...fields } = /** @type {Record<string, any>} */ (isObject(body) ? body : {});
+        done = await completeLogin(cfg, provider, fields, { session });
+      } else {
+        const cookies = parseCookies(cookieHeader);
+        const fields = method === 'POST' ? await readFormBody(form) : query;
+        done = await completeLogin(cfg, provider, fields, {
+          cookieValue: cookies[cfg.cookieName],
+          bindingValue: cookies[cfg.bindingCookieName],
+          method,
+        });
+      }
+      const result = /** @type {Record<string, any>} */ (done.result);
+      // The default body never carries the provider tokens.
+      const json = { user: result.user, warnings: result.warnings, provider: result.provider };
+      return { type: 'result', result, json, setCookies: done.clearCookie ? [expire(done.clearCookie)] : [] };
+    } catch (error) {
+      const setCookies = cfg.failureClearCookie ? [expire(cfg.failureClearCookie)] : [];
+      return { type: 'error', error, setCookies };
+    }
+  }
+
+  return { config: cfg, start, callback };
 }
