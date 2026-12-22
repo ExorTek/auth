@@ -25,3 +25,34 @@ describe('returning wrap', () => {
     assert.throws(() => createRedisRecordStore({}, { ...config, wrap }), /CUSTOM:/);
   });
 });
+
+describe('record store driver failures', () => {
+  const driverError = new Error('connection reset');
+  const down = async () => {
+    throw driverError;
+  };
+  const client = { get: down, set: down, del: down, sadd: down, srem: down, smembers: down, mget: down };
+
+  const calls = {
+    put: store => store.put({ id: 'a', userId: 'u' }),
+    getById: store => store.getById('a'),
+    update: store => store.update('a', {}),
+    listByIndex: store => store.listByIndex('u'),
+    'helpers.setIfAbsent': store => store.helpers.setIfAbsent('k', '1', 1000),
+  };
+
+  for (const [name, call] of Object.entries(calls)) {
+    test(`${name} rejects with StoreError by default`, async () => {
+      await assert.rejects(call(createRedisRecordStore(client, config)), err => {
+        assert.equal(err.code, 'STORE_ERROR');
+        assert.equal(err.cause, driverError);
+        return true;
+      });
+    });
+
+    test(`${name} rejects with what wrapRuntime returns`, async () => {
+      const wrapRuntime = (message, { cause }) => new RangeError(message, { cause });
+      await assert.rejects(call(createRedisRecordStore(client, { ...config, wrapRuntime })), RangeError);
+    });
+  }
+});

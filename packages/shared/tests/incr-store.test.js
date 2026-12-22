@@ -133,18 +133,45 @@ describe('createRedisIncrStore', () => {
     assert.equal(capturedArgs[3], '10000');
   });
 
-  test("a driver failure surfaces through the caller's wrap, not as a raw reply", async () => {
-    class FakeReply extends Error {}
-    const fakeClient = {
-      eval: async () => {
-        throw new FakeReply('ERR something went wrong');
+  test('a driver failure is a StoreError by default, never the raw reply', async () => {
+    const reply = new Error('ERR something went wrong');
+    const store = createRedisIncrStore(
+      {
+        eval: async () => {
+          throw reply;
+        },
       },
-    };
-    const store = createRedisIncrStore(fakeClient, {}, msg => {
-      throw new RangeError(`WRAPPED: ${msg}`);
-    });
+      {},
+      msg => new RangeError(msg),
+    );
 
-    await assert.rejects(() => store.incr('k', 1000), /WRAPPED: incr-store.incr: EVAL failed/);
+    await assert.rejects(store.incr('k', 1000), err => {
+      assert.equal(err.name, 'StoreError');
+      assert.equal(err.code, 'STORE_ERROR');
+      assert.equal(err.status, 500);
+      assert.equal(err.cause, reply);
+      assert.match(err.message, /incr-store\.incr: EVAL failed/);
+      return true;
+    });
+  });
+
+  test('wrapRuntime builds the error for a driver failure', async () => {
+    const reply = new Error('boom');
+    const store = createRedisIncrStore(
+      {
+        eval: async () => {
+          throw reply;
+        },
+      },
+      { wrapRuntime: (msg, { cause }) => new RangeError(`RUNTIME: ${msg}`, { cause }) },
+    );
+
+    await assert.rejects(store.incr('k', 1000), err => {
+      assert.ok(err instanceof RangeError);
+      assert.match(err.message, /^RUNTIME: incr-store\.incr: EVAL failed/);
+      assert.equal(err.cause, reply);
+      return true;
+    });
   });
 
   test('handles Upstash string responses', async () => {
