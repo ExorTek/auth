@@ -30,6 +30,9 @@ import { assertSecret } from '../internal/csrf-secret.js';
 
 const DEFAULT_TOKEN_BYTES = 32;
 
+/**
+ * @param {{ length?: number }} options
+ */
 function resolveTokenLength(options) {
   const length = options.length ?? DEFAULT_TOKEN_BYTES;
   if (!Number.isInteger(length) || length < 16 || length > 128) {

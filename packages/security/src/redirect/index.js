@@ -43,6 +43,10 @@ import { hostMatches, isValidHostname } from '../internal/hosts.js';
 const HARD_BAN_SCHEMES = new Set(['javascript', 'data', 'vbscript', 'file', 'blob']);
 const DEFAULT_ALLOWED_SCHEMES = ['https'];
 
+/**
+ * @param {unknown} hosts
+ * @returns {string[] | null}  Lower-cased patterns.
+ */
 function normalizeHosts(hosts) {
   if (hosts === undefined || hosts === null) {
     return null;
@@ -56,6 +60,9 @@ function normalizeHosts(hosts) {
   });
 }
 
+/**
+ * @param {string} input
+ */
 function isAbsoluteUrl(input) {
   // Absolute URLs start with a scheme like `https:` or `mailto:`. Case-
   // insensitive per RFC 3986. Reject inputs that only look like they have
@@ -63,6 +70,11 @@ function isAbsoluteUrl(input) {
   return /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(input);
 }
 
+/**
+ * @param {string} defaultTo
+ * @param {string} reason
+ * @returns {SafeRedirectResult}
+ */
 function unsafe(defaultTo, reason) {
   return { safe: false, url: defaultTo, reason };
 }
