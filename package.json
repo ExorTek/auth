@@ -60,6 +60,8 @@
   },
   "packageManager": "yarn@4.19.0",
   "resolutions": {
-    "@xmldom/xmldom": "0.9.12"
+    "@xmldom/xmldom": "0.9.12",
+    "katex": "^0.18.2",
+    "minimatch": "^11.0.8"
   }
 }
