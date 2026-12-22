@@ -2,6 +2,8 @@ import { isString, isUndefined } from '@exortek/shared/predicates';
 import { createSweeper } from '@exortek/shared/sweeper';
 import { invalidArgument } from '../internal/guards.js';
 import { markRevoked } from '../internal/revoke.js';
+import { createEviction } from './memory/eviction.js';
+import { createSessionIndex } from './memory/session-index.js';
 
 /**
  * @typedef {object} SessionRecord
@@ -110,172 +112,11 @@ export function memoryStore(options = {}) {
 
   /** @type {Map<string, SessionRecord>} */
   const map = new Map();
-  /** @type {Map<string, Set<string>>} — user → set(sid), least-recently-seen first */
-  const byUser = new Map();
-  /**
-   * Users bucketed by how many sessions they hold, so a full store finds the
-   * busiest one without scanning. A count only ever moves by one, which keeps
-   * `busiestCount` exact in O(1).
-   *
-   * @type {Map<number, Set<string>>} — session count → set(uid)
-   */
-  const byCount = new Map();
-  let busiestCount = 0;
-  /** @type {Set<string>} anonymous sids, least-recently-seen first */
-  const anonymous = new Set();
-  let lastSweepAt = 0;
-
-  const sweep = () => {
-    const now = Date.now();
-    lastSweepAt = now;
-    for (const [sid, rec] of map) {
-      if (rec.revoked || rec.expiresAt <= now) {
-        removeIndex(rec);
-        anonymous.delete(sid);
-        map.delete(sid);
-      }
-    }
-  };
+  const index = createSessionIndex(map);
+  const { byUser, evict, trackAnonymous, addIndex, removeIndex, touchIndex } = index;
+  const { sweep, ensureRoom } = createEviction(map, index, maxSessions);
   const sweeper = createSweeper(sweep, sweepMs);
   sweeper.start();
-
-  /** @param {string} sid */
-  function evict(sid) {
-    const victim = map.get(sid);
-    if (victim) {
-      removeIndex(victim);
-    }
-    anonymous.delete(sid);
-    map.delete(sid);
-  }
-
-  /**
-   * Keep the anonymous LRU in step with the main map.
-   *
-   * @param {SessionRecord} rec
-   * @param {boolean} touched
-   */
-  function trackAnonymous(rec, touched) {
-    if (!rec.isAnonymous) {
-      anonymous.delete(rec.sid);
-      return;
-    }
-    if (touched) {
-      anonymous.delete(rec.sid);
-    }
-    anonymous.add(rec.sid);
-  }
-
-  function ensureRoom() {
-    if (map.size < maxSessions) {
-      return;
-    }
-    // Reclaim expired / revoked entries first — a live session must not
-    // be evicted while garbage occupies slots. The sweep is O(n), so a
-    // full store runs it at most once a second instead of on every insert.
-    if (Date.now() - lastSweepAt >= 1000) {
-      sweep();
-      if (map.size < maxSessions) {
-        return;
-      }
-    }
-    // Prefer the oldest ANONYMOUS session: with `anonymous: true` an
-    // attacker can mint unlimited cookie-less sessions, and pure-LRU
-    // eviction would let that flood push real users' authenticated
-    // sessions out (a mass forced-logout DoS). The anonymous LRU is kept
-    // separately, so this is O(1) rather than a scan of every session.
-    const oldestAnonymous = anonymous.values().next();
-    if (!oldestAnonymous.done) {
-      evict(oldestAnonymous.value);
-      return;
-    }
-    // Next, make the busiest user pay: otherwise one account logging in
-    // over and over pushes everyone else's sessions out. O(1) — first user
-    // of the top bucket, first (LRU) sid of that user.
-    if (busiestCount > 1) {
-      // A count above zero always has a non-empty bucket, and each user in it a sid.
-      const uid = /** @type {Set<string>} */ (byCount.get(busiestCount)).values().next().value;
-      const sids = /** @type {Set<string>} */ (byUser.get(/** @type {string} */ (uid)));
-      evict(/** @type {string} */ (sids.values().next().value));
-      return;
-    }
-    // Nobody holds more than one session, so fall back to the global LRU.
-    // The map is kept in least-recently-seen order (update() re-inserts
-    // on touch), so its first key is the LRU session.
-    const oldest = map.keys().next();
-    if (!oldest.done) {
-      evict(oldest.value);
-    }
-  }
-
-  /**
-   * Move `uid` between count buckets; `from` and `to` differ by one.
-   *
-   * @param {string} uid
-   * @param {number} from
-   * @param {number} to
-   */
-  function recount(uid, from, to) {
-    const previous = byCount.get(from);
-    if (previous) {
-      previous.delete(uid);
-      if (previous.size === 0) {
-        byCount.delete(from);
-      }
-    }
-    if (to > 0) {
-      let bucket = byCount.get(to);
-      if (!bucket) {
-        bucket = new Set();
-        byCount.set(to, bucket);
-      }
-      bucket.add(uid);
-    }
-    if (to > busiestCount || (from === busiestCount && !byCount.has(from))) {
-      busiestCount = to;
-    }
-  }
-
-  /** @param {SessionRecord} rec */
-  function addIndex(rec) {
-    if (rec.uid == null) {
-      return;
-    }
-    let set = byUser.get(rec.uid);
-    if (!set) {
-      set = new Set();
-      byUser.set(rec.uid, set);
-    }
-    set.add(rec.sid);
-    recount(rec.uid, set.size - 1, set.size);
-  }
-
-  /** @param {SessionRecord} rec */
-  function removeIndex(rec) {
-    if (rec.uid == null) {
-      return;
-    }
-    const set = byUser.get(rec.uid);
-    if (!set || !set.delete(rec.sid)) {
-      return;
-    }
-    recount(rec.uid, set.size + 1, set.size);
-    if (set.size === 0) {
-      byUser.delete(rec.uid);
-    }
-  }
-
-  /**
-   * Make `rec` its user's most-recently-seen session.
-   *
-   * @param {SessionRecord} rec
-   */
-  function touchIndex(rec) {
-    const set = byUser.get(/** @type {string} */ (rec.uid));
-    if (set?.delete(rec.sid)) {
-      set.add(rec.sid);
-    }
-  }
 
   /**
    * @param {SessionRecord} rec
