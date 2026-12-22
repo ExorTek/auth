@@ -160,6 +160,29 @@ function readArgument(c, info) {
 }
 
 /**
+ * Read the declared length of a string, array or map. A u64 argument
+ * arrives as a `bigint` and is always refused; the message says whether
+ * it also overran the input.
+ *
+ * @param {Cursor} c
+ * @param {number} info  low 5 bits of the initial byte
+ * @param {string} kind  item name used in the error message
+ * @param {bigint} [minBytes]  fewest input bytes one unit of length needs
+ * @returns {number}
+ */
+function readLength(c, info, kind, minBytes = 1n) {
+  const len = readArgument(c, info);
+  if (isBigInt(len)) {
+    const reason =
+      len * minBytes > BigInt(c.remaining())
+        ? 'exceeds remaining input'
+        : 'uses a 64-bit encoding, which is not supported';
+    throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: ${kind} length ${len} ${reason}`);
+  }
+  return len;
+}
+
+/**
  * Coerce a `bigint` that fits in a JS safe integer back to `number`.
  * We produce `bigint` only when the value would otherwise silently
  * lose precision.
@@ -235,19 +258,13 @@ function readItem(c, depth = 0) {
 
   if (major === 2) {
     // Byte string.
-    const len = readArgument(c, info);
-    if (isBigInt(len)) {
-      throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: byte string length ${len} exceeds Number.MAX_SAFE_INTEGER`);
-    }
+    const len = readLength(c, info, 'byte string');
     return c.readBytes(len);
   }
 
   if (major === 3) {
     // Text string — decoded strictly (invalid UTF-8 throws).
-    const len = readArgument(c, info);
-    if (isBigInt(len)) {
-      throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: text string length ${len} exceeds Number.MAX_SAFE_INTEGER`);
-    }
+    const len = readLength(c, info, 'text string');
     const raw = c.readBytes(len);
     try {
       return UTF8.decode(raw);
@@ -258,10 +275,7 @@ function readItem(c, depth = 0) {
 
   if (major === 4) {
     // Array.
-    const len = readArgument(c, info);
-    if (isBigInt(len)) {
-      throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: array length ${len} exceeds Number.MAX_SAFE_INTEGER`);
-    }
+    const len = readLength(c, info, 'array');
     // Every element takes at least one byte, so a count beyond the
     // remaining input is a lie. Never size anything from the header.
     if (len > c.remaining()) {
@@ -276,10 +290,7 @@ function readItem(c, depth = 0) {
 
   if (major === 5) {
     // Map — return as `Map` so int keys survive.
-    const len = readArgument(c, info);
-    if (isBigInt(len)) {
-      throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: map length ${len} exceeds Number.MAX_SAFE_INTEGER`);
-    }
+    const len = readLength(c, info, 'map', 2n);
     // A key and a value take at least one byte each.
     if (len * 2 > c.remaining()) {
       throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: map length ${len} exceeds remaining input`);
