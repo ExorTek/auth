@@ -104,6 +104,7 @@ createSessionManager({
     sameSite?:  'lax' | 'strict' | 'none',
     secure?:    boolean,
     httpOnly?:  boolean,
+    partitioned?: boolean,              // CHIPS; requires secure
   },
 
   store?:      SessionStore,                            // default sessionStore.memory()

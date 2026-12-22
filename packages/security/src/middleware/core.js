@@ -21,7 +21,7 @@ import { invalidArgument } from '../internal/guards.js';
  *                                          you decouple cookie naming from the
  *                                          `<input name="…">` your templates use.
  * @property {string[]} [ignoreMethods=['GET','HEAD','OPTIONS']]
- * @property {object} [cookieOptions]       Overrides for the Set-Cookie flags.
+ * @property {object} [cookieOptions]       Overrides for the Set-Cookie flags, e.g. `{ partitioned: true }` (needs secure).
  * @property {(req: unknown) => string | undefined} [tokenFromRequest]
  */
 
