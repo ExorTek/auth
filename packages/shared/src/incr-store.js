@@ -88,7 +88,8 @@ export function createMemoryIncrStore(options = {}, wrap) {
 
 // Redis
 
-const INCR_SCRIPT = `
+/** INCR that anchors the key's TTL to the first increment. Returns `[count, pttl]`. */
+export const INCR_SCRIPT = `
 local key = KEYS[1]
 local ttl = tonumber(ARGV[1])
 local count = redis.call('INCR', key)
