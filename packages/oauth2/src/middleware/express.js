@@ -12,6 +12,7 @@
  *   const login = oauthLogin({ oauth, cookie: { secret } });
  *   app.get('/auth/:provider', login.start);
  *   app.get('/auth/:provider/callback', login.callback);
+ *   app.post('/auth/:provider/callback', login.callback); // form_post providers (Apple)
  *
  *   // (b) One call that registers both routes for you (batteries included):
  *   mountOAuthLogin(app, { oauth, cookie: { secret } });
@@ -28,7 +29,7 @@ import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '@exortek/s
 import { appendSetCookieExpress } from '@exortek/shared/http';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 
-import { normalizeLoginConfig, startLogin, completeLogin, handoff } from './core.js';
+import { normalizeLoginConfig, startLogin, completeLogin, handoff, needsPostCallback, readFormBody } from './core.js';
 
 /**
  * Build the `{ start, callback }` Express handlers for the login flow —
@@ -61,6 +62,9 @@ export function oauthLogin(config) {
 export function mountOAuthLogin(app, config) {
   const { start, callback, method, loginPath, callbackPath } = oauthLogin(config);
   app[method](callbackPath, callback);
+  if (needsPostCallback(config)) {
+    app.post(callbackPath, callback);
+  }
   app[method](loginPath, start);
 }
 
@@ -84,9 +88,11 @@ function webCallback(cfg) {
   return async function callback(req, res, next) {
     try {
       const cookies = parseCookies(req.headers.cookie);
-      const { result, clearCookie } = await completeLogin(cfg, req.params.provider, req.query, {
+      const query = req.method === 'POST' ? await readFormBody(req) : req.query;
+      const { result, clearCookie } = await completeLogin(cfg, req.params.provider, query, {
         cookieValue: cookies[cfg.cookieName],
         bindingValue: cookies[cfg.bindingCookieName],
+        method: req.method,
       });
       if (clearCookie) {
         appendSetCookieExpress(res, serialiseDeleteCookie(clearCookie, { path: cfg.cookieOptions.path }));

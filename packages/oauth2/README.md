@@ -136,6 +136,47 @@ await app.register(oauthLoginPlugin, { oauth, mode: 'api', secret: process.env.S
 Runnable Express + Fastify programs (plus a browser-clickable local demo that
 needs no real provider) live in [`examples/`](./examples).
 
+### Sign in with Apple
+
+```js
+import { readFileSync } from 'node:fs';
+import { apple } from '@exortek/oauth2/providers/apple';
+
+apple({
+  clientId: 'com.example.web', // your Services ID
+  teamId: process.env.APPLE_TEAM_ID,
+  keyId: process.env.APPLE_KEY_ID,
+  privateKey: readFileSync('./AuthKey.p8', 'utf8'), // PEM string or KeyObject
+});
+```
+
+- **Client secret.** Apple wants an ES256 JWT signed with your `.p8` key. The
+  preset mints it, caches it and renews it before it expires (one-hour life).
+  A `clientSecret` string you generate yourself still works instead.
+- **Account deletion.** `oauth.revoke('apple', refreshToken, 'refresh_token')`
+  revokes the user's tokens at Apple with the minted secret.
+- **POST callback.** Apple answers with `response_mode=form_post`.
+  `mountOAuthLogin` and `oauthLoginPlugin` add the POST route on the same
+  callback path. They read the urlencoded body themselves (16 KiB at most) and
+  refuse other content types. On your own routes, also register
+  `app.post(callbackPath, login.callback)`; Fastify then needs an urlencoded
+  parser such as `@fastify/formbody`. Calling `oauth.callback()` yourself, pass
+  the form body as the query.
+- **Cookie.** A cross-site POST carries only `SameSite=None; Secure` cookies, so
+  the flow (or binding) cookie of a `form_post` provider is set that way, and
+  `cookie.secure: false` is refused. Other providers keep `SameSite=Lax`. The
+  flow stays bound against CSRF: the POST must carry the `state` this browser's
+  cookie holds, and the code is redeemed with that flow's PKCE verifier and
+  checked against its nonce.
+- **Name.** Apple sends it once, on the first authorization. It appears as
+  `user.name` on that callback only, so store it then. Apple does not sign it:
+  treat it as user input. The email always comes from the verified id_token.
+- **Your own cookies and CSRF checks.** Your app's `Lax` / `Strict` cookies are
+  not sent on Apple's POST, and an app-wide CSRF-token check has to exempt the
+  callback path.
+
+Apple requires an `https` callback on a registered domain; `localhost` does not work.
+
 ## Run an authorization server
 
 `createServer` is the OAuth 2.1 authorization server — one framework-agnostic

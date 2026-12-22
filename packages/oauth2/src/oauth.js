@@ -14,7 +14,13 @@ import { ErrorCode, OAuth2Error } from './internal/errors.js';
 import { resolveRedirectUri } from './internal/redirect-uri.js';
 import { serializeSession, deserializeSession } from './internal/session.js';
 import { postForm } from './internal/http.js';
-import { buildAuthorization, handleCallback, resolveEndpoints, applyClientAuth } from './providers/_base.js';
+import {
+  buildAuthorization,
+  handleCallback,
+  resolveEndpoints,
+  applyClientAuth,
+  clientSecretOf,
+} from './providers/_base.js';
 
 const DEFAULT_MAX_AUTH_AGE = '10m';
 
@@ -163,10 +169,11 @@ export function createOAuth(config) {
       }
       const provider = getProvider(name);
       const ep = await resolveEndpoints(provider);
-      const { params, headers } = applyClientAuth(provider, {
-        grant_type: 'refresh_token',
-        refresh_token: refreshToken,
-      });
+      const { params, headers } = applyClientAuth(
+        provider,
+        { grant_type: 'refresh_token', refresh_token: refreshToken },
+        await clientSecretOf(provider),
+      );
       return postForm(ep.tokenEndpoint, params, {
         headers: { ...provider.def.tokenHeaders, ...headers },
         errorCode: ErrorCode.TOKEN_EXCHANGE_FAILED,
@@ -195,7 +202,7 @@ export function createOAuth(config) {
       if (isNonEmptyString(tokenTypeHint)) {
         body.token_type_hint = tokenTypeHint;
       }
-      const { params, headers } = applyClientAuth(provider, body);
+      const { params, headers } = applyClientAuth(provider, body, await clientSecretOf(provider));
       return postForm(ep.revocationEndpoint, params, {
         headers: { ...provider.def.tokenHeaders, ...headers },
         errorCode: ErrorCode.TOKEN_EXCHANGE_FAILED,
@@ -205,6 +212,18 @@ export function createOAuth(config) {
     /** @returns {string[]} the registered provider ids */
     get providers() {
       return [...registry.keys()];
+    },
+
+    /**
+     * The HTTP method the provider delivers its callback with: `'POST'` for
+     * `response_mode=form_post` (Apple), `'GET'` otherwise, including for an
+     * unknown name. A POST callback's form body is the `query` of `callback()`.
+     *
+     * @param {string} name
+     * @returns {'GET'|'POST'}
+     */
+    callbackMethod(name) {
+      return registry.get(name)?.def.authorizationParams?.response_mode === 'form_post' ? 'POST' : 'GET';
     },
 
     /** @param {string} name @returns {boolean} */

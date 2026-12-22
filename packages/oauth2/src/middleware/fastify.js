@@ -16,7 +16,14 @@ import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
 import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '@exortek/shared/cookie';
 import { isFunction, isInteger, isObject } from '@exortek/shared/predicates';
 
-import { normalizeLoginConfig, startLogin, completeLogin } from './core.js';
+import {
+  normalizeLoginConfig,
+  startLogin,
+  completeLogin,
+  needsPostCallback,
+  readFormBody,
+  MAX_FORM_BODY_BYTES,
+} from './core.js';
 
 /**
  * @param {any} fastify
@@ -29,6 +36,18 @@ async function oauthLoginPluginFn(fastify, options) {
   // hijack) the rest of the backend's requests.
   fastify[method](loginPath, start);
   fastify[method](callbackPath, callback);
+  if (needsPostCallback(options)) {
+    // A child scope, so the parser swap never touches the app's own routes.
+    await fastify.register(async child => {
+      child.removeAllContentTypeParsers();
+      child.addContentTypeParser(
+        'application/x-www-form-urlencoded',
+        { parseAs: 'string', bodyLimit: MAX_FORM_BODY_BYTES },
+        (_request, body, done) => done(null, body),
+      );
+      child.post(callbackPath, callback);
+    });
+  }
 }
 
 /**
@@ -38,6 +57,8 @@ async function oauthLoginPluginFn(fastify, options) {
  *   const login = oauthLogin({ oauth, cookie: { secret } });
  *   app.get('/auth/:provider', login.start);
  *   app.get('/auth/:provider/callback', login.callback);
+ *   app.post('/auth/:provider/callback', login.callback); // form_post providers (Apple),
+ *                                                         // needs an urlencoded parser (@fastify/formbody)
  *
  * @param {import('./core.js').LoginConfig} config
  * @returns {{ start: Function, callback: Function, method: 'get'|'post', loginPath: string, callbackPath: string }}
@@ -69,9 +90,14 @@ function webCallback(cfg) {
     const cookies = parseCookies(request.headers.cookie);
     let done;
     try {
-      done = await completeLogin(cfg, request.params.provider, request.query, {
+      const query =
+        request.method === 'POST'
+          ? await readFormBody({ headers: request.headers, body: request.body })
+          : request.query;
+      done = await completeLogin(cfg, request.params.provider, query, {
         cookieValue: cookies[cfg.cookieName],
         bindingValue: cookies[cfg.bindingCookieName],
+        method: request.method,
       });
     } catch (error) {
       if (cfg.failureClearCookie) {

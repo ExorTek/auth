@@ -61,6 +61,9 @@ export const WarningCode = Object.freeze({
  * @property {Record<string,string>} [tokenHeaders]         extra headers on the token/refresh/revoke calls
  * @property {Record<string,string>} [userinfoHeaders]      extra headers on the userinfo/email calls (falls back to tokenHeaders)
  * @property {(raw: Record<string, unknown>, claims?: Record<string, unknown>) => NormalizedUserFields} mapUser
+ * @property {(query: Record<string, unknown>) => Partial<NormalizedUserFields>} [mapCallbackParams]
+ *   profile fields a provider sends on the callback itself (Apple's first-login `user`). Unsigned, so
+ *   they only fill fields `mapUser` left empty.
  *
  * @typedef {Object} ProviderAppOptions
  * @property {string} clientId
@@ -100,6 +103,8 @@ export function defineProvider(def) {
       def,
       clientId: appOptions.clientId,
       clientSecret: appOptions.clientSecret,
+      /** @type {(() => Promise<string>) | null}  set by presets that mint the secret (Apple) */
+      clientSecretProvider: null,
       scope: isArray(appOptions.scope) ? appOptions.scope : undefined,
       redirectUriOverride: appOptions.redirectUri,
       /** @type {ResolvedEndpoints | null} */
@@ -351,7 +356,11 @@ export async function handleCallback(provider, opts) {
   if (session.codeVerifier) {
     tokenParams.code_verifier = session.codeVerifier;
   }
-  const { params: authedParams, headers: authHeaders } = applyClientAuth(provider, tokenParams);
+  const { params: authedParams, headers: authHeaders } = applyClientAuth(
+    provider,
+    tokenParams,
+    await clientSecretOf(provider),
+  );
 
   const tokens = await postForm(ep.tokenEndpoint, authedParams, {
     headers: { ...provider.def.tokenHeaders, ...authHeaders },
@@ -438,6 +447,9 @@ export async function handleCallback(provider, opts) {
   // merely omits the flag counts as unverified too.
   /** @type {Record<string, unknown>} */
   const fields = { ...mapped };
+  for (const [key, value] of Object.entries(provider.def.mapCallbackParams?.(query) ?? {})) {
+    fields[key] ??= value;
+  }
   if (isNonEmptyString(mapped.email) && mapped.emailVerified !== true) {
     const policy = opts.unverifiedEmail ?? 'omit';
     if (policy === 'reject') {
@@ -498,6 +510,17 @@ function safeEqual(a, b) {
 }
 
 /**
+ * The secret to authenticate with right now: minted by the preset (Apple) or
+ * the static one.
+ *
+ * @param {ResolvedProvider} provider
+ * @returns {Promise<string | undefined>}
+ */
+export async function clientSecretOf(provider) {
+  return provider.clientSecretProvider ? provider.clientSecretProvider() : provider.clientSecret;
+}
+
+/**
  * Apply client authentication to a set of token-endpoint params. The
  * default is `client_secret_post` (credentials in the body); a provider
  * can declare `clientAuth: 'basic'` to send HTTP Basic instead (some
@@ -506,20 +529,19 @@ function safeEqual(a, b) {
  *
  * @param {ResolvedProvider} provider
  * @param {Record<string,string>} params
+ * @param {string} [clientSecret]  from {@link clientSecretOf}; the static one when omitted
  * @returns {{ params: Record<string,string>, headers: Record<string,string> }}
  */
-export function applyClientAuth(provider, params) {
+export function applyClientAuth(provider, params, clientSecret = provider.clientSecret) {
   const out = { ...params, client_id: provider.clientId };
   /** @type {Record<string,string>} */
   const headers = {};
-  if (isNonEmptyString(provider.clientSecret)) {
+  if (isNonEmptyString(clientSecret)) {
     if (provider.def.clientAuth === 'basic') {
-      const creds = Buffer.from(`${formEncode(provider.clientId)}:${formEncode(provider.clientSecret)}`).toString(
-        'base64',
-      );
+      const creds = Buffer.from(`${formEncode(provider.clientId)}:${formEncode(clientSecret)}`).toString('base64');
       headers.authorization = `Basic ${creds}`;
     } else {
-      out.client_secret = provider.clientSecret;
+      out.client_secret = clientSecret;
     }
   }
   return { params: out, headers };
