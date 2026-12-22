@@ -13,7 +13,7 @@
  */
 
 import { base64url } from '@exortek/crypto/encode';
-import { createChallenge, verifyChallenge } from '@exortek/challenge';
+import { createChallenge, verifyChallenge, ChallengeError } from '@exortek/challenge';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isString } from '@exortek/shared/predicates';
 
@@ -27,6 +27,25 @@ import { isString } from '@exortek/shared/predicates';
 function assertOwnerId(userId, name) {
   if (userId !== undefined && !(isString(userId) && userId.length > 0)) {
     throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, `${name} must be a non-empty string when provided`);
+  }
+}
+
+/**
+ * The challenge library throws `ChallengeError` for a bad secret, store or
+ * prefix. Callers of this package branch on `PasskeyError`.
+ *
+ * @template T
+ * @param {() => Promise<T>} call
+ * @returns {Promise<T>}
+ */
+async function asPasskeyError(call) {
+  try {
+    return await call();
+  } catch (err) {
+    if (!(err instanceof ChallengeError)) {
+      throw err;
+    }
+    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, `passkey: ${err.message}`, { cause: err });
   }
 }
 
@@ -80,16 +99,18 @@ export function readIssuedJti(token) {
 export async function issuePasskeyChallenge(options) {
   const { secret, store, step, userId, expiresIn = 5 * 60_000, prefix } = options;
   assertOwnerId(userId, 'userId');
-  const challengeToken = await createChallenge({
-    secret,
-    method: 'passkey',
-    step,
-    userId,
-    expiresIn,
-    singleUse: true,
-    store,
-    prefix,
-  });
+  const challengeToken = await asPasskeyError(() =>
+    createChallenge({
+      secret,
+      method: 'passkey',
+      step,
+      userId,
+      expiresIn,
+      singleUse: true,
+      store,
+      prefix,
+    }),
+  );
   const { jti } = readIssuedJti(challengeToken);
   return { challengeToken, challengeBase64Url: jti };
 }
@@ -111,15 +132,17 @@ export async function issuePasskeyChallenge(options) {
 export async function consumePasskeyChallenge(options) {
   const { challengeToken, challengeBase64UrlFromClient, secret, store, step, userId, prefix } = options;
   assertOwnerId(userId, 'expectedUserId');
-  const result = await verifyChallenge(challengeToken, {
-    secret,
-    consume: true,
-    store,
-    expectedMethod: 'passkey',
-    expectedStep: step,
-    expectedUserId: userId,
-    prefix,
-  });
+  const result = await asPasskeyError(() =>
+    verifyChallenge(challengeToken, {
+      secret,
+      consume: true,
+      store,
+      expectedMethod: 'passkey',
+      expectedStep: step,
+      expectedUserId: userId,
+      prefix,
+    }),
+  );
   if (!result.valid) {
     if (result.reason === 'expired') {
       throw new PasskeyError(ErrorCode.CHALLENGE_EXPIRED, `passkey: challenge expired`);
