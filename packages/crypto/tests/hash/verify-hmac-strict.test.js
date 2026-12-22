@@ -49,3 +49,12 @@ describe('verifyHmac — non-canonical encodings are refused (malleability)', ()
     assert.equal(verifyHmac(data, forged, secret, { encoding: 'base64' }), false);
   });
 });
+
+describe('verifyHmac — base64url padding', () => {
+  const sig = hmac('payload', 'shhh', { encoding: 'base64url' });
+
+  it('accepts only the correct padding count', () => {
+    assert.equal(verifyHmac('payload', `${sig}=`, 'shhh', { encoding: 'base64url' }), true);
+    assert.equal(verifyHmac('payload', `${sig}==`, 'shhh', { encoding: 'base64url' }), false);
+  });
+});

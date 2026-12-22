@@ -109,3 +109,15 @@ describe('encode.base64url canonicalisation', () => {
     }
   });
 });
+
+describe('encode.base64url padding', () => {
+  it('rejects a padding count that does not match the length', () => {
+    for (const bad of ['QUJD==', 'QUJD=', 'QQ=', 'aGVsbG8==', '=', '==']) {
+      assert.throws(
+        () => decode(bad),
+        err => err instanceof CryptoError && err.code === ErrorCode.INVALID_ENCODING,
+        `${bad} should not decode`,
+      );
+    }
+  });
+});
