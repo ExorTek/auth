@@ -21,6 +21,7 @@ import { resolvePkceChallenge } from '../security/pkce.js';
 import { validateResource } from '../security/resource.js';
 import { validateAuthorizationDetails } from '../security/rar.js';
 import { parseRequestObject, signJarmResponse } from '../security/jar-jarm.js';
+import { requiresSignedRequestObject, SIGNED_REQUEST_PARAM } from '../security/signed-request.js';
 import { assertWithinCeiling, parseScope, scopeCeiling } from '../security/scope.js';
 
 /**
@@ -33,7 +34,7 @@ export function createAuthorizeHandler(config) {
     // Untrusted until the client + redirect URI are validated.
     let redirectUri;
     try {
-      const { params, fromPar, spend } = await resolveRequestParams(req, config);
+      const { params, fromPar, signed, spend } = await resolveRequestParams(req, config);
       const client = await requireClient(params.client_id, config);
 
       redirectUri = requireRegisteredRedirectUri(params.redirect_uri, client);
@@ -71,6 +72,13 @@ export function createAuthorizeHandler(config) {
       // PAR is required by the server OR by this client's registration.
       if ((config.requirePar || client.requirePushedAuthorizationRequests === true) && !fromPar) {
         throw new ServerError(ProtocolError.INVALID_REQUEST, 'this client requires a pushed authorization request', {
+          redirectable: true,
+          state,
+        });
+      }
+
+      if (requiresSignedRequestObject(config, client) && !signed) {
+        throw new ServerError(ProtocolError.INVALID_REQUEST, 'this client requires a signed request object', {
           redirectable: true,
           state,
         });
@@ -280,11 +288,13 @@ function enforceMaxAge(maxAge, authTime, state) {
  * Whether the params came from PAR is returned out of band (`fromPar`),
  * never as a parameter: anything inside `params` is attacker-reachable
  * (query string, form body, request object), so a flag carried there could
- * be forged to skip a PAR requirement.
+ * be forged to skip a PAR requirement. `signed` says the params came from a
+ * verified request object, sent here or pushed; for a pushed request it is the
+ * marker the PAR handler sets and no caller can.
  *
  * @param {import('../request.js').ServerRequest} req
  * @param {Record<string, any>} config
- * @returns {Promise<{ params: Record<string, any>, fromPar: boolean, spend: () => Promise<void> }>}
+ * @returns {Promise<{ params: Record<string, any>, fromPar: boolean, signed: boolean, spend: () => Promise<void> }>}
  */
 async function resolveRequestParams(req, config) {
   // RFC 6749 §3.1 allows the authorization request over POST too; Apple's
@@ -319,6 +329,7 @@ async function resolveRequestParams(req, config) {
       return {
         params: { ...peeked },
         fromPar: true,
+        signed: peeked[SIGNED_REQUEST_PARAM] === true,
         // Of two concurrent visits exactly one consumes it.
         spend: async () => {
           if (!(await config.stores.par.consume(requestUri))) {
@@ -334,14 +345,15 @@ async function resolveRequestParams(req, config) {
     if (pushed.client_id !== src.client_id) {
       throw mismatch();
     }
-    return { params: { ...pushed }, fromPar: true, spend: async () => {} };
+    const signed = pushed[SIGNED_REQUEST_PARAM] === true;
+    return { params: { ...pushed }, fromPar: true, signed, spend: async () => {} };
   }
   // JAR (RFC 9101): a signed request object supersedes the query params.
   if (isNonEmptyString(src.request)) {
     const { params, claimJti } = await parseRequestObject(src.request, src.client_id, config);
-    return { params, fromPar: false, spend: claimJti };
+    return { params, fromPar: false, signed: true, spend: claimJti };
   }
-  return { params: { ...src }, fromPar: false, spend: async () => {} };
+  return { params: { ...src }, fromPar: false, signed: false, spend: async () => {} };
 }
 
 /**

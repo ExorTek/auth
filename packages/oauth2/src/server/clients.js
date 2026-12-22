@@ -11,7 +11,7 @@
  * time — a malformed client is a setup error (`OAuth2Error`
  * `INVALID_ARGUMENT`), never a per-request wire error.
  */
-import { isArray, isNonEmptyString, isObject } from '@exortek/shared/predicates';
+import { isArray, isBoolean, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { requireNonEmptyString } from '../internal/guards.js';
@@ -46,6 +46,7 @@ export const AUTH_METHODS = Object.freeze([
  * @property {object} [jwks]                                inline JWKS alternative to `jwksUri`
  * @property {boolean} [dpopBoundAccessTokens]              require DPoP for this client (RFC 9449 §5.2)
  * @property {boolean} [requirePushedAuthorizationRequests] require PAR (RFC 9126 §2)
+ * @property {boolean} [requireSignedRequestObject]         require a signed request object (RFC 9101 §10.5); `false` does not relax a server-wide requirement
  * @property {string} [tlsClientAuthSubjectDn]              expected cert subject DN for `tls_client_auth` (RFC 8705 §2.1)
  * @property {string} [certificateThumbprint]              base64url `x5t#S256` for `self_signed_tls_client_auth` (RFC 8705 §2.2)
  */
@@ -78,6 +79,13 @@ export function defineClient(config) {
   }
   for (const uri of config.redirectUris) {
     assertRedirectUri(uri, config.clientId);
+  }
+
+  if (config.requireSignedRequestObject !== undefined && !isBoolean(config.requireSignedRequestObject)) {
+    throw new OAuth2Error(
+      ErrorCode.INVALID_ARGUMENT,
+      `client ${config.clientId}: requireSignedRequestObject must be a boolean`,
+    );
   }
 
   const authMethod =

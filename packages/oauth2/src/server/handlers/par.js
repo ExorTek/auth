@@ -20,6 +20,7 @@ import { json, jsonError } from '../response.js';
 import { authenticateClient } from '../security/client-auth.js';
 import { resolveDpopBinding } from '../security/dpop.js';
 import { verifyRequestObject } from '../security/jar-jarm.js';
+import { requiresSignedRequestObject, SIGNED_REQUEST_PARAM } from '../security/signed-request.js';
 
 const REQUEST_URI_PREFIX = 'urn:ietf:params:oauth:request_uri:';
 
@@ -53,6 +54,11 @@ export function createParHandler(config) {
         throw new ServerError(ProtocolError.INVALID_REQUEST, 'client_id does not match the authenticated client');
       }
 
+      const signed = isNonEmptyString(req.form.request);
+      if (requiresSignedRequestObject(config, client) && !signed) {
+        throw new ServerError(ProtocolError.INVALID_REQUEST, 'this client requires a signed request object');
+      }
+
       // A DPoP proof at PAR pre-binds the eventual code to the client key
       // (RFC 9449 §10.1) via `dpop_jkt`.
       const { dpopJkt } = await resolveDpopBinding(req, config, client, { htu: config.endpoints.par });
@@ -60,10 +66,11 @@ export function createParHandler(config) {
       // RFC 9126 §3: a pushed request may itself be a JAR request object.
       // Verify it now, while the client is authenticated, and store the
       // parameters it carries — never the unverified JWT.
-      const source = isNonEmptyString(req.form.request)
-        ? await verifyRequestObject(req.form.request, client.clientId, config)
-        : req.form;
+      const source = signed ? await verifyRequestObject(req.form.request, client.clientId, config) : req.form;
       const params = collectParams(source, client.clientId, dpopJkt);
+      if (signed) {
+        params[SIGNED_REQUEST_PARAM] = true;
+      }
       const requestUri = REQUEST_URI_PREFIX + randomState();
       await config.stores.par.save(requestUri, params, config.parTtlMs);
 
@@ -90,7 +97,7 @@ function collectParams(form, clientId, dpopJkt) {
   /** @type {Record<string, unknown>} */
   const params = {};
   for (const [key, value] of Object.entries(form)) {
-    if (!CLIENT_AUTH_PARAMS.has(key) && key !== 'request') {
+    if (!CLIENT_AUTH_PARAMS.has(key) && key !== 'request' && key !== SIGNED_REQUEST_PARAM) {
       params[key] = value;
     }
   }
