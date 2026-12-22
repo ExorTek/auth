@@ -1,4 +1,3 @@
-import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { toBuffer } from '../internal/bytes.js';
 import { assertBytes, invalidArgument } from '../internal/guards.js';
 
@@ -72,19 +71,4 @@ export function wipe(buf) {
   buf.fill(0);
 }
 
-/**
- * Timing-safe equality check for two byte inputs. Delegates to
- * `crypto.timingSafeEqual`. When lengths differ returns `false` immediately —
- * see `hash.compare` for the same helper on the hash namespace.
- *
- * @param {BytesInput} a
- * @param {BytesInput} b
- * @returns {boolean}
- * @throws {CryptoError} `INVALID_ARGUMENT` if either input is invalid.
- *
- * @example
- * if (!equal(receivedSig, expectedSig)) throw new Error('bad signature')
- */
-export function equal(a, b) {
-  return timingSafeEqual(toBuffer(a, 'a'), toBuffer(b, 'b'));
-}
+export { equal } from '../internal/equal.js';

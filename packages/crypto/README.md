@@ -75,7 +75,7 @@ bundle.
 
 | Module                   | Purpose                           | Key exports                                                                                                                                                                                                                                                                |
 | ------------------------ | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`random`](./src/random) | CSPRNG helpers                    | `bytes` · `hex` · `base64url` · `base58` · `crockford` · `alphanumeric` · `numeric` · `pin` · `code` · `serial` · `token` · `uuid4` / `uuid5` / `uuid7` · `ulid`                                                                                                           |
+| [`random`](./src/random) | CSPRNG helpers                    | `bytes` · `random.hex` / `.base64` / `.base64url` / `.base58` / `.crockford` · `alphanumeric` · `numeric` · `pin` · `code` · `serial` · `token` · `uuid4` / `uuid5` / `uuid7` · `ulid`                                                                                                           |
 | [`hash`](./src/hash)     | digests, HMAC, KDFs               | `hash` · `hmac` · `compare` (timing-safe) · `verifyHmac` · `pbkdf2` · `hkdf` · `scrypt` · `signValue` / `unsignValue` · `fingerprint`                                                                                                                                      |
 | [`cipher`](./src/cipher) | symmetric + asymmetric encryption | `generateKey` / `generateKeyPair` · `encryptSymmetric` / `decryptSymmetric` (AES-GCM/CBC, ChaCha20-Poly1305) · `encryptAsymmetric` / `decryptAsymmetric` (RSA-OAEP) · `encryptHybrid` · `deriveSharedSecret` (ECDH / X25519) · `encryptWithPassphrase` · `seal` / `unseal` |
 | [`sign`](./src/sign)     | asymmetric signatures             | `sign` · `verify` · `generateSignKeyPair` · `thumbprint` — supports RS/PS/ES 256/384/512 and EdDSA                                                                                                                                                                         |
@@ -100,6 +100,21 @@ import { seal } from '@exortek/crypto/cipher';
 import { random, cipher } from '@exortek/crypto';
 random.uuid4();
 await cipher.generateKey();
+```
+
+## Naming
+
+`hex`, `base64`, `base64url`, `crockford` and `base58` exist twice: as random generators and as codecs. The package root
+does not export them as flat names.
+
+```js
+import { random, encode } from '@exortek/crypto';
+
+random.base64url(32); // a random string
+encode.base64url.decode(token); // the codec
+
+import { base64url as randomBase64url } from '@exortek/crypto/random'; // the generator
+import { base64url } from '@exortek/crypto/encode'; // the codec
 ```
 
 ## Error handling

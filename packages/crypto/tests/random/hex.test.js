@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { hex } from '../../src/index.js';
+import { hex } from '../../src/random/index.js';
 import { CryptoError, ErrorCode } from '../../src/errors.js';
 
 const HEX_RE = /^[0-9a-f]*$/;
