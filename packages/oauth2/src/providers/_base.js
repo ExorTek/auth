@@ -29,6 +29,9 @@ export const WarningCode = Object.freeze({
   EMAIL_UNVERIFIED: 'EMAIL_UNVERIFIED',
 });
 
+/** Sent where a provider's API refuses requests without a `User-Agent`. */
+export const USER_AGENT = 'exortek-oauth2';
+
 /** Scopes the standard OIDC presets ask for by default. */
 export const OIDC_DEFAULT_SCOPES = /** @type {string[]} */ (Object.freeze(['openid', 'email', 'profile']));
 
@@ -53,8 +56,12 @@ export function mapStandardClaims(raw) {
  * Define a provider. Returns a factory that a consumer calls with their
  * per-app credentials; the result is passed to `createOAuth`.
  *
- * @param {ProviderDefinition} def
- * @returns {(appOptions: ProviderAppOptions) => ResolvedProvider}
+ * A preset whose definition depends on a per-app value (a tenant, an API
+ * version) passes a function instead; it gets the app options and is checked
+ * on each call.
+ *
+ * @param {ProviderDefinition | ((appOptions: any) => ProviderDefinition)} def
+ * @returns {(appOptions: ProviderAppOptions & Record<string, any>) => ResolvedProvider}
  *
  * @typedef {Object} ProviderDefinition
  * @property {string} id                        default provider key (`'google'`)
@@ -80,7 +87,8 @@ export function mapStandardClaims(raw) {
  * @property {Record<string,string>} [authorizationParams]  extra static auth-request params
  * @property {Record<string,string>} [tokenHeaders]         extra headers on the token/refresh/revoke calls
  * @property {Record<string,string>} [userinfoHeaders]      extra headers on the userinfo/email calls (falls back to tokenHeaders)
- * @property {(raw: Record<string, unknown>, claims?: Record<string, unknown>) => NormalizedUserFields} mapUser
+ * @property {(raw: Record<string, unknown>, claims?: Record<string, unknown>) => NormalizedUserFields} [mapUser]
+ *   required for `oauth2`; `oidc` defaults to {@link mapStandardClaims}
  * @property {(query: Record<string, unknown>) => Partial<NormalizedUserFields>} [mapCallbackParams]
  *   profile fields a provider sends on the callback itself (Apple's first-login `user`). Unsigned, so
  *   they only fill fields `mapUser` left empty.
@@ -100,27 +108,18 @@ export function mapStandardClaims(raw) {
  * @property {string} [picture]
  */
 export function defineProvider(def) {
-  if (!isObject(def) || !isNonEmptyString(def.id) || (def.kind !== 'oidc' && def.kind !== 'oauth2')) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'defineProvider requires an { id, kind } definition');
-  }
-  if (!isFunction(def.mapUser)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `provider ${def.id} must supply a mapUser function`);
-  }
-  // An OIDC provider's id_token is verified against its issuer; with none
-  // configured the `iss` check would silently be skipped.
-  if (def.kind === 'oidc' && !isNonEmptyString(def.issuer) && !isFunction(def.issuer)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `OIDC provider ${def.id} requires an issuer`);
-  }
+  const fixed = isFunction(def) ? undefined : checkDefinition(def);
 
   return function createProvider(appOptions = {}) {
+    const resolved = fixed ?? checkDefinition(/** @type {Function} */ (def)(appOptions));
     if (!isNonEmptyString(appOptions.clientId)) {
-      throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `provider ${def.id} requires a clientId`);
+      throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `provider ${resolved.id} requires a clientId`);
     }
     return {
       __oauth2Provider: true,
-      id: isNonEmptyString(appOptions.id) ? appOptions.id : def.id,
-      kind: def.kind,
-      def,
+      id: isNonEmptyString(appOptions.id) ? appOptions.id : resolved.id,
+      kind: resolved.kind,
+      def: resolved,
       clientId: appOptions.clientId,
       clientSecret: appOptions.clientSecret,
       /** @type {(() => Promise<string>) | null}  set by presets that mint the secret (Apple) */
@@ -133,6 +132,26 @@ export function defineProvider(def) {
       _jwks: null,
     };
   };
+}
+
+/**
+ * @param {ProviderDefinition} def
+ * @returns {ProviderDefinition & { mapUser: NonNullable<ProviderDefinition['mapUser']> }}
+ */
+function checkDefinition(def) {
+  if (!isObject(def) || !isNonEmptyString(def.id) || (def.kind !== 'oidc' && def.kind !== 'oauth2')) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'defineProvider requires an { id, kind } definition');
+  }
+  const mapUser = def.mapUser ?? (def.kind === 'oidc' ? mapStandardClaims : undefined);
+  if (!isFunction(mapUser)) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `provider ${def.id} must supply a mapUser function`);
+  }
+  // An OIDC provider's id_token is verified against its issuer; with none
+  // configured the `iss` check would silently be skipped.
+  if (def.kind === 'oidc' && !isNonEmptyString(def.issuer) && !isFunction(def.issuer)) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `OIDC provider ${def.id} requires an issuer`);
+  }
+  return { ...def, mapUser };
 }
 
 /**
