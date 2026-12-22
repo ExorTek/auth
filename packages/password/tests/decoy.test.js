@@ -6,6 +6,7 @@ import * as argon2 from '../src/algorithms/argon2.js';
 import * as bcrypt from '../src/algorithms/bcrypt.js';
 import { constantTimeVerify, createDecoy } from '../src/verify.js';
 import { PasswordError } from '../src/errors.js';
+import { parseHash } from '../src/phc.js';
 
 let argon2Available = false;
 let bcryptAvailable = false;
@@ -30,8 +31,8 @@ try {
  * only ever adds time, so the fastest sample of each side is the closest
  * measure of what that path costs. A median of per-pair ratios still failed
  * under load (1.39 and 1.92 for pbkdf2), because one stalled half of a pair
- * moves its ratio. A decoy that is missing or has weaker params stays visible:
- * its fastest run is still cheaper than the real path's fastest run.
+ * moves its ratio. A decoy that is missing or much cheaper stays visible: its
+ * fastest run is still cheaper than the real path's fastest run.
  */
 async function minTimeRatio(a, b, runs = 21) {
   await a();
@@ -75,15 +76,36 @@ async function mint({ algorithm, params }) {
   return bcrypt.hash('real', params);
 }
 
+/**
+ * Everything in a stored hash that decides what verifying it costs. Salt and
+ * digest bytes are random, so only their lengths are compared.
+ */
+function costShape(phc) {
+  const { algorithm, params, salt, hash } = parseHash(phc);
+  return { algorithm, params, saltLength: salt?.length, hashLength: hash?.length, length: phc.length };
+}
+
+// The exact cost match is asserted on the hash strings, so the wall-clock check
+// only has to prove that the unknown-user path really runs the decoy. A skipped
+// or substituted decoy is off by far more than 2x, while load alone has pushed
+// honest ratios close to 2. An outlier is measured again before it fails.
 async function assertParity(spec) {
   const real = await mint(spec);
   const decoy = await createDecoy(spec.algorithm, spec.params);
   assert.notEqual(decoy, real);
-  const ratio = await minTimeRatio(
-    () => constantTimeVerify('wrong', real),
-    () => constantTimeVerify('wrong', null, { decoy }),
-  );
-  assert.ok(Math.abs(ratio - 1) < 0.35, `unknown/known time ratio ${ratio}`);
+  assert.deepEqual(costShape(decoy), costShape(real));
+  const ratios = [];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const ratio = await minTimeRatio(
+      () => constantTimeVerify('wrong', real),
+      () => constantTimeVerify('wrong', null, { decoy }),
+    );
+    if (ratio > 0.5 && ratio < 2) {
+      return;
+    }
+    ratios.push(ratio);
+  }
+  assert.fail(`unknown/known time ratios ${ratios.join(', ')}`);
 }
 
 test('constantTimeVerify: scrypt decoy matches a scrypt-stored user', () => assertParity(SCRYPT));
