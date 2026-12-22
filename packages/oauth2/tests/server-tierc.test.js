@@ -286,7 +286,7 @@ test('JAR request object + JARM signed response (RFC 9101)', async () => {
       exp: now + 60,
     },
     client.kp.privateKey,
-    { alg: 'ES256', header: { kid: 'k1' } },
+    { alg: 'ES256', header: { kid: 'k1', typ: 'oauth-authz-req+jwt' } },
   );
 
   const res = await server.authorize({

@@ -155,7 +155,7 @@ test('S3: a JAR request object without exp is rejected', async () => {
       aud: ISSUER,
     },
     client.kp.privateKey,
-    { alg: 'ES256', header: { kid: 'k1' } },
+    { alg: 'ES256', header: { kid: 'k1', typ: 'oauth-authz-req+jwt' } },
   );
   const res = await server.authorize({
     method: 'GET',

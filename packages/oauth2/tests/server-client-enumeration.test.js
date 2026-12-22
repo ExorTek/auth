@@ -178,7 +178,10 @@ const JAR_CLIENTS = [
 ];
 
 const requestObject = (id, { alg = 'ES256', key = stranger.privateKey, header = { kid: 'k1' } } = {}) =>
-  jwtSign({ client_id: id, iss: id, aud: ISSUER, exp: now() + 60 }, key, { alg, header });
+  jwtSign({ client_id: id, iss: id, aud: ISSUER, exp: now() + 60 }, key, {
+    alg,
+    header: { typ: 'oauth-authz-req+jwt', ...header },
+  });
 
 const JAR_CASES = [
   ['bad signature', 'public', {}],

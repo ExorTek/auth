@@ -12,7 +12,7 @@
  * duplicated query parameters (RFC 9101 §5).
  */
 import { sign as jwtSign, verify as jwtVerify, decode as jwtDecode, JwtError } from '@exortek/jwt';
-import { isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
+import { isNonEmptyString, isNumber, isObject, isString } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from '../errors.js';
 
@@ -22,6 +22,29 @@ import { ProtocolError, ServerError } from '../errors.js';
 // shareable across nodes via `stores.replay` — so a single-use request
 // object cannot be replayed at all.
 const MAX_REQUEST_OBJECT_LIFETIME_MS = 300_000; // 5 minutes
+
+// RFC 9101 §10.8: a request object is explicitly typed, so it cannot be
+// confused with another JWT signed by the same client key.
+const REQUEST_OBJECT_TYP = 'oauth-authz-req+jwt';
+
+/**
+ * A `typ` header as a comparable value: media types are case-insensitive and
+ * the `application/` prefix is optional (RFC 7515 §4.1.9).
+ *
+ * @param {unknown} typ
+ * @returns {string | undefined}
+ */
+function normalizeTyp(typ) {
+  return isString(typ) ? typ.toLowerCase().replace(/^application\//, '') : undefined;
+}
+
+/**
+ * @param {unknown} typ
+ * @returns {boolean}
+ */
+export function isRequestObjectTyp(typ) {
+  return normalizeTyp(typ) === REQUEST_OBJECT_TYP;
+}
 
 const REQUEST_OBJECT_ALGS = new Set([
   'ES256',
@@ -75,6 +98,14 @@ export async function parseRequestObject(requestJwt, outerClientId, config) {
   const clientId = unverified?.payload?.client_id ?? unverified?.payload?.iss;
   if (!isNonEmptyString(clientId) || (isNonEmptyString(outerClientId) && outerClientId !== clientId)) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object client_id does not match the request');
+  }
+
+  // `allowUntypedRequestObject` tolerates a missing or generic `JWT` typ from
+  // older client libraries, never a JWT typed for another purpose.
+  const typ = unverified.header?.typ;
+  const untyped = typ === undefined || normalizeTyp(typ) === 'jwt';
+  if (!isRequestObjectTyp(typ) && !(untyped && config.allowUntypedRequestObject === true)) {
+    throw new ServerError(ProtocolError.INVALID_REQUEST, `request object typ must be ${REQUEST_OBJECT_TYP}`);
   }
 
   const alg = unverified.header?.alg;

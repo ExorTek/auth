@@ -66,6 +66,18 @@ createServer({ /* … */, jarm: { alg: 'ES256' } }); // advertise + sign JARM re
   `response_mode` is rejected rather than silently downgraded.
 </Callout>
 
+### Request object `typ`
+
+A request object must carry the header `typ: 'oauth-authz-req+jwt'` (RFC 9101
+§10.8; `application/oauth-authz-req+jwt` is the same value). Client
+authentication refuses a JWT with that type, or with `response_type`,
+`redirect_uri` or `code_challenge` claims, so neither JWT can stand in for the
+other.
+
+For a client library that cannot set the header,
+`security: { allowUntypedRequestObject: true }` also accepts a missing `typ` or
+`JWT`. It is not recommended.
+
 ### Requiring a signed request (RFC 9101 §10.5)
 
 Accepting request objects does not stop a caller from sending plain

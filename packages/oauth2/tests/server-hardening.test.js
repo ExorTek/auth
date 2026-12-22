@@ -647,7 +647,7 @@ test('a client key resolver that throws is invalid_request for a request object'
   const jwt = await jwtSign(
     { client_id: 'c1', iss: 'c1', aud: ISSUER, exp: Math.floor(Date.now() / 1000) + 60 },
     kp.privateKey,
-    { alg: 'ES256' },
+    { alg: 'ES256', header: { typ: 'oauth-authz-req+jwt' } },
   );
   const config = {
     issuer: ISSUER,

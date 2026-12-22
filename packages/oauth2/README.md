@@ -280,6 +280,10 @@ A few of those are deliberately strict:
   authorization requests that are not a signed request object (RFC 9101
   §10.5), at `/authorize` and `/par`. A client cannot relax the server-wide
   setting.
+- **Request object type.** A request object must carry
+  `typ: 'oauth-authz-req+jwt'` (RFC 9101 §10.8), and client authentication
+  refuses it as an assertion. `security: { allowUntypedRequestObject: true }`
+  also accepts a missing `typ` or `JWT`, for older client libraries.
 - **Redirect URIs** must be `https`, loopback `http`, or a reverse-domain
   private-use scheme (`com.example.app:/cb`), with no fragment.
 

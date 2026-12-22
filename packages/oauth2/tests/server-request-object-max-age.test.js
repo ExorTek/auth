@@ -50,7 +50,7 @@ const requestObject = extra =>
       ...extra,
     },
     signer.kp.privateKey,
-    { alg: 'ES256', header: { kid: 'k1' } },
+    { alg: 'ES256', header: { kid: 'k1', typ: 'oauth-authz-req+jwt' } },
   );
 
 const direct = async (server, maxAge) =>

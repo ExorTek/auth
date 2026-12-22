@@ -30,11 +30,17 @@ import { isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates
 import { ProtocolError, ServerError } from '../errors.js';
 import { readClientCredentials } from '../request.js';
 import { parseDn, sameDn, subjectAttributes } from './dn.js';
+import { isRequestObjectTyp } from './jar-jarm.js';
 
 const JWT_BEARER_ASSERTION = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 // RFC 7523 §3 requires `exp`; bound its reach so the jti replay guard
 // actually covers the token's whole life.
 const MAX_ASSERTION_LIFETIME_MS = 300_000; // 5 minutes
+// Claims of an authorization request that a client assertion (RFC 7523 §3) has
+// no use for. `client_id`, `scope` and `state` are left out: an assertion may
+// carry extra claims, and every request object this server accepts has
+// `response_type` and `redirect_uri`.
+const AUTHORIZATION_REQUEST_CLAIMS = ['response_type', 'redirect_uri', 'code_challenge'];
 // The one answer for every failure that involves a registration.
 const INVALID_CREDENTIALS = 'invalid client credentials';
 const ASSERTION_ALGS = new Set([
@@ -199,6 +205,14 @@ async function authenticateAssertion(req, config, assertionType) {
     unverified = jwtDecode(assertion);
   } catch {
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion is not a well-formed JWT');
+  }
+  // A request object travels through the browser, so it must never work as a
+  // credential. Judged on the JWT alone, before any registration is read.
+  if (
+    isRequestObjectTyp(unverified.header?.typ) ||
+    AUTHORIZATION_REQUEST_CLAIMS.some(claim => unverified.payload?.[claim] !== undefined)
+  ) {
+    throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion must not be a request object');
   }
   const clientId = unverified?.payload?.sub;
   if (!isNonEmptyString(clientId) || unverified.payload.iss !== clientId) {
