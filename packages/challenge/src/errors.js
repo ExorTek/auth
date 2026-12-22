@@ -12,6 +12,7 @@ import { BaseError } from '@exortek/shared/errors';
 export const ErrorCode = Object.freeze({
   INVALID_ARGUMENT: 'INVALID_ARGUMENT',
   INVALID_SECRET: 'INVALID_SECRET',
+  INVALID_PREFIX: 'INVALID_PREFIX',
   STORE_ERROR: 'STORE_ERROR',
 });
 
@@ -24,6 +25,7 @@ export class ChallengeError extends BaseError {
   static statuses = {
     [ErrorCode.INVALID_ARGUMENT]: 400,
     [ErrorCode.INVALID_SECRET]: 400,
+    [ErrorCode.INVALID_PREFIX]: 400,
     [ErrorCode.STORE_ERROR]: 500,
   };
   static defaultStatus = 500;

@@ -11,7 +11,7 @@ Issue an HMAC-signed challenge token carrying flow context.
 
 ```ts
 createChallenge({
-  secret:      string | Buffer | Uint8Array,   // ≥ 32 bytes
+  secret:      string | Buffer | Uint8Array | Array, // ≥ 32 bytes each
   expiresIn:   string | number,                // '5m' | 300_000
 
   userId?:     string,
@@ -52,6 +52,27 @@ const token = await createChallenge({
   expiresIn: '5m',
 });
 ```
+
+## Secret rotation
+
+`secret` also takes a list, newest first. `createChallenge` signs with the first entry; `verifyChallenge` accepts a token signed with any entry.
+
+```js
+const SECRETS = [process.env.CHALLENGE_SECRET, process.env.CHALLENGE_SECRET_PREVIOUS].filter(Boolean);
+
+const token = await createChallenge({ secret: SECRETS, expiresIn: '5m' });
+const res = await verifyChallenge(token, { secret: SECRETS });
+```
+
+To rotate:
+
+1. Deploy `[old, new]` everywhere, so every instance can verify the new secret.
+2. Deploy `[new, old]`, so new tokens are signed with the new secret.
+3. After the longest `expiresIn` has passed, drop `old`.
+
+A single instance can go straight to step 2. Tokens signed with a removed secret fail with `reason: 'bad_signature'`, so removing a leaked secret at once rejects every token it signed.
+
+Every entry must be at least 32 bytes, and an empty list is refused. Single-use enforcement is keyed on the token's `jti`, so a consumed token stays consumed across a rotation.
 
 ## Single-use
 
@@ -113,10 +134,12 @@ cellular networks change IPs frequently — use for high-value flows
 
 Throws [`ChallengeError`](/challenge/errors) with:
 
-- `ErrorCode.INVALID_SECRET` — secret shorter than 32 bytes.
+- `ErrorCode.INVALID_SECRET` — a secret shorter than 32 bytes.
+- `ErrorCode.INVALID_PREFIX` — `prefix` is badly shaped.
 - `ErrorCode.INVALID_ARGUMENT` — malformed options (bad `expiresIn`,
   `singleUse: true` without a store, `ipBinding: true` without an IP,
-  wrong-typed `metadata`, non-string `userId` / `method` / `step`).
+  wrong-typed `metadata`, non-string `userId` / `method` / `step`, empty
+  secret list).
 
 <Callout type="warn">
   **The secret must be at least 32 raw bytes.** A string is interpreted

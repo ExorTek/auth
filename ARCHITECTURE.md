@@ -256,12 +256,11 @@ Recorded exceptions (candidates for each package's next major):
   throws `STORE_ERROR`; `redisStore` also stays on `./stores/redis`.
 - `apikey`, `magic-link`: the store read is `getById`. `apikey` calls its secrets `peppers` (at least 16 bytes).
   `./middleware/express` and `./middleware/fastify` remain next to the short subpaths.
-- `challenge`: `metadata` comes back as `payload.meta`, expiry as `payload.exp` in seconds (wire claims); a bad prefix
-  is `INVALID_ARGUMENT`.
+- `challenge`: `metadata` comes back as `payload.meta`, expiry as `payload.exp` in seconds (wire claims).
 - `opaque`: the functions are unprefixed (`create`, `verify`, `revoke`); `create` returns `expiresAt` as a `Date`; a
   bad prefix is `INVALID_ARGUMENT`. `stop()` remains next to `_stop()`.
 - `consume` defaults to `false` in `challenge` and `true` in `magic-link`.
-- Secret rotation is not supported by `challenge` and `magic-link`.
+- Secret rotation is not supported by `magic-link`.
 
 Elsewhere in the stack the same concept still differs. These are public behaviour, so they stay until a major of the
 package concerned:

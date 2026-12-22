@@ -20,7 +20,7 @@
 
 import { createHmac, randomBytes } from 'node:crypto';
 import * as b64u from '@exortek/shared/base64url';
-import { isObject, isString } from '@exortek/shared/predicates';
+import { isArray, isObject, isString } from '@exortek/shared/predicates';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 
 export const DEFAULT_PREFIX = 'chall_v1';
@@ -33,7 +33,7 @@ const PREFIX_RE = /^[A-Za-z0-9_-]{1,32}$/;
 /**
  * Assert a prefix is well-shaped. Throws via the caller's `invalidArg`
  * function so `createChallenge` / `verifyChallenge` can raise
- * `ChallengeError` with the right code — this module stays free of the
+ * `ChallengeError` with `INVALID_PREFIX` — this module stays free of the
  * error class dependency.
  *
  * @param {string} prefix
@@ -81,7 +81,7 @@ export function sign(payload, secret, prefix = DEFAULT_PREFIX) {
  * problems — a wrong token is a normal auth outcome.
  *
  * @param {string} token
- * @param {Buffer} secret
+ * @param {Buffer | Buffer[]} secret  One secret, or every secret still accepted.
  * @param {string} [prefix]   Expected prefix; defaults to {@link DEFAULT_PREFIX}.
  * @returns {{ payload: object } | { reason: 'malformed' | 'bad_signature' }}
  */
@@ -100,8 +100,13 @@ export function decode(token, secret, prefix = DEFAULT_PREFIX) {
   } catch {
     return { reason: 'malformed' };
   }
-  const expected = createHmac(HMAC_ALG, secret).update(`${prefix}.${encodedPayload}`).digest();
-  if (!timingSafeEqual(tag, expected)) {
+  // Every secret is tried, so timing does not tell which one signed the token.
+  let matched = false;
+  for (const candidate of isArray(secret) ? secret : [secret]) {
+    const expected = createHmac(HMAC_ALG, candidate).update(`${prefix}.${encodedPayload}`).digest();
+    matched = timingSafeEqual(tag, expected) || matched;
+  }
+  if (!matched) {
     return { reason: 'bad_signature' };
   }
   let payload;

@@ -13,6 +13,7 @@ import {
   makeAssertStore,
   makeParseDuration,
 } from '@exortek/shared/asserts';
+import { isArray } from '@exortek/shared/predicates';
 import { makeCoerceSecret } from '@exortek/shared/secret';
 import { ChallengeError, ErrorCode } from '../errors.js';
 
@@ -39,3 +40,22 @@ export const coerceSecret = makeCoerceSecret({
   wrongType: message => wrap(message),
   hint: "Generate one with: node -e \"console.log(require('crypto').randomBytes(32).toString('base64url'))\"",
 });
+
+/**
+ * Coerce `secret` (one secret, or `[newest, …older]` for rotation) into a
+ * non-empty list of Buffers. Every entry is validated, so a bad older secret
+ * fails on the first call rather than on the first old token.
+ *
+ * @param {unknown} input
+ * @param {string} name
+ * @returns {Buffer[]}
+ */
+export function coerceSecrets(input, name) {
+  if (!isArray(input)) {
+    return [coerceSecret(input, name)];
+  }
+  if (input.length === 0) {
+    throw invalidArgument(`${name} must include at least one entry`);
+  }
+  return Array.from(input, (entry, i) => coerceSecret(entry, `${name}[${i}]`));
+}

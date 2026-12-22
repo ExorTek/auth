@@ -83,7 +83,7 @@ You can override the prefix at both `createChallenge` and `verifyChallenge` — 
 
 ```ts
 createChallenge({
-  secret:      string | Buffer | Uint8Array,   // ≥ 32 bytes
+  secret:      string | Buffer | Uint8Array | Array, // ≥ 32 bytes each; list = newest first
   expiresIn:   string | number,                 // '5m' / '15m' / 300000
 
   // Claims (all optional)
@@ -110,13 +110,13 @@ createChallenge({
 }): Promise<string>
 ```
 
-Returns the compact token string. Throws `ChallengeError` with `ErrorCode.INVALID_ARGUMENT` on bad options or `ErrorCode.INVALID_SECRET` when the secret is under 32 bytes. The Redis store rejects with `ErrorCode.STORE_ERROR` when a command fails; `verifyChallenge` reports that as `store_unavailable`.
+Returns the compact token string. Throws `ChallengeError` with `ErrorCode.INVALID_ARGUMENT` on bad options `ErrorCode.INVALID_SECRET` when a secret is under 32 bytes, or `ErrorCode.INVALID_PREFIX` when `prefix` is badly shaped. The Redis store rejects with `ErrorCode.STORE_ERROR` when a command fails; `verifyChallenge` reports that as `store_unavailable`.
 
 ### `verifyChallenge(token, options)`
 
 ```ts
 verifyChallenge(token, {
-  secret:            string | Buffer | Uint8Array,
+  secret:            string | Buffer | Uint8Array | Array, // any listed secret verifies
   consume?:          boolean,                    // requires `store`
   store?:            IncrStore,
 
@@ -143,6 +143,27 @@ verifyChallenge(token, {
 Never throws on user-input problems — a wrong or stale token is a normal auth outcome, not an error. Only throws `ChallengeError` on programmer bugs (bad options, wrong secret shape).
 
 The 60-second clock-skew tolerance on `iat` covers ordinary NTP drift — verify only rejects tokens whose `iat` is clearly future-dated.
+
+## Secret rotation
+
+`secret` also takes a list, newest first. `createChallenge` signs with the first entry; `verifyChallenge` accepts a token signed with any entry.
+
+```js
+const SECRETS = [process.env.CHALLENGE_SECRET, process.env.CHALLENGE_SECRET_PREVIOUS].filter(Boolean);
+
+const token = await createChallenge({ secret: SECRETS, expiresIn: '5m' });
+const res = await verifyChallenge(token, { secret: SECRETS });
+```
+
+To rotate:
+
+1. Deploy `[old, new]` everywhere, so every instance can verify the new secret.
+2. Deploy `[new, old]`, so new tokens are signed with the new secret.
+3. After the longest `expiresIn` has passed, drop `old`.
+
+A single instance can go straight to step 2. Tokens signed with a removed secret fail with `reason: 'bad_signature'`, so removing a leaked secret at once rejects every token it signed.
+
+Every entry must be at least 32 bytes, and an empty list is refused. Single-use enforcement is keyed on the token's `jti`, so a consumed token stays consumed across a rotation.
 
 ## Single-use enforcement
 
@@ -214,12 +235,22 @@ try {
     if (err.code === ErrorCode.INVALID_SECRET) {
       // e.g. secret < 32 bytes
     }
+    if (err.code === ErrorCode.INVALID_PREFIX) {
+      // `prefix` does not match /^[A-Za-z0-9_-]{1,32}$/
+    }
     if (err.code === ErrorCode.INVALID_ARGUMENT) {
       // programmer bug — bad options shape
     }
   }
 }
 ```
+
+| Code | Raised when |
+| --- | --- |
+| `INVALID_ARGUMENT` | Bad options shape, a secret of the wrong type, or an empty secret list. |
+| `INVALID_SECRET` | A secret is under 32 bytes. |
+| `INVALID_PREFIX` | The `prefix` option does not match `/^[A-Za-z0-9_-]{1,32}$/`. |
+| `STORE_ERROR` | A Redis store command failed. |
 
 Branch on `err.code`, never on the message. Expected verify failures return a `reason` in the result object rather than throw.
 
@@ -234,6 +265,7 @@ Branch on `err.code`, never on the message. Expected verify failures return a `r
 - Stateless by default — HMAC-signed envelope, no server-side session record required.
 - Versioned wire prefix (`chall_v1`) lets callers cheaply reject the wrong token shape before running the HMAC.
 - Opt-in single-use enforcement (`singleUse` + `consume`) and opt-in IP binding.
+- Secret rotation with a newest-first `secret` list.
 - Memory + Redis stores for replay tracking, zero non-`@exortek/*` runtime dependencies.
 
 ## Links
