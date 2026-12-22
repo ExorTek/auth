@@ -12,18 +12,40 @@ const MIN_HASH_BYTES = 16;
 const MAX_HASH_BYTES = 64;
 
 /**
+ * @param {number} length
+ * @returns {boolean}
+ */
+function isSaneByteLength(length) {
+  return length >= MIN_HASH_BYTES && length <= MAX_HASH_BYTES;
+}
+
+/**
  * @param {Uint8Array} hash
  * @returns {boolean}
  */
 export function isSaneHashLength(hash) {
-  return hash.length >= MIN_HASH_BYTES && hash.length <= MAX_HASH_BYTES;
+  return isSaneByteLength(hash.length);
+}
+
+/**
+ * The hash-side twin of {@link isSaneHashLength}: refuse to mint an output
+ * length that verify would never accept.
+ *
+ * @param {number} length
+ * @param {string} name     Option path used in the error message.
+ */
+export function assertHashLength(length, name) {
+  if (!isSaneByteLength(length)) {
+    throw invalidArgument(`${name} must be between ${MIN_HASH_BYTES} and ${MAX_HASH_BYTES} bytes; got ${length}`);
+  }
 }
 
 /**
  * Ceilings applied to the cost parameters of a *stored* hash before any
  * work is done. They sit at roughly 4x the `sensitive` preset: well above
  * anything this package mints, far below what a poisoned row could claim.
- * Override per call with `verify(pw, hash, { limits })`.
+ * Override per call with `verify(pw, hash, { limits })`. `hash()` applies
+ * the same ceilings, so pass the same `limits` to both to go higher.
  *
  * @typedef {object} VerifyLimits
  * @property {number} [bcryptRounds=16]
@@ -52,22 +74,111 @@ export const DEFAULT_VERIFY_LIMITS = Object.freeze({
  * Merge caller-supplied limits over the defaults, validating every value.
  *
  * @param {VerifyLimits} [limits]
+ * @param {string} [path]   Option path used in error messages.
  * @returns {Readonly<Required<VerifyLimits>>}
  */
-export function resolveVerifyLimits(limits) {
+export function resolveVerifyLimits(limits, path = 'verify.options.limits') {
   if (limits === undefined) {
     return DEFAULT_VERIFY_LIMITS;
   }
   if (limits === null || typeof limits !== 'object' || Array.isArray(limits)) {
-    throw invalidArgument('verify.options.limits must be an object');
+    throw invalidArgument(`${path} must be an object`);
   }
   for (const [key, value] of Object.entries(limits)) {
     if (!(key in DEFAULT_VERIFY_LIMITS)) {
-      throw invalidArgument(`verify.options.limits.${key} is not a known limit`);
+      throw invalidArgument(`${path}.${key} is not a known limit`);
     }
     if (value !== undefined && !(Number.isSafeInteger(value) && value > 0)) {
-      throw invalidArgument(`verify.options.limits.${key} must be a positive integer; got ${value}`);
+      throw invalidArgument(`${path}.${key} must be a positive integer; got ${value}`);
     }
   }
   return { ...DEFAULT_VERIFY_LIMITS, ...limits };
+}
+
+// COST CHECKS
+//
+// One predicate per algorithm, shared by hash() (which throws) and verify()
+// (which returns false) so the two can never disagree. Each returns `null`
+// when the cost is acceptable.
+
+/**
+ * @typedef {object} CostViolation
+ * @property {string} cost            What exceeded its ceiling, e.g. `iterations`.
+ * @property {number} actual
+ * @property {number} max
+ * @property {keyof VerifyLimits} [limit]   Absent for fixed ceilings that `limits` cannot raise.
+ */
+
+// Fixed upper bound for scrypt's r and p, independent of `limits`.
+const MAX_SCRYPT_BLOCK_OR_LANES = 32;
+
+/**
+ * @param {string} cost
+ * @param {number} actual
+ * @param {number} max
+ * @param {keyof VerifyLimits} [limit]
+ * @returns {CostViolation | null}
+ */
+function over(cost, actual, max, limit) {
+  return actual > max ? { cost, actual, max, limit } : null;
+}
+
+/**
+ * @param {{ N: number, r: number, p: number }} params
+ * @param {Readonly<Required<VerifyLimits>>} limits
+ */
+export function scryptViolation({ N, r, p }, limits) {
+  return (
+    over('r', r, MAX_SCRYPT_BLOCK_OR_LANES) ??
+    over('p', p, MAX_SCRYPT_BLOCK_OR_LANES) ??
+    over('128*N*r', 128 * N * r, limits.scryptMemoryBytes, 'scryptMemoryBytes') ??
+    over('p', p, limits.scryptParallelism, 'scryptParallelism')
+  );
+}
+
+/**
+ * @param {{ hash: 'sha256' | 'sha512', iterations: number }} params
+ * @param {Readonly<Required<VerifyLimits>>} limits
+ */
+export function pbkdf2Violation({ hash, iterations }, limits) {
+  const limit = hash === 'sha256' ? 'pbkdf2Sha256Iterations' : 'pbkdf2Sha512Iterations';
+  return over('iterations', iterations, limits[limit], limit);
+}
+
+/**
+ * @param {{ memoryCost: number, timeCost: number, parallelism: number }} params
+ * @param {Readonly<Required<VerifyLimits>>} limits
+ */
+export function argon2Violation({ memoryCost, timeCost, parallelism }, limits) {
+  return (
+    over('memoryCost', memoryCost, limits.argon2MemoryKiB, 'argon2MemoryKiB') ??
+    over('timeCost', timeCost, limits.argon2Passes, 'argon2Passes') ??
+    over('parallelism', parallelism, limits.argon2Parallelism, 'argon2Parallelism')
+  );
+}
+
+/**
+ * @param {{ rounds: number }} params
+ * @param {Readonly<Required<VerifyLimits>>} limits
+ */
+export function bcryptViolation({ rounds }, limits) {
+  return over('rounds', rounds, limits.bcryptRounds, 'bcryptRounds');
+}
+
+/**
+ * Turn a violation into the INVALID_ARGUMENT that hash() throws.
+ *
+ * @param {CostViolation | null} violation
+ * @param {'scrypt' | 'pbkdf2' | 'argon2' | 'bcrypt'} algorithm
+ */
+export function assertCost(violation, algorithm) {
+  if (!violation) {
+    return;
+  }
+  const { cost, actual, max, limit } = violation;
+  const subject = cost.includes('*') ? `${algorithm}.options: ${cost}` : `${algorithm}.options.${cost}`;
+  const advice = limit
+    ? ` (limits.${limit}), so verify() would reject the hash; raise it with ${algorithm}.options.limits and pass the same limits to verify()`
+    : ', the most verify() accepts';
+  throw invalidArgument(`${subject}=${actual} exceeds ${max}${advice}`);
 }

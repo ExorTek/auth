@@ -139,6 +139,10 @@ password.argon2.hash(pw, { type?: 'argon2id' | 'argon2i' | 'argon2d',
 password.bcrypt.hash(pw, { rounds?: 12, mode?: 'prehash-v2' | 'prehash' | 'strict' | 'truncate' })
 ```
 
+Every `hash` also takes `limits`, the same ceilings `verify` applies to stored hashes. A cost above them, or a
+`keyLength` / `hashLength` outside 16–64 bytes, throws `INVALID_ARGUMENT` instead of minting a hash that could never
+verify. To go above the defaults, pass the same `limits` to both `hash` and `verify`.
+
 Defaults are OWASP 2024 first-line recommendations across the board. Every algo emits a self-describing
 [PHC string](https://github.com/P-H-C/phc-string-format/blob/master/phc-sf-spec.md) (bcrypt uses its native `$2b$`
 format), so migrating between algorithms is a `verify → hash → store` triangle away.
@@ -161,13 +165,20 @@ pair with `zxcvbn` in your form validator and use this as a backend sanity check
 ### `password.generate(options?)` / `password.passphrase(options?)`
 
 ```ts
-generate({ length?: 24, alphabet?: 'crockford' | 'alnum' | 'hex' | 'ascii' | 'urlSafe' | string }): string
+generate({
+  length?:     24,     // 8-1024
+  alphabet?:   'crockford' | 'alnum' | 'hex' | 'ascii' | 'urlSafe' | string,
+  allowShort?: false,  // permits length 1-7
+}): string
 
 passphrase({ words?: 6, separator?: '-', capitalize?: false, wordList?: string[] }): string
 ```
 
 CSPRNG rejection-sampling generator (no modulo bias) and a diceware-style passphrase producer. Default alphabet is
 Crockford Base32 minus `0/O/1/I/L` — terminal-safe and human-unambiguous.
+
+`generate` rejects a `length` under 8 with `INVALID_ARGUMENT`. Pass `allowShort: true` if you need a shorter string,
+and put a strict attempt limit in front of it.
 
 ### `password.policy(input, rules?)` / `password.assertPolicy(input, rules?)`
 

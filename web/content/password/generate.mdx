@@ -13,9 +13,10 @@ likely regardless of alphabet size.
 
 ```ts
 generate({
-  length?:   number,                                        // default 24
-  alphabet?: 'crockford' | 'alnum' | 'hex' | 'ascii' | 'urlSafe' | string
+  length?:     number,                                      // default 24, 8-1024
+  alphabet?:   'crockford' | 'alnum' | 'hex' | 'ascii' | 'urlSafe' | string,
                                                             // default 'crockford'
+  allowShort?: boolean,                                     // default false
 }): string
 ```
 
@@ -29,6 +30,16 @@ password.generate();                                       // 'K7VXNMHT9RBWPXFQK
 password.generate({ length: 12, alphabet: 'urlSafe' });    // 'kj7pv4hxn3wt'
 password.generate({ length: 16, alphabet: 'hex' });        // 'a91b3f7c4d820ef5'
 password.generate({ length: 40, alphabet: 'AB' });         // 'ABBABAABBABBABAABBAABBABABAABBABABBAABAB'
+```
+
+### Minimum length
+
+A `length` under 8 throws `INVALID_ARGUMENT`. If you need a shorter string,
+pass `allowShort: true` (lengths down to 1) and put a strict attempt limit in
+front of it.
+
+```js
+password.generate({ length: 6, allowShort: true });
 ```
 
 ### Named alphabets

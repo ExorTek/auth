@@ -4,7 +4,13 @@ import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
 import { parseHash, serialiseHash } from '../phc.js';
-import { isSaneHashLength, resolveVerifyLimits } from '../internal/limits.js';
+import {
+  assertCost,
+  assertHashLength,
+  isSaneHashLength,
+  resolveVerifyLimits,
+  scryptViolation,
+} from '../internal/limits.js';
 
 const scryptAsync = promisify(scryptCb);
 
@@ -30,14 +36,17 @@ const DEFAULTS = Object.freeze({
  * @property {number} [r=8]             Block size — RFC 7914 fixes this at 8 for
  *                                       memory-hardness; do not change without a reason.
  * @property {number} [p=1]             Parallelism.
- * @property {number} [keyLength=32]    Output length in bytes. 32 covers a full
- *                                       256-bit derived key.
+ * @property {number} [keyLength=32]    Output length in bytes, 16–64. 32 covers a
+ *                                       full 256-bit derived key.
  * @property {number} [saltLength=16]   Random salt length in bytes. 16 bytes = 128 bits;
  *                                       the RFC 7914 recommended minimum.
  * @property {Buffer} [salt]            Pre-generated salt. Almost always omitted —
  *                                       pass one only for reproducible tests / KAT vectors.
  * @property {number} [maxmem]          Optional cap on peak memory in bytes. When
  *                                       omitted Node scales it to `128 * N * r + 32MB`.
+ * @property {import('../internal/limits.js').VerifyLimits} [limits]
+ *                                      Ceilings the cost must stay within (same shape as
+ *                                      verify's); pass the same ones to verify().
  */
 
 /**
@@ -83,7 +92,9 @@ export async function hash(password, options = {}) {
   assertPositiveInt(r, 'scrypt.options.r');
   assertPositiveInt(p, 'scrypt.options.p');
   assertPositiveInt(keyLength, 'scrypt.options.keyLength');
+  assertHashLength(keyLength, 'scrypt.options.keyLength');
   assertPositiveInt(saltLength, 'scrypt.options.saltLength');
+  assertCost(scryptViolation({ N, r, p }, resolveVerifyLimits(options.limits, 'scrypt.options.limits')), 'scrypt');
 
   const pwBytes = normalizePassword(password);
   const salt = options.salt ?? randomBytes(saltLength);
@@ -128,15 +139,14 @@ export async function verify(password, phcHash, options = {}) {
   if (!Number.isInteger(ln) || ln < 1 || ln > 24) {
     return false;
   }
-  if (!Number.isInteger(r) || r < 1 || r > 32 || !Number.isInteger(p) || p < 1 || p > 32) {
+  if (!Number.isInteger(r) || r < 1 || !Number.isInteger(p) || p < 1) {
     return false;
   }
   const N = 1 << ln;
-  // The per-parameter caps above still allow ln=24, r=32 — a 64 GiB
-  // working set. Bound memory and lanes against the (configurable) limits,
-  // and the output length (scrypt's final PBKDF2 stage scales with it).
+  // The `ln` cap above still allows ln=24, r=32 — a 64 GiB working set.
+  // Bound r, p, memory and lanes, and the output length (scrypt's final PBKDF2 stage scales with it).
   const limits = resolveVerifyLimits(options.limits);
-  if (128 * N * r > limits.scryptMemoryBytes || p > limits.scryptParallelism || !isSaneHashLength(record.hash)) {
+  if (scryptViolation({ N, r, p }, limits) || !isSaneHashLength(record.hash)) {
     return false;
   }
   let pwBytes;

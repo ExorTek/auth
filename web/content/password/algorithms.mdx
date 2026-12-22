@@ -23,6 +23,26 @@ Rule of thumb for new code: **argon2id** if you can afford the peer,
 **scrypt** if you want zero-dep. Bcrypt is fine but slower to reach
 OWASP-grade cost; PBKDF2 is CPU-only so GPU attackers win the arms race.
 
+## Cost limits
+
+`hash` never mints a string that `verify` would refuse. It throws
+`INVALID_ARGUMENT` when a cost parameter is above the
+[verify ceilings](/password/verify), or when `keyLength` / `hashLength` is
+outside 16–64 bytes. scrypt's `r` and `p` can also never exceed 32.
+
+Every `hash` takes the same `limits` option as `verify`. To go above a
+default ceiling, pass the same `limits` to both:
+
+```js
+const limits = { argon2Passes: 8 };
+const stored = await password.argon2.hash(pw, { timeCost: 8, limits });
+await password.argon2.verify(pw, stored, { limits });
+```
+
+Decoys for `constantTimeVerify` are minted without these ceilings, so a heavy
+decoy never makes the unknown-user path throw while known users get `false`.
+Pass the same `limits` to `constantTimeVerify` that you pass to `verify()`.
+
 ## `argon2` — OWASP 2024 gold
 
 ```ts
