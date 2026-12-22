@@ -8,6 +8,7 @@ import { generateKeyPairSync } from 'node:crypto';
 
 import { createServer, jwtIssuer, createClientRegistry } from '../src/server/index.js';
 import { getAuthorizationCode, post, body, ISSUER } from './helpers/server.js';
+import { OAuth2Error, ErrorCode } from '../src/index.js';
 
 const IAT = 'initial-access-token-strong-value';
 
@@ -183,4 +184,44 @@ test('registration refuses response types other than code', async () => {
   }
   const ok = await server.register(jsonPost({ redirect_uris: ['https://c/cb'], response_types: ['code'] }, auth));
   assert.equal(ok.status, 201);
+});
+
+// A database-backed registry persists asynchronously.
+
+function customRegistryServer(register) {
+  const asKp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  return createServer({
+    issuer: ISSUER,
+    clients: { getClient: async () => undefined, register },
+    tokens: jwtIssuer({ signingKey: asKp.privateKey, verificationKey: asKp.publicKey, alg: 'ES256' }),
+    authenticateUser: () => ({ subject: 'user-1' }),
+    registration: { open: true },
+  });
+}
+
+const metadata = { redirect_uris: ['https://c.example.com/cb'] };
+
+test('an async custom registry answers with the stored client', async () => {
+  const server = customRegistryServer(async cfg => ({ ...cfg, clientId: 'stored-id' }));
+  const res = await server.register(jsonPost(metadata));
+  assert.equal(res.status, 201);
+  assert.equal(body(res).client_id, 'stored-id');
+});
+
+test('an async custom registry rejecting with OAuth2Error is invalid_client_metadata', async () => {
+  const server = customRegistryServer(async () => {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'duplicate client');
+  });
+  const res = await server.register(jsonPost(metadata));
+  assert.equal(res.status, 400);
+  assert.equal(body(res).error, 'invalid_client_metadata');
+});
+
+test('a custom registry that returns no client is a server_error', async () => {
+  for (const returned of [undefined, {}]) {
+    const server = customRegistryServer(async () => returned);
+    const res = await server.register(jsonPost(metadata));
+    assert.equal(res.status, 500);
+    assert.equal(body(res).error, 'server_error');
+  }
 });

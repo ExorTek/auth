@@ -68,7 +68,7 @@ export function createRegisterHandler(config) {
       const clientConfig = buildClientConfig(meta, reg, config);
       let client;
       try {
-        client = config.registry.register(clientConfig);
+        client = await config.registry.register(clientConfig);
       } catch (err) {
         // A validation failure from defineClient is a client-metadata error,
         // not a server fault.
@@ -76,6 +76,11 @@ export function createRegisterHandler(config) {
           throw new ServerError(ProtocolError.INVALID_CLIENT_METADATA, err.message);
         }
         throw err;
+      }
+      if (!isObject(client) || !isNonEmptyString(client.clientId)) {
+        throw new ServerError(ProtocolError.SERVER_ERROR, 'the client registry did not return the registered client', {
+          status: 500,
+        });
       }
 
       return json(201, buildResponse(client, clientConfig));
