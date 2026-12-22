@@ -74,7 +74,7 @@ export function mapStandardClaims(raw) {
  * @property {string[]} [idTokenAlgs]
  * @property {boolean} [requireAtHash]          refuse an id_token without `at_hash` when an access token was issued (default false)
  * @property {string|number} [idTokenMaxAge]    refuse an id_token whose `iat` is older than this (default unbounded)
- * @property {NonNullable<Parameters<typeof import('@exortek/jwks').createRemoteJWKS>[1]>} [jwksOptions]  forwarded to the JWKS resolver
+ * @property {import('@exortek/jwks/remote').RemoteJWKSOptions} [jwksOptions]  forwarded to the JWKS resolver
  * @property {'post'|'basic'} [clientAuth]                   client authentication at the token endpoint (default `post`)
  * @property {Record<string,string>} [authorizationParams]  extra static auth-request params
  * @property {Record<string,string>} [tokenHeaders]         extra headers on the token/refresh/revoke calls

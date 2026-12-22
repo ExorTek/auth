@@ -26,8 +26,8 @@ export function isLoopbackHost(hostname) {
 }
 
 /**
- * @param {string} baseUrl           e.g. `https://app.com`
- * @param {string} callbackTemplate  e.g. `/auth/{provider}/callback`
+ * @param {string | undefined} baseUrl           e.g. `https://app.com`
+ * @param {string | undefined} callbackTemplate  e.g. `/auth/{provider}/callback`
  * @param {string} providerId        substituted for `{provider}`
  * @param {string} [override]        explicit redirect_uri (odd callback paths)
  * @returns {string} the absolute, exact-match redirect URI

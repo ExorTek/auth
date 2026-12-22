@@ -43,7 +43,7 @@ const JWT_CODE_MAP = {
  * (TTL cache + kid-miss refetch survive key rotation).
  *
  * @param {string} jwksUri
- * @param {NonNullable<Parameters<typeof createRemoteJWKS>[1]>} [options]
+ * @param {import('@exortek/jwks/remote').RemoteJWKSOptions} [options]
  * @returns {(header: { kid: string, alg?: string }) => Promise<import('node:crypto').KeyObject>}
  */
 export function createJwksResolver(jwksUri, options) {
