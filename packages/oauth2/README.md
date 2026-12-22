@@ -69,6 +69,9 @@ const state = randomState(); // 256-bit, base64url — bind to the session
 verifyChallenge(codeVerifier, codeChallenge); // constant-time S256 check
 ```
 
+`discover(issuer)` returns an issuer's discovery document, cached for 24 hours; `doc.raw` holds every field the
+issuer published.
+
 ## Log in with a provider
 
 `createOAuth` is the high-level relying-party flow — the `passport`

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 
 import { ErrorCode, createClient, createProvider } from '../src/index.js';
-import { _clearIssuerMetadataCache } from '../src/internal/issuer-discovery.js';
 import { makeSigner, startStubAS } from './helpers/oidc.js';
 
 const ISSUER = 'https://auth.example.com';
@@ -12,7 +11,6 @@ const POST_LOGOUT = 'https://app.example.com/after-logout';
 /** @type {Array<() => Promise<unknown>>} */
 const cleanups = [];
 afterEach(async () => {
-  _clearIssuerMetadataCache();
   while (cleanups.length) {
     await cleanups.pop()();
   }
@@ -46,6 +44,55 @@ describe('client.endSessionUrl', () => {
     assert.equal(parsed.searchParams.get('post_logout_redirect_uri'), POST_LOGOUT);
     assert.equal(parsed.searchParams.get('state'), 'xyz');
     assert.equal(parsed.searchParams.get('client_id'), CLIENT_ID);
+  });
+
+  it('fetches discovery once for login and logout', async () => {
+    const signer = await makeSigner();
+    const as = await startStubAS({ publicJwks: [signer.publicJwk] });
+    cleanups.push(as.close);
+    const realFetch = globalThis.fetch;
+    let requests = 0;
+    globalThis.fetch = (url, init) => {
+      requests += String(url).endsWith('/.well-known/openid-configuration') ? 1 : 0;
+      return realFetch(url, init);
+    };
+    cleanups.push(async () => {
+      globalThis.fetch = realFetch;
+    });
+
+    const client = createClient({ issuer: as.issuer, clientId: CLIENT_ID, redirectUri: POST_LOGOUT });
+    await client.authorize();
+    await client.endSessionUrl({ idTokenHint: 'hint-token' });
+    assert.equal(requests, 1);
+  });
+
+  it('refuses a non-https end_session_endpoint', async () => {
+    const issuer = 'https://insecure.example.com';
+    const fetchImpl = async () =>
+      new Response(
+        JSON.stringify({
+          issuer,
+          authorization_endpoint: `${issuer}/authorize`,
+          token_endpoint: `${issuer}/token`,
+          end_session_endpoint: 'http://insecure.example.com/logout',
+        }),
+      );
+    const client = createClient({ issuer, clientId: CLIENT_ID, redirectUri: POST_LOGOUT, fetch: fetchImpl });
+    await assert.rejects(client.endSessionUrl({ idTokenHint: 'hint-token' }), { code: ErrorCode.DISCOVERY_FAILED });
+  });
+
+  it('reports a failed discovery as an OidcError', async () => {
+    const fetchImpl = async () => new Response('nope', { status: 500 });
+    const client = createClient({
+      issuer: 'https://down.example.com',
+      clientId: CLIENT_ID,
+      redirectUri: POST_LOGOUT,
+      fetch: fetchImpl,
+    });
+    await assert.rejects(client.endSessionUrl({ idTokenHint: 'hint-token' }), {
+      name: 'OidcError',
+      code: ErrorCode.DISCOVERY_FAILED,
+    });
   });
 
   it('prefers an explicit endSessionEndpoint over discovery', async () => {

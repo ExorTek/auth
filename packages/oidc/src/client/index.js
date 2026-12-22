@@ -14,14 +14,15 @@
  * the OIDC-shaped surface over it and does not reimplement discovery or
  * token verification.
  */
-import { createOAuth, defineProvider, mapStandardClaims } from '@exortek/oauth2';
+import { createOAuth, defineProvider, discover, mapStandardClaims } from '@exortek/oauth2';
 import { decode } from '@exortek/jwt';
 import { parseDuration } from '@exortek/shared/duration';
 import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 
-import { authenticationRequirementsNotMet, invalidArgument } from '../internal/errors.js';
+import { authenticationRequirementsNotMet, ErrorCode, invalidArgument, OidcError } from '../internal/errors.js';
 import { buildEndSessionUrl } from '../internal/logout.js';
-import { resolveIssuerMetadata } from '../internal/issuer-discovery.js';
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /** Map the camelCase OIDC auth-request options onto their wire names. */
 const AUTH_PARAM_NAMES = {
@@ -187,11 +188,7 @@ export function createClient(config) {
       }
       let endpoint = config.endSessionEndpoint;
       if (!isNonEmptyString(endpoint)) {
-        const meta = await resolveIssuerMetadata(issuer, { fetchImpl: config.fetch });
-        endpoint = /** @type {string} */ (meta.end_session_endpoint);
-        if (!isNonEmptyString(endpoint)) {
-          invalidArgument(`endSessionUrl: issuer ${issuer} advertises no end_session_endpoint.`);
-        }
+        endpoint = await discoverEndSessionEndpoint(issuer, config.fetch);
       }
       return buildEndSessionUrl(endpoint, {
         idTokenHint: params.idTokenHint,
@@ -222,6 +219,44 @@ export function createClient(config) {
       return oauth.revoke('oidc', token, tokenTypeHint);
     },
   };
+}
+
+/**
+ * The OP's `end_session_endpoint`, from the same cached discovery document the
+ * login flow uses.
+ *
+ * @param {string} issuer
+ * @param {typeof fetch | undefined} fetchImpl
+ * @returns {Promise<string>}
+ */
+async function discoverEndSessionEndpoint(issuer, fetchImpl) {
+  let document;
+  try {
+    document = await discover(issuer, { fetchImpl });
+  } catch (err) {
+    throw new OidcError(ErrorCode.DISCOVERY_FAILED, `OP metadata fetch for ${issuer} failed: ${err.message}`, {
+      cause: err,
+    });
+  }
+  const endpoint = document.raw.end_session_endpoint;
+  if (!isNonEmptyString(endpoint)) {
+    invalidArgument(`endSessionUrl: issuer ${issuer} advertises no end_session_endpoint.`);
+  }
+  if (!isSecureUrl(endpoint)) {
+    throw new OidcError(ErrorCode.DISCOVERY_FAILED, `OP metadata for ${issuer}: end_session_endpoint must be https`);
+  }
+  return endpoint;
+}
+
+/** https, or http on a loopback host so local test servers keep working. */
+function isSecureUrl(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  return url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname));
 }
 
 /**

@@ -26,6 +26,7 @@ const DEFAULT_MAX_RESPONSE_SIZE = 1_048_576; // 1 MB
  * @property {number} [maxResponseSize]  max response bytes accepted (default 1 MB)
  * @property {AbortSignal} [signal]      caller-provided signal, combined with the timeout
  * @property {Record<string, string>} [headers]  extra request headers
+ * @property {typeof fetch} [fetchImpl]  `fetch` override (tests / proxies)
  * @property {string} [errorCode]        {@link ErrorCode} used for a non-2xx response
  */
 
@@ -45,12 +46,14 @@ async function requestJson(url, init, options = {}) {
     maxResponseSize = DEFAULT_MAX_RESPONSE_SIZE,
     signal: externalSignal,
     errorCode = ErrorCode.NETWORK_ERROR,
+    fetchImpl,
   } = options;
 
   const { response: res, text } = await fetchCapped(url, init, {
     timeoutMs: timeout,
     maxBytes: maxResponseSize,
     signal: externalSignal,
+    fetchImpl,
     fail: (reason, message, cause) =>
       reason === 'timeout' || reason === 'network'
         ? new OAuth2Error(ErrorCode.NETWORK_ERROR, message, { cause })

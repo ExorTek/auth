@@ -9,6 +9,8 @@
  * authorization server from `./server`.
  */
 export { createOAuth } from './oauth.js';
+/** @typedef {import('./internal/discovery.js').DiscoveryDocument} DiscoveryDocument */
+export { discover } from './internal/discovery.js';
 export { sealFlowSession, openFlowSession } from './middleware/core.js';
 export { defineProvider, mapStandardClaims, WarningCode } from './providers/_base.js';
 export { ErrorCode, OAuth2Error } from './internal/errors.js';
