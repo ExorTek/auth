@@ -22,7 +22,7 @@
  */
 import { createHash } from 'node:crypto';
 
-import { verify as jwtVerify, JwtError } from '@exortek/jwt';
+import { JwtError } from '@exortek/jwt';
 import { timingSafeEqualString } from '@exortek/shared/timing-safe';
 import { encode as base64urlEncode } from '@exortek/shared/base64url';
 import { isNonEmptyString, isObject } from '@exortek/shared/predicates';
@@ -30,10 +30,9 @@ import { isNonEmptyString, isObject } from '@exortek/shared/predicates';
 import { CLIENT_JWS_ALGS } from '../../internal/algs.js';
 import { ProtocolError, ServerError } from '../errors.js';
 import { readClientCredentials } from '../request.js';
-import { assertShortLived, decodeClientJwt, MAX_CLIENT_JWT_LIFETIME_MS } from './client-jwt.js';
+import { boundClientJwt, decodeClientJwt, verifyClientSignature } from './client-jwt.js';
 import { parseDn, sameDn, subjectAttributes } from './dn.js';
 import { isRequestObjectTyp } from './jar-jarm.js';
-import { clientJtiKey } from './replay.js';
 
 const JWT_BEARER_ASSERTION = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 // Claims of an authorization request that a client assertion (RFC 7523 §3) has
@@ -209,9 +208,14 @@ async function authenticateAssertion(req, config, assertionType) {
 
   // RFC 7523 §3: `exp` is REQUIRED, and a short life keeps the jti replay
   // cache meaningful.
-  assertShortLived(payload, ProtocolError.INVALID_CLIENT, 'client_assertion');
-
-  await assertSingleUse(client.clientId, payload.jti, config.replay);
+  const claimJti = boundClientJwt(payload, {
+    config,
+    clientId: client.clientId,
+    code: ProtocolError.INVALID_CLIENT,
+    label: 'client_assertion',
+    missingJtiMessage: 'client_assertion is missing jti',
+  });
+  await claimJti();
   return client;
 }
 
@@ -224,8 +228,8 @@ async function authenticateAssertion(req, config, assertionType) {
  */
 async function verifyAssertion(config, assertion, alg, client) {
   // Resolve the verification key + alg per the registered method. These
-  // pre-checks throw outside the try below, so the only exception the
-  // catch handles is a genuine verification failure from `jwtVerify`.
+  // pre-checks throw before the signature step, so `onFailure` below only
+  // sees a genuine verification failure.
   const method = client.tokenEndpointAuthMethod;
   /** @type {import('node:crypto').KeyObject | Buffer | Function} */
   let keyish;
@@ -249,39 +253,25 @@ async function verifyAssertion(config, assertion, alg, client) {
     );
   }
 
-  let payload;
-  try {
-    // aud MUST be the issuer identifier (threat #19) — jwtVerify enforces it.
-    ({ payload } = await jwtVerify(assertion, keyish, { alg: [alg], audience: config.issuer }));
-  } catch (err) {
-    if (err instanceof ServerError) {
-      throw err;
-    }
-    // Includes a remote JWKS that is down or unreachable (a `JwksError`):
-    // an unauthenticated caller must not be able to turn that into a 500.
-    throw new ServerError(
-      ProtocolError.INVALID_CLIENT,
-      err instanceof JwtError ? 'client_assertion verification failed' : 'client keys could not be resolved',
-      { cause: err },
-    );
-  }
+  // aud MUST be the issuer identifier (threat #19) — the helper enforces it.
+  const payload = await verifyClientSignature(assertion, {
+    config,
+    alg,
+    keys: () => keyish,
+    onFailure: err => {
+      if (err instanceof ServerError) {
+        return err;
+      }
+      // Includes a remote JWKS that is down or unreachable (a `JwksError`):
+      // an unauthenticated caller must not be able to turn that into a 500.
+      return new ServerError(
+        ProtocolError.INVALID_CLIENT,
+        err instanceof JwtError ? 'client_assertion verification failed' : 'client keys could not be resolved',
+        { cause: err },
+      );
+    },
+  });
   return { client, payload };
-}
-
-/**
- * A `jti` is single-use within the accepted assertion lifetime.
- *
- * @param {string} clientId  scopes the key so another client's jti cannot collide
- * @param {unknown} jti
- * @param {import('./replay.js').ReplayGuard} replay
- */
-async function assertSingleUse(clientId, jti, replay) {
-  if (!isNonEmptyString(jti)) {
-    throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion is missing jti');
-  }
-  if (await replay.seen('assertion', clientJtiKey(clientId, jti), MAX_CLIENT_JWT_LIFETIME_MS)) {
-    throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion jti has already been used (replay)');
-  }
 }
 
 // mTLS (RFC 8705)

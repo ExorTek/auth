@@ -11,13 +11,12 @@
  * match the outer one, and the parameters inside the JWT win over any
  * duplicated query parameters (RFC 9101 §5).
  */
-import { sign as jwtSign, verify as jwtVerify, JwtError } from '@exortek/jwt';
+import { sign as jwtSign, JwtError } from '@exortek/jwt';
 import { isNonEmptyString, isObject, isString } from '@exortek/shared/predicates';
 
 import { CLIENT_JWS_ALGS } from '../../internal/algs.js';
 import { ProtocolError, ServerError } from '../errors.js';
-import { assertShortLived, decodeClientJwt, MAX_CLIENT_JWT_LIFETIME_MS } from './client-jwt.js';
-import { clientJtiKey } from './replay.js';
+import { boundClientJwt, decodeClientJwt, verifyClientSignature } from './client-jwt.js';
 
 // A JAR request object is short-lived; bound its accepted lifetime so a
 // captured one cannot be replayed indefinitely, and remember its `jti`
@@ -115,17 +114,18 @@ export async function parseRequestObject(requestJwt, outerClientId, config, { pu
     throw unverifiable(`unknown client ${JSON.stringify(clientId)}`);
   }
 
-  let payload;
-  try {
-    const keys = await config.clientKeys(client);
-    payload = (await jwtVerify(requestJwt, keys, { alg: [alg], audience: config.issuer })).payload;
-  } catch (err) {
-    // A `JwtError` is a bad signature; anything else (no registered keys, a
-    // remote JWKS that is down, a failing custom resolver) must not surface
-    // as a 500 either.
-    const expected = err instanceof JwtError || err instanceof ServerError;
-    throw unverifiable(expected ? err.message : 'client keys could not be resolved', err);
-  }
+  const payload = await verifyClientSignature(requestJwt, {
+    config,
+    alg,
+    keys: () => config.clientKeys(client),
+    onFailure: err => {
+      // A `JwtError` is a bad signature; anything else (no registered keys, a
+      // remote JWKS that is down, a failing custom resolver) must not surface
+      // as a 500 either.
+      const expected = err instanceof JwtError || err instanceof ServerError;
+      return unverifiable(expected ? err.message : 'client keys could not be resolved', err);
+    },
+  });
 
   // RFC 9101 §10.8: a `sub` naming the client is what a client assertion
   // carries, so a request object must not have it.
@@ -136,21 +136,13 @@ export async function parseRequestObject(requestJwt, outerClientId, config, { pu
   // RFC 9101 §6.1: the request object must carry `exp`. Bound its lifetime
   // and (when it names a `jti`) reject a reuse — otherwise a front-channel
   // request object with a far-future / absent exp replays forever.
-  assertShortLived(payload, ProtocolError.INVALID_REQUEST, 'request object');
-  const jti = payload.jti;
-  if ((pushed || config.fapi) && !isNonEmptyString(jti)) {
-    throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object must set jti');
-  }
-  // Same namespace and key as client assertions: both are JWTs signed by the
-  // client, so one `jti` is good for one of them, once, per client.
-  const claimJti = async () => {
-    if (
-      isNonEmptyString(jti) &&
-      (await config.replay.seen('assertion', clientJtiKey(clientId, jti), MAX_CLIENT_JWT_LIFETIME_MS))
-    ) {
-      throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object jti has already been used (replay)');
-    }
-  };
+  const claimJti = boundClientJwt(payload, {
+    config,
+    clientId,
+    code: ProtocolError.INVALID_REQUEST,
+    label: 'request object',
+    missingJtiMessage: pushed || config.fapi ? 'request object must set jti' : undefined,
+  });
 
   // Project the JWT claims onto authorization parameters. `iss` / `aud` /
   // `exp` / `nbf` are JWT envelope claims, not authorization params.
