@@ -18,6 +18,16 @@ describe('cipher.encryptWithPassphrase / decryptWithPassphrase', () => {
     });
   }
 
+  it('keeps 600000 iterations as the sha384 default, so existing tokens open', async () => {
+    const t = await encryptWithPassphrase('x', 'pw', { kdf: 'sha384' });
+    const p = await decryptWithPassphrase(t, 'pw', { kdf: 'sha384', iterations: 600_000 });
+    assert.equal(p.toString(), 'x');
+    await assert.rejects(
+      () => encryptWithPassphrase('x', 'pw', { kdf: 'sha384', iterations: 599_999 }),
+      err => err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+  });
+
   it('round-trips a UTF-8 string', async () => {
     const t = await encryptWithPassphrase('hello world', 'my-passphrase', FAST);
     const p = await decryptWithPassphrase(t, 'my-passphrase', FAST);

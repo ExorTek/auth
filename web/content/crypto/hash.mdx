@@ -311,7 +311,7 @@ PBKDF2 (RFC 8018) — derives a fixed-size key from a passphrase. Deliberately s
 | `digest` | Default `iterations` |
 | -------- | -------------------- |
 | `sha256` | 600,000              |
-| `sha384` | 250,000              |
+| `sha384` | 600,000              |
 | `sha512` | 210,000              |
 
 ```js
@@ -356,7 +356,7 @@ interface ScryptOptions {
   N?:         number    // CPU/memory cost, power of two, default 2^15 (32768)
   r?:         number    // block size, default 8
   p?:         number    // parallelisation, default 1
-  maxmem?:    number    // memory ceiling (bytes)
+  maxmem?:    number    // memory ceiling (bytes), default 128·N·r + 16 MiB
   encoding?:  'hex' | 'base64' | 'base64url' | 'buffer'
 }
 ```
@@ -373,15 +373,9 @@ const key = await scrypt('user passphrase', {
 
 `N` must be a power of two; the defaults (`N=32768, r=8, p=1`) match the scrypt paper's "interactive login" tuning.
 
-<Callout type="info">
-  **`Error: memory limit exceeded`?** scrypt fails if `N × r × p × 128` exceeds Node's default memory ceiling (~32 MiB).
-  Pass `options.maxmem` (in bytes) to raise it, or lower `N`. The error message from `@exortek/crypto` points at this
-  fix.
-</Callout>
-
 **Errors:**
 
-- `INVALID_ARGUMENT` — missing `salt`; non-positive `N`/`r`/`p`; scrypt memory limit hit.
+- `INVALID_ARGUMENT` — missing `salt`; non-positive `N`/`r`/`p`; `N` not a power of two; `maxmem` too small.
 
 ---
 

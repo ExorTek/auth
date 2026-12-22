@@ -85,6 +85,20 @@ describe('scrypt', () => {
     );
   });
 
+  it('reports a non-power-of-two N as such', async () => {
+    for (const N of [1, 1000, 3]) {
+      await assert.rejects(
+        () => scrypt('pass', { salt, N }),
+        err => err.code === ErrorCode.INVALID_ARGUMENT && /power of two/.test(err.message),
+      );
+    }
+  });
+
+  it('sizes maxmem from N and r when omitted', async () => {
+    const key = await scrypt('pass', { salt, N: 2 ** 15, r: 8 });
+    assert.equal(key.length, 32);
+  });
+
   it('respects maxmem override for larger N', async () => {
     // At N=2^15, memory demand exceeds Node's default 32 MiB in some tunings;
     // pass explicit maxmem to prove the parameter is wired through.

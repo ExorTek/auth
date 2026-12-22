@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { CryptoError, ErrorCode } from '../errors.js';
 import { assertBytesOrString, assertEncoding, assertOptionalObject, assertPositiveInt } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
+import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
 
 const pbkdf2Async = promisify(crypto.pbkdf2);
 
@@ -10,21 +11,14 @@ const pbkdf2Async = promisify(crypto.pbkdf2);
 export const SUPPORTED_PBKDF2_HASHES = /** @type {const} */ (['sha256', 'sha384', 'sha512']);
 const _SUPPORTED = new Set(SUPPORTED_PBKDF2_HASHES);
 
-/** OWASP 2023 minimum iteration counts for a password-strength input. */
-const OWASP_MIN_ITERATIONS = /** @type {const} */ ({
-  sha256: 600_000,
-  sha384: 250_000,
-  sha512: 210_000,
-});
-
 /**
  * @typedef {object} Pbkdf2Options
  * @property {string | Buffer | Uint8Array}      salt                Salt bytes. Should be uniformly
  *                                                                   random and unique per password.
  *                                                                   At least 16 bytes recommended.
- * @property {number}                            [iterations=210000] Number of PBKDF2 iterations.
- *                                                                   Defaults to the OWASP 2023 minimum
- *                                                                   for SHA-512. Higher = slower + safer.
+ * @property {number}                            [iterations]        Number of PBKDF2 iterations. Defaults
+ *                                                                   per digest: 600000 for sha256 / sha384,
+ *                                                                   210000 for sha512. Higher = slower + safer.
  * @property {number}                            [keyLength=32]      Output key length in bytes.
  *                                                                   `32` matches AES-256 / HMAC-SHA-256.
  * @property {'sha256' | 'sha384' | 'sha512'}    [digest='sha512']   Underlying HMAC hash. SHA-512 is
@@ -90,7 +84,7 @@ export async function pbkdf2(password, options) {
       `options.digest ${JSON.stringify(digest)} is not supported for PBKDF2. Expected one of: ${SUPPORTED_PBKDF2_HASHES.join(', ')}. sha512 is the default.`,
     );
   }
-  const iterations = options.iterations ?? OWASP_MIN_ITERATIONS[digest];
+  const iterations = options.iterations ?? PBKDF2_OWASP_ITERATIONS[digest];
   assertPositiveInt(iterations, 'options.iterations');
   const keyLength = options.keyLength ?? 32;
   assertPositiveInt(keyLength, 'options.keyLength');
