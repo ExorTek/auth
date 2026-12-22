@@ -157,6 +157,63 @@ test('safeRedirect: malformed URL falls back safely', () => {
   assert.equal(r.reason, 'malformed');
 });
 
+// hardening: scheme default, host labels, relative path normalisation
+
+test('safeRedirect: http is not allowed by default', () => {
+  const r = safeRedirect('http://app.example.com/x', { allowedHosts: ['app.example.com'] });
+  assert.equal(r.safe, false);
+  assert.equal(r.reason, 'scheme');
+});
+
+test('safeRedirect: http can be opted back in', () => {
+  const r = safeRedirect('http://app.example.com/x', {
+    allowedHosts: ['app.example.com'],
+    allowedSchemes: ['http', 'https'],
+  });
+  assert.equal(r.safe, true);
+});
+
+test('safeRedirect: hostnames with invalid labels are rejected', () => {
+  const opt = { allowedHosts: ['*.example.com'] };
+  for (const input of ['https://*.example.com/x', 'https://a_b.example.com/x', 'https://app.example.com./x']) {
+    const r = safeRedirect(input, opt);
+    assert.equal(r.safe, false, input);
+    assert.equal(r.reason, 'host', input);
+  }
+});
+
+test('safeRedirect: IP literal hosts still match an exact allowlist entry', () => {
+  assert.equal(safeRedirect('https://[::1]:8443/x', { allowedHosts: ['[::1]'] }).safe, true);
+  assert.equal(safeRedirect('https://127.0.0.1/x', { allowedHosts: ['127.0.0.1'] }).safe, true);
+});
+
+test('safeRedirect: IDN hostnames are matched in their punycode form', () => {
+  const r = safeRedirect('https://bücher.example.com/x', { allowedHosts: ['*.example.com'] });
+  assert.equal(r.safe, true);
+  assert.equal(r.url, 'https://xn--bcher-kva.example.com/x');
+});
+
+test('safeRedirect: relative paths that normalise to protocol-relative are rejected', () => {
+  for (const input of ['/..//evil.com', '/./..//evil.com/x', '/a/../..//evil.com']) {
+    const r = safeRedirect(input);
+    assert.equal(r.safe, false, input);
+    assert.equal(r.reason, 'protocol-relative', input);
+  }
+});
+
+test('safeRedirect: encoded slashes and backslashes in relative paths are rejected', () => {
+  for (const input of ['/%2f%2fevil.com', '/%2F%2Fevil.com', '/%5c%5cevil.com', '/x/%5Cevil.com']) {
+    const r = safeRedirect(input);
+    assert.equal(r.safe, false, input);
+    assert.equal(r.reason, 'illegal-chars', input);
+  }
+});
+
+test('safeRedirect: relative paths are returned normalised', () => {
+  assert.equal(safeRedirect('/a/./b/../c?x=1#frag').url, '/a/c?x=1#frag');
+  assert.equal(safeRedirect('/dashboard?tab=orders&page=2').url, '/dashboard?tab=orders&page=2');
+});
+
 // extractReturnUrl
 
 test('extractReturnUrl: picks the first present query param in priority order', () => {

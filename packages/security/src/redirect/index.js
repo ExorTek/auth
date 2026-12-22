@@ -13,8 +13,10 @@ import { SecurityError, ErrorCode } from '../internal/errors.js';
  *   `app.example.com` and `sub.app.example.com` but NOT `example.com`
  *   itself. Absolute URLs whose hostname doesn't match any entry are
  *   rejected. Omit to disallow all absolute URLs.
- * @property {Array<string>} [allowedSchemes=['http','https']]
- *   Schemes permitted on absolute URLs. `javascript:` / `data:` / `vbscript:`
+ * @property {Array<string>} [allowedSchemes=['https']]
+ *   Schemes permitted on absolute URLs. `http` is off by default so an
+ *   allowlisted host cannot be reached over cleartext; pass
+ *   `['http', 'https']` to accept both. `javascript:` / `data:` / `vbscript:`
  *   are ALWAYS rejected regardless of this option — a bug in your allowlist
  *   shouldn't turn into XSS.
  * @property {boolean} [allowRelative=true]
@@ -38,7 +40,7 @@ import { SecurityError, ErrorCode } from '../internal/errors.js';
 // silently swapping an XSS vector into the fallback URL is safer than
 // respecting the option verbatim.
 const HARD_BAN_SCHEMES = new Set(['javascript', 'data', 'vbscript', 'file', 'blob']);
-const DEFAULT_ALLOWED_SCHEMES = ['http', 'https'];
+const DEFAULT_ALLOWED_SCHEMES = ['https'];
 
 function normalizeHosts(hosts) {
   if (hosts === undefined || hosts === null) {
@@ -62,6 +64,18 @@ function hostMatches(hostname, pattern) {
     return hostname.endsWith(suffix) && hostname.length > suffix.length;
   }
   return hostname === pattern;
+}
+
+// A DNS hostname after WHATWG parsing (lower-cased, IDNs already in
+// punycode): dot-separated labels of letters, digits and hyphens. The URL
+// parser lets `*`, `_` and a trailing dot through; none of them name a
+// host a redirect should go to.
+const HOSTNAME_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/;
+// Bracketed IPv6 literal, as `URL#hostname` serialises it.
+const IPV6_RE = /^\[[0-9a-f:.]+\]$/;
+
+function isValidHostname(hostname) {
+  return HOSTNAME_RE.test(hostname) || IPV6_RE.test(hostname);
 }
 
 function isAbsoluteUrl(input) {
@@ -91,13 +105,16 @@ function unsafe(defaultTo, reason) {
  *
  * Rejected inputs (the returned `reason` codes):
  *   - `empty`               — missing / non-string
- *   - `illegal-chars`       — whitespace, control chars, backslashes
- *   - `protocol-relative`   — `//evil.com/foo` (browsers resolve to host)
+ *   - `illegal-chars`       — whitespace, control chars, backslashes, or an
+ *                             encoded `/` or `\` (`%2f`, `%5c`) in a path
+ *   - `protocol-relative`   — `//evil.com/foo` (browsers resolve to host),
+ *                             also after dot segments: `/..//evil.com`
  *   - `relative-not-allowed`— path input while `allowRelative: false`
  *   - `malformed`           — URL constructor threw
  *   - `scheme`              — scheme not in allowlist, or hard-banned
  *   - `userinfo`            — `https://evil@safe.com` phishing trick
- *   - `host`                — hostname not in `allowedHosts`
+ *   - `host`                — hostname not in `allowedHosts`, or not a valid
+ *                             DNS name / IP literal (`*`, `_`, trailing dot)
  *
  * @param {unknown} input                           The user-supplied redirect target.
  * @param {SafeRedirectOptions} [options]
@@ -137,7 +154,21 @@ export function safeRedirect(input, options = {}) {
 
   // Same-origin relative URL — must start with a single `/`.
   if (input.startsWith('/')) {
-    return allowRelative ? { safe: true, url: input } : unsafe(defaultTo, 'relative-not-allowed');
+    if (!allowRelative) {
+      return unsafe(defaultTo, 'relative-not-allowed');
+    }
+    // Encoded `/` or `\` survive the browser but become separators once a
+    // proxy or a later `res.redirect(req.path)` decodes them.
+    if (/%(2f|5c)/i.test(input)) {
+      return unsafe(defaultTo, 'illegal-chars');
+    }
+    // Resolve dot segments the way the browser will: `/..//evil.com`
+    // collapses to the protocol-relative `//evil.com`.
+    const resolved = new URL(input, 'http://x');
+    if (resolved.pathname.startsWith('//')) {
+      return unsafe(defaultTo, 'protocol-relative');
+    }
+    return { safe: true, url: resolved.pathname + resolved.search + resolved.hash };
   }
 
   if (!isAbsoluteUrl(input)) {
@@ -166,7 +197,7 @@ export function safeRedirect(input, options = {}) {
   }
 
   const hostname = parsed.hostname.toLowerCase();
-  if (!allowedHosts || !allowedHosts.some(p => hostMatches(hostname, p))) {
+  if (!isValidHostname(hostname) || !allowedHosts || !allowedHosts.some(p => hostMatches(hostname, p))) {
     return unsafe(defaultTo, 'host');
   }
 
