@@ -46,3 +46,11 @@ Both `registration.finish` and `authentication.finish` return
 - `authenticator` — normalised from the CBOR extensions map inside
   `authData`. Common named entries: `hmacSecret`, `minPinLength`,
   `credProtect`. Everything else is available under `.raw`.
+
+## PRF outputs are secrets
+
+`prf.results` is key material for client-side encryption. Delete it in the
+client before posting the response. If it does reach the server, the parsed
+`extensionResults.client.prf.results` still carries it, `raw` does not, and the
+process emits a `PASSKEY_PRF_RESULTS_ON_SERVER` warning once. Never log or
+store it.
