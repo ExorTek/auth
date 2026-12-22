@@ -76,9 +76,10 @@ export function assertKey(input, ctx = 'limiter.check') {
  * @param {{ name?: string | false }} config
  * @param {string} ctx  Public function name, for errors.
  * @param {string} derived  Namespace derived from the config.
+ * @param {string} [label]  How errors name the function.
  * @returns {string}  The key prefix: empty, or `<namespace>:`.
  */
-export function namespacePrefix(config, ctx, derived) {
+export function namespacePrefix(config, ctx, derived, label = `rateLimit.${ctx}`) {
   const { name } = config;
   if (name === false) {
     return '';
@@ -87,7 +88,7 @@ export function namespacePrefix(config, ctx, derived) {
     return `${derived}:`;
   }
   if (!isString(name) || name.length === 0 || name.includes(':')) {
-    throw invalidArgument(`rateLimit.${ctx}.config.name must be a non-empty string without ':', or false; got ${name}`);
+    throw invalidArgument(`${label}.config.name must be a non-empty string without ':', or false; got ${name}`);
   }
   return `${name}:`;
 }

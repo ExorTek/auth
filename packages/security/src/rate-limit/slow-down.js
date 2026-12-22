@@ -2,7 +2,7 @@ import { isFunction } from '@exortek/shared/predicates';
 
 import { assertObject, invalidArgument } from '../internal/guards.js';
 import { parseDuration } from './duration.js';
-import { assertKey, assertStore } from './options.js';
+import { assertKey, assertStore, namespacePrefix } from './options.js';
 
 /**
  * @typedef {object} SlowDownConfig
@@ -15,6 +15,9 @@ import { assertKey, assertStore } from './options.js';
  * @property {'linear' | 'exponential'} [growth='linear']
  *   `linear`: delay = delayMs * excess.
  *   `exponential`: delay = delayMs * 2^(excess - 1) (capped by maxDelayMs).
+ * @property {string | false} [name]  Key namespace. Default: derived from the config, so throttles with
+ *   different settings on one store never share counters. Set it to keep two identical throttles apart;
+ *   `false` keeps the unprefixed `sd:<key>:<bucket>` keys.
  */
 
 /**
@@ -36,7 +39,7 @@ import { assertKey, assertStore } from './options.js';
  * abuser eventually gets a `429` and the socket is released.
  *
  * @param {SlowDownConfig} config
- * @returns {{ check: (input: { key: string }) => Promise<{
+ * @returns {{ namespace: string, check: (input: { key: string }) => Promise<{
  *   allowed: boolean, remaining: number, reset: Date | null,
  *   retryAfter: number | null, delayMs: number,
  * }> }}
@@ -54,12 +57,15 @@ export function slowDown(config) {
   const windowMs = parseDuration(config.window, 'slowDown.window');
   const maxDelayMs = config.maxDelayMs ?? 20_000;
   const growth = config.growth ?? 'linear';
+  const derived = `${config.delayAfter}-${windowMs}-${config.delayMs}-${maxDelayMs}-${growth}`;
+  const ns = namespacePrefix(config, 'slowDown', derived, 'slowDown');
 
   return {
+    namespace: ns,
     async check(input) {
       assertKey(input, 'slowDown.check');
       const bucketId = Math.floor(Date.now() / windowMs);
-      const storeKey = `sd:${input.key}:${bucketId}`;
+      const storeKey = `sd:${ns}${input.key}:${bucketId}`;
       const { count } = await config.store.incr(storeKey, windowMs);
       // The delay resets when the bucket id changes, not when the store
       // entry (first hit + windowMs) expires.
