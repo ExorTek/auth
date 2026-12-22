@@ -103,10 +103,10 @@ needed for consumer accounts.
   composition rules (upper + lower + digit + symbol) — they reduce
   practical entropy by forcing users into predictable patterns like
   `Password1!`. Prefer `minLength` + `requireMinScore` over
-  `requireClasses` unless a compliance regime forces your hand. Neither
-  `strength` nor `assertPolicy` checks against a common-password list —
-  pair with [`createHibpClient`](/password/hibp) (HIBP, k-anonymity) if
-  you need that.
+  `requireClasses` unless a compliance regime forces your hand.
+  `requireMinScore` rejects [common passwords](/password/strength); pair
+  with [`createHibpClient`](/password/hibp) (HIBP, k-anonymity) for breach
+  lookups.
 </Callout>
 
 ## Recipe: signup + change-password endpoints

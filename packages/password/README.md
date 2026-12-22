@@ -153,14 +153,31 @@ format), so migrating between algorithms is a `verify → hash → store` triang
 strength(input, { userInfo?: string[] }): {
   score:                0 | 1 | 2 | 3 | 4,   // 0 trivial, 4 infeasible
   entropyBits:          number,
-  weaknesses:           Array<'too-short' | 'single-class' | 'repetition' | 'sequential' | 'contains-user-info'>,
+  weaknesses:           Weakness[],
   lengthAfterNormalize: number,
 }
 ```
 
-Coarse offline strength meter — common-password bucketing, character-class entropy, repetition and sequential-run
-detection, optional user-info substring check. Runs entirely offline; no dictionary bundled. For high-fidelity scoring
-pair with `zxcvbn` in your form validator and use this as a backend sanity check.
+Coarse offline strength meter — character-class entropy, repetition, sequential-run and keyboard-walk detection, a
+bundled common-password list, and an optional user-info substring check. No network access.
+
+| Weakness                       | Trigger                                                             | Effect                         |
+| ------------------------------ | ------------------------------------------------------------------- | ------------------------------ |
+| `too-short`                    | Under 8 characters                                                  | Score 0 under 6                |
+| `single-class`                 | One of lower / upper / digit / symbol only                          | Reported                       |
+| `repetition`                   | `aaaa`, `abcabc`                                                    | Lower entropy, score −1        |
+| `sequential`                   | `1234`, `dcba`                                                      | Lower entropy, score −1        |
+| `keyboard-walk`                | `qwer`, `lkjh`, `1qaz`                                              | Lower entropy                  |
+| `common-password`              | In the list, ignoring case                                          | Score 0                        |
+| `common-password-substitution` | In the list once l33t is undone (`P@ssw0rd`)                        | Score 0                        |
+| `common-password-suffix`       | Listed word plus a year, digits or symbols (`summer2024`)           | Entropy capped at word + suffix |
+| `contains-user-info`           | Contains a `userInfo` string (min 3 characters)                     | Score −2                       |
+
+The list is the 10,000-entry
+[`10k-most-common.txt`](https://github.com/danielmiessler/SecLists/blob/913b327317496d062bcc7cace524aaad8a693be2/Passwords/Common-Credentials/10k-most-common.txt)
+from SecLists (MIT, Copyright (c) 2018 Daniel Miessler — see `NOTICE`). It adds about 74 KB per module format, in
+a shared chunk under `dist/chunks/`, loaded only by the root, `./strength` and `./policy` entries. For high-fidelity scoring pair
+with `zxcvbn` in your form validator, and use `createHibpClient` for breach lookups.
 
 ### `password.generate(options?)` / `password.passphrase(options?)`
 

@@ -37,8 +37,8 @@ import { hasOwnKey } from '@exortek/shared/lookup-own';
  * @property {string[]} [denyList]
  *   Strings that MUST NOT appear in the password (case-insensitive
  *   substring match) — company name, product name, common banned
- *   words. There's no built-in common-password list to layer on top
- *   of; pair with `createHibpClient` (HIBP) if you need one.
+ *   words. Common passwords are already covered by
+ *   `requireMinScore`; pair with `createHibpClient` (HIBP) for breach data.
  * @property {string[]} [userInfo]
  *   Substrings — typically email, username, first name — that must not
  *   appear in the password. Case-insensitive, min length 3.

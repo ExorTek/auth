@@ -63,3 +63,66 @@ test('lengthAfterNormalize is NFKC length', () => {
   const r = strength('paﬁ' + 'xxxxxxxx');
   assert.equal(r.lengthAfterNormalize, 12);
 });
+
+test('common password → lowest bucket, ignoring case', () => {
+  for (const pw of ['password', 'PassWord', 'trustno1', 'iloveyou']) {
+    const r = strength(pw);
+    assert.equal(r.score, 0, pw);
+    assert.ok(r.weaknesses.includes('common-password'), pw);
+    assert.ok(r.entropyBits < 15, pw);
+  }
+});
+
+test('l33t spelling of a common password is caught', () => {
+  // '1' stands for 'i' in the first two and for 'l' in the last one.
+  for (const pw of ['P@ssw0rd', '$up3rm4n', '1l0v3y0u', 'i1ov3you', 'ba5eba11']) {
+    const r = strength(pw);
+    assert.equal(r.score, 0, pw);
+    assert.ok(r.weaknesses.includes('common-password-substitution'), pw);
+  }
+});
+
+test('common word + year, digits or symbols is caught', () => {
+  for (const pw of ['summer2024', 'Summer1999', 'monkey!!', 'dragon#2031', 'P@ssw0rd2024', 'sunshine_77']) {
+    const r = strength(pw);
+    assert.ok(r.score <= 1, `${pw} scored ${r.score}`);
+    assert.ok(r.weaknesses.includes('common-password-suffix'), pw);
+  }
+});
+
+test('a long random suffix keeps its own entropy', () => {
+  const r = strength('love#8$2!9&4@7%3*5^6');
+  assert.ok(r.score >= 3, `got ${r.score}`);
+});
+
+test('keyboard walks and sequences score low', () => {
+  for (const pw of ['qwertyuiop', '1qaz2wsx', '123456789', 'abcdef', 'poiuytrewq', '4rfv5tgb6yhn', 'fedcbazyxwvu']) {
+    const r = strength(pw);
+    assert.ok(r.score <= 1, `${pw} scored ${r.score}`);
+  }
+  for (const pw of ['4rfv5tgb6yhn', 'mnbvcxz;lkjhg', '0987poiu']) {
+    assert.ok(strength(pw).weaknesses.includes('keyboard-walk'), pw);
+  }
+});
+
+test('repeated characters and blocks score low', () => {
+  for (const pw of ['aaaaaaaa', 'abcabcabc', 'Xk9!Xk9!Xk9!Xk9!', 'zqzqzqzqzq']) {
+    const r = strength(pw);
+    assert.ok(r.score <= 1, `${pw} scored ${r.score}`);
+    assert.ok(r.weaknesses.includes('repetition'), pw);
+  }
+});
+
+test('random 16-character passwords still score high', () => {
+  for (const pw of ['t7#Vq2!mZx9@Lp4&', 'Hn3$wK8^rB1*uY6?', 'c8Gm%2dRf!7Qs#5J']) {
+    const r = strength(pw);
+    assert.equal(r.score, 3, pw);
+    assert.deepEqual(r.weaknesses, [], pw);
+  }
+});
+
+test('very long input is scored quickly', () => {
+  const started = performance.now();
+  strength('1'.repeat(100_000) + 'a' + '!'.repeat(100_000));
+  assert.ok(performance.now() - started < 1000);
+});
