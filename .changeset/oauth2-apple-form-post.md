@@ -10,3 +10,5 @@ Sign in with Apple now works through the Express and Fastify login middleware.
 - The name Apple sends on first authorization appears as `user.name` on that callback.
 - The Apple preset declares its revocation endpoint, so `oauth.revoke('apple', …)` works (account deletion).
 - `createOAuth` gains `callbackMethod(name)`.
+
+Not yet tried against the real Apple service: the form_post callback, client secret and revocation are covered by tests against a local stand-in only. Please report any difference you see with a live Apple account.

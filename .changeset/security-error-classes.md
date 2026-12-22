@@ -1,5 +1,5 @@
 ---
-'@exortek/security': minor
+'@exortek/security': major
 ---
 
 Argument and config errors are now all `SecurityError` with `INVALID_ARGUMENT`. `cspNonce()` with a bad size threw a `TypeError` before, as did the memory rate-limit store options. Code that catches `TypeError` for these must switch to `SecurityError`.
