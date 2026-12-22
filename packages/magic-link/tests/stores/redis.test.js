@@ -153,3 +153,10 @@ test('keyPrefix override: prepended everywhere', async () => {
   assert.ok(client.kv.has('myapp:mlink:id1'));
   assert.ok(client.sets.has('myapp:mlink:e:a@x.com'));
 });
+
+test('redisStore: revokeByEmail works when destructured from the store', async () => {
+  const store = redisStore(fakeClient());
+  await store.put({ id: 'a', email: 'x@example.com', expiresAt: Date.now() + 60_000 });
+  const { revokeByEmail } = store;
+  assert.equal(await revokeByEmail('x@example.com'), 1);
+});
