@@ -106,7 +106,9 @@ reporting policy above.
 - **Prototype-pollution defence** on any user-supplied JSON in `@exortek/security` — `__proto__` / `constructor` /
   `prototype` keys are dropped unconditionally, survivors written as own properties via `Object.defineProperty`.
 - **Default XFF distrust** on every rate-limit adapter — `X-Forwarded-For` is client-controlled without a proxy in
-  front, so we require an explicit `trustProxy: true` opt-in.
+  front, so the middleware never reads it. The client IP comes from the framework (`req.ip`), which only honours
+  forwarded headers when you configure its own proxy trust (Express `app.set('trust proxy', …)`, Fastify
+  `trustProxy`). Passing `rateLimit.trustProxy` is rejected.
 - **Every failure carries a machine-readable code** (`CryptoError`, `SecurityError`, `OtpError`, `PasswordError`,
   `SessionError`, `JwkError`, `JwsError`) so callers branch on `code`, not on message text that can change across versions.
 - **RFC test-vector coverage** for every standardised primitive: RFC 4226 Appendix D (HOTP), RFC 6238 Appendix B (TOTP),
