@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes, createHmac } from 'node:crypto';
 
-import { sign, verify, decode, JwtError, ErrorCode } from '../src/index.js';
+import { sign, verify, decode, decodeProtectedHeader, JwtError, ErrorCode } from '../src/index.js';
 
 const SECRET = randomBytes(32);
 const _b64uJson = v => Buffer.from(JSON.stringify(v), 'utf8').toString('base64url');
@@ -257,4 +257,17 @@ test('verify: crit naming a header the token does not carry is INVALID_HEADER', 
     () => verify(`${header}.${body}.${sig}`, SECRET, { alg: ['HS256'], knownCriticalHeaders: ['x'] }),
     err => err.code === ErrorCode.INVALID_HEADER,
   );
+});
+
+test('top-level kid / typ win over options.header', async () => {
+  const secret = randomBytes(32);
+  const token = await sign({ a: 1 }, secret, {
+    alg: 'HS256',
+    kid: 'top',
+    typ: 'at+jwt',
+    header: { kid: 'extra', typ: 'JWT' },
+  });
+  assert.deepEqual(decodeProtectedHeader(token), { alg: 'HS256', typ: 'at+jwt', kid: 'top' });
+  const fallback = await sign({ a: 1 }, secret, { alg: 'HS256', header: { kid: 'extra', typ: 'x+jwt' } });
+  assert.deepEqual(decodeProtectedHeader(fallback), { alg: 'HS256', typ: 'x+jwt', kid: 'extra' });
 });

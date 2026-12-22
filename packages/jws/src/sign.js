@@ -23,7 +23,7 @@ import { encode as b64uEncode, encodeJson as b64uEncodeJson } from './internal/b
  * @typedef {Object} SignOptions
  * @property {string} alg                                 REQUIRED. JOSE algorithm identifier.
  * @property {string} [kid]                               `kid` header shortcut.
- * @property {Record<string, unknown>} [header]           Extra protected header parameters (merged after `alg` / `kid`).
+ * @property {Record<string, unknown>} [header]           Extra protected header parameters. The top-level `kid` wins over `header.kid`.
  * @property {string[]} [crit]                            Marks header names as critical (RFC 7515 §4.1.11).
  * @property {boolean} [b64]                              RFC 7797 unencoded-payload switch. Default `true` (standard base64url payload).
  *                                                       When `false`, the compact segment carries the raw payload; `crit`

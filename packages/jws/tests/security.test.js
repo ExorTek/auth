@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes, createHmac } from 'node:crypto';
 
-import { sign, verify, JwsError, ErrorCode } from '../src/index.js';
+import { sign, verify, decodeProtectedHeader, JwsError, ErrorCode } from '../src/index.js';
 
 // Helpers
 function rsa2048() {
@@ -296,4 +296,12 @@ test('a JWK is only used for the alg, use and key_ops it declares', async () => 
   await rejects({ use: 'enc' });
   await rejects({ key_ops: ['encrypt'] });
   assert.ok(await verify(token, { ...jwk, alg: 'ES256', use: 'sig', key_ops: ['verify'] }, { alg: ['ES256'] }));
+});
+
+test('a top-level kid wins over options.header.kid', async () => {
+  const secret = randomBytes(32);
+  const token = await sign({ a: 1 }, secret, { alg: 'HS256', kid: 'top', header: { kid: 'extra' } });
+  assert.equal(decodeProtectedHeader(token).kid, 'top');
+  const fallback = await sign({ a: 1 }, secret, { alg: 'HS256', header: { kid: 'extra' } });
+  assert.equal(decodeProtectedHeader(fallback).kid, 'extra');
 });

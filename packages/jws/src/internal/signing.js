@@ -2,8 +2,9 @@ import { isArray, isBuffer, isObject, isString } from '@exortek/shared/predicate
 import { assertNoReservedHeaders } from './crit.js';
 
 /**
- * Build the protected header a signer starts from: `alg`, optional
- * `kid`, caller extras (reserved names refused) and a copy of `crit`.
+ * Build the protected header a signer starts from: `alg`, caller extras
+ * (reserved names refused), then `kid`, so the top-level option wins over
+ * `options.header.kid`, and a copy of `crit`.
  *
  * @param {string} alg
  * @param {{ kid?: string, header?: Record<string, unknown>, crit?: unknown }} options
@@ -13,14 +14,14 @@ import { assertNoReservedHeaders } from './crit.js';
 export function buildProtectedHeader(alg, options, fnName) {
   /** @type {Record<string, unknown>} */
   const header = { alg };
-  if (options.kid !== undefined) {
-    header.kid = options.kid;
-  }
   if (isObject(options.header)) {
     assertNoReservedHeaders(options.header, fnName);
     for (const [k, v] of Object.entries(options.header)) {
       header[k] = v;
     }
+  }
+  if (options.kid !== undefined) {
+    header.kid = options.kid;
   }
   if (options.crit !== undefined) {
     header.crit = isArray(options.crit) ? [...options.crit] : options.crit;
