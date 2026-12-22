@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import { rateLimit } from '../src/index.js';
@@ -24,7 +25,10 @@ function makeApp(register) {
 }
 
 async function fetchTest(app, { method = 'GET', path = '/', headers = {}, body }) {
-  const server = app.listen(0);
+  // Bind the loopback address itself: a wildcard bind can share a port with another
+  // process that listens on 127.0.0.1, and that process would answer the request.
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
   const { port } = server.address();
   try {
     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
