@@ -142,6 +142,10 @@ createSessionManager({
 - `upgrade(req, userId, { mergeClaims?, now? })` — attach a userId to an anonymous session,
   revoke the guest record, mint an authenticated session with merged claims (guest-checkout flow)
 
+`session.deviceLabel`, `session.ua` and `session.ip` are client-controlled text. An auto-generated label falls back to
+the first 37 characters of the raw User-Agent when no known pattern matches, and a `deviceLabel` passed to `issue()` is
+stored as given. Escape them like any user input when rendering a sessions page (HTML-escape, or set `textContent`).
+
 ### Sudo mode (step-up auth)
 
 Sensitive-endpoint gating — user must be recently re-authenticated:
