@@ -46,7 +46,7 @@ options as [`decrypt`](/paseto/local#decrypt) (`clockTolerance`,
 `issuer` / `subject` / `audience`, `ignoreExp` / `ignoreNbf`,
 `maxTokenSize`, `complete`).
 
-A tampered token or wrong key fails with `SIGNATURE_INVALID`.
+A tampered token or wrong key fails with `INVALID_SIGNATURE`.
 
 <Callout type="info">
   Need the `kid` from the footer before you can pick the public key?

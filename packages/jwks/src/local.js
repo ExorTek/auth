@@ -357,7 +357,7 @@ export async function createLocalKeySet(specs, options = {}) {
       sweepRetired();
       const entry = keys.find(k => k.kid === kid);
       if (!entry) {
-        throw new JwksError(ErrorCode.KID_NOT_FOUND, `no key with kid=${JSON.stringify(kid)} in local key set`);
+        throw new JwksError(ErrorCode.KEY_NOT_FOUND, `no key with kid=${JSON.stringify(kid)} in local key set`);
       }
       if (isString(header.alg) && entry.alg && entry.alg !== header.alg) {
         throw new JwksError(

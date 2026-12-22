@@ -205,10 +205,10 @@ try {
   if (!(err instanceof PasetoError)) throw err;
   switch (err.code) {
     case ErrorCode.TOKEN_EXPIRED:      /* refresh or reject */          break;
-    case ErrorCode.NOT_YET_VALID:      /* nbf in the future */          break;
+    case ErrorCode.TOKEN_NOT_YET_VALID:    /* nbf in the future */          break;
     case ErrorCode.DECRYPTION_FAILED:  /* wrong key or tampered */      break;
-    case ErrorCode.SIGNATURE_INVALID:  /* tampered v4.public */         break;
-    case ErrorCode.CLAIM_MISMATCH:     /* iss / sub / aud mismatch */   break;
+    case ErrorCode.INVALID_SIGNATURE:  /* tampered v4.public */         break;
+    case ErrorCode.CLAIM_MISMATCH:     /* required claim missing / maxAge */   break;
     case ErrorCode.INVALID_TOKEN:      /* malformed / wrong purpose */  break;
     case ErrorCode.REFRESH_REUSED:     /* family revoked — force login */ break;
     // …
@@ -218,7 +218,8 @@ try {
 
 All codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `INVALID_KEY`,
 `UNSUPPORTED_VERSION`, `TOKEN_TOO_LARGE`, `DECRYPTION_FAILED`,
-`SIGNATURE_INVALID`, `TOKEN_EXPIRED`, `NOT_YET_VALID`, `CLAIM_MISMATCH`,
+`INVALID_SIGNATURE`, `TOKEN_EXPIRED`, `TOKEN_NOT_YET_VALID`, `CLAIM_MISMATCH`,
+`INVALID_ISSUER`, `INVALID_AUDIENCE`, `INVALID_SUBJECT`,
 `REVOKED`, `REFRESH_REUSED`, `STORE_ERROR`.
 
 ## Why not

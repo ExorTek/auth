@@ -191,7 +191,7 @@ try {
 ```
 
 Resolver failures are not wrapped. When the `key` argument is a resolver from
-`@exortek/jwks`, an error the resolver throws (`KID_NOT_FOUND`, `ALG_MISMATCH`,
+`@exortek/jwks`, an error the resolver throws (`KEY_NOT_FOUND`, `ALG_MISMATCH`,
 `FETCH_FAILED`) reaches the caller as a `JwksError`, not a `JwtError`. Only
 `KEY_NOT_FOUND` (empty or kid-less key array) and key-shape failures such as
 `INVALID_KEY` are `JwtError`s. Check both classes and branch on `err.code`:
@@ -204,7 +204,7 @@ try {
   await verify(token, resolver, { alg: ['ES256'] })
 } catch (err) {
   if (err instanceof JwksError) {
-    // KID_NOT_FOUND, ALG_MISMATCH, FETCH_FAILED — key lookup failed
+    // KEY_NOT_FOUND, ALG_MISMATCH, FETCH_FAILED — key lookup failed
   } else if (err instanceof JwtError) {
     // INVALID_SIGNATURE, TOKEN_EXPIRED, … — the token itself was rejected
   } else {

@@ -106,19 +106,11 @@ export async function sign(payload, key, options) {
  * @returns {Record<string, unknown>}
  */
 function _buildHeader(alg, options) {
+  if (options.typ !== undefined && typeof options.typ !== 'string') {
+    throw new JwtError(ErrorCode.INVALID_HEADER, 'sign: `typ` must be a string when set');
+  }
   /** @type {Record<string, unknown>} */
-  const header = { alg };
-  if (options.typ !== undefined) {
-    if (typeof options.typ !== 'string') {
-      throw new JwtError(ErrorCode.INVALID_HEADER, 'sign: `typ` must be a string when set');
-    }
-    header.typ = options.typ;
-  } else {
-    header.typ = 'JWT';
-  }
-  if (options.kid !== undefined) {
-    header.kid = options.kid;
-  }
+  const header = { alg, typ: 'JWT' };
   if (isObject(options.header)) {
     for (const [k, v] of Object.entries(options.header)) {
       if (k === 'alg') {
@@ -126,6 +118,13 @@ function _buildHeader(alg, options) {
       }
       header[k] = v;
     }
+  }
+  // The top-level options win over the same members of `options.header`.
+  if (options.typ !== undefined) {
+    header.typ = options.typ;
+  }
+  if (options.kid !== undefined) {
+    header.kid = options.kid;
   }
   return header;
 }
