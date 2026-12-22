@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, afterEach } from 'node:test';
 
-import { ErrorCode } from '../src/index.js';
+import { ErrorCode, discover as publicDiscover } from '../src/index.js';
 import { discover, _clearDiscoveryCache } from '../src/internal/discovery.js';
 import { makeSigner, startStubAS } from './helpers/oidc.js';
 
@@ -51,4 +51,77 @@ test('rejects a discovered endpoint that is not https', async () => {
   } finally {
     await as.close();
   }
+});
+
+/** A `fetch` that answers with headers at once and then streams `chunks`. */
+function streamingFetch(chunks, { never = false } = {}) {
+  return async (_url, init) =>
+    new Response(
+      new ReadableStream({
+        pull(controller) {
+          if (chunks.length) {
+            controller.enqueue(new TextEncoder().encode(chunks.shift()));
+          } else if (!never) {
+            controller.close();
+          } else {
+            return new Promise((_resolve, reject) => {
+              init.signal.addEventListener('abort', () => reject(init.signal.reason));
+            });
+          }
+        },
+      }),
+      { status: 200 },
+    );
+}
+
+/** A `fetch` serving a minimal document for whatever issuer is asked, counting calls. */
+function countingFetch() {
+  const fetchImpl = async url => {
+    fetchImpl.calls++;
+    const issuer = new URL(url).origin;
+    return new Response(
+      JSON.stringify({ issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token` }),
+    );
+  };
+  fetchImpl.calls = 0;
+  return fetchImpl;
+}
+
+test('discover is public and takes a fetch override', async () => {
+  const fetchImpl = countingFetch();
+  const doc = await publicDiscover('https://op.example.com', { fetchImpl });
+  assert.equal(doc.tokenEndpoint, 'https://op.example.com/token');
+  assert.equal(fetchImpl.calls, 1);
+});
+
+test('times out a document body that never finishes', async () => {
+  const fetchImpl = streamingFetch(['{"issuer":'], { never: true });
+  await assert.rejects(discover('https://op.example.com', { timeout: 50, fetchImpl }), /timed out/);
+});
+
+test('refuses a document larger than 1 MB', async () => {
+  const huge = Array.from({ length: 20 }, () => 'x'.repeat(64 * 1024));
+  const fetchImpl = streamingFetch(['{"pad":"', ...huge, '"}']);
+  await assert.rejects(discover('https://op.example.com', { fetchImpl }), /exceeds/);
+});
+
+test('keeps a bounded number of issuers cached', async () => {
+  const fetchImpl = countingFetch();
+  for (let i = 0; i <= 100; i++) {
+    await discover(`https://op${i}.example.com`, { fetchImpl });
+  }
+  await discover('https://op100.example.com', { fetchImpl });
+  assert.equal(fetchImpl.calls, 101);
+  await discover('https://op0.example.com', { fetchImpl });
+  assert.equal(fetchImpl.calls, 102);
+});
+
+test('refetches once the ttl has passed', async () => {
+  const fetchImpl = countingFetch();
+  await discover('https://op.example.com', { fetchImpl, ttl: 20 });
+  await discover('https://op.example.com', { fetchImpl, ttl: 20 });
+  assert.equal(fetchImpl.calls, 1);
+  await new Promise(r => setTimeout(r, 40));
+  await discover('https://op.example.com', { fetchImpl, ttl: 20 });
+  assert.equal(fetchImpl.calls, 2);
 });

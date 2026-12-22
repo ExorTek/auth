@@ -6,8 +6,8 @@
  * of hardcoding them — makes a custom `defineProvider` for Keycloak,
  * Zitadel, Auth0, or Okta a one-liner.
  *
- * Results are cached per issuer for the process lifetime with a TTL;
- * discovery documents are stable and refetched rarely.
+ * Results are cached per issuer with a TTL, for a bounded number of issuers
+ * (oldest dropped first); discovery documents are stable and refetched rarely.
  */
 import { isNonEmptyString, isUndefined } from '@exortek/shared/predicates';
 import { parseDuration } from '@exortek/shared/duration';
@@ -18,6 +18,7 @@ import { isLoopbackHost } from './redirect-uri.js';
 
 const WELL_KNOWN = '/.well-known/openid-configuration';
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000; // 24h
+const MAX_CACHED_ISSUERS = 100;
 
 /** @type {Map<string, { at: number, doc: DiscoveryDocument }>} */
 const cache = new Map();
@@ -43,7 +44,8 @@ const inflight = new Map();
  * Resolve the discovery document for `issuer`.
  *
  * @param {string} issuer
- * @param {{ ttl?: string|number, timeout?: number }} [options]
+ * @param {{ ttl?: string|number, timeout?: number, fetchImpl?: typeof fetch }} [options]
+ *   `timeout` is in milliseconds; `ttl` is how long a cached document is reused (default 24h).
  * @returns {Promise<DiscoveryDocument>}
  */
 export async function discover(issuer, options = {}) {
@@ -69,14 +71,22 @@ export async function discover(issuer, options = {}) {
 
 /**
  * @param {string} issuer
- * @param {{ timeout?: number }} options
+ * @param {{ timeout?: number, fetchImpl?: typeof fetch }} options
  * @returns {Promise<DiscoveryDocument>}
  */
 async function fetchDocument(issuer, options) {
   // The issuer identifier has no trailing slash (OIDC Discovery §4); the
   // well-known path is appended to it directly.
   const url = `${issuer.replace(/\/$/, '')}${WELL_KNOWN}`;
-  const raw = await getJson(url, {}, { timeout: options.timeout, errorCode: ErrorCode.DISCOVERY_FAILED });
+  const raw = await getJson(
+    url,
+    {},
+    {
+      timeout: options.timeout,
+      fetchImpl: options.fetchImpl,
+      errorCode: ErrorCode.DISCOVERY_FAILED,
+    },
+  );
 
   // RFC 9207 / OIDC: the document's own `issuer` must match the one we
   // asked for, or an attacker could redirect discovery to a rogue AS.
@@ -115,6 +125,10 @@ async function fetchDocument(issuer, options) {
     raw,
   };
 
+  cache.delete(issuer);
+  if (cache.size >= MAX_CACHED_ISSUERS) {
+    cache.delete(cache.keys().next().value);
+  }
   cache.set(issuer, { at: Date.now(), doc });
   return doc;
 }
