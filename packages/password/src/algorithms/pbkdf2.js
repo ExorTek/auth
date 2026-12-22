@@ -1,6 +1,7 @@
 import { randomBytes, pbkdf2 as pbkdf2Cb } from 'node:crypto';
 import { promisify } from 'node:util';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
+import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
 import { PasswordError, ErrorCode } from '../errors.js';
 import { assertPositiveInt } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
@@ -15,21 +16,18 @@ import {
 
 const pbkdf2Async = promisify(pbkdf2Cb);
 
-// OWASP Password Storage Cheat Sheet (2024):
-//   PBKDF2-HMAC-SHA256 → 600,000 iterations
-//   PBKDF2-HMAC-SHA512 → 210,000 iterations
-// PBKDF2 is not memory-hard — reach for it only when FIPS / NIST
+// Iteration counts come from the shared OWASP table. PBKDF2 is not memory-hard — reach for it only when FIPS / NIST
 // compliance is a hard requirement, otherwise prefer scrypt or argon2id.
 const DEFAULTS = Object.freeze({
   hash: 'sha256',
-  iterations: 600_000,
+  iterations: PBKDF2_OWASP_ITERATIONS.sha256,
   keyLength: 32,
   saltLength: 16,
 });
 
 const HASH_ITERATIONS = Object.freeze({
-  sha256: 600_000,
-  sha512: 210_000,
+  sha256: PBKDF2_OWASP_ITERATIONS.sha256,
+  sha512: PBKDF2_OWASP_ITERATIONS.sha512,
 });
 
 const SUPPORTED_HASHES = new Set(['sha256', 'sha512']);

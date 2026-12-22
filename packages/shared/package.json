@@ -14,6 +14,7 @@
     "./crockford": "./src/crockford.js",
     "./duration": "./src/duration.js",
     "./hmac": "./src/hmac.js",
+    "./kdf-params": "./src/kdf-params.js",
     "./http": "./src/http.js",
     "./random": "./src/random.js",
     "./timing-safe": "./src/timing-safe.js",
