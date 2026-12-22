@@ -132,3 +132,56 @@ test('fastify: a claimed discovery path is not registered twice', async () => {
   assert.equal(res.statusCode, 404);
   await app.close();
 });
+
+/** The authorization request a form-encoded POST carries. */
+function authorizationForm() {
+  return new URLSearchParams({
+    client_id: 'app',
+    redirect_uri: 'https://app.example.com/cb',
+    response_type: 'code',
+    code_challenge: 'a'.repeat(43),
+    code_challenge_method: 'S256',
+  }).toString();
+}
+
+test('express: mountOAuth2Server answers a form-encoded POST to /authorize', async () => {
+  const { default: express } = await import('express');
+  const app = express();
+  app.use(express.urlencoded({ extended: false }));
+  mountOAuth2Server(app, buildServer().server);
+  const listener = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => listener.once('listening', resolve));
+  try {
+    const res = await fetch(`http://127.0.0.1:${listener.address().port}/authorize`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: authorizationForm(),
+    });
+    assert.equal(res.status, 302);
+    assert.ok(new URL(res.headers.get('location')).searchParams.get('code'));
+  } finally {
+    await new Promise(resolve => listener.close(resolve));
+  }
+});
+
+test('fastify: the server plugin answers a form-encoded POST to /authorize', async () => {
+  const { default: Fastify } = await import('fastify');
+  const app = Fastify();
+  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) =>
+    done(null, body),
+  );
+  await app.register(oauth2ServerPlugin, { server: buildServer().server });
+  try {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/authorize',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      payload: authorizationForm(),
+    });
+    assert.equal(res.statusCode, 302);
+    assert.ok(new URL(res.headers.location).searchParams.get('code'));
+  } finally {
+    await app.close();
+  }
+});

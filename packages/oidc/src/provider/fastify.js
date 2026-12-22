@@ -33,6 +33,7 @@ export function adapt(handler) {
         url: request.url,
         headers: request.headers,
         query: request.query,
+        body: request.body,
       });
     } catch {
       out = serverError();

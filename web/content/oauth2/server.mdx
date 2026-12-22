@@ -34,6 +34,13 @@ redirect to your login page — without deciding. The user comes back to the
 same `/authorize` URL, and a pushed `request_uri` or a request object's `jti`
 is only spent by the final allow or deny, so that return trip still works.
 
+`/authorize` also accepts a form-encoded `POST` (RFC 6749 §3.1, OIDC Core
+§3.1.2.1), which needs the same body parser as `/token`
+(`express.urlencoded()` or `@fastify/formbody`). The parameters are then in the
+body, not the URL: the hook reads them from `req.form`, and a login redirect has
+to build the return URL from them. Do not treat a field of that body as the
+user's consent — another site can submit the same form.
+
 ## Upgrading from 2.x
 
 <Callout type="warning">
@@ -129,6 +136,7 @@ import { oauth2Handlers } from '@exortek/oauth2/server/express'; // or /server/f
 
 const oauth2 = oauth2Handlers(server);
 app.get('/authorize', oauth2.authorize);
+app.post('/authorize', oauth2.authorize);
 app.post('/token', rateLimit, oauth2.token); // your middleware, your path
 app.post('/revoke', oauth2.revoke);
 app.post('/introspect', oauth2.introspect);
@@ -146,7 +154,7 @@ metadata stays consistent with where the routes actually live):
 
 | Endpoint                                    | RFC                    |
 | ------------------------------------------- | ---------------------- |
-| `/authorize` (GET + POST form_post)         | 6749 §4.1, OAuth 2.1   |
+| `/authorize` (GET and POST)                 | 6749 §4.1, OAuth 2.1   |
 | `/token` — code / refresh / client_credentials / device / token-exchange | 6749, 8628, 8693 |
 | `/revoke`                                   | 7009                   |
 | `/introspect`                               | 7662                   |

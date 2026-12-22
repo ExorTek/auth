@@ -71,6 +71,7 @@ import { mountOidcProvider } from '@exortek/oidc/provider/express';
 mountOidcProvider(app, provider);
 // → /.well-known/openid-configuration · /.well-known/jwks.json ·
 //   /userinfo · /end_session · /check_session
+// `POST /end_session` needs express.urlencoded() (or @fastify/formbody)
 ```
 
 ```js

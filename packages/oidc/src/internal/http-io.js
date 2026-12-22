@@ -10,8 +10,9 @@
  * @property {string} method                       upper-cased HTTP method
  * @property {Record<string, string>} headers      lower-cased header names
  * @property {Record<string, string>} query        parsed query params
+ * @property {Record<string, string>} form         params of a form-encoded POST
  * @property {(name: string) => string | undefined} header
- * @property {(name: string) => string | undefined} param   query lookup
+ * @property {(name: string) => string | undefined} param   the form on POST, the query otherwise
  *
  * @typedef {object} OidcResponse
  * @property {number} status
@@ -23,9 +24,10 @@ import { isObject } from '@exortek/shared/predicates';
 
 /**
  * Build an {@link OidcRequest} from a raw descriptor `{ method, url, headers,
- * query? }`. Query is taken from `query` when present, else parsed from `url`.
+ * query?, body? }`. Query is taken from `query` when present, else parsed from
+ * `url`. `body` is read only for a form-encoded POST.
  *
- * @param {{ method?: string, url?: string, headers?: Record<string, string | string[]>, query?: Record<string, unknown> }} raw
+ * @param {{ method?: string, url?: string, headers?: Record<string, string | string[]>, query?: Record<string, unknown>, body?: string | Record<string, unknown> }} raw
  * @returns {OidcRequest}
  */
 export function normalizeRequest(raw = {}) {
@@ -33,34 +35,65 @@ export function normalizeRequest(raw = {}) {
 
   const headers = normalizeHeaders(raw.headers);
 
-  /** @type {Record<string, string>} */
-  const query = {};
+  let query = {};
   if (isObject(raw.query)) {
-    for (const [name, value] of Object.entries(raw.query)) {
-      if (value !== undefined && value !== null) {
-        query[name] = Array.isArray(value) ? String(value[0]) : String(value);
-      }
-    }
+    query = firstValues(raw.query);
   } else if (typeof raw.url === 'string') {
     const qIndex = raw.url.indexOf('?');
     if (qIndex !== -1) {
-      for (const [name, value] of new URLSearchParams(raw.url.slice(qIndex + 1))) {
-        query[name] = value;
-      }
+      query = Object.fromEntries(new URLSearchParams(raw.url.slice(qIndex + 1)));
     }
   }
+  const form = method === 'POST' && isFormEncoded(headers['content-type']) ? parseForm(raw.body) : {};
 
   return {
     method,
     headers,
     query,
+    form,
     header(name) {
       return headers[String(name).toLowerCase()];
     },
     param(name) {
-      return query[name];
+      // A POST carries its parameters in the body; a query string on it is not read.
+      return method === 'POST' ? form[name] : query[name];
     },
   };
+}
+
+/**
+ * Flatten a framework-parsed params object to one string per name.
+ *
+ * @param {Record<string, unknown>} params
+ * @returns {Record<string, string>}
+ */
+function firstValues(params) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const [name, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) {
+      out[name] = Array.isArray(value) ? String(value[0]) : String(value);
+    }
+  }
+  return out;
+}
+
+/** @param {string | undefined} contentType */
+function isFormEncoded(contentType) {
+  return contentType?.split(';', 1)[0].trim().toLowerCase() === 'application/x-www-form-urlencoded';
+}
+
+/**
+ * A form body, either still a string or already parsed by the framework.
+ *
+ * @param {string | Record<string, unknown> | undefined} body
+ * @returns {Record<string, string>}
+ */
+function parseForm(body) {
+  if (typeof body === 'string') {
+    return Object.fromEntries(new URLSearchParams(body));
+  }
+  return isObject(body) ? firstValues(body) : {};
 }
 
 /**
