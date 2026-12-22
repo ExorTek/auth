@@ -1,7 +1,7 @@
 import { parseCookies as sharedParseCookies, serialiseCookie as sharedSerialiseCookie } from '@exortek/shared/cookie';
 import { isIP } from 'node:net';
 
-import { isFunction, isInteger, isObject, isString } from '@exortek/shared/predicates';
+import { isBoolean, isFunction, isInteger, isObject, isString } from '@exortek/shared/predicates';
 
 import { isStoreFull } from '@exortek/shared/bounded-map';
 import { cors as buildCorsCheck } from '../cors/index.js';
@@ -25,6 +25,9 @@ import { assertLimiter } from '../rate-limit/options.js';
  * @property {string[]} [ignoreMethods=['GET','HEAD','OPTIONS']]
  * @property {object} [cookieOptions]       Overrides for the Set-Cookie flags, e.g. `{ partitioned: true }` (needs secure).
  * @property {(req: unknown) => string | undefined} [tokenFromRequest]
+ * @property {boolean} [fetchMetadata=false]  Decide unsafe requests by `Sec-Fetch-Site`
+ *   where the browser sends it: `same-origin` / `none` pass without a token,
+ *   `cross-site` is refused. `same-site`, or no header, needs the token.
  */
 
 /**
@@ -84,6 +87,10 @@ export function normalizeCsrf(options) {
       { code: 'EXORTEK_SECURITY_CSRF_COOKIE_PREFIX' },
     );
   }
+  const fetchMetadata = options.fetchMetadata ?? false;
+  if (!isBoolean(fetchMetadata)) {
+    throw invalidArgument('csrf.fetchMetadata must be a boolean');
+  }
   const cookieOptions = { ...CSRF_DEFAULT_COOKIE_FLAGS, ...(options.cookieOptions ?? {}) };
   // Serialise once and discard: a bad name or attribute throws at boot, not on the first request.
   serializeCookie(cookieName, '', cookieOptions);
@@ -95,6 +102,7 @@ export function normalizeCsrf(options) {
     ignoreMethods: new Set((options.ignoreMethods ?? [...SAFE_METHODS]).map(m => m.toUpperCase())),
     cookieOptions,
     tokenFromRequest: options.tokenFromRequest,
+    fetchMetadata,
   };
 }
 
@@ -542,6 +550,17 @@ export async function runCsrf(csrf, ctx) {
       pending = t;
     }
     return null;
+  }
+
+  if (csrf.fetchMetadata) {
+    // Browser-controlled: page script cannot set or forge it.
+    const site = ctx.getHeader('sec-fetch-site');
+    if (site === 'same-origin' || site === 'none') {
+      return null;
+    }
+    if (site === 'cross-site') {
+      return ctx.json(403, { error: 'CsrfInvalid' });
+    }
   }
 
   const submitted = await _rawExtractCsrf(csrf, ctx);

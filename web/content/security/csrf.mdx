@@ -163,9 +163,24 @@ Middleware options:
 | `ignoreMethods`    | `['GET','HEAD','OPTIONS']`                            | Methods NOT verified                                 |
 | `cookieOptions`    | `{ httpOnly, secure, sameSite: 'strict', path: '/' }` | Override individual flags (`partitioned: true` for CHIPS, needs `secure`) |
 | `tokenFromRequest` | header → form body                                    | Custom extractor                                     |
+| `fetchMetadata`    | `false`                                               | Decide unsafe requests by `Sec-Fetch-Site` first     |
 
 On safe methods, the middleware ensures the browser has a cookie for the next unsafe request. On unsafe methods, it
 verifies the cookie-vs-header pair.
+
+### `fetchMetadata`
+
+With `fetchMetadata: true`, unsafe requests are decided by the `Sec-Fetch-Site` header, which the browser sets and page
+script cannot forge:
+
+| `Sec-Fetch-Site`               | Result                  |
+| ------------------------------ | ----------------------- |
+| `same-origin`, `none`          | Allowed without a token |
+| `cross-site`                   | `403`, even with token  |
+| `same-site`, other, not sent   | The token decides       |
+
+Browsers send it only over HTTPS (and `localhost`). Leave the option off if another site must `POST` to these routes,
+such as an OAuth `form_post` callback, or mount the middleware so those routes are not covered.
 
 ## Errors
 

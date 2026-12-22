@@ -425,3 +425,35 @@ test('express: bad csrf cookieOptions throw at construction, not on the first re
 test('csrfMiddleware accepts a Uint8Array secret, like csrf.generate', () => {
   assert.doesNotThrow(() => csrfMiddleware({ secret: new Uint8Array(32).fill(7) }));
 });
+
+test('express: csrf fetchMetadata trusts Sec-Fetch-Site and falls back to the token', async () => {
+  const app = makeApp(a => a.use(csrfMiddleware({ secret: SECRET, fetchMetadata: true })));
+  const post = site =>
+    fetchTest(app, { method: 'POST', path: '/echo', headers: site ? { 'sec-fetch-site': site } : {} });
+  assert.equal((await post('same-origin')).status, 200);
+  assert.equal((await post('none')).status, 200);
+  // Without the header, or from a sibling subdomain, the token still decides.
+  assert.equal((await post()).status, 403);
+  assert.equal((await post('same-site')).status, 403);
+
+  const issued = await fetchTest(app, { path: '/ping' });
+  const cookie = issued.headers['set-cookie'].split(';')[0];
+  const token = cookie.slice(cookie.indexOf('=') + 1);
+  const withToken = site =>
+    fetchTest(app, {
+      method: 'POST',
+      path: '/echo',
+      headers: { cookie, 'x-csrf-token': token, ...(site && { 'sec-fetch-site': site }) },
+    });
+  assert.equal((await withToken()).status, 200);
+  assert.equal((await withToken('same-site')).status, 200);
+  // Cross-site is refused even with a valid pair.
+  assert.equal((await withToken('cross-site')).status, 403);
+});
+
+test('express: csrf ignores Sec-Fetch-Site unless fetchMetadata is on', async () => {
+  const app = makeApp(a => a.use(csrfMiddleware({ secret: SECRET })));
+  const r = await fetchTest(app, { method: 'POST', path: '/echo', headers: { 'sec-fetch-site': 'same-origin' } });
+  assert.equal(r.status, 403);
+  assert.throws(() => csrfMiddleware({ secret: SECRET, fetchMetadata: 'yes' }), /fetchMetadata/);
+});
