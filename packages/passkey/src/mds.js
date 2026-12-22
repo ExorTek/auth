@@ -25,6 +25,8 @@ import { parseCompactJwsWithX5c, verifyJwsSignature } from './internal/jws-x5c.j
 import { isString, isArray, isObject, isInteger } from '@exortek/shared/predicates';
 import { invalidArgument } from './internal/guards.js';
 
+export { PasskeyError, ErrorCode };
+
 /**
  * Verify an MDS3 blob and return the parsed payload plus a chain
  * of X509Certificates. Throws on any failure.
