@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryRegistryStore, createRedisRegistryStore } from '../src/registry-store.js';
+import { createFakeRedis } from '../test-helpers/fake-redis.js';
 
 // A minimal typed error stand-in for the package error classes.
 class StoreError extends Error {
@@ -147,25 +148,7 @@ test('memory: the default cap is finite', async () => {
   assert.equal(store.maxSize, 1_000_000);
 });
 
-// A fake node-redis-style client: options-object calling convention.
-function fakeNodeRedis() {
-  const map = new Map();
-  return {
-    store: map,
-    async set(key, value) {
-      map.set(key, value);
-    },
-    async get(key) {
-      return map.has(key) ? map.get(key) : null;
-    },
-    async del(key) {
-      map.delete(key);
-    },
-    async exists(key) {
-      return map.has(key) ? 1 : 0;
-    },
-  };
-}
+const fakeNodeRedis = () => createFakeRedis({ dialect: 'node-redis' });
 
 const redisBinding = { StoreError, storeErrorCode: CODE, defaultKeyPrefix: 'test:' };
 
@@ -180,7 +163,7 @@ test('redis: add / has / get / delete via node-redis dialect', async () => {
   const client = fakeNodeRedis();
   const store = createRedisRegistryStore(redisBinding, { client, dialect: 'node-redis' });
   await store.add('a', future(), { fam: 'x' });
-  assert.ok(client.store.has('test:a'));
+  assert.ok(client.kv.has('test:a'));
   assert.equal(await store.has('a'), true);
   assert.equal((await store.get('a')).metadata.fam, 'x');
   await store.delete('a');

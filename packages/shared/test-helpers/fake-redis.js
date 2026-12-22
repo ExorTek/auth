@@ -69,6 +69,9 @@ export function createFakeRedis({ dialect = 'ioredis', eval: runScript } = {}) {
       expiry.delete(key);
       return kv.delete(key) ? 1 : 0;
     },
+    async exists(key) {
+      return read(key) === null ? 0 : 1;
+    },
   };
 
   const setCommands = {

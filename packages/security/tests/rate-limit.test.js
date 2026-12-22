@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { rateLimit } from '../src/index.js';
 import { parseDuration } from '../src/rate-limit/duration.js';
 import { SecurityError } from '../src/index.js';
+import { createFakeRedis } from '@exortek/shared/test-helpers/fake-redis';
 
 test('parseDuration accepts numbers as ms', () => {
   assert.equal(parseDuration(1000), 1000);
@@ -414,97 +415,44 @@ test('tokenBucket: rejects missing capacity or refillRate', () => {
 
 // redis store (via a mock client)
 //
-// We don't spin up a real Redis in unit tests. Instead we fake the two
-// clients we support — ioredis (`defineCommand`) and node-redis (options-
-// object `eval`) — and assert both paths compile the same result. The
-// scripts themselves run against a tiny in-memory kv, not the real Redis
-// interpreter, so the tests verify wire-up and result parsing, not the Lua.
+// We don't spin up a real Redis in unit tests. The shared fake stands in for
+// ioredis (`defineCommand`) and node-redis (options-object `eval`), and the
+// script behaviour below mirrors INCR and READ, so these tests verify wire-up
+// and result parsing, not the Lua.
+
+function runScript(client, isIncr, key, args) {
+  const live = client.kv.has(key) && client.expiry.get(key) > Date.now();
+  if (isIncr) {
+    const count = live ? Number(client.kv.get(key)) + 1 : 1;
+    if (!live) {
+      client.expiry.set(key, Date.now() + Number(args[0]));
+    }
+    client.kv.set(key, String(count));
+  } else if (!live) {
+    return [0, -1];
+  }
+  return [Number(client.kv.get(key)), client.expiry.get(key) - Date.now()];
+}
 
 function fakeIoredisClient() {
-  const kv = new Map();
-  const client = {
-    _kv: kv,
-    _commands: {},
-    async get(key) {
-      const e = kv.get(key);
-      return e && e.expiresAt > Date.now() ? String(e.count) : null;
-    },
-    async set(key, value, _px, ttl) {
-      kv.set(key, { count: Number(value), expiresAt: Date.now() + ttl });
-      return 'OK';
-    },
-    async del(key) {
-      const had = kv.has(key);
-      kv.delete(key);
-      return had ? 1 : 0;
-    },
-    async eval(_script, _n, ..._rest) {
+  const client = createFakeRedis({
+    eval() {
       throw new Error('should have used defineCommand path');
     },
-    defineCommand(name, spec) {
-      client._commands[name] = spec;
-      client[name] = async (fullKey, arg) => {
-        if (name === 'exortekRlIncr') {
-          const ttlMs = Number(arg);
-          const existing = kv.get(fullKey);
-          if (!existing || existing.expiresAt <= Date.now()) {
-            kv.set(fullKey, { count: 1, expiresAt: Date.now() + ttlMs });
-            return [1, ttlMs];
-          }
-          existing.count += 1;
-          return [existing.count, existing.expiresAt - Date.now()];
-        }
-        // exortekRlRead
-        const e = kv.get(fullKey);
-        if (!e || e.expiresAt <= Date.now()) {
-          return [0, -1];
-        }
-        return [e.count, e.expiresAt - Date.now()];
-      };
-    },
+  });
+  client._commands = {};
+  client.defineCommand = (name, spec) => {
+    client._commands[name] = spec;
+    client[name] = async (key, arg) => runScript(client, name === 'exortekRlIncr', key, [arg]);
   };
   return client;
 }
 
 function fakeNodeRedisClient() {
-  const kv = new Map();
-  return {
-    _kv: kv,
-    async get(key) {
-      const e = kv.get(key);
-      return e && e.expiresAt > Date.now() ? String(e.count) : null;
-    },
-    async set(key, value, _px, ttl) {
-      kv.set(key, { count: Number(value), expiresAt: Date.now() + ttl });
-      return 'OK';
-    },
-    async del(key) {
-      kv.delete(key);
-      return 1;
-    },
-    // node-redis v4-style: eval(script, { keys, arguments })
-    // Simulate INCR/READ script semantics.
-    sendCommand: () => {}, // marker for node-redis path
-    async eval(script, opts) {
-      const key = opts.keys[0];
-      if (script.includes('INCR')) {
-        const ttlMs = Number(opts.arguments[0]);
-        const existing = kv.get(key);
-        if (!existing || existing.expiresAt <= Date.now()) {
-          kv.set(key, { count: 1, expiresAt: Date.now() + ttlMs });
-          return [1, ttlMs];
-        }
-        existing.count += 1;
-        return [existing.count, existing.expiresAt - Date.now()];
-      }
-      // READ_SCRIPT
-      const e = kv.get(key);
-      if (!e || e.expiresAt <= Date.now()) {
-        return [0, -1];
-      }
-      return [e.count, e.expiresAt - Date.now()];
-    },
-  };
+  return createFakeRedis({
+    dialect: 'node-redis',
+    eval: ({ script, keys: [key], args, client }) => runScript(client, script.includes('INCR'), key, args),
+  });
 }
 
 test('redisStore: rejects non-Redis clients', () => {
@@ -556,7 +504,7 @@ test('redisStore: keys are namespaced by prefix', async () => {
   const client = fakeIoredisClient();
   const store = rateLimit.stores.redis(client, { prefix: 'app:rl:' });
   await store.incr('user:1', 1000);
-  assert.ok(client._kv.has('app:rl:user:1'));
+  assert.ok(client.kv.has('app:rl:user:1'));
 });
 
 test('redisStore: works end-to-end with fixed limiter', async () => {
