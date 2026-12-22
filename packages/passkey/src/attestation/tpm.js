@@ -57,6 +57,7 @@ import { findExtension, readTlv, readChildren, decodeOid, TAG } from '../asn1/de
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { parsePubArea, parseCertInfo, computeName } from './tpm-structs.js';
+import { readTpmVendor } from './tpm-san.js';
 import { readCertAaguid } from './aaguid.js';
 import { isArray } from '@exortek/shared/predicates';
 import { attestationInvalid } from '../internal/guards.js';
@@ -163,8 +164,7 @@ function assertAikProfile(leaf, leafDer) {
   if (san === null) {
     throw attestationInvalid('tpm: AIK cert missing subjectAlternativeName (TCG vendor info)');
   }
-  // Deep parse of the SAN's directoryName TCG attributes (manufacturer,
-  // model, firmwareVersion) is a follow-up — we accept presence for now.
+  // The vendor attributes inside are reported by readTpmVendor, not required.
 }
 
 /**
@@ -178,6 +178,7 @@ function assertAikProfile(leaf, leafDer) {
  *   format: 'tpm',
  *   trustPath: 'trust-anchor' | 'no-anchor',
  *   certChain: import('node:crypto').X509Certificate[],
+ *   tpm?: { manufacturer?: string, model?: string, firmwareVersion?: string },
  * }}
  */
 export function verifyTpm({
@@ -281,5 +282,6 @@ export function verifyTpm({
     }
   }
 
-  return { format: 'tpm', trustPath, certChain: chain };
+  const vendor = readTpmVendor(x5cRaw[0]);
+  return { format: 'tpm', trustPath, certChain: chain, ...(vendor && { tpm: vendor }) };
 }

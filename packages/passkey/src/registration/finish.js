@@ -198,6 +198,7 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
  *     trustPath: string,
  *     verified: boolean,
  *     aaguidExtensionOk?: boolean,
+ *     tpm?: { manufacturer?: string, model?: string, firmwareVersion?: string },
  *     certChain?: import('node:crypto').X509Certificate[],
  *   },
  *   extensionResults: { client: object, authenticator: object },
