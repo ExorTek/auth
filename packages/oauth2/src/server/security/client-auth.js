@@ -22,21 +22,20 @@
  */
 import { createHash } from 'node:crypto';
 
-import { verify as jwtVerify, decode as jwtDecode, JwtError } from '@exortek/jwt';
+import { verify as jwtVerify, JwtError } from '@exortek/jwt';
 import { timingSafeEqualString } from '@exortek/shared/timing-safe';
 import { encode as base64urlEncode } from '@exortek/shared/base64url';
-import { isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
+import { isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
+import { CLIENT_JWS_ALGS } from '../../internal/algs.js';
 import { ProtocolError, ServerError } from '../errors.js';
 import { readClientCredentials } from '../request.js';
+import { assertShortLived, decodeClientJwt, MAX_CLIENT_JWT_LIFETIME_MS } from './client-jwt.js';
 import { parseDn, sameDn, subjectAttributes } from './dn.js';
 import { isRequestObjectTyp } from './jar-jarm.js';
 import { clientJtiKey } from './replay.js';
 
 const JWT_BEARER_ASSERTION = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
-// RFC 7523 §3 requires `exp`; bound its reach so the jti replay guard
-// actually covers the token's whole life.
-const MAX_ASSERTION_LIFETIME_MS = 300_000; // 5 minutes
 // Claims of an authorization request that a client assertion (RFC 7523 §3) has
 // no use for. `client_id`, `scope` and `state` are left out: an assertion may
 // carry extra claims, and every request object this server accepts has
@@ -44,18 +43,6 @@ const MAX_ASSERTION_LIFETIME_MS = 300_000; // 5 minutes
 const AUTHORIZATION_REQUEST_CLAIMS = ['response_type', 'redirect_uri', 'code_challenge'];
 // The one answer for every failure that involves a registration.
 const INVALID_CREDENTIALS = 'invalid client credentials';
-const ASSERTION_ALGS = new Set([
-  'ES256',
-  'ES384',
-  'ES512',
-  'RS256',
-  'RS384',
-  'RS512',
-  'PS256',
-  'PS384',
-  'PS512',
-  'EdDSA',
-]);
 
 /**
  * Resolve and authenticate the client behind a request.
@@ -199,12 +186,7 @@ async function authenticateAssertion(req, config, assertionType) {
 
   // Read the unverified claims only to discover which client (and thus
   // which key + method) to verify against.
-  let unverified;
-  try {
-    unverified = jwtDecode(assertion);
-  } catch {
-    throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion is not a well-formed JWT');
-  }
+  const unverified = decodeClientJwt(assertion, ProtocolError.INVALID_CLIENT, 'client_assertion');
   // A request object travels through the browser, so it must never work as a
   // credential. Judged on the JWT alone, before any registration is read.
   if (
@@ -226,14 +208,8 @@ async function authenticateAssertion(req, config, assertionType) {
   // specific reason reveals nothing about which ids are registered.
 
   // RFC 7523 §3: `exp` is REQUIRED, and a short life keeps the jti replay
-  // cache meaningful. `jwtVerify` enforces exp only when present, so check
-  // presence + bound here.
-  if (!isNumber(payload.exp)) {
-    throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion must set exp');
-  }
-  if (payload.exp * 1000 - Date.now() > MAX_ASSERTION_LIFETIME_MS) {
-    throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion lifetime exceeds the accepted maximum');
-  }
+  // cache meaningful.
+  assertShortLived(payload, ProtocolError.INVALID_CLIENT, 'client_assertion');
 
   await assertSingleUse(client.clientId, payload.jti, config.replay);
   return client;
@@ -259,7 +235,7 @@ async function verifyAssertion(config, assertion, alg, client) {
     }
     keyish = Buffer.from(client.clientSecret, 'utf8');
   } else if (method === 'private_key_jwt') {
-    if (!isNonEmptyString(alg) || !ASSERTION_ALGS.has(alg)) {
+    if (!isNonEmptyString(alg) || !CLIENT_JWS_ALGS.has(alg)) {
       throw new ServerError(
         ProtocolError.INVALID_CLIENT,
         `private_key_jwt alg ${JSON.stringify(alg)} is not an accepted asymmetric algorithm`,
@@ -303,7 +279,7 @@ async function assertSingleUse(clientId, jti, replay) {
   if (!isNonEmptyString(jti)) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion is missing jti');
   }
-  if (await replay.seen('assertion', clientJtiKey(clientId, jti), MAX_ASSERTION_LIFETIME_MS)) {
+  if (await replay.seen('assertion', clientJtiKey(clientId, jti), MAX_CLIENT_JWT_LIFETIME_MS)) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion jti has already been used (replay)');
   }
 }
