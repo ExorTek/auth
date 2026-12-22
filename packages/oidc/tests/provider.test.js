@@ -176,6 +176,7 @@ describe('discovery document honesty', () => {
       tokens: { issue() {}, introspect() {} },
       authenticateUser: () => null,
       oidc: { idToken: { signingKey: kp.privateKey, alg: 'ES256' } },
+      security: { requireSignedRequestObject: true },
     });
     const signer = await makeSigner();
     const provider = createProvider({
@@ -194,6 +195,7 @@ describe('discovery document honesty', () => {
     assert.deepEqual(doc.response_modes_supported, base.response_modes_supported);
     assert.equal(doc.userinfo_endpoint, `${ISSUER}/userinfo`);
     assert.equal(doc.request_parameter_supported, true);
+    assert.equal(doc.require_signed_request_object, true);
   });
 
   it('refuses a server whose issuer differs from the provider issuer', async () => {

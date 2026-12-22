@@ -12,7 +12,7 @@
  * resource owner; the server brings the security.
  */
 import { parseDuration } from '@exortek/shared/duration';
-import { isArray, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
+import { isArray, isBoolean, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { requireNonEmptyString } from '../internal/guards.js';
@@ -75,6 +75,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {string|number} [refreshTokenTtl='30d']    lifetime of an issued refresh token
  * @property {{ required?: boolean, algs?: string[], nonce?: boolean, nonceSecret?: string | Uint8Array }} [dpop]   RFC 9449; give every node the same ≥32-byte `nonceSecret` when nonces are on behind a load balancer
  * @property {{ required?: boolean, ttl?: string|number }} [par]                 RFC 9126
+ * @property {boolean} [requireSignedRequestObject=false]  RFC 9101 §10.5: refuse authorization requests, direct or pushed, that are not a signed request object, for every client; a client's own `requireSignedRequestObject: false` does not relax it
  * @property {boolean} [fapi]                      FAPI 2.0 profile (bundles PAR + PKCE + DPoP/mTLS + iss)
  * @property {(req: import('./request.js').RawRequest, endpoint: string) => (boolean | { allowed: boolean, retryAfter?: number }) | Promise<boolean | { allowed: boolean, retryAfter?: number }>} [rateLimit]  gate every endpoint but metadata; return `false` / `{ allowed: false, retryAfter }` to answer 429. `endpoint` is one of authorize, token, revoke, introspect, par, deviceAuthorization, register; `req.ip` is the client address the adapter saw
  * @property {(hostname: string, url: URL) => boolean} [allowJwksHost]  gate the hosts the server will fetch a client's `jwks_uri` from; return false to refuse. With dynamic registration enabled and no gate set, loopback / private / link-local hosts are refused by default, since the URI is then chosen by the registrant.
@@ -158,6 +159,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {string[]} [dpopAlgs]
  * @property {string[]} [dpopAllowedAlgs]   enforced on DPoP proofs when `security.dpop.algs` is set
  * @property {boolean} requirePar
+ * @property {boolean} requireSignedRequestObject
  */
 
 /**
@@ -182,6 +184,13 @@ export function createServer(config) {
 
   const registry = resolveRegistry(config.clients);
   const security = isObject(config.security) ? config.security : {};
+  // At the top level it would be ignored, leaving the requirement silently off.
+  if (config.requireSignedRequestObject !== undefined) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'requireSignedRequestObject belongs under security');
+  }
+  if (security.requireSignedRequestObject !== undefined && !isBoolean(security.requireSignedRequestObject)) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'security.requireSignedRequestObject must be a boolean');
+  }
   if (config.grants !== undefined && !isArray(config.grants)) {
     throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'createServer grants must be an array of grant type names');
   }
@@ -237,7 +246,7 @@ export function createServer(config) {
     );
   }
 
-  /** @type {ResolvedServerConfig & { registry, tokens, stores, security, requirePkce, requirePar, dpopRequired, authenticateUser, authorizationCodeTtlMs, parTtlMs, fapi }} */
+  /** @type {ResolvedServerConfig & { registry, tokens, stores, security, requirePkce, requirePar, requireSignedRequestObject, dpopRequired, authenticateUser, authorizationCodeTtlMs, parTtlMs, fapi }} */
   const resolved = {
     issuer,
     endpoints,
@@ -253,6 +262,7 @@ export function createServer(config) {
     // Enforced on proofs only when the operator set `security.dpop.algs`.
     dpopAllowedAlgs: isArray(security.dpop?.algs) ? security.dpop.algs : undefined,
     requirePar,
+    requireSignedRequestObject: security.requireSignedRequestObject === true,
     // OIDC (metadata-facing): the id_token signing alg + advertised OP bits.
     oidcEnabled: idTokenSigner !== undefined,
     oidc,

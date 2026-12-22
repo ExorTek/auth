@@ -157,6 +157,9 @@ Anything else is `400 invalid_client_metadata`. With registration enabled
 and no `security.allowJwksHost` gate, a `jwks_uri` on a loopback, private,
 link-local or metadata address is refused.
 
+A registrant may also send `require_signed_request_object: true` (RFC 9101
+§10.5). It can turn the requirement on for its client, not off.
+
 ```http
 POST /register  Authorization: Bearer <initial-access-token>
 Content-Type: application/json

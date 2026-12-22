@@ -179,6 +179,11 @@ A few of those are deliberately strict:
   fastify adapters pass `socket.authorized` through; on a bare `node:http`
   listener set `clientCertificateAuthorized: socket.authorized` on the request
   descriptor yourself.
+- **Signed requests.** `security: { requireSignedRequestObject: true }` (every
+  client) or `requireSignedRequestObject: true` on one client refuses
+  authorization requests that are not a signed request object (RFC 9101
+  §10.5), at `/authorize` and `/par`. A client cannot relax the server-wide
+  setting.
 - **Redirect URIs** must be `https`, loopback `http`, or a reverse-domain
   private-use scheme (`com.example.app:/cb`), with no fragment.
 

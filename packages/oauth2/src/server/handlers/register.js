@@ -12,7 +12,7 @@
  * registration can never produce a malformed or downgraded client.
  */
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
-import { isArray, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
+import { isArray, isBoolean, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from '../errors.js';
 import { OAuth2Error } from '../../internal/errors.js';
@@ -208,6 +208,15 @@ function buildClientConfig(meta, reg, config) {
   if (isObject(meta.jwks)) {
     cfg.jwks = meta.jwks;
   }
+  // RFC 9101 §10.5. A registrant may turn the requirement on, never off.
+  const signedRequest = meta.require_signed_request_object;
+  if (signedRequest !== undefined && !isBoolean(signedRequest)) {
+    throw new ServerError(ProtocolError.INVALID_CLIENT_METADATA, 'require_signed_request_object must be a boolean');
+  }
+  const requireSigned = signedRequest === true ? true : (defaults.requireSignedRequestObject ?? signedRequest);
+  if (requireSigned !== undefined) {
+    cfg.requireSignedRequestObject = requireSigned;
+  }
   // Carry a couple of human-facing fields verbatim so they round-trip in the
   // response (they are not security-relevant).
   if (isNonEmptyString(meta.client_name)) {
@@ -238,6 +247,9 @@ function buildResponse(client, cfg) {
   }
   if (isArray(client.scope) && client.scope.length > 0) {
     out.scope = client.scope.join(' ');
+  }
+  if (client.requireSignedRequestObject === true) {
+    out.require_signed_request_object = true;
   }
   if (isNonEmptyString(client.clientName)) {
     out.client_name = client.clientName;
