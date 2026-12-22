@@ -10,6 +10,7 @@ import { isNonEmptyString, isNumber } from '@exortek/shared/predicates';
 import { ProtocolError, ServerError } from '../errors.js';
 import { randomState } from '../../internal/state.js';
 import { resolveTokenAudience } from '../security/resource.js';
+import { narrowScope } from '../security/scope.js';
 import { buildAccessResponse, revokeFamilyTokens, withFamilyClaim } from './_issue.js';
 
 /**
@@ -52,7 +53,7 @@ export async function refreshTokenGrant(req, ctx) {
     throw new ServerError(ProtocolError.INVALID_GRANT, 'DPoP key does not match the one bound to the refresh token');
   }
 
-  const scope = narrowScope(req.form.scope, record.scope);
+  const scope = narrowScope(req.form.scope, record.scope, 'the originally granted scope');
   const audience = resolveTokenAudience(req.form.resource, record.resource, config, client);
 
   // Rotate before issuing anything: mint the successor in the same family
@@ -99,28 +100,4 @@ export async function refreshTokenGrant(req, ctx) {
   body.refresh_token = nextToken;
 
   return body;
-}
-
-/**
- * Requested scope must be a subset of the originally granted scope
- * (RFC 6749 §6); absent request → the full granted scope.
- *
- * @param {string | undefined} requested
- * @param {string[]} granted
- * @returns {string[]}
- */
-function narrowScope(requested, granted) {
-  if (!isNonEmptyString(requested)) {
-    return granted;
-  }
-  const asked = requested.split(/\s+/).filter(Boolean);
-  for (const s of asked) {
-    if (!granted.includes(s)) {
-      throw new ServerError(
-        ProtocolError.INVALID_SCOPE,
-        `scope ${JSON.stringify(s)} exceeds the originally granted scope`,
-      );
-    }
-  }
-  return asked;
 }
