@@ -78,6 +78,13 @@ For a client library that cannot set the header,
 `security: { allowUntypedRequestObject: true }` also accepts a missing `typ` or
 `JWT`. It is not recommended.
 
+### Request object `sub` and `jti`
+
+`sub` must not be the `client_id`. `jti` is required for an object pushed to
+`/par` and, under `security.fapi`, for every request object. A `jti` is
+single-use per client, and shared with client assertions: use a fresh one for
+each JWT, including the two sent together to `/par`.
+
 ### Requiring a signed request (RFC 9101 §10.5)
 
 Accepting request objects does not stop a caller from sending plain

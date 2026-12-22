@@ -284,6 +284,9 @@ A few of those are deliberately strict:
   `typ: 'oauth-authz-req+jwt'` (RFC 9101 §10.8), and client authentication
   refuses it as an assertion. `security: { allowUntypedRequestObject: true }`
   also accepts a missing `typ` or `JWT`, for older client libraries.
+- **Request object claims.** `sub` must not be the `client_id`. `jti` is
+  required at `/par` and under `fapi`, and is single-use per client, shared
+  with client assertion `jti`s.
 - **Redirect URIs** must be `https`, loopback `http`, or a reverse-domain
   private-use scheme (`com.example.app:/cb`), with no fragment.
 
