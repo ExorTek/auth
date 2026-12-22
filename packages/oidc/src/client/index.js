@@ -14,7 +14,7 @@
  * the OIDC-shaped surface over it and does not reimplement discovery or
  * token verification.
  */
-import { createOAuth, defineProvider } from '@exortek/oauth2';
+import { createOAuth, defineProvider, mapStandardClaims } from '@exortek/oauth2';
 import { decode } from '@exortek/jwt';
 import { parseDuration } from '@exortek/shared/duration';
 import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
@@ -22,24 +22,6 @@ import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/p
 import { authenticationRequirementsNotMet, invalidArgument } from '../internal/errors.js';
 import { buildEndSessionUrl } from '../internal/logout.js';
 import { resolveIssuerMetadata } from '../internal/issuer-discovery.js';
-
-/**
- * Standard OIDC claim projection. A relying party consumes the registered
- * claims verbatim; the normalization simply surfaces the common ones with
- * camelCase names while `handleCallback` also returns the raw claim set.
- *
- * @param {Record<string, unknown>} raw
- * @returns {{ sub: string, email?: string, emailVerified?: boolean, name?: string, picture?: string }}
- */
-function mapStandardClaims(raw) {
-  return {
-    sub: /** @type {string} */ (raw.sub),
-    email: /** @type {string | undefined} */ (raw.email),
-    emailVerified: /** @type {boolean | undefined} */ (raw.email_verified),
-    name: /** @type {string | undefined} */ (raw.name),
-    picture: /** @type {string | undefined} */ (raw.picture),
-  };
-}
 
 /** Map the camelCase OIDC auth-request options onto their wire names. */
 const AUTH_PARAM_NAMES = {
