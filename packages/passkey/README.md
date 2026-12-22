@@ -137,6 +137,7 @@ Two flows, two calls each. Every function throws `PasskeyError` on failure — n
 
 - `authentication.finish({ ..., resolveCredential })` — instead of `credential`, for usernameless logins
 - `authentication.finish({ ..., resolveCredential })` — instead of `credential`, for usernameless logins
+- `relatedOrigins.wellKnown({ origins })` / `relatedOrigins.assertExpectedOrigins({ rpId, expectedOrigin, related })` — [Related Origin Requests](https://w3c.github.io/webauthn/#sctn-related-origins)
 - `serializeCredential(result, { userId? })` → the JSON-safe record to store; `deserializeCredential(row)` → the `credential` argument of `authentication.finish`
 
 See `web/content/passkey/*.mdx` (or [auth.memet.dev/passkey](https://auth.memet.dev/passkey)) for the full option-by-option breakdown.
@@ -183,7 +184,7 @@ Every code branches on `err.code` and maps to an HTTP status via `err.status`. F
 ## Highlights
 
 - All seven WebAuthn L3 attestation formats.
-- WebAuthn L3 hints, related origins (`rpId` and `expectedRpId` accept string or string[]).
+- WebAuthn L3 hints, Related Origin Requests (`relatedOrigins`), several RP IDs (`rpId` and `expectedRpId` accept string or string[]).
 - Conditional UI mediation (`authentication.begin({ conditional: true })`).
 - Backup-state policy dials (`requireBackedUp`, `requireBackupEligible`).
 - SafetyNet CTS toggle, RSA-PSS, EdDSA/Ed25519, ES256/384/512.

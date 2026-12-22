@@ -10,5 +10,6 @@
 
 export * as registration from './registration/index.js';
 export * as authentication from './authentication/index.js';
+export * as relatedOrigins from './webauthn/related-origins.js';
 export { serializeCredential, deserializeCredential } from './credential.js';
 export { PasskeyError, ErrorCode } from './errors.js';

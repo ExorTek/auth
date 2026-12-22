@@ -108,3 +108,21 @@ const credential = deserializeCredential(await db.passkeys.findById(req.body.id)
 The record holds only strings, numbers, booleans and a string array: `id`,
 `userId`, `userHandle`, `publicKeyBase64Url`, `algorithm`, `counter`,
 `transports`, `aaguid`, `backupEligible`, `backedUp`.
+
+## Related origins
+
+To use one RP ID from several domains, serve the list from the RP ID's domain
+and accept the same origins at `finish`:
+
+```js
+import { relatedOrigins } from '@exortek/passkey';
+
+const related = ['https://example.co.uk', 'https://example.de'];
+app.get('/.well-known/webauthn', (req, res) => res.json(relatedOrigins.wellKnown({ origins: related })));
+
+const expectedOrigin = ['https://example.com', ...related];
+relatedOrigins.assertExpectedOrigins({ rpId: 'example.com', expectedOrigin, related });
+```
+
+Browsers only have to support five distinct domain labels, so keep the list
+short.
