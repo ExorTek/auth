@@ -62,7 +62,20 @@ const result = parse(ua, {
 
 ## Headers requested
 
-The middleware requests these high-entropy headers via `Accept-CH`:
+By default the middleware asks for, varies on and parses only the
+low-entropy hints: `sec-ch-ua`, `sec-ch-ua-mobile` and
+`sec-ch-ua-platform`. Pick more with the `hints` option:
+
+```js
+app.use(uaMiddleware({ hints: ['sec-ch-ua', 'sec-ch-ua-platform', 'sec-ch-ua-platform-version'] }));
+app.use(uaMiddleware({ hints: 'all' })); // everything below
+```
+
+A hint that is not listed is ignored even when the browser sends it, so
+the response never depends on something `Vary` leaves out. With
+`sendAcceptCH: false` you own both headers and every hint sent is parsed.
+
+`'all'` covers:
 
 | Header                         | What it provides |
 | ------------------------------ | ---------------- |

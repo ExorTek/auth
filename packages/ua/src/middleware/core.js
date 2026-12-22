@@ -3,8 +3,15 @@
  * the framework: header writes, decoration and the response.
  */
 
-import { parse } from '../index.js';
+import { isArray, isString } from '@exortek/shared/predicates';
+
+import { ACCEPT_CH, parse } from '../index.js';
 import { detectBot } from '../bots.js';
+import { CH_UA, CH_UA_MOBILE, CH_UA_PLATFORM } from '../internal/constants.js';
+import { invalidArgument } from '../internal/guards.js';
+
+// Chromium sends these unasked, so varying on them costs a cache little.
+const LOW_ENTROPY_HINTS = [CH_UA, CH_UA_MOBILE, CH_UA_PLATFORM];
 
 /**
  * @typedef {Object} UAMiddlewareOptions
@@ -12,6 +19,8 @@ import { detectBot } from '../bots.js';
  * @property {boolean} [sendAcceptCH=true]
  * @property {boolean} [detectBots=true]
  * @property {string} [property='ua']
+ * @property {'all' | string[]} [hints] — Client Hints to ask for, vary on and parse. Default: the
+ *   low-entropy `sec-ch-ua`, `sec-ch-ua-mobile`, `sec-ch-ua-platform`
  * @property {(ua: string) => void} [onUnknown]
  * @property {(bot: import('../bots.js').BotInfo, req: unknown) => boolean|void} [onBot]
  * @property {(result: object, req: unknown) => void} [onParsed]
@@ -31,13 +40,50 @@ import { detectBot } from '../bots.js';
  * @param {UAMiddlewareOptions} [options]
  */
 export function normalizeUaOptions(options) {
-  return {
+  const opts = {
     clientHints: true,
     sendAcceptCH: true,
     detectBots: true,
     property: 'ua',
     ...options,
   };
+  const hints = resolveHints(opts.hints);
+  return { ...opts, hints, hintsValue: hints.join(', ') };
+}
+
+/**
+ * @param {unknown} hints
+ * @returns {string[]}  Lower-cased header names.
+ */
+function resolveHints(hints) {
+  if (hints === undefined) {
+    return LOW_ENTROPY_HINTS;
+  }
+  if (hints === 'all') {
+    return ACCEPT_CH.split(', ');
+  }
+  if (!isArray(hints) || !hints.every(isString)) {
+    throw invalidArgument("uaMiddleware.options.hints must be 'all' or an array of header names");
+  }
+  return hints.map(name => name.toLowerCase());
+}
+
+/**
+ * When the adapter writes `Vary`, parse only what it lists: a hint outside
+ * that list would change the response without changing the cache key. With
+ * `sendAcceptCH: false` the app owns both headers, so everything is parsed.
+ *
+ * @param {Record<string, any>} headers
+ * @param {ReturnType<typeof normalizeUaOptions>} opts
+ */
+function hintHeaders(headers, opts) {
+  if (!opts.clientHints) {
+    return undefined;
+  }
+  if (!opts.sendAcceptCH) {
+    return headers;
+  }
+  return Object.fromEntries(opts.hints.map(name => [name, headers[name]]));
 }
 
 /**
@@ -51,7 +97,7 @@ export function normalizeUaOptions(options) {
 export function runUa(headers, opts, req) {
   const ua = headers['user-agent'] || '';
   const parsed = parse(ua, {
-    headers: opts.clientHints ? headers : undefined,
+    headers: hintHeaders(headers, opts),
     clientHints: opts.clientHints,
   });
 

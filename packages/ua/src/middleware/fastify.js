@@ -1,6 +1,5 @@
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
 import { mergeVary } from '@exortek/shared/http';
-import { ACCEPT_CH, VARY_CH } from '../index.js';
 import { botDeniedBody, normalizeUaOptions, runUa } from './core.js';
 
 /** @typedef {import('./core.js').UAMiddlewareOptions} UAPluginOptions */
@@ -30,8 +29,8 @@ export const uaPlugin = fastifyPlugin(
     if (opts.sendAcceptCH && opts.clientHints) {
       fastify.addHook('onSend', async (_req, reply, payload) => {
         if (!reply.hasHeader('Accept-CH')) {
-          reply.header('Accept-CH', ACCEPT_CH);
-          reply.header('Vary', mergeVary(reply.getHeader('Vary'), VARY_CH));
+          reply.header('Accept-CH', opts.hintsValue);
+          reply.header('Vary', mergeVary(reply.getHeader('Vary'), opts.hintsValue));
         }
         return payload;
       });

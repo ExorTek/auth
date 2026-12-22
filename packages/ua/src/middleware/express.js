@@ -1,5 +1,4 @@
 import { mergeVary } from '@exortek/shared/http';
-import { ACCEPT_CH, VARY_CH } from '../index.js';
 import { botDeniedBody, normalizeUaOptions, runUa } from './core.js';
 
 /** @typedef {import('./core.js').UAMiddlewareOptions} UAMiddlewareOptions */
@@ -27,11 +26,11 @@ export function uaMiddleware(options) {
 
   return function uaParser(req, res, next) {
     if (opts.sendAcceptCH && opts.clientHints) {
-      res.setHeader('Accept-CH', ACCEPT_CH);
+      res.setHeader('Accept-CH', opts.hintsValue);
       if (res.appendHeader) {
-        res.appendHeader('Vary', VARY_CH);
+        res.appendHeader('Vary', opts.hintsValue);
       } else {
-        res.setHeader('Vary', mergeVary(res.getHeader?.('Vary'), VARY_CH));
+        res.setHeader('Vary', mergeVary(res.getHeader?.('Vary'), opts.hintsValue));
       }
     }
 
