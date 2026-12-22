@@ -90,9 +90,18 @@ export function parseCompactJwsWithX5c(compact, { code, label, algs }) {
  * @param {import('node:crypto').KeyObject} publicKey  leaf certificate key
  * @param {Uint8Array} signingInput
  * @param {Uint8Array} signature
- * @returns {boolean}
+ * @returns {boolean}  false too when the key type does not fit `alg`
  */
 export function verifyJwsSignature(alg, publicKey, signingInput, signature) {
+  // The header picks `alg`, the certificate picks the key. Node verifies with
+  // whatever the key is, so without this an ECDSA signature passes as "RS256".
+  const keyFits =
+    alg === 'RS256'
+      ? publicKey.asymmetricKeyType === 'rsa'
+      : publicKey.asymmetricKeyType === 'ec' && publicKey.asymmetricKeyDetails?.namedCurve === 'prime256v1';
+  if (!keyFits) {
+    return false;
+  }
   // JWS ES256 is raw R||S, 32 bytes each (RFC 7518 §3.4). Node throws on any
   // other length instead of returning false.
   if (alg === 'ES256' && signature.length !== 64) {
