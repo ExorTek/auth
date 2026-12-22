@@ -120,7 +120,7 @@ export function defineProvider(def) {
       redirectUriOverride: appOptions.redirectUri,
       /** @type {import('../flow/endpoints.js').ResolvedEndpoints | null} */
       _endpoints: null,
-      /** @type {ReturnType<typeof import('../internal/id-token.js').createJwksResolver> | null} */
+      /** @type {import('../internal/id-token.js').JwksResolver | null} */
       _jwks: null,
     };
   };
@@ -164,5 +164,5 @@ function checkDefinition(def) {
  * @property {string[]} [scope]
  * @property {string} [redirectUriOverride]
  * @property {import('../flow/endpoints.js').ResolvedEndpoints | null} _endpoints
- * @property {ReturnType<typeof import('../internal/id-token.js').createJwksResolver> | null} _jwks
+ * @property {import('../internal/id-token.js').JwksResolver | null} _jwks
  */
