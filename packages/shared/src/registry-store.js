@@ -40,6 +40,7 @@
 
 import { createBoundedMap, isStoreFull } from './bounded-map.js';
 import { isObject, isNonEmptyString, isFiniteNumber, isInteger } from './predicates.js';
+import { assertRedisClient } from './redis-guard.js';
 import { createRedisHelpers, detectDialect, evalScript } from './redis-helpers.js';
 import { createSweeper } from './sweeper.js';
 import { errorMessage } from './errors.js';
@@ -328,15 +329,16 @@ function matchesFilter(raw, filter) {
 export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKeyPrefix }, options) {
   const { fail, isOwn } = errorKit(StoreError, storeErrorCode);
 
-  if (!isObject(options) || options.client == null) {
+  if (!isObject(options)) {
     throw fail('redis-store: options.client is required (an ioredis or redis@4 instance)');
   }
   const client = options.client;
+  assertRedisClient(client, ['get', 'set', 'del', 'exists', 'scan', 'eval'], msg => fail(`redis-store: ${msg}`));
   const keyPrefix = options.keyPrefix || defaultKeyPrefix;
   const dialect = options.dialect ?? detectDialect(client);
 
   const build = (/** @type {string} */ key) => `${keyPrefix}${key}`;
-  const helpers = createRedisHelpers(client);
+  const helpers = createRedisHelpers(client, dialect);
   // Set of the full record keys of one family. The `~fam~` marker keeps it
   // apart from record keys, which are opaque token ids / hashes.
   const familyKey = (/** @type {string} */ id) => `${keyPrefix}~fam~${id}`;

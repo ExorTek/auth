@@ -113,6 +113,7 @@ return 1
 
 /**
  * @param {any} client  A Redis-compatible client instance.
+ * @param {'ioredis' | 'node-redis'} [dialect]  Override auto-detection for wrapped clients.
  * @returns {{
  *   dialect: ReturnType<typeof detectDialect>,
  *   mget: (keys: string[]) => Promise<(string|null)[]>,
@@ -128,9 +129,7 @@ return 1
  *   parseRecord: (raw: string|object|null) => Record<string, any>|null,
  * }}
  */
-export function createRedisHelpers(client) {
-  const dialect = detectDialect(client);
-
+export function createRedisHelpers(client, dialect = detectDialect(client)) {
   return {
     dialect,
 

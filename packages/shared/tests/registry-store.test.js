@@ -204,7 +204,10 @@ test('memory: the default cap is finite', async () => {
   assert.equal(store.maxSize, 1_000_000);
 });
 
-const fakeNodeRedis = () => createFakeRedis({ dialect: 'node-redis' });
+const fakeNodeRedis = () =>
+  Object.assign(createFakeRedis({ dialect: 'node-redis', eval: () => null }), {
+    scan: async () => ({ cursor: '0', keys: [] }),
+  });
 
 const redisBinding = { StoreError, storeErrorCode: CODE, defaultKeyPrefix: 'test:' };
 
@@ -232,4 +235,31 @@ test('redis: size() is unsupported', () => {
     () => store.size(),
     err => err instanceof StoreError && err.code === CODE,
   );
+});
+
+test('redis: a client missing a method the store uses is refused at construction', () => {
+  for (const method of ['get', 'set', 'del', 'exists', 'scan', 'eval']) {
+    const client = fakeNodeRedis();
+    delete client[method];
+    assert.throws(
+      () => createRedisRegistryStore(redisBinding, { client }),
+      err => err instanceof StoreError && err.code === CODE && err.message.includes(`'${method}()'`),
+    );
+  }
+});
+
+test('redis: the dialect override also applies to the family index expiry', async () => {
+  // A wrapped ioredis client that auto-detection reads as node-redis.
+  const calls = [];
+  const client = createFakeRedis({ eval: () => 1 });
+  delete client.status;
+  client.scan = async () => ['0', []];
+  client.eval = async (_script, ...rest) => {
+    calls.push(rest);
+    return 1;
+  };
+  const store = createRedisRegistryStore(redisBinding, { client, dialect: 'ioredis' });
+  await store.add('a', future(), { familyId: 'x' });
+  assert.equal(calls[0][0], 1); // ioredis form: numkeys, key, arg
+  assert.equal(calls[0][1], 'test:~fam~x');
 });

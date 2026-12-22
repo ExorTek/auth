@@ -30,6 +30,7 @@ export function createIoredisStringClient() {
     async scan() {
       return ['0', []];
     },
+    async eval() {},
   };
   Object.defineProperty(client.constructor, 'name', { value: 'Redis' });
   return { client, setCalls };
@@ -57,6 +58,7 @@ export function createNodeRedisStringClient() {
     async scan() {
       return { cursor: 0, keys: [] };
     }
+    async eval() {}
   }
   return { client: new NodeRedisClient(), setCalls };
 }
@@ -71,7 +73,10 @@ export function createNodeRedisStringClient() {
  * @returns {{ ioredis: any, nodeRedis: any }}
  */
 export function createEvalClients(replies) {
+  // A store checks for these up front; only `eval` is under test here.
+  const commands = { get() {}, set() {}, del() {}, exists() {}, scan() {} };
   const ioredis = {
+    ...commands,
     call: null,
     async eval(_script, numkeys, key, arg) {
       this.call = { numkeys, key, arg };
@@ -86,5 +91,5 @@ export function createEvalClients(replies) {
       return replies.nodeRedis(opts.arguments[0]);
     }
   }
-  return { ioredis, nodeRedis: new NodeRedisClient() };
+  return { ioredis, nodeRedis: Object.assign(new NodeRedisClient(), commands) };
 }
