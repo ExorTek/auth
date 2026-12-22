@@ -1,5 +1,29 @@
 # @exortek/paseto
 
+## 2.1.0
+
+### Minor Changes
+
+- 92f0698: Export `./package.json` so tooling can read the package manifest, matching `@exortek/jwks`.
+- 74edc61: Security: refuse ambiguous bare-number durations. A bare number is milliseconds in `@exortek/jwe` and `@exortek/paseto` but seconds in `@exortek/jwt`, so `expiresIn: 900` minted a 0.9 s token. In jwe (`expiresIn`) and paseto (`expiresIn`, `notBefore`, `clockTolerance`) a bare number from 1 to 999, or a unit-less numeric string, now throws `INVALID_ARGUMENT`; `0`, values from 1000 up and anything with a unit (`'1h'`, `'30s'`) behave as before. **Behaviour change:** pass a unit. The READMEs of all three packages document the difference. `@exortek/jwt`: `reuseWindow` is documented as seconds in the typings (it always was).
+- 93d9053: Claim options are now authoritative: `expiresIn`, `notBefore`, `issuer`, `subject`, `audience`, `jti` and `iat` override the same claim on the payload, so caller-controlled input can no longer choose its own `exp` / `iss` / `aud` / `sub`. Behaviour change: code that relied on a payload claim beating the option now gets the option's value. `exp` / `nbf` / `iat` are parsed as strict RFC 3339 (`"Jan 1 2099"`, `"2099"` and zone-less strings are rejected with `INVALID_TOKEN`). New opt-in verify options `requireExp` and `maxAge` (requires `iat`, rejects old and future-dated tokens). BLAKE2b and HChaCha20 scratch state and derived keys are zeroed after use, and known-answer tests cover both primitives.
+- 35cf990: Harden `tokenPair`, mirroring `@exortek/jwt`. `rotate` and `revoke` reject a non-string or empty refresh token with `INVALID_ARGUMENT`. `reuseWindow` above 60 seconds is refused and `refresh.tokenSize` must be an integer of at least 16 bytes. A replay inside the grace window returns the same sealed successor refresh token with a fresh access token instead of minting a parallel refresh lineage.
+  
+  Behaviour change: callers that passed `reuseWindow` over 60 seconds or `tokenSize` under 16 now get `INVALID_ARGUMENT`, and a grace-window replay no longer returns a different refresh token than the first rotation.
+- 96602d5: Revoking a refresh-token family (`deleteAll({ familyId })`, used by reuse detection and logout-everywhere) no longer scans every record. The memory store keeps a family index, and the Redis store keeps a `<prefix>~fam~<familyId>` set with a TTL; before, one replay walked the whole store (a full keyspace `SCAN` + `MGET` on Redis), which any logged-in user could trigger repeatedly. Families written before this release have no Redis index, so their first revoke still falls back to one scan. Behaviour change: the memory store's default `maxSize` is now `1_000_000` and a full store rejects new records with `STORE_ERROR` instead of growing without bound (expired records are swept first). `gc.strategy: 'lru'` keeps its evict-oldest behaviour and stays unbounded unless you set `maxSize`.
+
+### Patch Changes
+
+- 698d3b7: Build each package's typed base64url codec from one shared binding. Decode failures in `@exortek/jws`, `@exortek/jwe` and `@exortek/jwt` now carry the original error as `cause`. `@exortek/paseto` now throws `PasetoError` with `INVALID_ARGUMENT` when it is asked to base64url-encode something that is not bytes, instead of a bare `TypeError`.
+- 0c489bc: Share one token-size guard across the token packages. `@exortek/jwe` now measures a compact token in UTF-8 bytes, as its siblings and its own JSON path already did, instead of UTF-16 characters; the `TOKEN_TOO_LARGE` message says "bytes" accordingly. The default limits (8192 bytes compact, 65536 bytes JSON) are unchanged.
+- 967b4a4: Comments only: removed notes that described features as still to come when they have shipped.
+- 2933a0d: `encrypt` and `sign` now pass a `Buffer` or `Uint8Array` payload or footer through untouched. Before, byte input was mistaken for an object and JSON-encoded, so the token carried `{"type":"Buffer","data":[…]}` (or an object of indexed bytes plus claims) instead of the bytes you gave.
+- 92f0698: Declare `ioredis` and `redis` as optional peer dependencies. The Redis store already accepts either client; this only documents it, as `@exortek/jwt` does.
+- 4ff4d2d: Security: refresh-family revocation is now sticky. `tokenPair.rotate()` writes a `fam-revoked:<familyId>` tombstone before revoking a family on reuse, and checks it before and after minting the child token, so a rotation that was already in flight can no longer leave a live refresh token in a revoked family. Memory stores count the tombstone in `size()`; do not run the registry on an `lru`/`maxSize` store that can evict it.
+- ccbf6a9: `createStore` now carries per-kind `@overload` types (memory / redis / custom), so the options argument is checked against the chosen kind. Types only; no runtime change.
+- 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
+- 3c663f7: Refresh-token rotation, reuse detection and the grace-window replay now run on one shared implementation instead of two copies. Behaviour, error codes and stored records are unchanged.
+
 ## 2.0.0
 
 ### Major Changes

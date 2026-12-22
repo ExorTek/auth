@@ -1,5 +1,23 @@
 # @exortek/challenge
 
+## 2.1.0
+
+### Minor Changes
+
+- 97d9bd4: **Behaviour change.** `createChallenge` refuses an empty-string `userId`, `method`, `step` or `nextStep` with `INVALID_ARGUMENT`, and `verifyChallenge` refuses an empty `expectedUserId`, `expectedMethod`, `expectedStep` or `expectedNextStep`. Before, `createChallenge({ userId: '' })` silently dropped the field, so a later `expectedUserId: ''` could never match. `@exortek/passkey` rejects an empty `user.id` / `userId` / `expectedUserId` with its own `PasskeyError`.
+  
+  The docs now say plainly that the challenge token is signed, not encrypted: its payload (`userId`, `ip`, `ua`, `metadata`) is readable by whoever holds it, so keep it server-side or in an encrypted cookie.
+- f04ac7e: New `ErrorCode.STORE_ERROR` (500). Redis store: EVAL failures are now `STORE_ERROR` (500, driver error on `cause`) instead of `INVALID_ARGUMENT`. `verifyChallenge` still returns `store_unavailable`.
+- 1f6fbbb: Security: report a full memory store as `store_full`, and correct the docs.
+  
+  `verifyChallenge` now returns `reason: 'store_full'` when the memory store has no room for a new single-use marker, instead of `store_unavailable`, so a capacity problem can be told apart from an outage. The memory store never evicts a live marker (that would reopen the token's replay window); the README and docstring wrongly described LRU eviction. They now explain how to size `maxKeys` (peak ceremonies per second times the token TTL), and recommend rate-limiting the endpoints that mint and consume tokens and using Redis in production. **Behaviour change:** code that matched `store_unavailable` for a full store should also handle `store_full`.
+
+### Patch Changes
+
+- 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
+- 3bd8662: Rebuilt with an updated internal counter store. No behaviour change: single-use markers are still never evicted.
+- eb14065: Declare `ioredis` and `redis` as optional peer dependencies (the Redis stores accept either client) and export `./package.json`, matching `@exortek/session` and `@exortek/paseto`.
+
 ## 2.0.0
 
 ### Major Changes

@@ -1,5 +1,25 @@
 # @exortek/jws
 
+## 1.2.0
+
+### Minor Changes
+
+- 92f0698: Export `./package.json` so tooling can read the package manifest, matching `@exortek/jwks`.
+- 7e416bb: Handle RFC 7797 `b64` strictly and consistently. Fail-closed changes: `verify`, `verifyDetached` and `decode` now reject a non-boolean `b64` and a `b64: false` header whose `crit` does not list `b64` (`INVALID_HEADER`); `verifyJson` rejects `b64: false` with `CRIT_UNSUPPORTED` instead of verifying it as if the payload were base64url. `sign`, `signDetached` and `signJson` now throw `INVALID_HEADER` when `options.header` contains `alg`, `crit` or `b64` (use the dedicated options; `alg` was previously ignored silently).
+- 74edc61: Security: close the Buffer form of HS*/RS* algorithm confusion. The guard that refused a PEM *string* as an HMAC secret did not cover the same key as a `Buffer` (`fs.readFileSync('pub.pem')`) or as SPKI / PKCS#1 / PKCS#8 / SEC1 DER bytes, so with an HS* algorithm in the allowlist an attacker who knows the public key could forge tokens. Buffers and `Uint8Array`s that are PEM or parse as a DER key are now refused with `INVALID_KEY` for HS256/384/512. **Behaviour change:** a shared secret that happens to be a valid DER key is refused; use random bytes.
+- d486aeb: A verify key array may now hold `{ kid, key }` entries, and a lone key without its own `kid` is used even when the token carries one. Before, an array of `KeyObject`s could never match a token with a `kid`, since a `KeyObject` has no metadata to match on.
+
+### Patch Changes
+
+- 698d3b7: Build each package's typed base64url codec from one shared binding. Decode failures in `@exortek/jws`, `@exortek/jwe` and `@exortek/jwt` now carry the original error as `cause`. `@exortek/paseto` now throws `PasetoError` with `INVALID_ARGUMENT` when it is asked to base64url-encode something that is not bytes, instead of a bare `TypeError`.
+- 7b9a9d4: Move the compact-token split and payload decode helpers into `internal/`. The `@exortek/jws/decode` and `@exortek/jwe/decode` bundles no longer export the undocumented `_splitCompact` and `_decodePayload` names. They were not part of the documented API.
+- 0c489bc: Share one token-size guard across the token packages. `@exortek/jwe` now measures a compact token in UTF-8 bytes, as its siblings and its own JSON path already did, instead of UTF-16 characters; the `TOKEN_TOO_LARGE` message says "bytes" accordingly. The default limits (8192 bytes compact, 65536 bytes JSON) are unchanged.
+- 74edc61: Fix: `sign` with `b64: false` now rejects compact payloads outside the RFC 7797 §5.2 alphabet (`%x20-2D / %x2F-7E`) with `INVALID_PAYLOAD`. Previously a non-UTF-8 payload was decoded lossily into the compact segment while the signature covered the raw bytes, producing a token no verifier could check. Use `signDetached` for other payloads.
+- d217193: Internal: compact and JSON signing share one protected-header builder and payload coercion, and compact and JSON verify share one allowlist and header-shape guard. Error codes and messages are unchanged.
+- 0bd103b: `signJson` now throws `INVALID_ARGUMENT` when a signer asks for `b64: false`. RFC 7797 unencoded payloads are compact-only here, and `verifyJson` already refuses them, but `signJson` used to ignore the flag and emit an ordinary base64url JWS.
+- 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
+- d486aeb: ES256 no longer accepts a P-384 or secp256k1 `KeyObject` / PEM key (and ES384, ES512, ES256K likewise): the curve is checked the way the JWK path already did, so a key on the wrong curve can no longer sign a token no verifier accepts, or let ES256 and ES256K cross over. An `EdDSA` token whose `kid` selects an X25519 JWK now fails with `INVALID_KEY` / `INVALID_SIGNATURE` instead of a raw OpenSSL error that mapped to a 500. A JWK mutated in place (a hot-reloaded secret) is re-imported instead of trusted stale.
+
 ## 1.1.0
 
 ### Minor Changes

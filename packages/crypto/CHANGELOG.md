@@ -1,5 +1,33 @@
 # @exortek/crypto
 
+## 2.1.0
+
+### Minor Changes
+
+- 452df30: `aes-256-cbc` is now authenticated (encrypt-then-MAC). The key is split with HKDF-SHA256 into an encryption key and a MAC key, and `encryptSymmetric` returns a 32-byte `tag`, an HMAC-SHA256 over the algorithm id, IV and ciphertext. `decryptSymmetric` verifies it in constant time before the cipher sees any data, so every failure is the same `DECRYPT_FAILED`. `encryptToString` / `decryptFromString` pack `iv || tag || ciphertext` as for the AEAD algorithms.
+  
+  Security: the old `aes-256-cbc` had no MAC, so ciphertext was malleable (flipping an IV bit flipped the same plaintext bit) and padding errors formed a padding oracle for anyone who could submit tokens.
+  
+  Behaviour change: `aes-256-cbc` ciphertext written by earlier versions no longer decrypts, because the tag is required. Migrate it with `decryptSymmetric(ct, key, { algo: 'aes-256-cbc', iv, unsafeNoAuth: true })` and re-encrypt. `unsafeNoAuth` is refused for AEAD algorithms and is never honoured by `decryptFromString`. The documented `Auth` column for CBC is now a 256-bit tag.
+- a17b596: `random.crockford(size)` now aligns with `encode.crockford`: it is `encode.crockford(random.bytes(size))`, so
+  `encode.crockford.decode(random.crockford(n))` returns exactly `n` bytes. Previously it used a right-aligned BigInt
+  encoding (ULID style) that did not round-trip when `size * 8` is not a multiple of 5. Output length
+  (`ceil(size * 8 / 5)`) and alphabet are unchanged; only the bit alignment of the final character differs for such sizes.
+  `random.ulid()` is unaffected.
+- 452df30: `seal` and `unseal` take `options.context` (1-128 bytes). It is mixed into the key derivation, so a token sealed for one flow fails with `TOKEN_TAMPERED` in any other flow that shares the secret, without every handler having to check a `purpose` field. Tokens sealed without a context are unchanged and only open without one. The GCM tag length is now pinned on decrypt.
+- 452df30: `sign` and `verify` now bind `options.algo` to the key. The key's type, named curve and RSA modulus size must match the algorithm, otherwise `INVALID_KEY` is thrown. Before, `algo` only chose a hash, so `eddsa` with an RSA key silently produced an RSA signature, `es256` accepted a P-384 key, `rs256` with an EC key leaked a raw OpenSSL error, and 512-bit RSA was accepted. RSA keys under 2048 bits are now refused. Code that relied on a mismatched pair (non-interoperable signatures) will start to throw.
+- 452df30: `verifyHmac` and `verify` (asymmetric) now decode string MACs and signatures strictly. Before, `Buffer.from` silently stopped at the first invalid hex character and ignored whitespace, mixed alphabets and non-canonical trailing bits in base64, so `mac + '!!junk'`, a MAC with embedded newlines, or a base64url MAC passed as base64 all verified — letting anything keyed on the wire string (replay caches, deny lists) be bypassed by respelling the same value. Any value that is not the canonical spelling of its bytes now returns `false`.
+
+### Patch Changes
+
+- 452df30: Failures that used to escape as raw Node errors now carry a `CryptoError` code. A symmetric key whose size does not match the algorithm (for example a 256-bit key with `aes-128-gcm`) throws `INVALID_KEY` instead of a `RangeError`; an object that merely looks like a `KeyObject` (`{ type: 'secret' }`) is rejected with `INVALID_KEY` because key checks now use `instanceof KeyObject`; and `fingerprint` of input nested more than 64 levels throws `INVALID_ARGUMENT` instead of overflowing the stack.
+- 452df30: Option tables ignore inherited `Object.prototype` keys. `token(32, { encoding: 'constructor' })` used to return a Number object with no randomness, and `algo: 'constructor'` escaped as a raw `TypeError`; both now fail with a coded `CryptoError`.
+- 941ed73: `encryptWithPassphrase` / `decryptWithPassphrase` now default `iterations` to the floor of the chosen `kdf` (210,000 for `sha512`, 600,000 for `sha256` and `sha384`). Before, the single 210,000 default was below the `sha256` / `sha384` floor, so those digests always threw `INVALID_ARGUMENT` unless `iterations` was passed explicitly. The default `sha512` behaviour is unchanged.
+- e12243f: `random.hex` now names itself (`hex size`, not `bytes size`) in its invalid-size error, and `random.code` draws all placeholders of one kind in a single batch.
+- 53d477f: `sign` now throws a `CryptoError` with code `INVALID_KEY` when OpenSSL refuses a key that passed the type and size checks, such as an RSA-PSS key restricted to one digest used with another. Before, the raw OpenSSL `Error` escaped, so `err instanceof CryptoError` was false. The original error is on `cause`.
+- 33065ab: Fix: `unseal` validates `options.now`. A `NaN`, string or `-Infinity` made `now > expiresAt` false for every token, silently disabling expiry; it now throws `INVALID_ARGUMENT` unless `now` is a finite number of milliseconds (as `clockSkew` already was).
+- 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
+
 ## 2.0.0
 
 ### Major Changes

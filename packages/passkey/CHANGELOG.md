@@ -1,5 +1,76 @@
 # @exortek/passkey
 
+## 2.1.0
+
+### Minor Changes
+
+- 7250662: Two attestation formats enforce more of the WebAuthn rules. `packed` full attestation now requires a non-empty `C`, `O` and `CN` in the leaf subject (§8.2 step 2.3) and refuses an AAGUID extension marked critical (§8.2.1); `attestationOptions: { packed: { requireSubjectFields: false } }` accepts vendors that omit a field. `android-key` now requires `origin = KM_ORIGIN_GENERATED` and `purpose` to include `KM_PURPOSE_SIGN` in the key description (§8.4 step 4), and `attestationOptions: { 'android-key': { requireHardware: true } }` reads the TEE-enforced list only so a software-only key is refused.
+  
+  Both are behaviour changes for attestation statements that previously passed without these properties.
+- 5c9c185: Security: bound the work a registration response can cause.
+  
+  - The CBOR decoder no longer allocates from a declared element count: arrays and maps larger than the remaining input are rejected, items are counted (4096 per decode) and input is capped at 64 KiB. Previously a few bytes could reserve gigabytes.
+  - `findExtension` compares raw OID bytes instead of decoding every extension OID, and `decodeOid` rejects OIDs over 64 bytes and sub-identifiers over 5 bytes. Previously one large `x5c` certificate could block the event loop for tens of seconds.
+  - `registration.finish` only runs attestation formats you allow: `none`, plus any format configured through `trustAnchors` or `attestationOptions`, or an explicit `allowedAttestationFormats` list. **Behaviour change:** callers that accept packed self attestation or another unconfigured format must now pass `allowedAttestationFormats`.
+  - New limits: `maxAttestationObjectBytes` (64 KiB), `maxX5c` (5) and `maxX5cCertBytes` (4 KiB).
+- aa41163: `registration.finish` now returns `attestation.verified`, a boolean that is `true` only when the attestation chain verified to a trust anchor you supplied. Before, callers had to compare `attestation.trustPath` to `'trust-anchor'` themselves.
+- a8073a7: `registration.finish` now returns `credential.publicKeyBytes` (the raw COSE key) and `credential.publicKeyBase64Url` (the same, as a string), and `authentication.finish` accepts `credential.publicKeyBase64Url`, `publicKeyBytes`, or `publicKeyJwk` plus `algorithm`. The README recipe stored `[...publicKeyCose.entries()]` in a JSON column, which turned every `Uint8Array` into `{"0":7,…}` and made every later login fail with `PUBLIC_KEY_UNSUPPORTED`; store `publicKeyBase64Url` instead. A stored `algorithm` that disagrees with the COSE key is `UNSUPPORTED_ALGORITHM`; corrupt stored bytes are `PUBLIC_KEY_UNSUPPORTED`.
+  
+  **Behaviour change.** `registration.begin` validates what it used to pass straight to the browser: `timeoutMs` (positive integer), `authenticatorSelection` fields, `excludeCredentials` entries and `supportedAlgorithms`. An algorithm id outside the supported COSE table (or an empty list) now throws `INVALID_ARGUMENT` instead of being offered to the authenticator. Duplicate `hints` and algorithms are dropped. `attestation: 'indirect'` is still refused.
+- 9aa4f3b: Attestation verifiers (`packed`, `fido-u2f`, `tpm`, `apple`, `android-key`, `android-safetynet`) now report a chain that fails to validate against a supplied trust anchor as `ATTESTATION_INVALID`. They used to report `ATTESTATION_TRUST_ANCHOR_MISSING`, which is now reserved for the case where no anchor was supplied (for example `requireTrustAnchor` with an unanchored attestation). Code that branches on `err.code` for a chain failure must check `ATTESTATION_INVALID`.
+- 31e3dcb: Malformed client input now always raises `PasskeyError`. Invalid UTF-8 in a CBOR text string is `DECODE_ERROR`; a garbage `x5c` certificate in `packed`, `fido-u2f`, `apple`, `tpm` and `android-key` is `ATTESTATION_INVALID` (a bad trust anchor passed to `toCertificate` is `INVALID_ARGUMENT`); `android-safetynet` and MDS reject a `null` or non-object JWS header or payload and invalid UTF-8 up front. Before, these surfaced as a raw `TypeError` or OpenSSL `Error`, which skipped per-code handling and usually became an HTTP 500.
+  
+  **Behaviour change.** The CBOR decoder rejects map keys that are not an integer or a text string (arrays, maps, byte strings, booleans, null) with `DECODE_ERROR`; WebAuthn and COSE use only integer and text keys. Duplicate-key detection previously missed compound keys. Text strings also keep a leading U+FEFF now instead of silently dropping it, and a map key containing U+FEFF is rejected, so a BOM-prefixed `fmt` can no longer collide with `fmt`. `clientDataJSON` that starts with a BOM is `CLIENT_DATA_INVALID`.
+- 7250662: MDS3 blobs can now be checked for freshness and rollback: `verifyMdsBlob(jws, { requireFresh, graceMs, minNo })` throws the new `MDS_BLOB_STALE` once the blob is past its `nextUpdate` day (plus `graceMs`) or its serial `no` is below `minNo`, so a replayed blob from before a `REVOKED` report no longer verifies. All three are opt-in; without them behaviour is unchanged.
+  
+  `buildAaguidIndex` now takes `status` from the report with the latest `effectiveDate` instead of the last array element (the spec does not promise an order; reports without dates still fall back to array order), and adds `compromised: boolean`, true when any report is `REVOKED`, `ATTESTATION_KEY_COMPROMISE`, `USER_VERIFICATION_BYPASS`, `USER_KEY_REMOTE_COMPROMISE` or `USER_KEY_PHYSICAL_COMPROMISE` (exported as `COMPROMISED_STATUSES`).
+- 1f6fbbb: Security: stop trusting client-supplied values the assertion does not sign, and tighten origin checks.
+  
+  - `authentication.finish` returned `response.userHandle` as part of a verified result, but the signature does not cover it. An app that looked the user up by the returned handle could be made to log in as someone else. `userHandle` is now returned only when it matches the `credential.userHandle` you stored, and `userHandleVerified` says so. `registration.finish` now returns the `userHandle` to store. **Behaviour change:** pass `returnUnverifiedUserHandle: true` to get the raw value back; identify users from your stored credential row either way.
+  - A `RegExp` `expectedOrigin` must now match the whole origin. `/https:\/\/example\.com/` used to accept `https://example.com.attacker.net`. **Behaviour change:** patterns that relied on substring matching must say so explicitly (for example with `.*`).
+  - Cross-origin ceremonies now check `topOrigin`. **Behaviour change:** with `allowCrossOriginCeremony: true`, a cross-origin response needs `expectedTopOrigin` (string or array) and is refused with `ORIGIN_MISMATCH` otherwise; `allowAnyTopOrigin: true` restores the old behaviour. Both `finish` results now include `clientData: { origin, crossOrigin, topOrigin }`.
+- 7250662: `registration.finish` accepts `metadata` (the `buildAaguidIndex()` result). The authenticator model is looked up by AAGUID: a model with any `REVOKED` / `ATTESTATION_KEY_COMPROMISE` / `USER_VERIFICATION_BYPASS` / `USER_KEY_*_COMPROMISE` report is refused with the new `MDS_STATUS_REJECTED` (override with `rejectStatuses`), and the statement's `attestationRootCertificates` are added to the trust anchors for the attestation format. `requireMetadata: true` refuses an AAGUID the metadata does not list (`MDS_METADATA_MISSING`). Without `metadata` nothing changes.
+- 33065ab: Security: reject weak RSA credential public keys. The COSE import measured the modulus including zero padding, so a 1024-bit key left-padded to 256 bytes passed as 2048 bits, and it accepted any public exponent. The modulus is now measured after stripping leading zeros (minimum 2048 bits) and the exponent must be odd and at least 65537, which every real authenticator uses. **Behaviour change:** credentials whose RSA key fails these checks are refused with `PUBLIC_KEY_UNSUPPORTED`.
+- 7250662: Attestation certificate chains are checked more strictly (RFC 5280 §6.1.3). By default `registration.finish` now refuses a chain certificate that carries an unrecognised **critical** extension or a duplicated extension, that is signed with SHA-1 / MD5, or that holds an RSA key under 2048 bits, and an anchor matched by issuer lookup must be inside its validity window. Trust anchors themselves are never judged on their algorithm.
+  
+  This is a behaviour change for authenticators whose certificates trip one of these checks: pass `allowCriticalExtensions: ['<oid>']` and/or `allowWeakCertAlgorithms: true` to `registration.finish` to accept them. The same two options exist on `x509/chain` `verifyChain`.
+
+### Patch Changes
+
+- 97d9bd4: **Behaviour change.** `createChallenge` refuses an empty-string `userId`, `method`, `step` or `nextStep` with `INVALID_ARGUMENT`, and `verifyChallenge` refuses an empty `expectedUserId`, `expectedMethod`, `expectedStep` or `expectedNextStep`. Before, `createChallenge({ userId: '' })` silently dropped the field, so a later `expectedUserId: ''` could never match. `@exortek/passkey` rejects an empty `user.id` / `userId` / `expectedUserId` with its own `PasskeyError`.
+  
+  The docs now say plainly that the challenge token is signed, not encrypted: its payload (`userId`, `ip`, `ua`, `metadata`) is readable by whoever holds it, so keep it server-side or in an encrypted cookie.
+- a693c14: `lookup()` from `@exortek/passkey/aaguid` returns `null` for `Object.prototype` keys such as `constructor` or `__proto__` instead of returning the inherited value. Its return type is now `{ name: string } | null` (was `any`), and `table` is typed as a `Record<string, { name: string }>`.
+- 4cebcd9: The CBOR decoder no longer says a 64-bit length "exceeds Number.MAX_SAFE_INTEGER" when it does not. A byte string, text string, array or map whose u64 length overruns the input now fails with "exceeds remaining input"; one that would fit is still rejected, as before, with "uses a 64-bit encoding, which is not supported". The error class and code (`DECODE_ERROR`) are unchanged.
+- bd08232: The CBOR decoder accepts a string, array or map length encoded with a 64-bit argument when the input can hold it. RFC 8949 allows such non-minimal encodings, and an authenticator that emits one was refused with `DECODE_ERROR`. A 64-bit length larger than the remaining input is still refused before anything is allocated.
+- ff0ae32: TPM attestation compares the RSA exponent exactly: leading zero bytes are ignored, an exponent wider than 32 bits is rejected, and the value is no longer folded through int32 shifts, so a 6-byte `01 00 00 01 00 01` can no longer alias the TPM's 65537. `authentication.finish` with a `publicKey` KeyObject now requires `credential.algorithm` (`INVALID_ARGUMENT` when missing) and checks the algorithm against the key's type and curve (`UNSUPPORTED_ALGORITHM` on a mismatch, `PUBLIC_KEY_UNSUPPORTED` for a non-public key) instead of failing later with a raw OpenSSL error.
+- 93e1dc1: `registration.finish` now passes its top-level `allowCriticalExtensions` and `allowWeakCertAlgorithms` options to the attestation verifier. They were documented and validated but never reached the certificate chain check, so the only way to relax it was `attestationOptions[fmt]`. A per-format value in `attestationOptions` still takes precedence.
+- 8624f09: `verifyMdsBlob` now accepts ES256-signed MDS blobs. It read the JWS signature as DER, but JWS ES256 signatures are the raw 64-byte R||S pair (RFC 7518 §3.4), so every correctly signed ES256 blob was rejected with `MDS_BLOB_INVALID`. DER-encoded signatures are now refused. RS256 is unaffected.
+- f023bda: The signature on an MDS3 blob or an android-safetynet response is now rejected when the leaf certificate key does not fit `header.alg`: `RS256` needs an RSA key, `ES256` needs a P-256 key. Before, an ECDSA signature was accepted under `RS256`, and a key on another 256-bit curve (or a short RSA key) was accepted under `ES256`.
+- 4eedbcd: `verifyMdsBlob` now reports a signing chain that fails to validate against `rootAnchors` as `ATTESTATION_INVALID`, matching the attestation verifiers. It used to report `ATTESTATION_TRUST_ANCHOR_MISSING`. Code that branches on `err.code` for an MDS blob chain failure must check `ATTESTATION_INVALID`.
+- 0a2f6e7: README: add `DECODE_ERROR` to the error catalogue.
+- 51cc799: `begin` / `finish` no longer let other error types through. A bad `challengeSecret`, `challengeStore` or `challengePrefix` used to surface as a `ChallengeError`, and an unusable stored `credential.userHandle` as a `CryptoError`; both are now `PasskeyError` `INVALID_ARGUMENT`. A raw `TypeError` or OpenSSL error from an attestation verifier (for example a credential key that is not on its curve) is now `PasskeyError` `ATTESTATION_INVALID`. The original error is kept as `cause`.
+- 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
+- Updated dependencies [97d9bd4]
+- Updated dependencies [f04ac7e]
+- Updated dependencies [1f6fbbb]
+- Updated dependencies [452df30]
+- Updated dependencies [452df30]
+- Updated dependencies [452df30]
+- Updated dependencies [941ed73]
+- Updated dependencies [a17b596]
+- Updated dependencies [e12243f]
+- Updated dependencies [452df30]
+- Updated dependencies [452df30]
+- Updated dependencies [53d477f]
+- Updated dependencies [452df30]
+- Updated dependencies [33065ab]
+- Updated dependencies [80350ab]
+- Updated dependencies [3bd8662]
+- Updated dependencies [eb14065]
+  - @exortek/challenge@2.1.0
+  - @exortek/crypto@2.1.0
+
 ## 2.0.0
 
 ### Major Changes

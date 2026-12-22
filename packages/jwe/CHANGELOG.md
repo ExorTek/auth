@@ -1,5 +1,41 @@
 # @exortek/jwe
 
+## 2.1.0
+
+### Minor Changes
+
+- 92f0698: Export `./package.json` so tooling can read the package manifest, matching `@exortek/jwks`.
+- 4ff4d2d: Security: `decrypt()` and `decryptJson()` no longer skip expiry checks on malformed input.
+  
+  - `clockTolerance` accepts the same values as `@exortek/jwt` (seconds, or a duration string such as `'30s'`) and throws `INVALID_ARGUMENT` for anything else. Previously a string made the comparison `NaN`, so expired tokens were accepted.
+  - An `exp` claim that is present but not a finite number is rejected with the new `INVALID_PAYLOAD` error code instead of being ignored.
+- 6d8c3bb: Harden JWE key and header handling. Behaviour changes (fail-closed):
+  
+  - RSA-OAEP decrypt enforces the same 2048-bit modulus minimum as encrypt.
+  - JWK keys are checked before use: `use` must be `enc`, `alg` must match the JWE `alg`, and `key_ops` must permit the operation (`INVALID_KEY`).
+  - Bare `ECDH-ES` rejects a non-empty Encrypted Key segment, like `dir`.
+  - `crit` rejects empty arrays, duplicates and spec-defined names (`enc`, `alg`, ...) on both encrypt and decrypt, and `encrypt`/`encryptJson` now require every listed name to be present in the header.
+  - `decryptJson` throws `INVALID_TOKEN` for a non-object recipient instead of a raw `TypeError`.
+  - Every `DECRYPTION_FAILED` now carries the same message (`decryption failed`); the specific reason moved to `cause`.
+  - `alg` / `enc` lookups use own-property checks, so `constructor`, `toString` and `__proto__` give `UNSUPPORTED_ALGORITHM` / `UNSUPPORTED_ENCRYPTION`.
+- 7d68ab3: `decrypt` and `decryptJson` accept the same polymorphic key input as jws and jwt: an array of JWKs (matched on the token's `kid`), an array of `{ kid, key }` entries, or a `(header) => key` function, sync or async. The key is selected only after the `alg` / `enc` allowlists pass; a key that cannot be selected raises `KEY_NOT_FOUND`. A single key behaves exactly as before.
+- 74edc61: Security: refuse ambiguous bare-number durations. A bare number is milliseconds in `@exortek/jwe` and `@exortek/paseto` but seconds in `@exortek/jwt`, so `expiresIn: 900` minted a 0.9 s token. In jwe (`expiresIn`) and paseto (`expiresIn`, `notBefore`, `clockTolerance`) a bare number from 1 to 999, or a unit-less numeric string, now throws `INVALID_ARGUMENT`; `0`, values from 1000 up and anything with a unit (`'1h'`, `'30s'`) behave as before. **Behaviour change:** pass a unit. The READMEs of all three packages document the difference. `@exortek/jwt`: `reuseWindow` is documented as seconds in the typings (it always was).
+
+### Patch Changes
+
+- 698d3b7: Build each package's typed base64url codec from one shared binding. Decode failures in `@exortek/jws`, `@exortek/jwe` and `@exortek/jwt` now carry the original error as `cause`. `@exortek/paseto` now throws `PasetoError` with `INVALID_ARGUMENT` when it is asked to base64url-encode something that is not bytes, instead of a bare `TypeError`.
+- b26cc2c: Fix the `resolver` usage example in the `@exortek/jwks` remote resolver docs, which showed a `jws.verify` call shape that does not exist, and list the JSON serialization in the `@exortek/jwe` package description.
+- 7b9a9d4: Move the compact-token split and payload decode helpers into `internal/`. The `@exortek/jws/decode` and `@exortek/jwe/decode` bundles no longer export the undocumented `_splitCompact` and `_decodePayload` names. They were not part of the documented API.
+- c1d51cd: The HMAC secret length check and the RSA 2048-bit floor now come from one shared implementation. Error codes and messages are unchanged.
+- 0c489bc: Share one token-size guard across the token packages. `@exortek/jwe` now measures a compact token in UTF-8 bytes, as its siblings and its own JSON path already did, instead of UTF-16 characters; the `TOKEN_TOO_LARGE` message says "bytes" accordingly. The default limits (8192 bytes compact, 65536 bytes JSON) are unchanged.
+- 967b4a4: Comments only: removed notes that described features as still to come when they have shipped.
+- c14ef33: `decryptJson` rethrows an unexpected non-`JweError` raised while processing a recipient instead of masking it as `KEY_NOT_FOUND`. The fallback `KEY_NOT_FOUND` carries the last recipient error as `cause`.
+- f93876e: `decryptJson` now rethrows a key resolver's own failure (any error that is not a `JweError`, such as a key-store outage) instead of swallowing it and reporting `KEY_NOT_FOUND`. A resolver that reports a missing key still lets the next recipient be tried. This matches `decrypt`.
+- 2a5693e: Internal: the compact and JSON decrypt paths share one allowlist guard, and `apu`, `apv` and `aad` go through the shared byte coercion. A wrong-typed `aad`, `apu` or `apv` still raises `INVALID_ARGUMENT`; the message now names the option.
+- d7d1e02: `crit` validation now runs through the same shared checks as jws and jwt instead of a local copy. Behaviour is unchanged for valid input; an empty-string name in `crit` is now refused with `INVALID_HEADER`.
+- 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
+- 17e257c: Internal: the JWK curve parameter tables now have one definition site instead of being repeated across packages. No behaviour change.
+
 ## 2.0.0
 
 ### Major Changes
