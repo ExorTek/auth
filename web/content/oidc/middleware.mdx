@@ -42,6 +42,18 @@ await app.register(oidcLoginPlugin, {
 });
 ```
 
+A failed login (bad or missing flow cookie, rejected callback) goes to
+`onError` when you set it. Without it, Express receives `next(error)` and
+Fastify its error handler.
+
+```js
+// Express: ({ req, res, error }) · Fastify: ({ request, reply, error })
+await app.register(oidcLoginPlugin, {
+  client,
+  onError: ({ reply }) => reply.redirect('/login-failed'),
+});
+```
+
 <Callout type="info">
   API / SPA / mobile clients don't need an adapter — call `client.authorize`
   and `client.handleCallback` directly and carry the `session` yourself.

@@ -95,6 +95,9 @@ mountOidcLogin(app, {
 });
 ```
 
+Pass `onError` to handle a failed login yourself: `({ req, res, error })` with
+Express, `({ request, reply, error })` with `oidcLoginPlugin`.
+
 ## OpenID Provider
 
 `createProvider` supplies the OIDC endpoints to mount **beside** your
