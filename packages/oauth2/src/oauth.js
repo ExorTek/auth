@@ -8,9 +8,10 @@
  * `createOAuth`.
  */
 import { parseDuration } from '@exortek/shared/duration';
-import { isArray, isFunction, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
+import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from './internal/errors.js';
+import { isStoreShaped } from './internal/store-shape.js';
 import { resolveRedirectUri } from './internal/redirect-uri.js';
 import { serializeSession, deserializeSession } from './internal/session.js';
 import { resolveEndpoints } from './flow/endpoints.js';
@@ -57,7 +58,7 @@ export function createOAuth(config) {
   if (!isArray(providers) || providers.length === 0) {
     throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'createOAuth requires a non-empty providers array');
   }
-  if (store !== undefined && !isStore(store)) {
+  if (store !== undefined && !isStoreShaped(store, ['set', 'get', 'delete'])) {
     throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'store must expose set / get / delete');
   }
 
@@ -268,9 +269,4 @@ export function createOAuth(config) {
     }
     return session;
   }
-}
-
-/** @param {unknown} store @returns {boolean} */
-function isStore(store) {
-  return isObject(store) && isFunction(store.set) && isFunction(store.get) && isFunction(store.delete);
 }

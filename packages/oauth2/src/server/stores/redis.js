@@ -22,7 +22,7 @@
  * family reuses the token-family record-store idiom (rotation + a
  * revocation tombstone that a concurrent rotation can never lose).
  */
-import { createRedisHelpers, evalScript } from '@exortek/shared/redis-helpers';
+import { createRedisHelpers, resolveGetDel } from '@exortek/shared/redis-helpers';
 import { createRedisRecordStore } from '@exortek/shared/record-store';
 import { createRedisIncrStore } from '@exortek/shared/incr-store';
 import { assertRedisClient } from '@exortek/shared/redis-guard';
@@ -42,36 +42,19 @@ const DEFAULT_PREFIX = 'oauth2:';
 const REDEEM_FALLBACK_TTL_MS = 10 * 60 * 1000;
 const CLAIM_FALLBACK_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-const GETDEL_SCRIPT = `
-local v = redis.call('GET', KEYS[1])
-if v then redis.call('DEL', KEYS[1]) end
-return v
-`;
-
 /**
- * Resolve an atomic get-and-delete for single-use redemption of a code /
- * request_uri: native `GETDEL` (node-redis `getDel`, ioredis/Upstash
- * `getdel`), else a Lua script through `eval`. A client with neither would
- * fall back to GET + DEL, where two concurrent redemptions both read the
- * value and both mint tokens — so construction fails instead.
- *
  * @param {any} client
  * @returns {(key: string) => Promise<string | null>}
  */
-function resolveGetDel(client) {
-  if (isFunction(client.getdel)) {
-    return key => client.getdel(key);
+function requireGetDel(client) {
+  const getDel = resolveGetDel(client);
+  if (!getDel) {
+    throw new OAuth2Error(
+      ErrorCode.INVALID_ARGUMENT,
+      'the Redis client must expose GETDEL (Redis >= 6.2) or EVAL — single-use codes cannot be redeemed atomically otherwise',
+    );
   }
-  if (isFunction(client.getDel)) {
-    return key => client.getDel(key);
-  }
-  if (isFunction(client.eval)) {
-    return key => evalScript(client, GETDEL_SCRIPT, [key], []);
-  }
-  throw new OAuth2Error(
-    ErrorCode.INVALID_ARGUMENT,
-    'the Redis client must expose GETDEL (Redis >= 6.2) or EVAL — single-use codes cannot be redeemed atomically otherwise',
-  );
+  return getDel;
 }
 
 /**
@@ -85,7 +68,7 @@ function resolveGetDel(client) {
 function singleUseStore(client, prefix) {
   assertRedisClient(client, ['get', 'set'], invalidArgument);
   const helpers = createRedisHelpers(client);
-  const getDel = resolveGetDel(client);
+  const getDel = requireGetDel(client);
   return {
     async save(key, record, ttlMs) {
       const value = JSON.stringify(record);

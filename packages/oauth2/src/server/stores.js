@@ -20,10 +20,12 @@
  */
 import { createMemoryRecordStore } from '@exortek/shared/record-store';
 import { createSweeper } from '@exortek/shared/sweeper';
-import { isFunction, isNumber, isObject } from '@exortek/shared/predicates';
+import { isNumber } from '@exortek/shared/predicates';
 import { createBoundedMap } from '@exortek/shared/bounded-map';
 
 import { invalidArgument } from '../internal/guards.js';
+
+export { isStoreShaped } from '../internal/store-shape.js';
 
 const DEFAULT_MAX_KEYS = 100_000;
 
@@ -350,6 +352,23 @@ export function createDeviceStore(options) {
   // user_code → device_code, on the same TTL as the record it points at.
   const userToDevice = createTtlMap(options);
 
+  const getByDeviceCode = deviceCode => /** @type {DeviceRecord | undefined} */ (byDeviceCode.get(deviceCode));
+  const update = (deviceCode, patch) => {
+    const existing = getByDeviceCode(deviceCode);
+    if (!existing) {
+      return;
+    }
+    // Keep the original expiry: polling must never extend a device code.
+    const remaining = /** @type {number} */ (existing.expiresAt) - Date.now();
+    byDeviceCode.set(deviceCode, { ...existing, ...patch }, remaining);
+    // Once the code is spent (redeemed/denied), the one-time `user_code`
+    // is done — free the reverse index eagerly rather than waiting for
+    // TTL, so a verified device flow leaves nothing behind.
+    if (patch.status === 'redeemed' || patch.status === 'denied') {
+      userToDevice.delete(existing.userCode);
+    }
+  };
+
   return {
     save(record, ttlMs) {
       const expiresAt = Date.now() + ttlMs;
@@ -362,28 +381,12 @@ export function createDeviceStore(options) {
         throw err;
       }
     },
-    getByDeviceCode(deviceCode) {
-      return /** @type {DeviceRecord | undefined} */ (byDeviceCode.get(deviceCode));
-    },
+    getByDeviceCode,
     getByUserCode(userCode) {
       const deviceCode = /** @type {string | undefined} */ (userToDevice.get(userCode));
-      return deviceCode ? this.getByDeviceCode(deviceCode) : undefined;
+      return deviceCode ? getByDeviceCode(deviceCode) : undefined;
     },
-    update(deviceCode, patch) {
-      const existing = /** @type {DeviceRecord | undefined} */ (byDeviceCode.get(deviceCode));
-      if (!existing) {
-        return;
-      }
-      // Keep the original expiry: polling must never extend a device code.
-      const remaining = /** @type {number} */ (existing.expiresAt) - Date.now();
-      byDeviceCode.set(deviceCode, { ...existing, ...patch }, remaining);
-      // Once the code is spent (redeemed/denied), the one-time `user_code`
-      // is done — free the reverse index eagerly rather than waiting for
-      // TTL, so a verified device flow leaves nothing behind.
-      if (patch.status === 'redeemed' || patch.status === 'denied') {
-        userToDevice.delete(existing.userCode);
-      }
-    },
+    update,
     delete(deviceCode) {
       const existing = /** @type {DeviceRecord | undefined} */ (byDeviceCode.get(deviceCode));
       byDeviceCode.delete(deviceCode);
@@ -397,17 +400,8 @@ export function createDeviceStore(options) {
       if (!existing || existing.status !== 'approved') {
         return false;
       }
-      this.update(deviceCode, { status: 'redeemed' });
+      update(deviceCode, { status: 'redeemed' });
       return true;
     },
   };
-}
-
-/**
- * @param {unknown} store
- * @param {string[]} methods
- * @returns {boolean}
- */
-export function isStoreShaped(store, methods) {
-  return isObject(store) && methods.every(m => isFunction(/** @type {Record<string, unknown>} */ (store)[m]));
 }

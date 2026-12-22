@@ -75,6 +75,34 @@ export function evalScript(client, script, keys, args, dialect = detectDialect(c
     : client.eval(script, { keys, arguments: args });
 }
 
+const GETDEL_SCRIPT = `
+local v = redis.call('GET', KEYS[1])
+if v then redis.call('DEL', KEYS[1]) end
+return v
+`;
+
+/**
+ * An atomic get-and-delete for single-use redemption: native `GETDEL`
+ * (node-redis `getDel`, ioredis / Upstash `getdel`), else a Lua script
+ * through `eval`. `undefined` when the client has neither: a GET followed by
+ * DEL would let two concurrent redemptions both read the value.
+ *
+ * @param {any} client
+ * @returns {((key: string) => Promise<string | null>) | undefined}
+ */
+export function resolveGetDel(client) {
+  if (isFunction(client.getdel)) {
+    return key => client.getdel(key);
+  }
+  if (isFunction(client.getDel)) {
+    return key => client.getDel(key);
+  }
+  if (isFunction(client.eval)) {
+    return key => evalScript(client, GETDEL_SCRIPT, [key], []);
+  }
+  return undefined;
+}
+
 const EXPIRE_AT_LEAST_SCRIPT = `
 local current = redis.call('PTTL', KEYS[1])
 if current < tonumber(ARGV[1]) then
