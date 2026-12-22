@@ -76,6 +76,7 @@ return 1
 /**
  * @param {object} client  A Redis-compatible client instance.
  * @returns {{
+ *   dialect: ReturnType<typeof detectDialect>,
  *   mget: (keys: string[]) => Promise<(string|null)[]>,
  *   sadd: (key: string, member: string) => Promise<any>,
  *   srem: (key: string, member: string) => Promise<any>,

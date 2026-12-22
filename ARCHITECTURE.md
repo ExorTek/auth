@@ -199,10 +199,10 @@ standalone install pulls no `shared` peer. Rules to respect:
 - Never "fix" the missing `dependencies` entry — it would break the
   standalone-install guarantee.
 - Never publish `shared`.
-- It emits no `.d.ts` of its own. So consumers don't inherit a dangling
-  `import … from '@exortek/shared/*'` in their types, the declaration-bundling
-  pass (see "Per-package layout") inlines `shared`'s JSDoc-derived types into
-  each package's own `.d.ts`.
+- Its `.d.ts` output is build-only (`build:types`, never published). So
+  consumers don't inherit a dangling `import … from '@exortek/shared/*'` in
+  their types, the declaration-bundling pass (see "Per-package layout") inlines
+  `shared`'s JSDoc-derived types into each package's own `.d.ts`.
 
 ### Store primitives (family factories)
 
