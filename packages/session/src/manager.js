@@ -1,5 +1,6 @@
 import { any, array, boolean, duration, number, object, oneOf, optional } from '@exortek/shared/validate';
 import { isArray, isBytes, isFunction, isObject, isString } from '@exortek/shared/predicates';
+import { createKeyMutex } from '@exortek/shared/mutex';
 
 import { SessionError, ErrorCode } from './errors.js';
 import { assertNonEmptyString, invalidArgument, parse } from './internal/guards.js';
@@ -11,7 +12,6 @@ import { serialiseCookie, serialiseDeleteCookie } from './cookie.js';
 import { computeFingerprint, readIp, readUserAgent } from './fingerprint.js';
 import { deriveDeviceLabel } from './device-label.js';
 import { readCookie, splitCookieConfig } from './internal/request.js';
-import { createKeyMutex } from './internal/mutex.js';
 
 const SessionManagerConfigSchema = object({
   // `secret` and `store` are structural — normalisation and duck-typing
