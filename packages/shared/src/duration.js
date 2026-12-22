@@ -70,6 +70,18 @@ const DURATION_RE = /^(-?\d+(?:\.\d+)?)\s*([a-z]+)?$/i;
 const SUPPORTED_UNITS = 'ms, s, m, h, d, w, y (and long/plural forms)';
 
 /**
+ * Whether {@link parseDuration} accepts `text`: a number with an optional,
+ * known unit suffix.
+ *
+ * @param {string} text
+ * @returns {boolean}
+ */
+export function isDurationString(text) {
+  const match = DURATION_RE.exec(text.trim());
+  return match !== null && Object.hasOwn(UNIT_MS, (match[2] || 'ms').toLowerCase());
+}
+
+/**
  * Parse a human duration to milliseconds.
  *
  * @param {string | number} input

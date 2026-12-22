@@ -98,6 +98,13 @@ test('duration: accepts number or duration string', () => {
   assert.equal(s.safeParse('nope').ok, false);
 });
 
+test('duration: rejects what parseDuration would reject', () => {
+  const s = v.duration();
+  assert.equal(s.safeParse('5 parsecs').ok, false);
+  assert.equal(s.safeParse('1constructor').ok, false);
+  assert.equal(s.safeParse(' 2 Hours ').ok, true);
+});
+
 test('regexp: accepts RegExp instances', () => {
   const s = v.regexp();
   assert.ok(s.parse(/abc/));

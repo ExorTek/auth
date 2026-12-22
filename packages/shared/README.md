@@ -25,28 +25,42 @@ Flat — one module per file, subpath === filename.
 ```
 src/
   algorithms.js      signing algorithm factories + createRegistry (RFC 7518/8037/8812)
-  asserts.js         bindAsserts / defineGuards — per-package argument-guard binding
+  asserts.js         make… factories for per-package argument guards
   base32.js          RFC 4648 §6 codec (case-insensitive decode)
   base64.js          RFC 4648 §4 codec (default unpadded, { pad: true } opt-in)
   base64url.js       RFC 4648 §5 codec (strict, canonical)
+  bounded-map.js     capacity-bounded Map for the memory stores
   bytes.js           string / Buffer / Uint8Array → Buffer coercion
   cookie.js          RFC 6265 parser + strict Set-Cookie serialiser
   crit.js            JWS `crit` header validation (RFC 7515 §4.1.11)
   crockford.js       Crockford Base32 codec + ALPHABET
+  curves.js          JWK ↔ Node curve names and key sizes
+  custom-store.js    factory for the customStore(impl) wrapper
   duration.js        human-duration parser → integer ms
-  ecdsa.js           DER ↔ raw R‖S signature conversion
+  ecdsa.js           EC coordinate sizes (re-export from curves.js)
   errors.js          BaseError — shared error base class
+  fastify-plugin.js  mark a Fastify plugin to skip encapsulation
+  fetch-capped.js    fetch with timeout and response size cap
   hmac.js            createHmac wrapper with encoding shortcut
   http.js            appendSetCookieHeader (framework-agnostic)
+  incr-store.js      atomic TTL counter store (memory / Redis)
   key-resolver.js    verify-side polymorphic key resolver
+  lookup-own.js      own-property table lookup
   mutex.js           per-key async mutex
   normalize-key.js   JWK / Buffer / KeyObject → KeyObject factory
   predicates.js      non-throwing type predicates for dispatch/branch sites
   random.js          CSPRNG randomBuffer(size) with validation
+  record-store.js    owner-indexed record store (memory / Redis)
   redis-guard.js     duck-type check for Redis-compatible clients
+  redis-helpers.js   Redis client-shape compatibility (ioredis, node-redis, Upstash)
+  registry-store.js  token blacklist / refresh registry (jwt, paseto)
   resolve.js         resolveOrCall / resolveHashFn / resolveEncoding
   sample.js          bias-free rejection sampling (alphabet + uint16)
+  secret.js          HMAC shared-secret input handling
+  store-error.js     wraps shared-store call failures
   timing-safe.js     length-safe constant-time compare (no throw on length mismatch)
+  token-pair.js      access + refresh pair with reuse detection (jwt, paseto)
+  token-size.js      size guard for untrusted tokens
   validate.js        tiny schema builder — int / positiveInt / bytes / func / object / union / …
 ```
 
@@ -97,12 +111,15 @@ once, in `src/internal/guards.js`, and every call site imports from
 that local file:
 
 ```js
-// packages/<pkg>/src/internal/guards.js  — 5 lines
-import { defineGuards } from '@exortek/shared/asserts';
+// packages/<pkg>/src/internal/guards.js
+import { makeAssertString, makeAssertPositiveInt, makeInvalidArgument } from '@exortek/shared/asserts';
 import { PasswordError, ErrorCode } from '../errors.js';
 
-export const { assertString, assertPositiveInt, invalidArgument, parse } =
-  defineGuards(PasswordError, ErrorCode.INVALID_ARGUMENT);
+const wrap = (message, extra) => new PasswordError(ErrorCode.INVALID_ARGUMENT, message, extra);
+
+export const assertString = makeAssertString(wrap);
+export const assertPositiveInt = makeAssertPositiveInt(wrap);
+export const invalidArgument = makeInvalidArgument(wrap);
 ```
 
 ```js
@@ -112,15 +129,13 @@ assertPositiveInt(options.iterations, 'options.iterations');
 if (bytes.length < 16) throw invalidArgument('secret too short');
 ```
 
-- `defineGuards(ErrorClass, code)` — one-line sugar; wraps
-  `bindAsserts` with `(m, extra) => new ErrorClass(code, m, extra)`.
-- `bindAsserts(wrap)` — raw factory for edge cases needing a custom
-  wrap.
+- Each guard is a `make…` factory taking the package's `wrap`. Import only
+  the factories the package calls: an unused import ships dead code.
 - `invalidArgument(msg, { cause })` — construct (don't throw) the
   bound error; use for `throw invalidArgument('…')` sites that don't
   fit `X must be Y`.
-- `parse(schema, input, path?)` — bridge from `@exortek/shared/validate`
-  schemas to the bound error class.
+- `parse(schema, input, path?)` (from `makeParse`) — bridge from
+  `@exortek/shared/validate` schemas to the bound error class.
 
 ## Predicates — `predicates.js`
 
@@ -129,7 +144,7 @@ carve up type-checking by intent:
 
 - **Throw-guard at a function boundary** → `asserts`. A bad shape
   should raise the caller's typed error class, so use
-  `assertObject` / `assertString` / … bound through `defineGuards`.
+  `assertObject` / `assertString` / … bound in the package's `internal/guards.js`.
 - **Dispatch / branch / fallback** where the wrong shape is meant to be
   handled instead of thrown → `predicates`.
 
@@ -148,7 +163,9 @@ PkgError(...)` pattern — that bypasses the package's guards binding
 and duplicates the work `assert*` already handles correctly.
 
 Exports: `isObject`, `isString`, `isNonEmptyString`, `isFunction`,
-`isBytes`. `isObject` rejects `null` and arrays but accepts plain
+`isBytes`, `isNumber`, `isBoolean`, `isUndefined`, `isBigInt`,
+`isSymbol`, `isNull`, `isNullish`, `isArray`, `isBuffer`,
+`isUint8Array`, `isTrue`, `isFalse`, `isFiniteNumber`, `isInteger`. `isObject` rejects `null` and arrays but accepts plain
 objects **and** class instances (Node `KeyObject`, `URL`, user classes)
 — duck-typed, not prototype-restricted.
 

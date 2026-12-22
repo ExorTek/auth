@@ -5,7 +5,7 @@
  *
  * - Writing a **throw-guard** at a function boundary — a bad shape
  *   should fail with the caller's typed error class? Use
- *   `asserts` + `defineGuards` (`assertObject`, `assertString`, …).
+ *   `asserts`, bound in `internal/guards.js` (`assertObject`, `assertString`, …).
  *   The `assert*` family bundles the check with the correctly-bound
  *   throw and preserves the "one error class per package" contract.
  *

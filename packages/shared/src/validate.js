@@ -18,6 +18,8 @@
  * a typed error class like `JwtError`.
  */
 
+import { isDurationString } from './duration.js';
+
 /**
  * @typedef {{ ok: true, value: unknown } | { ok: false, errors: string[] }} SafeResult
  * @typedef {(input: unknown, path: string, errors: string[]) => unknown} CheckFn
@@ -393,19 +395,14 @@ export function custom(predicate, message) {
 
 // domain-specific shortcuts
 
-const DURATION_RE = /^\s*-?\d+(?:\.\d+)?\s*[a-z]*\s*$/i;
-
 /**
  * Accepts the same input shape as `parseDuration` from `duration.js`:
  * a number (interpreted as milliseconds by the parser) or a duration string
- * like `'15m'`. Does *not* invoke the parser — the schema only checks
- * shape; parsing runs downstream.
+ * with a known unit like `'15m'`. Does *not* convert the value — parsing
+ * runs downstream.
  */
 export function duration() {
-  return union(
-    number(),
-    string().refine(v => DURATION_RE.test(v), 'not a duration string'),
-  );
+  return union(number(), string().refine(isDurationString, 'not a duration string'));
 }
 
 // helpers
