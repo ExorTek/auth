@@ -16,7 +16,7 @@
  * Signed data: `authData || clientDataHash`.
  */
 
-import { importCoseKey, algorithmForId, verifyCoseSignature } from '../cose/key.js';
+import { importCoseKey, algorithmForId, verifyCoseSignature, COSE_LABEL } from '../cose/key.js';
 import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
@@ -71,7 +71,7 @@ export function verifyPacked({
   if (x5cRaw === undefined) {
     // Self attestation.
     // alg MUST match credentialPublicKey.alg (WebAuthn L3 §8.2 step 3.1).
-    const credAlg = attestedCredentialData.credentialPublicKey.get(3);
+    const credAlg = attestedCredentialData.credentialPublicKey.get(COSE_LABEL.ALG);
     if (credAlg !== alg) {
       throw new PasskeyError(
         ErrorCode.ATTESTATION_INVALID,
