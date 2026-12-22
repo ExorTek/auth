@@ -63,11 +63,7 @@ function createTtlMap({ sweepIntervalMs = 60_000, maxKeys = DEFAULT_MAX_KEYS } =
     invalidArgument,
   );
 
-  const sweep = setInterval(() => map.sweep(), sweepIntervalMs);
-  // Do not let the sweep timer hold the event loop open.
-  if (typeof sweep.unref === 'function') {
-    sweep.unref();
-  }
+  createSweeper(() => map.sweep(), sweepIntervalMs).start();
 
   return {
     set(key, value, ttlMs) {

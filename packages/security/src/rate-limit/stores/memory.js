@@ -34,7 +34,8 @@
  * @returns {import('../index.js').RateLimitStore & { _size: () => number, _stop: () => void }}
  */
 import { createBoundedMap } from '@exortek/shared/bounded-map';
-import { isFunction, isNumber } from '@exortek/shared/predicates';
+import { isNumber } from '@exortek/shared/predicates';
+import { createSweeper } from '@exortek/shared/sweeper';
 
 import { invalidArgument } from '../../internal/guards.js';
 
@@ -56,19 +57,9 @@ export function memoryStore(options = {}) {
     isExpired: (entry, t) => entry.expiresAt <= t,
     isProtected: entry => entry.protect === true || (entry.limit !== undefined && entry.count > entry.limit),
   });
-  let timer = null;
+  const sweeper = createSweeper(map.sweep, sweepMs);
 
   const now = () => Date.now();
-
-  function scheduleSweeper() {
-    if (timer) {
-      return;
-    }
-    timer = setInterval(map.sweep, sweepMs);
-    if (isFunction(timer.unref)) {
-      timer.unref();
-    }
-  }
 
   // Non-mutating fetch. Used by `read` and by any internal path that must
   // not disturb LRU order. The map drops an expired entry on its own.
@@ -117,7 +108,7 @@ export function memoryStore(options = {}) {
     },
 
     async incr(key, ttlMs, hint) {
-      scheduleSweeper();
+      sweeper.start();
       const t = now();
       const existing = peekFresh(key);
       if (existing) {
@@ -131,7 +122,7 @@ export function memoryStore(options = {}) {
     },
 
     async set(key, count, ttlMs, hint) {
-      scheduleSweeper();
+      sweeper.start();
       // Delete first so an overwrite moves to newest — same LRU rule as
       // `incr`. The slot it frees makes the re-insert infallible.
       map.delete(key);
@@ -160,7 +151,7 @@ export function memoryStore(options = {}) {
     // as strings so numeric and string state round-trip identically.
     // Atomic by construction (no await between read and write).
     async compareAndSet(key, expected, value, ttlMs, hint) {
-      scheduleSweeper();
+      sweeper.start();
       const entry = peekFresh(key);
       const current = entry ? String(entry.count) : null;
       if (current !== (expected === null ? null : String(expected))) {
@@ -182,11 +173,6 @@ export function memoryStore(options = {}) {
 
     // Test/inspection helpers, not part of the public interface.
     _size: () => map.size,
-    _stop: () => {
-      if (timer) {
-        clearInterval(timer);
-        timer = null;
-      }
-    },
+    _stop: sweeper.stop,
   };
 }

@@ -1,5 +1,5 @@
-import { isFunction, isString, isUndefined } from '@exortek/shared/predicates';
-
+import { isString, isUndefined } from '@exortek/shared/predicates';
+import { createSweeper } from '@exortek/shared/sweeper';
 import { invalidArgument } from '../internal/guards.js';
 
 /**
@@ -135,10 +135,8 @@ export function memoryStore(options = {}) {
       }
     }
   };
-  const timer = setInterval(sweep, sweepMs);
-  if (isFunction(timer.unref)) {
-    timer.unref();
-  }
+  const sweeper = createSweeper(sweep, sweepMs);
+  sweeper.start();
 
   function evict(sid) {
     const victim = map.get(sid);
@@ -414,8 +412,6 @@ export function memoryStore(options = {}) {
       return count;
     },
 
-    _stop() {
-      clearInterval(timer);
-    },
+    _stop: sweeper.stop,
   };
 }
