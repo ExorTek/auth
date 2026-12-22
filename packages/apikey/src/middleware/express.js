@@ -17,7 +17,7 @@
  *   app.get('/v1/whoami', (req, res) => res.json(req.apiKey));
  */
 
-import { normalizeOptions, runApiKey } from './core.js';
+import { normalizeOptions, requestContext, runApiKey } from './core.js';
 
 /**
  * @param {import('./core.js').ApiKeyMiddlewareOptions} options
@@ -29,15 +29,9 @@ export function apiKeyMiddleware(options) {
     /** @type {any} */ res,
     /** @type {any} */ next,
   ) {
-    const ctx = {
-      getHeader: (/** @type {string} */ name) => req.headers?.[name],
-      method: req.method,
-      ip: req.ip,
-      query: req.query,
-    };
     let result;
     try {
-      result = await runApiKey(ctx, config);
+      result = await runApiKey(requestContext(req), config);
     } catch (err) {
       return next(err);
     }

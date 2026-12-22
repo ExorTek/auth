@@ -234,3 +234,18 @@ function _statusFor(/** @type {string | undefined} */ reason) {
       return 401;
   }
 }
+
+/**
+ * The context {@link runApiKey} reads, from an Express `req` or a Fastify
+ * request: both expose these four the same way.
+ *
+ * @param {any} req
+ */
+export function requestContext(req) {
+  return {
+    getHeader: (/** @type {string} */ name) => req.headers?.[name],
+    method: req.method,
+    ip: req.ip,
+    query: req.query,
+  };
+}

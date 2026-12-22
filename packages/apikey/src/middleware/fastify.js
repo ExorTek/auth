@@ -20,24 +20,18 @@
  * control which route group needs an API key.
  */
 
-import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
+import { definePlugin } from '@exortek/shared/fastify-adapter';
 
-import { normalizeOptions, runApiKey } from './core.js';
+import { normalizeOptions, requestContext, runApiKey } from './core.js';
 
-export const apiKeyPlugin = fastifyPlugin(
+export const apiKeyPlugin = definePlugin(
   async function apiKeyPluginFn(/** @type {any} */ app, /** @type {any} */ options) {
     const config = normalizeOptions(options);
 
     app.decorateRequest(config.attach, null);
 
     app.addHook('preHandler', async (/** @type {any} */ req, /** @type {any} */ reply) => {
-      const ctx = {
-        getHeader: (/** @type {string} */ name) => req.headers?.[name],
-        method: req.method,
-        ip: req.ip,
-        query: req.query,
-      };
-      const result = await runApiKey(ctx, config);
+      const result = await runApiKey(requestContext(req), config);
       if (result.response) {
         if (result.response.headers) {
           reply.headers(result.response.headers);
@@ -49,5 +43,6 @@ export const apiKeyPlugin = fastifyPlugin(
       return undefined;
     });
   },
-  { name: '@exortek/apikey' },
+  '@exortek/apikey',
+  { fastify: null },
 );
