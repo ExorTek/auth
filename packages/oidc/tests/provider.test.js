@@ -122,6 +122,21 @@ describe('userinfoHandler', () => {
     assert.equal('phone_number' in body, false);
   });
 
+  it('ignores granted scopes named after Object.prototype members', async () => {
+    const { provider } = await makeProvider({
+      userinfo: {
+        resolve: () => ({
+          sub: 'user-1',
+          scope: 'openid toString constructor __proto__ hasOwnProperty valueOf profile',
+          claims: { name: 'U', email: 'u@example.com' },
+        }),
+      },
+    });
+    const res = await provider.userinfoHandler()({ headers: { authorization: 'Bearer good-token' } });
+    assert.equal(res.status, 200);
+    assert.deepEqual(JSON.parse(res.body), { sub: 'user-1', name: 'U' });
+  });
+
   it('401s with WWW-Authenticate when no token is present', async () => {
     const { provider } = await makeProvider({ userinfo: { resolve } });
     const res = await provider.userinfoHandler()({ headers: {} });
