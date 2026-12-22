@@ -2,7 +2,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 
-import { fetchCapped, redactUrl } from '../src/fetch-capped.js';
+import { fetchCapped, fetchJsonCapped, redactUrl } from '../src/fetch-capped.js';
 
 const fail = (reason, message) => Object.assign(new Error(message), { reason });
 
@@ -81,4 +81,21 @@ test('fetchCapped error messages never carry credentials or the query string', a
     assert.ok(!m.includes('secret') && !m.includes('pw@') && !m.includes('user:'), m);
     assert.ok(m.includes('https://example.com/jwks.json'), m);
   }
+});
+
+test('fetchJsonCapped parses JSON and reports empty and non-JSON bodies', async () => {
+  const run = body =>
+    fetchJsonCapped(
+      'https://example.test/x',
+      {},
+      {
+        timeoutMs: 1000,
+        maxBytes: 100,
+        fetchImpl: async () => new Response(body),
+        fail: reason => new Error(reason),
+      },
+    );
+  assert.deepEqual((await run('{"a":1}')).body, { a: 1 });
+  assert.deepEqual(await run('').then(r => [r.body, r.invalidJson]), [undefined, false]);
+  assert.deepEqual(await run('<html>').then(r => [r.body, r.invalidJson]), [undefined, true]);
 });

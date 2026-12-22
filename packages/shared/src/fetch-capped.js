@@ -13,8 +13,8 @@
  *   - redirects are refused (`redirect: 'manual'`): a redirect from a
  *     metadata endpoint is never legitimate and is an SSRF lever.
  *
- * Status codes and JSON parsing stay with the caller, which raises its
- * own package error through `fail`.
+ * What a status code or a non-JSON body means stays with the caller, which
+ * raises its own package error; transport failures go through `fail`.
  */
 
 import { errorMessage } from './errors.js';
@@ -94,6 +94,28 @@ export async function fetchCapped(url, init, options) {
     return { response, text };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * {@link fetchCapped} plus a guarded `JSON.parse`, so a malformed body is
+ * never a raw `SyntaxError`. Status and body shape are the caller's to judge.
+ *
+ * @param {string} url
+ * @param {RequestInit} init
+ * @param {FetchCappedOptions} options
+ * @returns {Promise<{ response: Response, body: unknown, invalidJson: boolean }>}
+ *   `body` is `undefined` for an empty body and when `invalidJson` is true.
+ */
+export async function fetchJsonCapped(url, init, options) {
+  const { response, text } = await fetchCapped(url, init, options);
+  if (text.length === 0) {
+    return { response, body: undefined, invalidJson: false };
+  }
+  try {
+    return { response, body: JSON.parse(text), invalidJson: false };
+  } catch {
+    return { response, body: undefined, invalidJson: true };
   }
 }
 

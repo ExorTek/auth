@@ -19,7 +19,7 @@
  * @property {Record<string, string>} headers
  * @property {string} body
  */
-import { lowerCaseHeaderNames, normalizeHeaders } from '@exortek/shared/http';
+import { lowerCaseHeaderNames, normalizeHeaders, queryParamsOf } from '@exortek/shared/http';
 import { isObject } from '@exortek/shared/predicates';
 
 /**
@@ -35,15 +35,9 @@ export function normalizeRequest(raw = {}) {
 
   const headers = normalizeHeaders(raw.headers);
 
-  let query = {};
-  if (isObject(raw.query)) {
-    query = firstValues(raw.query);
-  } else if (typeof raw.url === 'string') {
-    const qIndex = raw.url.indexOf('?');
-    if (qIndex !== -1) {
-      query = Object.fromEntries(new URLSearchParams(raw.url.slice(qIndex + 1)));
-    }
-  }
+  // From a URL the last value of a repeated name wins; a framework-parsed
+  // array keeps its first.
+  const query = isObject(raw.query) ? firstValues(raw.query) : Object.fromEntries(queryParamsOf(raw.url));
   const form = method === 'POST' && isFormEncoded(headers['content-type']) ? parseForm(raw.body) : {};
 
   return {

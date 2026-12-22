@@ -171,3 +171,15 @@ export function pathOf(url) {
     return url.startsWith('/') ? url : `/${url}`;
   }
 }
+
+/**
+ * The query parameters of a request target or URL, without needing a base.
+ * How a repeated name collapses is the caller's rule.
+ *
+ * @param {string | undefined} url
+ * @returns {URLSearchParams}
+ */
+export function queryParamsOf(url) {
+  const at = typeof url === 'string' ? url.indexOf('?') : -1;
+  return new URLSearchParams(at === -1 ? '' : /** @type {string} */ (url).slice(at + 1));
+}

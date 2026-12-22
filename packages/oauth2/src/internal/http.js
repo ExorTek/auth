@@ -13,7 +13,7 @@
  *   - `JSON.parse` guarded so a malformed body is a typed error, not a
  *     raw `SyntaxError`.
  */
-import { fetchCapped } from '@exortek/shared/fetch-capped';
+import { fetchJsonCapped } from '@exortek/shared/fetch-capped';
 import { isArray, isObject, isString } from '@exortek/shared/predicates';
 import { ErrorCode, OAuth2Error } from './errors.js';
 
@@ -49,7 +49,11 @@ async function requestJson(url, init, options = {}) {
     fetchImpl,
   } = options;
 
-  const { response: res, text } = await fetchCapped(url, init, {
+  const {
+    response: res,
+    body: parsed,
+    invalidJson,
+  } = await fetchJsonCapped(url, init, {
     timeoutMs: timeout,
     maxBytes: maxResponseSize,
     signal: externalSignal,
@@ -60,13 +64,11 @@ async function requestJson(url, init, options = {}) {
         : new OAuth2Error(errorCode, reason === 'too_large' ? `${message} (maxResponseSize)` : message),
   });
 
-  /** @type {unknown} */
-  let body;
-  try {
-    body = text.length === 0 ? {} : JSON.parse(text);
-  } catch {
+  if (invalidJson) {
     throw new OAuth2Error(errorCode, `${url} responded with a non-JSON body`);
   }
+  // An empty body (a revocation 200) reads as `{}`.
+  const body = parsed === undefined ? {} : parsed;
 
   if (!res.ok) {
     // OAuth error responses carry a machine-readable `error` field
