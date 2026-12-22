@@ -37,13 +37,13 @@
  */
 
 import { createHash } from 'node:crypto';
-import { chainFailure, verifyChain, toCertificates } from '../x509/chain.js';
 import { concat } from '../internal/bytes.js';
 import { parseCompactJwsWithX5c, verifyJwsSignature } from '../internal/jws-x5c.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { hasSubjectAttribute } from '../x509/subject.js';
 import { isString } from '@exortek/shared/predicates';
 import { attestationInvalid } from '../internal/guards.js';
+import { assertAttStmtMap, resolveTrustPath } from './_common.js';
 
 const LEAF_CN = 'attest.android.com';
 const DEFAULT_TIMESTAMP_WINDOW_MS = 5 * 60_000; // 5 minutes either side
@@ -80,9 +80,7 @@ export function verifyAndroidSafetynet(params) {
     allowWeakCertAlgorithms,
   } = params;
 
-  if (!(attStmt instanceof Map)) {
-    throw attestationInvalid('android-safetynet: attStmt is not a CBOR map');
-  }
+  assertAttStmtMap(attStmt, 'android-safetynet');
   const ver = attStmt.get('ver');
   const response = attStmt.get('response');
   if (!isString(ver) || ver.length === 0) {
@@ -153,20 +151,10 @@ export function verifyAndroidSafetynet(params) {
   }
 
   // Trust anchor chain verify.
-  let trustPath = 'no-anchor';
-  if (trustAnchors && trustAnchors.length > 0) {
-    try {
-      verifyChain({
-        x5c: chain,
-        trustAnchors: toCertificates(trustAnchors),
-        allowCriticalExtensions,
-        allowWeakCertAlgorithms,
-      });
-      trustPath = 'trust-anchor';
-    } catch (err) {
-      throw chainFailure('android-safetynet', err);
-    }
-  }
+  const trustPath = resolveTrustPath(
+    { chain, trustAnchors, allowCriticalExtensions, allowWeakCertAlgorithms },
+    'android-safetynet',
+  );
 
   return {
     format: 'android-safetynet',

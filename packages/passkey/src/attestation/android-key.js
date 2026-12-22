@@ -41,12 +41,13 @@
  */
 
 import { importCoseKey, algorithmForId, verifyCoseSignature } from '../cose/key.js';
-import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
+import { parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, TAG } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
-import { isArray, isBoolean } from '@exortek/shared/predicates';
+import { isBoolean } from '@exortek/shared/predicates';
 import { invalidArgument, attestationInvalid } from '../internal/guards.js';
+import { assertAttStmtMap, readAlgAndSig, readX5c, resolveTrustPath } from './_common.js';
 
 const ANDROID_KEY_OID = '1.3.6.1.4.1.11129.2.1.17';
 
@@ -221,26 +222,9 @@ export function verifyAndroidKey({
   allowWeakCertAlgorithms,
   requireHardware = false,
 }) {
-  if (!(attStmt instanceof Map)) {
-    throw attestationInvalid('android-key: attStmt is not a CBOR map');
-  }
-  const alg = attStmt.get('alg');
-  const sig = attStmt.get('sig');
-  const x5cRaw = attStmt.get('x5c');
-  if (typeof alg !== 'number') {
-    throw attestationInvalid('android-key: attStmt.alg missing or not an integer');
-  }
-  if (!(sig instanceof Uint8Array) || sig.byteLength === 0) {
-    throw attestationInvalid('android-key: attStmt.sig missing or empty');
-  }
-  if (!isArray(x5cRaw) || x5cRaw.length === 0) {
-    throw attestationInvalid('android-key: attStmt.x5c must be a non-empty array');
-  }
-  for (const c of x5cRaw) {
-    if (!(c instanceof Uint8Array)) {
-      throw attestationInvalid('android-key: attStmt.x5c entries must be byte strings');
-    }
-  }
+  assertAttStmtMap(attStmt, 'android-key');
+  const { alg, sig } = readAlgAndSig(attStmt, 'android-key');
+  const x5cRaw = readX5c(attStmt, 'android-key');
 
   if (!isBoolean(requireHardware)) {
     throw invalidArgument('android-key: requireHardware must be a boolean');
@@ -275,20 +259,10 @@ export function verifyAndroidKey({
   assertKeyScope(keyDescription, requireHardware);
 
   // 4. Chain verification.
-  let trustPath = 'no-anchor';
-  if (trustAnchors && trustAnchors.length > 0) {
-    try {
-      verifyChain({
-        x5c: chain,
-        trustAnchors: toCertificates(trustAnchors),
-        allowCriticalExtensions,
-        allowWeakCertAlgorithms,
-      });
-      trustPath = 'trust-anchor';
-    } catch (err) {
-      throw chainFailure('android-key', err);
-    }
-  }
+  const trustPath = resolveTrustPath(
+    { chain, trustAnchors, allowCriticalExtensions, allowWeakCertAlgorithms },
+    'android-key',
+  );
 
   return { format: 'android-key', trustPath, certChain: chain };
 }

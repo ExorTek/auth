@@ -17,12 +17,18 @@
  */
 
 import { createHash } from 'node:crypto';
-import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
+import { parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, TAG, contextTag } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
-import { COSE_EC2, COSE_KTY, COSE_LABEL, EC_CURVE } from '../cose/key.js';
-import { isArray } from '@exortek/shared/predicates';
 import { attestationInvalid } from '../internal/guards.js';
+import {
+  assertAttStmtMap,
+  readX5c,
+  assertLeafIsP256,
+  uncompressedPoint,
+  ec2P256Point,
+  resolveTrustPath,
+} from './_common.js';
 
 const APPLE_NONCE_OID = '1.2.840.113635.100.8.2';
 
@@ -59,30 +65,6 @@ function readAppleNonce(certDer) {
 }
 
 /**
- * Rebuild the ANSI X9.62 uncompressed point (0x04 || x || y) from a
- * COSE EC2 key. Apple attestations MUST use P-256, so we assume
- * 32-byte coordinates.
- *
- * @param {Map<unknown, unknown>} coseKey
- * @returns {Uint8Array}
- */
-function coseEc2ToUncompressed(coseKey) {
-  if (coseKey.get(COSE_LABEL.KTY) !== COSE_KTY.EC2 || EC_CURVE[coseKey.get(COSE_EC2.CRV)] !== 'P-256') {
-    throw attestationInvalid('apple attestation: credential key must be EC2 / P-256');
-  }
-  const x = coseKey.get(COSE_EC2.X);
-  const y = coseKey.get(COSE_EC2.Y);
-  if (!(x instanceof Uint8Array) || x.byteLength !== 32 || !(y instanceof Uint8Array) || y.byteLength !== 32) {
-    throw attestationInvalid('apple attestation: credential key x / y must be 32-byte Uint8Arrays');
-  }
-  const out = new Uint8Array(65);
-  out[0] = 0x04;
-  out.set(x, 1);
-  out.set(y, 33);
-  return out;
-}
-
-/**
  * Extract the leaf certificate's SubjectPublicKeyInfo public key as
  * an uncompressed EC point. Node's `publicKey.export({ format: 'jwk' })`
  * gives us base64url x/y, which we recombine.
@@ -91,26 +73,14 @@ function coseEc2ToUncompressed(coseKey) {
  * @returns {Uint8Array}
  */
 function leafPublicKeyUncompressed(leaf) {
-  if (leaf.publicKey.asymmetricKeyType !== 'ec') {
-    throw attestationInvalid('apple attestation: leaf public key is not EC');
-  }
-  const details = leaf.publicKey.asymmetricKeyDetails ?? {};
-  if (details.namedCurve !== 'prime256v1') {
-    throw attestationInvalid(
-      `apple attestation: leaf public key curve must be P-256 (got ${details.namedCurve ?? 'unknown'})`,
-    );
-  }
+  assertLeafIsP256(leaf, 'apple attestation');
   const jwk = leaf.publicKey.export({ format: 'jwk' });
   const x = Buffer.from(jwk.x, 'base64url');
   const y = Buffer.from(jwk.y, 'base64url');
   if (x.byteLength !== 32 || y.byteLength !== 32) {
     throw attestationInvalid('apple attestation: leaf EC coordinates are not 32 bytes');
   }
-  const out = new Uint8Array(65);
-  out[0] = 0x04;
-  out.set(x, 1);
-  out.set(y, 33);
-  return out;
+  return uncompressedPoint(x, y);
 }
 
 /**
@@ -131,18 +101,8 @@ export function verifyApple({
   allowCriticalExtensions,
   allowWeakCertAlgorithms,
 }) {
-  if (!(attStmt instanceof Map)) {
-    throw attestationInvalid('apple attestation: attStmt is not a CBOR map');
-  }
-  const x5cRaw = attStmt.get('x5c');
-  if (!isArray(x5cRaw) || x5cRaw.length === 0) {
-    throw attestationInvalid('apple attestation: x5c must be a non-empty array');
-  }
-  for (const c of x5cRaw) {
-    if (!(c instanceof Uint8Array)) {
-      throw attestationInvalid('apple attestation: x5c entries must be byte strings');
-    }
-  }
+  assertAttStmtMap(attStmt, 'apple attestation');
+  const x5cRaw = readX5c(attStmt, 'apple attestation');
   if (attStmt.has('sig')) {
     throw attestationInvalid('apple attestation: attStmt must not carry a sig field (§8.8 has no signature)');
   }
@@ -162,25 +122,15 @@ export function verifyApple({
   const chain = x5cRaw.map(der => parseCert(der, 'apple'));
   const leaf = chain[0];
   const leafKey = leafPublicKeyUncompressed(leaf);
-  const credKey = coseEc2ToUncompressed(attestedCredentialData.credentialPublicKey);
+  const credKey = ec2P256Point(attestedCredentialData.credentialPublicKey, 'apple attestation');
   if (!bytesEqual(leafKey, credKey)) {
     throw attestationInvalid('apple attestation: leaf public key does not match credential public key');
   }
 
-  let trustPath = 'no-anchor';
-  if (trustAnchors && trustAnchors.length > 0) {
-    try {
-      verifyChain({
-        x5c: chain,
-        trustAnchors: toCertificates(trustAnchors),
-        allowCriticalExtensions,
-        allowWeakCertAlgorithms,
-      });
-      trustPath = 'trust-anchor';
-    } catch (err) {
-      throw chainFailure('apple attestation', err);
-    }
-  }
+  const trustPath = resolveTrustPath(
+    { chain, trustAnchors, allowCriticalExtensions, allowWeakCertAlgorithms },
+    'apple attestation',
+  );
 
   return { format: 'apple', trustPath, certChain: chain };
 }
