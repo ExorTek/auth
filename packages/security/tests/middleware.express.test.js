@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import { rateLimit } from '../src/index.js';
+import { csrf, rateLimit } from '../src/index.js';
 import {
   securityMiddleware,
   corsMiddleware,
@@ -428,4 +428,77 @@ test('express: bad csrf cookieOptions throw at construction, not on the first re
 
 test('csrfMiddleware accepts a Uint8Array secret, like csrf.generate', () => {
   assert.doesNotThrow(() => csrfMiddleware({ secret: new Uint8Array(32).fill(7) }));
+});
+
+test('express: csrf fetchMetadata trusts Sec-Fetch-Site and falls back to the token', async () => {
+  const app = makeApp(a => a.use(csrfMiddleware({ secret: SECRET, fetchMetadata: true })));
+  const post = site =>
+    fetchTest(app, { method: 'POST', path: '/echo', headers: site ? { 'sec-fetch-site': site } : {} });
+  assert.equal((await post('same-origin')).status, 200);
+  assert.equal((await post('none')).status, 200);
+  // Without the header, or from a sibling subdomain, the token still decides.
+  assert.equal((await post()).status, 403);
+  assert.equal((await post('same-site')).status, 403);
+
+  const issued = await fetchTest(app, { path: '/ping' });
+  const cookie = issued.headers['set-cookie'].split(';')[0];
+  const token = cookie.slice(cookie.indexOf('=') + 1);
+  const withToken = site =>
+    fetchTest(app, {
+      method: 'POST',
+      path: '/echo',
+      headers: { cookie, 'x-csrf-token': token, ...(site && { 'sec-fetch-site': site }) },
+    });
+  assert.equal((await withToken()).status, 200);
+  assert.equal((await withToken('same-site')).status, 200);
+  // Cross-site is refused even with a valid pair.
+  assert.equal((await withToken('cross-site')).status, 403);
+});
+
+test('express: csrf ignores Sec-Fetch-Site unless fetchMetadata is on', async () => {
+  const app = makeApp(a => a.use(csrfMiddleware({ secret: SECRET })));
+  const r = await fetchTest(app, { method: 'POST', path: '/echo', headers: { 'sec-fetch-site': 'same-origin' } });
+  assert.equal(r.status, 403);
+  assert.throws(() => csrfMiddleware({ secret: SECRET, fetchMetadata: 'yes' }), /fetchMetadata/);
+});
+
+function sessionApp(options) {
+  return makeApp(a => {
+    a.use((req, _res, next) => {
+      if (req.headers['x-sid']) req.sessionID = req.headers['x-sid'];
+      next();
+    });
+    a.use(csrfMiddleware({ secret: SECRET, mode: 'session', getSessionId: req => req.sessionID, ...options }));
+    a.get('/token', (req, res) => res.json({ token: req.csrfToken() ?? null }));
+  });
+}
+
+test("express: csrf mode 'session' binds the token to the session and sets no cookie", async () => {
+  const app = sessionApp();
+  const issued = await fetchTest(app, { path: '/token', headers: { 'x-sid': 's1' } });
+  const token = issued.body.token;
+  assert.equal(token, csrf.generateForSession('s1', SECRET));
+  assert.equal(issued.headers['set-cookie'], undefined);
+  assert.equal(issued.headers['cache-control'], 'private, no-store');
+
+  const post = headers => fetchTest(app, { method: 'POST', path: '/echo', headers });
+  assert.equal((await post({ 'x-sid': 's1', 'x-csrf-token': token })).status, 200);
+  assert.equal((await post({ 'x-sid': 's2', 'x-csrf-token': token })).status, 403);
+  assert.equal((await post({ 'x-csrf-token': token })).status, 403);
+  assert.equal((await post({ 'x-sid': 's1' })).status, 403);
+
+  const anonymous = await fetchTest(app, { path: '/token' });
+  assert.equal(anonymous.body.token, null);
+});
+
+test("express: csrf mode 'session' rejects a misconfigured session lookup", async () => {
+  assert.throws(() => csrfMiddleware({ secret: SECRET, mode: 'session' }), /getSessionId/);
+  assert.throws(() => csrfMiddleware({ secret: SECRET, getSessionId: () => 'x' }), /getSessionId/);
+  assert.throws(() => csrfMiddleware({ secret: SECRET, mode: 'cookie' }), /mode/);
+  // An async lookup would otherwise look like "no session" on every request.
+  const app = sessionApp({ getSessionId: async () => 's1' });
+  app.use((err, _req, res, _next) => res.status(500).json({ code: err.code }));
+  const r = await fetchTest(app, { method: 'POST', path: '/echo', headers: { 'x-csrf-token': 't' } });
+  assert.equal(r.status, 500);
+  assert.equal(r.body.code, 'INVALID_ARGUMENT');
 });

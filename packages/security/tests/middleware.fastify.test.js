@@ -323,3 +323,19 @@ test('fastify: csrf cookie response is marked private, no-store', async () => {
   assert.equal(res.headers['cache-control'], 'private, no-store');
   await app.close();
 });
+
+test("fastify: csrf mode 'session' works without @fastify/cookie", async () => {
+  const app = Fastify();
+  await app.register(csrfPlugin, {
+    secret: 'x'.repeat(32),
+    mode: 'session',
+    getSessionId: req => req.headers['x-sid'],
+  });
+  app.get('/token', async req => ({ token: req.csrfToken() }));
+  app.post('/p', async () => ({ ok: true }));
+  const { token } = (await app.inject({ url: '/token', headers: { 'x-sid': 's1' } })).json();
+  const post = sid => app.inject({ method: 'POST', url: '/p', headers: { 'x-sid': sid, 'x-csrf-token': token } });
+  assert.equal((await post('s1')).statusCode, 200);
+  assert.equal((await post('s2')).statusCode, 403);
+  await app.close();
+});
