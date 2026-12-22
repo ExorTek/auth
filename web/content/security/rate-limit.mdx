@@ -271,6 +271,10 @@ rateLimit.stores.custom(impl): RateLimitStore
 Bring-your-own backend. Validates that `get` / `incr` / `set` / `delete` exist and wraps them into the interface. `read`
 defaults to `get`, `reset` defaults to `delete`.
 
+The optional `decr` and `compareAndSet` methods are passed through when present. The limiters also pass an optional
+trailing hint, `{ limit }` to `incr` and `{ protect }` to `set`, `decr` and `compareAndSet`, which marks keys a bounded
+store should not evict. A backend that does not evict can ignore it.
+
 ```js
 const store = rateLimit.stores.custom({
   get: async k => {

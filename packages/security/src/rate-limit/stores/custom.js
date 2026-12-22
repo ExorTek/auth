@@ -22,6 +22,11 @@ import { invalidArgument } from '../../internal/guards.js';
  *     (`expected: null` = key must not exist). When provided,
  *     `tokenBucket` / `leakyBucket` become race-free under concurrency.
  *
+ * The algorithms pass an optional trailing hint to `incr` (`{ limit }`) and
+ * to `set`, `decr` and `compareAndSet` (`{ protect }`), marking keys a
+ * bounded store should not evict. It is forwarded as is; ignore it if your
+ * backend does not evict.
+ *
  * Atomicity guarantee: `incr` must be atomic across concurrent callers. On
  * Redis, wrap `INCR + EXPIRE` in a Lua script or MULTI/EXEC. On Mongo, use
  * `findOneAndUpdate` with upsert. Non-atomic implementations race and let
@@ -45,7 +50,7 @@ export function customStore(impl) {
   const store = {
     get: key => Promise.resolve(impl.get(key)),
     read: key => Promise.resolve(isFunction(impl.read) ? impl.read(key) : impl.get(key)),
-    incr: (key, ttlMs) => Promise.resolve(impl.incr(key, ttlMs)),
+    incr: (key, ttlMs, hint) => Promise.resolve(impl.incr(key, ttlMs, hint)),
     set: (key, count, ttlMs, hint) => Promise.resolve(impl.set(key, count, ttlMs, hint)),
     delete: key => Promise.resolve(impl.delete(key)),
     reset: key => Promise.resolve(isFunction(impl.reset) ? impl.reset(key) : impl.delete(key)),
@@ -57,8 +62,8 @@ export function customStore(impl) {
     store.decr = (key, hint) => Promise.resolve(impl.decr(key, hint));
   }
   if (isFunction(impl.compareAndSet)) {
-    store.compareAndSet = (key, expected, value, ttlMs) =>
-      Promise.resolve(impl.compareAndSet(key, expected, value, ttlMs)).then(Boolean);
+    store.compareAndSet = (key, expected, value, ttlMs, hint) =>
+      Promise.resolve(impl.compareAndSet(key, expected, value, ttlMs, hint)).then(Boolean);
   }
   return store;
 }
