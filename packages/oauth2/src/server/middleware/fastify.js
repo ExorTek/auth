@@ -13,11 +13,12 @@
  * (no encapsulation) without a hard dependency on the npm package.
  */
 import { definePlugin, toRawRequest } from '@exortek/shared/fastify-adapter';
-import { pathOf, sendFastifyResponse } from '@exortek/shared/http';
+import { sendFastifyResponse } from '@exortek/shared/http';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 
 import { errorResponse } from '../response.js';
 import { peerCertificateOf } from './peer-certificate.js';
+import { serverRoutes } from './routes.js';
 
 /**
  * @typedef {Object} OAuth2ServerPluginOptions
@@ -25,20 +26,6 @@ import { peerCertificateOf } from './peer-certificate.js';
  * @property {string} [basePath='']
  * @property {boolean} [openidConfiguration]  force (true) or suppress (false) `/.well-known/openid-configuration`; by default an OpenID Provider serves it unless an `@exortek/oidc` provider owns it
  */
-
-/**
- * Whether to serve `/.well-known/openid-configuration`: only for an OpenID
- * Provider, and not when an `@exortek/oidc` provider has claimed the path.
- *
- * @param {any} server
- * @param {boolean | undefined} override
- */
-function serveOpenidConfiguration(server, override) {
-  if (typeof override === 'boolean') {
-    return override;
-  }
-  return server?._config?.oidcEnabled === true && server._config.oidcDiscoveryClaimed !== true;
-}
 
 /**
  * @param {any} fastify
@@ -50,41 +37,8 @@ async function oauth2ServerPluginFn(fastify, options) {
     throw new TypeError('oauth2ServerPlugin requires { server } from createServer()');
   }
   const base = options.basePath ?? '';
-  // Mount each endpoint at the path portion of its configured URL so a
-  // custom `endpoints` override stays consistent with the advertised
-  // metadata and the DPoP `htu` the core validates against.
-  const p = endpointPaths(server);
-
-  const route = (
-    /** @type {string} */ method,
-    /** @type {string} */ path,
-    /** @type {Parameters<typeof adapt>[0]} */ handler,
-  ) => {
-    fastify.route({
-      method,
-      url: `${base}${path}`,
-      handler: adapt(handler),
-    });
-  };
-
-  route('GET', '/.well-known/oauth-authorization-server', server.metadata);
-  // `/.well-known/openid-configuration` is served only when this server is
-  // an OpenID Provider (an id_token signer is configured) — a plain OAuth
-  // 2.1 AS must not advertise an OIDC discovery document it can't back.
-  if (serveOpenidConfiguration(server, options.openidConfiguration)) {
-    route('GET', '/.well-known/openid-configuration', server.metadata);
-  }
-  // RFC 6749 §3.1 allows POST; OIDC Core §3.1.2.1 requires it of an OpenID Provider.
-  route('GET', p.authorization, server.authorize);
-  route('POST', p.authorization, server.authorize);
-  route('POST', p.token, server.token);
-  route('POST', p.revocation, server.revoke);
-  route('POST', p.introspection, server.introspect);
-  route('POST', p.par, server.par);
-  route('POST', p.deviceAuthorization, server.deviceAuthorization);
-  // Dynamic client registration (RFC 7591) — only when enabled.
-  if (server?._config?.registrationEnabled === true) {
-    route('POST', p.registration, server.register);
+  for (const { method, path, handler } of serverRoutes(server, options.openidConfiguration)) {
+    fastify.route({ method, url: `${base}${path}`, handler: adapt(server[handler]) });
   }
 }
 
@@ -111,23 +65,6 @@ export function oauth2Handlers(server) {
     deviceAuthorization: adapt(server.deviceAuthorization),
     register: adapt(server.register),
   };
-}
-
-/**
- * The path portion of each configured endpoint URL, so the plugin mounts
- * exactly where the metadata says the endpoint lives.
- *
- * @param {ReturnType<import('../index.js').createServer>} server
- * @returns {Record<string, string>}
- */
-function endpointPaths(server) {
-  const endpoints = server?._config?.endpoints ?? {};
-  /** @type {Record<string, string>} */
-  const out = {};
-  for (const [key, url] of Object.entries(endpoints)) {
-    out[key] = pathOf(url);
-  }
-  return out;
 }
 
 /**

@@ -16,10 +16,13 @@
  * to/from Express's native `req`/`res`.
  */
 import { toRawRequest } from '@exortek/shared/express-adapter';
-import { pathOf, sendExpressResponse } from '@exortek/shared/http';
+import { sendExpressResponse } from '@exortek/shared/http';
 
 import { errorResponse } from '../response.js';
 import { peerCertificateOf } from './peer-certificate.js';
+import { serverRoutes } from './routes.js';
+
+export { endpointPaths } from './routes.js';
 
 /**
  * Wrap a single server handler as an Express `(req, res)` handler.
@@ -82,59 +85,8 @@ export function oauth2Handlers(server) {
  */
 export function mountOAuth2Server(app, server, options = {}) {
   const base = options.basePath ?? '';
-  const p = endpointPaths(server);
   const h = oauth2Handlers(server);
-  app.get(`${base}/.well-known/oauth-authorization-server`, h.metadata);
-  // OIDC discovery is served only when this server is an OpenID Provider
-  // (an id_token signer is configured) — a plain OAuth 2.1 AS must not
-  // advertise an `openid-configuration` it can't back.
-  if (serveOpenidConfiguration(server, options.openidConfiguration)) {
-    app.get(`${base}/.well-known/openid-configuration`, h.metadata);
+  for (const { method, path, handler } of serverRoutes(server, options.openidConfiguration)) {
+    app[method === 'GET' ? 'get' : 'post'](`${base}${path}`, h[handler]);
   }
-  // RFC 6749 §3.1 allows POST; OIDC Core §3.1.2.1 requires it of an OpenID Provider.
-  app.get(`${base}${p.authorization}`, h.authorize);
-  app.post(`${base}${p.authorization}`, h.authorize);
-  app.post(`${base}${p.token}`, h.token);
-  app.post(`${base}${p.revocation}`, h.revoke);
-  app.post(`${base}${p.introspection}`, h.introspect);
-  app.post(`${base}${p.par}`, h.par);
-  app.post(`${base}${p.deviceAuthorization}`, h.deviceAuthorization);
-  // Dynamic client registration (RFC 7591) — only when enabled.
-  if (server?._config?.registrationEnabled === true) {
-    app.post(`${base}${p.registration}`, h.register);
-  }
-}
-
-/**
- * Whether this adapter serves `/.well-known/openid-configuration`: only for an
- * OpenID Provider, and not when an `@exortek/oidc` provider has claimed the
- * path (it extends this server's document) — two routes would answer with
- * two different documents. An explicit option wins either way.
- *
- * @param {any} server
- * @param {boolean | undefined} override
- * @returns {boolean}
- */
-function serveOpenidConfiguration(server, override) {
-  if (typeof override === 'boolean') {
-    return override;
-  }
-  return server?._config?.oidcEnabled === true && server._config.oidcDiscoveryClaimed !== true;
-}
-
-/**
- * The path portion of each configured endpoint URL, so the adapter mounts
- * exactly where the metadata says the endpoint lives.
- *
- * @param {ReturnType<import('../index.js').createServer>} server
- * @returns {Record<string, string>}
- */
-export function endpointPaths(server) {
-  const endpoints = server?._config?.endpoints ?? {};
-  /** @type {Record<string, string>} */
-  const out = {};
-  for (const [key, url] of Object.entries(endpoints)) {
-    out[key] = pathOf(url);
-  }
-  return out;
 }
