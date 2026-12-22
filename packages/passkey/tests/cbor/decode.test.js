@@ -299,3 +299,37 @@ describe('CBOR — hostile containers', () => {
     }
   });
 });
+
+describe('CBOR — oversized u64 lengths', () => {
+  // Initial byte with additional-info 27: byte string, text string, array, map.
+  const heads = [
+    ['5b', 'byte string'],
+    ['7b', 'text string'],
+    ['9b', 'array'],
+    ['bb', 'map'],
+  ];
+  // 2^53 (past MAX_SAFE_INTEGER) and 256 (well below it).
+  const lengths = [
+    ['0020000000000000', '9007199254740992'],
+    ['0000000000000100', '256'],
+  ];
+
+  for (const [head, kind] of heads) {
+    for (const [hex, len] of lengths) {
+      test(`${kind} of declared length ${len} exceeds remaining input`, () => {
+        assert.throws(() => decode(h(`${head}${hex}00`)), {
+          name: 'PasskeyError',
+          code: 'DECODE_ERROR',
+          message: `cbor: ${kind} length ${len} exceeds remaining input`,
+        });
+      });
+    }
+
+    test(`${kind} with a u64 length that fits is still rejected`, () => {
+      assert.throws(() => decode(h(`${head}00000000000000010000`)), {
+        code: 'DECODE_ERROR',
+        message: `cbor: ${kind} length 1 uses a 64-bit encoding, which is not supported`,
+      });
+    });
+  }
+});
