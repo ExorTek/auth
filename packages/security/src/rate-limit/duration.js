@@ -18,7 +18,7 @@ import { invalidArgument } from '../internal/guards.js';
  * Rejects zero, negatives, non-finite, unknown suffixes, and empty strings.
  *
  * @param {string | number} input
- * @param {string} [field='window'] — field name used in error messages
+ * @param {string} [field='window']  Field name used in error messages.
  * @returns {number} milliseconds
  */
 export function parseDuration(input, field = 'window') {

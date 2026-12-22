@@ -43,7 +43,7 @@ import {
  */
 function makeFastifyContext(request, reply) {
   // `Vary` accumulates: an earlier hook's value must survive.
-  const put = (name, value) => {
+  const put = (/** @type {string} */ name, /** @type {string} */ value) => {
     reply.header(name, name.toLowerCase() === 'vary' ? mergeVary(reply.getHeader('Vary'), value) : value);
   };
   return {
@@ -100,6 +100,11 @@ function makeFastifyContext(request, reply) {
   };
 }
 
+/**
+ * @param {import('fastify').FastifyInstance} fastify
+ * @param {(ctx: import('./core.js').AdapterContext) => Promise<unknown>} runner
+ * @param {'onRequest' | 'preHandler'} [hookName]
+ */
 function attachRunner(fastify, runner, hookName = 'onRequest') {
   fastify.addHook(hookName, async (request, reply) => {
     const ctx = makeFastifyContext(request, reply);
@@ -107,7 +112,12 @@ function attachRunner(fastify, runner, hookName = 'onRequest') {
   });
 }
 
-/** Add static response headers on `onSend`, keeping any the route already set. */
+/**
+ * Add static response headers on `onSend`, keeping any the route already set.
+ *
+ * @param {import('fastify').FastifyInstance} fastify
+ * @param {Array<[string, string]>} entries
+ */
 function attachHeaders(fastify, entries) {
   fastify.addHook('onSend', async (_req, reply, payload) => {
     for (const [k, v] of entries) {
@@ -121,7 +131,10 @@ function attachHeaders(fastify, entries) {
 
 /** Only-CORS plugin. */
 export const corsPlugin = fastifyPlugin(
-  async function corsPluginImpl(fastify, options) {
+  async function corsPluginImpl(
+    /** @type {import('fastify').FastifyInstance} */ fastify,
+    /** @type {import('../cors/index.js').CorsOptions | undefined} */ options,
+  ) {
     const check = buildCorsCheck(options);
     attachRunner(fastify, ctx => runCors(check, ctx));
   },
@@ -130,7 +143,10 @@ export const corsPlugin = fastifyPlugin(
 
 /** Only-headers plugin. */
 export const headersPlugin = fastifyPlugin(
-  async function headersPluginImpl(fastify, options) {
+  async function headersPluginImpl(
+    /** @type {import('fastify').FastifyInstance} */ fastify,
+    /** @type {import('../headers/index.js').HeadersOptions | undefined} */ options,
+  ) {
     const map = buildHeaders(options ?? {});
     if (Object.keys(map).length === 0) {
       return;
@@ -142,7 +158,10 @@ export const headersPlugin = fastifyPlugin(
 
 /** Only-CSRF plugin. Uses `@fastify/cookie` when registered; it is not required. */
 export const csrfPlugin = fastifyPlugin(
-  async function csrfPluginImpl(fastify, options) {
+  async function csrfPluginImpl(
+    /** @type {import('fastify').FastifyInstance} */ fastify,
+    /** @type {import('./core.js').CsrfMiddlewareOptions} */ options,
+  ) {
     const csrf = normalizeCsrf(options);
     // preHandler, not onRequest: the form-field token lives in the body,
     // which Fastify has not parsed yet during onRequest.
@@ -153,7 +172,10 @@ export const csrfPlugin = fastifyPlugin(
 
 /** Only rate-limit plugin. */
 export const rateLimitPlugin = fastifyPlugin(
-  async function rateLimitPluginImpl(fastify, options) {
+  async function rateLimitPluginImpl(
+    /** @type {import('fastify').FastifyInstance} */ fastify,
+    /** @type {import('./core.js').RateLimitMiddlewareOptions} */ options,
+  ) {
     const rl = normalizeRateLimit(options);
     attachRunner(fastify, ctx => runRateLimit(rl, ctx));
   },
@@ -169,7 +191,10 @@ export const rateLimitPlugin = fastifyPlugin(
  * @param {import('./core.js').SecurityMiddlewareOptions} options
  */
 export const securityPlugin = fastifyPlugin(
-  async function securityPluginImpl(fastify, options) {
+  async function securityPluginImpl(
+    /** @type {import('fastify').FastifyInstance} */ fastify,
+    /** @type {import('./core.js').SecurityMiddlewareOptions} */ options,
+  ) {
     const cfg = normalizeUmbrella(options);
     const headersEntries = cfg.responseHeaders ? Object.entries(cfg.responseHeaders) : null;
 
@@ -177,14 +202,15 @@ export const securityPlugin = fastifyPlugin(
       attachHeaders(fastify, headersEntries);
     }
 
-    if (cfg.corsCheck) {
-      attachRunner(fastify, ctx => runCors(cfg.corsCheck, ctx, headersEntries));
+    const { corsCheck, rateLimit, csrf } = cfg;
+    if (corsCheck) {
+      attachRunner(fastify, ctx => runCors(corsCheck, ctx, headersEntries));
     }
-    if (cfg.rateLimit) {
-      attachRunner(fastify, ctx => runRateLimit(cfg.rateLimit, ctx));
+    if (rateLimit) {
+      attachRunner(fastify, ctx => runRateLimit(rateLimit, ctx));
     }
-    if (cfg.csrf) {
-      attachRunner(fastify, ctx => runCsrf(cfg.csrf, ctx), 'preHandler');
+    if (csrf) {
+      attachRunner(fastify, ctx => runCsrf(csrf, ctx), 'preHandler');
     }
   },
   { name: '@exortek/security', fastify: '>=4' },

@@ -41,29 +41,33 @@ export function customStore(impl) {
   }
 
   const required = ['get', 'incr', 'set', 'delete'];
+  // Same object; the loop below proves the required methods are there.
+  const source = /** @type {import('../index.js').RateLimitStore} */ (impl);
   for (const name of required) {
-    if (!isFunction(impl[name])) {
+    if (!isFunction(/** @type {Record<string, unknown>} */ (impl)[name])) {
       throw invalidArgument(`customStore: impl.${name} is required and must be a function`);
     }
   }
 
+  /** @type {import('../index.js').RateLimitStore} */
   const store = {
-    get: key => Promise.resolve(impl.get(key)),
-    read: key => Promise.resolve(isFunction(impl.read) ? impl.read(key) : impl.get(key)),
-    incr: (key, ttlMs, hint) => Promise.resolve(impl.incr(key, ttlMs, hint)),
-    set: (key, count, ttlMs, hint) => Promise.resolve(impl.set(key, count, ttlMs, hint)),
-    delete: key => Promise.resolve(impl.delete(key)),
-    reset: key => Promise.resolve(isFunction(impl.reset) ? impl.reset(key) : impl.delete(key)),
+    get: key => Promise.resolve(source.get(key)),
+    read: key => Promise.resolve(isFunction(source.read) ? source.read(key) : source.get(key)),
+    incr: (key, ttlMs, hint) => Promise.resolve(source.incr(key, ttlMs, hint)),
+    set: (key, count, ttlMs, hint) => Promise.resolve(source.set(key, count, ttlMs, hint)),
+    delete: key => Promise.resolve(source.delete(key)),
+    reset: key => Promise.resolve(isFunction(source.reset) ? source.reset(key) : source.delete(key)),
   };
   // Pass the atomic extras through ONLY when the impl provides them — the
   // algorithms feature-detect and fall back otherwise. Wrapping a missing
   // method in a stub would advertise atomicity the backend can't deliver.
+  const extras = /** @type {Required<import('../index.js').RateLimitStore>} */ (impl);
   if (isFunction(impl.decr)) {
-    store.decr = (key, hint) => Promise.resolve(impl.decr(key, hint));
+    store.decr = (key, hint) => Promise.resolve(extras.decr(key, hint));
   }
   if (isFunction(impl.compareAndSet)) {
     store.compareAndSet = (key, expected, value, ttlMs, hint) =>
-      Promise.resolve(impl.compareAndSet(key, expected, value, ttlMs, hint)).then(Boolean);
+      Promise.resolve(extras.compareAndSet(key, expected, value, ttlMs, hint)).then(Boolean);
   }
   return store;
 }

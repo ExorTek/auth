@@ -92,7 +92,7 @@ export function requestOrigin(protocol, host) {
  * send `Origin` on same-origin POST / `fetch`, so the allowlist alone would
  * refuse the app's own pages.
  *
- * @param {ReturnType<typeof buildCorsCheck>} corsCheck
+ * @param {ReturnType<typeof import('../cors/index.js').cors>} corsCheck
  * @param {AdapterContext} ctx
  * @param {ReadonlyArray<[string, string]> | null} [staticHeaders]
  *   Response-header map to fold into a preflight response so a preflight
@@ -113,7 +113,9 @@ export async function runCors(corsCheck, ctx, staticHeaders = null) {
     requestMethod: ctx.getHeader('access-control-request-method'),
     requestHeaders: ctx.getHeader('access-control-request-headers'),
   });
-  const d = verdict && isFunction(verdict.then) ? await verdict : verdict;
+  const d = /** @type {import('../cors/index.js').CorsDecision} */ (
+    verdict && isFunction(/** @type {any} */ (verdict).then) ? await verdict : verdict
+  );
   if (d.preflight) {
     const merged = { ...d.headers };
     if (staticHeaders) {

@@ -132,7 +132,7 @@ omitted.
 | [`rate-limit`](./src/rate-limit) | fixed / sliding / token-bucket / leaky-bucket + `multi` + `withBan` — over memory / Redis / custom stores                                                                                                                                                            |
 | [`headers`](./src/headers)       | CSP (+ nonce), HSTS, COOP/COEP/CORP, Referrer, Permissions, frameguard, noSniff, XSS-Protection                                                                                                                                                                      |
 | [`cors`](./src/cors)             | origin allowlist with preflight handling and async predicates                                                                                                                                                                                                        |
-| [`redirect`](./src/redirect)     | open-redirect guard + `extractReturnUrl` + `isSameOrigin`                                                                                                                                                                                                            |
+| [`redirect`](./src/redirect)     | open-redirect guard (`safeRedirect` / `createSafeRedirect`) + `extractReturnUrl` + `isSameOrigin`                                                                                                                                                                                                            |
 | [`helpers`](./src/helpers)       | `getClientIp` · `bearer` · `checkOrigin` · `webhookVerify` · `webhookVerifyStripe` · `sanitizeBody` · `sanitizeParams` · `safeJoin` · `sanitizeFilename` · `freezePrototypes` · `timeout` · `bodyLimit` · `honeypot` · `slowDown` · `safeJsonParse` · `constantTimeEqual` · `parseCspReport` |
 | middleware                       | `fastify` · `express` — each with `securityMiddleware` bundle **or** per-concern middleware                                                                                                                                                                          |
 
@@ -198,6 +198,10 @@ Codes: `INVALID_ARGUMENT`, `PATH_TRAVERSAL`, `BODY_TOO_LARGE`, `REQUEST_TIMEOUT`
   becomes async only when it needs to.
 - **`safeRedirect(next, { allowedHosts })`.** Catches every classic open-redirect vector: `//evil.com`, `javascript:`,
   `data:`, userinfo tricks, backslash tricks, protocol-relative, control chars.
+- **`createSafeRedirect(options)`.** The same guard with the options validated and copied once, so a bad
+  configuration fails at boot: `const redirect = createSafeRedirect({ allowedHosts })`, then
+  `res.redirect(redirect(req.query.next).url)`. A second argument replaces single options for one call; never build it
+  from request data.
 - **`safeJsonParse(body)`.** JSON parse that refuses `__proto__` payloads — closes the prototype-pollution door at the
   request boundary. Pair with `freezePrototypes({ exclude: ['Date', 'RegExp'] })` for global defence without breaking
   polyfills.

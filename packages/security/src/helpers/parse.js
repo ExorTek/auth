@@ -61,7 +61,7 @@ export function safeJsonParse(input, options = {}) {
   // during construction so we can veto them before they land on any
   // enumerable slot of the built object.
   let flagged = false;
-  const reviver = (key, value) => {
+  const reviver = (/** @type {string} */ key, /** @type {unknown} */ value) => {
     if (banned.has(key)) {
       flagged = true;
       if (mode === 'strip') {
@@ -103,6 +103,11 @@ export function safeJsonParse(input, options = {}) {
   return parsed;
 }
 
+/**
+ * @param {unknown} value
+ * @param {number} remaining  Levels still allowed below this one.
+ * @returns {boolean}
+ */
 function withinDepth(value, remaining) {
   if (remaining < 0) {
     return false;
@@ -205,17 +210,21 @@ export function parseCspReport(body) {
   }
 
   // Legacy shape: `{ "csp-report": { ... } }`.
-  const legacy = payload['csp-report'];
+  const legacy = /** @type {Record<string, unknown>} */ (payload)['csp-report'];
   if (isObject(legacy)) {
     return pick(legacy);
   }
   // Sometimes the outer object IS the report (server middleware may have
   // unwrapped already). Give it a try.
-  return pick(payload);
+  return pick(/** @type {Record<string, any>} */ (payload));
 }
 
+/**
+ * @param {Record<string, any>} src  Report object in either dialect.
+ * @returns {CspReport | null}
+ */
 function pick(src) {
-  const g = (...keys) => {
+  const g = (/** @type {string[]} */ ...keys) => {
     for (const k of keys) {
       const v = src[k];
       if (v !== undefined && v !== null) {

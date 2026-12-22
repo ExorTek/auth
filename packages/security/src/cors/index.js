@@ -66,6 +66,10 @@ import { isArray, isFunction, isNull, isNumber, isString, isUndefined } from '@e
 
 const DEFAULT_METHODS = ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE'];
 
+/**
+ * @param {unknown} v
+ * @returns {string[] | null}
+ */
 function toList(v) {
   if (isUndefined(v) || isNull(v)) {
     return null;
@@ -82,6 +86,10 @@ function toList(v) {
   return null;
 }
 
+/**
+ * @param {CorsOptions['origin']} origin
+ * @returns {(incoming: string | undefined) => boolean | Promise<boolean>}
+ */
 function compileOriginCheck(origin) {
   if (isUndefined(origin) || origin === true) {
     return () => true;
@@ -92,10 +100,14 @@ function compileOriginCheck(origin) {
   if (isFunction(origin)) {
     return origin;
   }
-  const matches = compileOriginMatcher(isArray(origin) ? origin : [origin], 'cors.origin');
-  return incoming => Boolean(incoming) && matches(incoming);
+  const allowlist = /** @type {OriginMatcher | OriginMatcher[]} */ (origin);
+  const matches = compileOriginMatcher(isArray(allowlist) ? allowlist : [allowlist], 'cors.origin');
+  return incoming => Boolean(incoming) && matches(/** @type {string} */ (incoming));
 }
 
+/**
+ * @param {CorsOptions} options
+ */
 function assertOptions(options) {
   if (options.credentials === true) {
     if (options.origin === true || (options.origin === undefined && options.originHosts === undefined)) {
@@ -115,7 +127,7 @@ function assertOptions(options) {
     } catch {
       verdict = false;
     }
-    if (verdict && !isFunction(verdict.then)) {
+    if (verdict && !isFunction(/** @type {any} */ (verdict).then)) {
       throw invalidArgument(
         'cors: `credentials: true` with an `origin` function that accepts every origin is reflect-any-origin with cookies — return true only for origins you trust.',
       );
@@ -137,6 +149,10 @@ function assertOptions(options) {
   }
 }
 
+/**
+ * @param {string[] | string} originHosts
+ * @returns {(origin: string | undefined) => boolean}
+ */
 function compileHostCheck(originHosts) {
   const patterns = (isArray(originHosts) ? originHosts : [originHosts]).map(entry => {
     const pattern = isString(entry) ? entry.toLowerCase() : '';
@@ -165,6 +181,10 @@ function compileHostCheck(originHosts) {
   };
 }
 
+/**
+ * @param {CorsOptions} options
+ * @returns {(origin: string | undefined) => boolean | Promise<boolean>}
+ */
 function combineChecks(options) {
   if (options.originHosts === undefined) {
     return compileOriginCheck(options.origin);
@@ -213,6 +233,12 @@ export function cors(options = {}) {
   // Assemble the response given a resolved allow/deny decision. Kept as
   // an inner closure so both the sync path and the async .then() path can
   // share the header-building logic without duplicating it.
+  /**
+   * @param {boolean} allowed
+   * @param {CorsInput} input
+   * @param {boolean} preflight
+   * @returns {CorsDecision}
+   */
   function buildDecision(allowed, input, preflight) {
     /** @type {Record<string, string>} */
     const headers = {};
@@ -271,8 +297,8 @@ export function cors(options = {}) {
     // Detect thenables (native Promise, custom async predicate wrappers).
     // Keeping the sync path allocation-free matters — this is called on
     // every request.
-    if (verdict && isFunction(verdict.then)) {
-      return verdict.then(ok => buildDecision(Boolean(ok), input, preflight));
+    if (verdict && isFunction(/** @type {any} */ (verdict).then)) {
+      return /** @type {Promise<boolean>} */ (verdict).then(ok => buildDecision(Boolean(ok), input, preflight));
     }
     return buildDecision(Boolean(verdict), input, preflight);
   };

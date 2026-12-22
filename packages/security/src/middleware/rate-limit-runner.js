@@ -3,10 +3,11 @@ import { isString } from '@exortek/shared/predicates';
 
 import { ipKey } from './ip-key.js';
 
-/** @typedef {import('./runners.js').AdapterContext} AdapterContext */
-
 const MISSING_KEY = '__unattributed__';
 
+/**
+ * @param {import('../rate-limit/index.js').LimiterResult} result
+ */
 function rateLimitDenialBody(result) {
   return {
     error: 'RateLimited',
@@ -15,10 +16,10 @@ function rateLimitDenialBody(result) {
   };
 }
 
-const secondsUntil = date => Math.max(0, Math.ceil((date.getTime() - Date.now()) / 1000));
+const secondsUntil = (/** @type {Date} */ date) => Math.max(0, Math.ceil((date.getTime() - Date.now()) / 1000));
 
 /**
- * @param {AdapterContext} ctx
+ * @param {import('./runners.js').AdapterContext} ctx
  * @param {import('../rate-limit/index.js').LimiterResult} result
  */
 function setStructuredRateLimit(ctx, result) {
@@ -33,8 +34,8 @@ function setStructuredRateLimit(ctx, result) {
 }
 
 /**
- * @param {ReturnType<typeof normalizeRateLimit>} rateLimit
- * @param {AdapterContext} ctx
+ * @param {ReturnType<typeof import('./options.js').normalizeRateLimit>} rateLimit
+ * @param {import('./runners.js').AdapterContext} ctx
  * @returns {Promise<unknown>}
  */
 export async function runRateLimit(rateLimit, ctx) {

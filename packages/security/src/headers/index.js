@@ -122,6 +122,7 @@ export function headers(options = {}) {
     buildFrameguard(options.frameguard ?? true),
     buildPermissionsPolicy(options.permissionsPolicy),
   ];
+  /** @type {Record<string, string>} */
   const out = {};
   for (const r of results) {
     if (r) {

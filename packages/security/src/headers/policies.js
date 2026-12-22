@@ -2,6 +2,12 @@ import { isArray, isNonEmptyString, isObject, isString } from '@exortek/shared/p
 
 import { invalidArgument } from '../internal/guards.js';
 
+/** @typedef {import('./index.js').CspOptions} CspOptions */
+/** @typedef {import('./index.js').HstsOptions} HstsOptions */
+/** @typedef {import('./index.js').FrameguardOptions} FrameguardOptions */
+/** @typedef {import('./index.js').PermissionsPolicyOptions} PermissionsPolicyOptions */
+/** @typedef {import('./index.js').StaticHeaderOption} StaticHeaderOption */
+
 // Content-Security-Policy
 //
 // CSP is a serialized set of directives: `directive src src; directive src`.
@@ -23,6 +29,10 @@ const CSP_DEFAULT_DIRECTIVES = Object.freeze({
   upgradeInsecureRequests: [],
 });
 
+/**
+ * @param {string} camel
+ * @returns {string}
+ */
 function kebab(camel) {
   return camel.replace(/[A-Z]/g, m => `-${m.toLowerCase()}`);
 }
@@ -39,12 +49,20 @@ const FEATURE_NAME = /^[a-z][a-z0-9-]*$/;
 // visible ASCII only, without quotes, backslashes or delimiters.
 const UNSAFE_ORIGIN_CHARS = /[^\x21-\x7e]|["\\,;]/;
 
+/**
+ * @param {string} value
+ * @param {string} label
+ */
 function assertPrintableAscii(value, label) {
   if (NOT_PRINTABLE_ASCII.test(value)) {
     throw invalidArgument(`${label} contains a control or non-ASCII character`);
   }
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} name
+ */
 function assertDirectiveValue(value, name) {
   if (!isArray(value)) {
     throw invalidArgument(`csp directive '${name}' must be an array of source expressions; got ${typeof value}`);
@@ -62,12 +80,17 @@ function assertDirectiveValue(value, name) {
   }
 }
 
+/**
+ * @param {boolean | CspOptions} [options]
+ */
 export function buildCsp(options) {
   if (options === false) {
     return null;
   }
+  /** @type {CspOptions} */
   const opts = options === true || options === undefined ? {} : options;
   const useDefaults = opts.useDefaults !== false;
+  /** @type {Record<string, string[]>} */
   const merged = useDefaults ? { ...CSP_DEFAULT_DIRECTIVES } : {};
   if (opts.directives) {
     for (const [name, value] of Object.entries(opts.directives)) {
@@ -101,10 +124,14 @@ export function buildCsp(options) {
 // max-age of 31536000 (1y) to qualify for the browser preload list —
 // warn (throw) if the caller opts in without meeting the criteria.
 
+/**
+ * @param {boolean | HstsOptions} [options]
+ */
 export function buildHsts(options) {
   if (options === false) {
     return null;
   }
+  /** @type {HstsOptions} */
   const opts = options === true || options === undefined ? {} : options;
   const maxAge = opts.maxAge ?? 15_552_000; // 180 days
   if (!Number.isFinite(maxAge) || maxAge < 0) {
@@ -125,8 +152,12 @@ export function buildHsts(options) {
 
 // Simple static-value policies
 
+/**
+ * @param {string} name
+ * @param {string} defaultValue
+ */
 function staticHeader(name, defaultValue) {
-  return options => {
+  return (/** @type {StaticHeaderOption} */ options) => {
     if (options === false) {
       return null;
     }
@@ -166,6 +197,9 @@ export const buildReferrerPolicy = staticHeader('Referrer-Policy', 'no-referrer'
 
 const XFO_VALUES = new Set(['DENY', 'SAMEORIGIN']);
 
+/**
+ * @param {boolean | FrameguardOptions} [options]
+ */
 export function buildFrameguard(options) {
   if (options === false) {
     return null;
@@ -192,6 +226,9 @@ export function buildFrameguard(options) {
 // `feature=(self "https://x.com"), feature2=()`. We accept a { feature:
 // [origins] } object. An empty array disables the feature entirely.
 
+/**
+ * @param {boolean | PermissionsPolicyOptions} [options]
+ */
 export function buildPermissionsPolicy(options) {
   if (options === false || options === undefined) {
     return null;
@@ -212,7 +249,7 @@ export function buildPermissionsPolicy(options) {
       ].join(', '),
     };
   }
-  const features = options.features ?? options;
+  const features = /** @type {Record<string, unknown>} */ (options.features ?? options);
   if (typeof features !== 'object' || features === null) {
     throw invalidArgument('permissionsPolicy must be true / false / { feature: [origins] }');
   }

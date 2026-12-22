@@ -74,6 +74,9 @@ export function multi(config) {
   };
 }
 
+/**
+ * @param {import('./index.js').LimiterResult | null} result
+ */
 function quotaOf(result) {
   return result && result.limit !== undefined ? { limit: result.limit, window: result.window } : {};
 }

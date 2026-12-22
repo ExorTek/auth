@@ -23,7 +23,7 @@ import { assertKey } from '../options.js';
  *   kind: 'tokenBucket' | 'leakyBucket',
  *   capacity: number,
  *   ratePerSec: number,
- *   store: import('../index.js').Store,
+ *   store: import('../index.js').RateLimitStore,
  *   ns: string,
  * }} config
  * @returns {import('../index.js').Limiter}
@@ -109,12 +109,19 @@ export function createBucketLimiter({ kind, capacity, ratePerSec, store, ns }) {
           return result;
         }
         if (hasCas) {
-          const wrote = await store.compareAndSet(storeKey, rawState, nextState, ttlMs, { protect: exhausted });
+          const wrote = await /** @type {Required<import('../index.js').RateLimitStore>} */ (store).compareAndSet(
+            storeKey,
+            rawState,
+            nextState,
+            ttlMs,
+            { protect: exhausted },
+          );
           if (!wrote) {
             continue; // lost the race — recompute on the fresh state
           }
         } else {
-          await store.set(storeKey, nextState, ttlMs, { protect: exhausted });
+          // The bucket state is a string; `set` is typed for the numeric counters.
+          await store.set(storeKey, /** @type {any} */ (nextState), ttlMs, { protect: exhausted });
         }
         return result;
       }
@@ -126,10 +133,19 @@ export function createBucketLimiter({ kind, capacity, ratePerSec, store, ns }) {
   };
 }
 
+/**
+ * @param {number} amount
+ * @param {number} updatedAt
+ * @returns {string}
+ */
 function encodeState(amount, updatedAt) {
   return `${Math.round(amount * 1000)}|${updatedAt}`;
 }
 
+/**
+ * @param {string} raw
+ * @returns {{ amount: number, updatedAt: number } | null}
+ */
 function decodeState(raw) {
   const s = String(raw);
   const bar = s.indexOf('|');

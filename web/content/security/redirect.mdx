@@ -7,20 +7,21 @@ import { Callout, Tabs } from 'nextra/components';
 
 # `redirect`
 
-Three helpers for the "come back to a URL after login" pattern: [`extractReturnUrl`](#extractreturnurl) grabs the intent
-from wherever the client stashed it, [`safeRedirect`](#saferedirect) validates the target, and
+Helpers for the "come back to a URL after login" pattern: [`extractReturnUrl`](#extractreturnurl) grabs the intent
+from wherever the client stashed it, [`safeRedirect`](#saferedirect) validates the target
+([`createSafeRedirect`](#createsaferedirect) does the same with options fixed up front), and
 [`isSameOrigin`](#issameorigin) compares URLs when a check against a single origin is all you need.
 
 <Tabs items={['ESM', 'CommonJS']}>
   <Tabs.Tab>
     ```js
-    import { safeRedirect, extractReturnUrl, isSameOrigin }
+    import { safeRedirect, createSafeRedirect, extractReturnUrl, isSameOrigin }
       from '@exortek/security'
     ```
   </Tabs.Tab>
   <Tabs.Tab>
     ```js
-    const { safeRedirect, extractReturnUrl, isSameOrigin } =
+    const { safeRedirect, createSafeRedirect, extractReturnUrl, isSameOrigin } =
       require('@exortek/security')
     ```
   </Tabs.Tab>
@@ -84,7 +85,8 @@ safeRedirect(input, {
 
 - Accepted relative paths are returned with dot segments resolved (`/a/./b/../c` becomes `/a/c`), the form the
   browser would request.
-- `defaultTo` **must be a same-origin path starting with `/`** — the option itself is validated at parse time so you
+- `defaultTo` **must be a same-origin path starting with a single `/`** (no `//host`, whitespace or backslashes) — the
+  option itself is validated at parse time so you
   can't accidentally fall back to an attacker-friendly URL.
 - `allowedHosts` supports subdomain wildcards: `*.example.com` matches `sub.example.com` but not the apex `example.com`
   itself. Include both entries if you need the apex.
@@ -92,6 +94,34 @@ safeRedirect(input, {
   `['http', 'https']` to accept both, for example on a local development host.
 - **Hard-banned schemes** (`javascript`, `data`, `vbscript`, `file`, `blob`) are refused even if you list them in
   `allowedSchemes` — a bug in your allowlist shouldn't turn into XSS.
+
+## `createSafeRedirect`
+
+```ts
+createSafeRedirect(options?: SafeRedirectOptions):
+  (target: unknown, overrides?: SafeRedirectOptions) => SafeRedirectResult
+```
+
+Takes the same options as `safeRedirect` and returns the guard with them applied. Use it when the options are the same
+for every request: they are validated and copied once, so a bad `defaultTo` or `allowedHosts` entry throws at boot, and
+changing the object afterwards has no effect. For the same options and input the result matches `safeRedirect`.
+
+```js
+const redirect = createSafeRedirect({
+  allowedHosts: ['app.example.com'],
+  defaultTo: '/dashboard',
+});
+
+app.get('/login/callback', (req, res) => res.redirect(redirect(req.query.next).url));
+app.get('/logout', (req, res) => res.redirect(redirect(req.query.next, { defaultTo: '/' }).url));
+```
+
+The second argument replaces single options for that call only. A list is replaced, not merged: `allowedHosts: []`
+refuses every absolute URL. A key left `undefined` or `null` keeps the factory's value, and an invalid override throws.
+
+<Callout type="warning">
+  Overrides are configuration. Never build them from request data: they can widen the allowlist.
+</Callout>
 
 ## `extractReturnUrl`
 
@@ -187,7 +217,7 @@ app.post('/login', async (req, res) => {
 
 ## Errors
 
-- `INVALID_ARGUMENT` — thrown by `safeRedirect` when its own options are malformed (`defaultTo` that isn't a same-origin
+- `INVALID_ARGUMENT` — thrown by `safeRedirect` and `createSafeRedirect` when their options are malformed (`defaultTo` that isn't a same-origin
   path, non-string `allowedHosts` entries). User input never throws — a bad `next=` just yields
   `{ safe: false, reason }`.
 

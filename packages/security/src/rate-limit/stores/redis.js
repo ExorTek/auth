@@ -7,9 +7,15 @@ import { runStoreOp } from '@exortek/shared/store-error';
 import { ErrorCode, SecurityError } from '../../internal/errors.js';
 import { invalidArgument } from '../../internal/guards.js';
 
-const storeError = (message, extra) => new SecurityError(ErrorCode.STORE_ERROR, message, extra);
+const storeError = (/** @type {string} */ message, /** @type {{ cause: unknown }} */ extra) =>
+  new SecurityError(ErrorCode.STORE_ERROR, message, extra);
 
 // Every command goes through this, so no driver error leaves the store raw.
+/**
+ * @template T
+ * @param {string} label
+ * @param {() => Promise<T>} operation
+ */
 const guard = (label, operation) => runStoreOp(label, storeError, operation);
 
 // Returns the raw stored value + TTL. Do NOT coerce with `tonumber` in
@@ -100,49 +106,68 @@ return 1
  */
 export function redisStore(client, options = {}) {
   assertRedisClient(client, ['eval', 'set', 'del'], msg => invalidArgument(`redisStore.client: ${msg}`));
+  // Duck-typed: ioredis, node-redis and Upstash share no common type.
+  const redis = /** @type {any} */ (client);
 
   const prefix = options.prefix ?? 'rl:';
-  const k = key => `${prefix}${key}`;
+  const k = (/** @type {string} */ key) => `${prefix}${key}`;
   const helpers = createRedisHelpers(client);
 
   // ioredis exposes `defineCommand` — cache the scripts once so subsequent
   // calls go out as EVALSHA (saves bandwidth + parse cost per request).
   // We namespace the command names to avoid collision if the same client is
   // shared with another library that also calls defineCommand.
-  const useDefined = isFunction(client.defineCommand);
+  const useDefined = isFunction(redis.defineCommand);
   if (useDefined) {
-    if (typeof client.exortekRlIncr !== 'function') {
-      client.defineCommand('exortekRlIncr', { numberOfKeys: 1, lua: INCR_SCRIPT });
+    if (typeof redis.exortekRlIncr !== 'function') {
+      redis.defineCommand('exortekRlIncr', { numberOfKeys: 1, lua: INCR_SCRIPT });
     }
-    if (typeof client.exortekRlRead !== 'function') {
-      client.defineCommand('exortekRlRead', { numberOfKeys: 1, lua: READ_SCRIPT });
+    if (typeof redis.exortekRlRead !== 'function') {
+      redis.defineCommand('exortekRlRead', { numberOfKeys: 1, lua: READ_SCRIPT });
     }
-    if (typeof client.exortekRlDecr !== 'function') {
-      client.defineCommand('exortekRlDecr', { numberOfKeys: 1, lua: DECR_SCRIPT });
+    if (typeof redis.exortekRlDecr !== 'function') {
+      redis.defineCommand('exortekRlDecr', { numberOfKeys: 1, lua: DECR_SCRIPT });
     }
-    if (typeof client.exortekRlCas !== 'function') {
-      client.defineCommand('exortekRlCas', { numberOfKeys: 1, lua: CAS_SCRIPT });
+    if (typeof redis.exortekRlCas !== 'function') {
+      redis.defineCommand('exortekRlCas', { numberOfKeys: 1, lua: CAS_SCRIPT });
     }
   }
 
   // TTLs are rounded up: Redis rejects a fractional or zero PEXPIRE.
-  const toMs = ttlMs => Math.max(1, Math.ceil(ttlMs));
+  const toMs = (/** @type {number} */ ttlMs) => Math.max(1, Math.ceil(ttlMs));
 
+  /**
+   * @param {string} command  Name registered through `defineCommand`.
+   * @param {string} script
+   * @param {string} key
+   * @param {Array<string | number>} args
+   */
   function run(command, script, key, args) {
     if (useDefined) {
-      return client[command](key, ...args);
+      return redis[command](key, ...args);
     }
     return evalScript(client, script, [key], args.map(String), helpers.dialect);
   }
 
-  const runIncr = (key, ttlMs) =>
+  const runIncr = (/** @type {string} */ key, /** @type {number} */ ttlMs) =>
     guard('redisStore.incr: EVAL', () => run('exortekRlIncr', INCR_SCRIPT, key, [toMs(ttlMs)]));
-  const runRead = key => guard('redisStore.read: EVAL', () => run('exortekRlRead', READ_SCRIPT, key, []));
-  const runDecr = key => guard('redisStore.decr: EVAL', () => run('exortekRlDecr', DECR_SCRIPT, key, []));
+  const runRead = (/** @type {string} */ key) =>
+    guard('redisStore.read: EVAL', () => run('exortekRlRead', READ_SCRIPT, key, []));
+  const runDecr = (/** @type {string} */ key) =>
+    guard('redisStore.decr: EVAL', () => run('exortekRlDecr', DECR_SCRIPT, key, []));
+  /**
+   * @param {string} key
+   * @param {string} expected
+   * @param {string} value
+   * @param {number} ttlMs
+   */
   const runCas = (key, expected, value, ttlMs) =>
     guard('redisStore.compareAndSet: EVAL', () => run('exortekRlCas', CAS_SCRIPT, key, [expected, value, toMs(ttlMs)]));
-  const del = key => guard('redisStore.delete: DEL', () => client.del(k(key)));
+  const del = (/** @type {string} */ key) => guard('redisStore.delete: DEL', () => redis.del(k(key)));
 
+  /**
+   * @param {unknown} raw
+   */
   function parsePair(raw) {
     // Response shape: [count, ttl] but Upstash may return strings.
     const [countRaw, ttlRaw] = isArray(raw) ? raw : [raw, -1];

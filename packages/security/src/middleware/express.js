@@ -50,7 +50,7 @@ function expressHost(req) {
  */
 function makeExpressContext(req, res) {
   // `Vary` accumulates: an earlier middleware's value must survive.
-  const put = (name, value) => {
+  const put = (/** @type {string} */ name, /** @type {string} */ value) => {
     res.setHeader(name, name.toLowerCase() === 'vary' ? mergeVary(res.getHeader('Vary'), value) : value);
   };
   return {
@@ -102,8 +102,15 @@ function makeExpressContext(req, res) {
   };
 }
 
+/**
+ * @param {(ctx: import('./core.js').AdapterContext) => Promise<unknown>} runner
+ */
 function wrap(runner) {
-  return async function mw(req, res, next) {
+  return async function mw(
+    /** @type {any} */ req,
+    /** @type {any} */ res,
+    /** @type {(err?: unknown) => void} */ next,
+  ) {
     try {
       const ctx = makeExpressContext(req, res);
       const terminated = await runner(ctx);
@@ -116,25 +123,41 @@ function wrap(runner) {
   };
 }
 
-/** Only-headers middleware. */
+/**
+ * Only-headers middleware.
+ *
+ * @param {import('../headers/index.js').HeadersOptions} [options]
+ */
 export function headersMiddleware(options) {
   const entries = Object.entries(buildHeaders(options ?? {}));
   return wrap(async ctx => runHeaders(entries, ctx));
 }
 
-/** Only-CORS middleware. */
+/**
+ * Only-CORS middleware.
+ *
+ * @param {import('../cors/index.js').CorsOptions} [options]
+ */
 export function corsMiddleware(options) {
   const check = buildCorsCheck(options);
   return wrap(async ctx => runCors(check, ctx));
 }
 
-/** Only-CSRF middleware. */
+/**
+ * Only-CSRF middleware.
+ *
+ * @param {import('./core.js').CsrfMiddlewareOptions} options
+ */
 export function csrfMiddleware(options) {
   const csrf = normalizeCsrf(options);
   return wrap(async ctx => runCsrf(csrf, ctx));
 }
 
-/** Only rate-limit middleware. */
+/**
+ * Only rate-limit middleware.
+ *
+ * @param {import('./core.js').RateLimitMiddlewareOptions} options
+ */
 export function rateLimitMiddleware(options) {
   const rl = normalizeRateLimit(options);
   return wrap(async ctx => runRateLimit(rl, ctx));

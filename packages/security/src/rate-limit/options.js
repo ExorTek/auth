@@ -4,8 +4,16 @@ import { isFunction, isString } from '@exortek/shared/predicates';
 
 import { invalidArgument, parse } from '../internal/guards.js';
 
-const positiveInt = label => number().refine(v => Number.isInteger(v) && v >= 1, `${label} must be a positive integer`);
-const positiveNumber = label => number().refine(v => Number.isFinite(v) && v > 0, `${label} must be a positive number`);
+/**
+ * @param {string} label
+ */
+const positiveInt = label =>
+  number().refine(v => Number.isInteger(v) && /** @type {number} */ (v) >= 1, `${label} must be a positive integer`);
+/**
+ * @param {string} label
+ */
+const positiveNumber = label =>
+  number().refine(v => Number.isFinite(v) && /** @type {number} */ (v) > 0, `${label} must be a positive number`);
 
 const LimiterOptionsSchema = object({
   requests: positiveInt('requests'),
@@ -25,23 +33,36 @@ const LeakyBucketOptionsSchema = object({
   store: any(),
 });
 
+/**
+ * @param {{ store?: unknown }} config
+ * @param {string} name  Algorithm name, for errors.
+ */
 export function assertLimiterOptions(config, name) {
   parse(LimiterOptionsSchema, config, `rateLimit.${name}(config)`);
   assertStore(config.store, `rateLimit.${name}`);
 }
 
+/**
+ * @param {{ store?: unknown }} config
+ * @param {'tokenBucket' | 'leakyBucket'} name
+ */
 export function assertBucketOptions(config, name) {
   const schema = name === 'tokenBucket' ? TokenBucketOptionsSchema : LeakyBucketOptionsSchema;
   parse(schema, config, `rateLimit.${name}(config)`);
   assertStore(config.store, `rateLimit.${name}`);
 }
 
+/**
+ * @param {unknown} store
+ * @param {string} ctx  Public function name, for errors.
+ * @param {string[]} [methods]  Methods the store must have.
+ */
 export function assertStore(store, ctx, methods = ['get', 'incr', 'set', 'delete']) {
   if (!store || typeof store !== 'object') {
     throw invalidArgument(`${ctx}: store is required — use rateLimit.stores.memory() or an adapter`);
   }
   for (const name of methods) {
-    if (typeof store[name] !== 'function') {
+    if (typeof (/** @type {Record<string, unknown>} */ (store)[name]) !== 'function') {
       throw invalidArgument(
         `${ctx}: store is missing '${name}()' — did you pass a raw client instead of an adapter (redisStore(client))?`,
       );
@@ -49,17 +70,26 @@ export function assertStore(store, ctx, methods = ['get', 'incr', 'set', 'delete
   }
 }
 
+/**
+ * @param {unknown} limiter
+ * @param {string} ctx
+ */
 export function assertLimiter(limiter, ctx) {
-  if (!limiter || !isFunction(limiter.check)) {
+  if (!limiter || !isFunction(/** @type {{ check?: unknown }} */ (limiter).check)) {
     throw invalidArgument(`${ctx} must be a limiter with a check() method (e.g. rateLimit.sliding({...}))`);
   }
 }
 
+/**
+ * @param {unknown} input
+ * @param {string} [ctx]
+ */
 export function assertKey(input, ctx = 'limiter.check') {
   if (!input || typeof input !== 'object') {
     throw invalidArgument(`${ctx}({ key }): argument must be an object with a "key" field`);
   }
-  if (typeof input.key !== 'string' || input.key.length === 0) {
+  const { key } = /** @type {{ key?: unknown }} */ (input);
+  if (typeof key !== 'string' || key.length === 0) {
     throw invalidArgument(`${ctx}({ key }): key must be a non-empty string (e.g. req.ip, "user:123", "apikey:sk_...")`);
   }
 }

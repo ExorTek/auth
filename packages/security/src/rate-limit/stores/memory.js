@@ -1,3 +1,17 @@
+import { createBoundedMap } from '@exortek/shared/bounded-map';
+import { isNumber } from '@exortek/shared/predicates';
+import { createSweeper } from '@exortek/shared/sweeper';
+
+import { invalidArgument } from '../../internal/guards.js';
+
+/**
+ * @typedef {object} MemoryEntry
+ * @property {number | string} count  Counter, or a bucket algorithm's state string.
+ * @property {number} expiresAt
+ * @property {boolean} [protect]
+ * @property {number} [limit]
+ */
+
 /**
  * In-process memory store for rate-limit counters.
  *
@@ -33,12 +47,6 @@
  * @param {{ maxKeys?: number, sweepMs?: number }} [options]
  * @returns {import('../index.js').RateLimitStore & { _size: () => number, _stop: () => void }}
  */
-import { createBoundedMap } from '@exortek/shared/bounded-map';
-import { isNumber } from '@exortek/shared/predicates';
-import { createSweeper } from '@exortek/shared/sweeper';
-
-import { invalidArgument } from '../../internal/guards.js';
-
 export function memoryStore(options = {}) {
   const maxKeys = options.maxKeys ?? 10_000;
   const sweepMs = options.sweepMs ?? 60_000;
@@ -54,8 +62,9 @@ export function memoryStore(options = {}) {
   const map = createBoundedMap({
     maxKeys,
     name: 'rateLimit.memoryStore',
-    isExpired: (entry, t) => entry.expiresAt <= t,
-    isProtected: entry => entry.protect === true || (entry.limit !== undefined && entry.count > entry.limit),
+    isExpired: (/** @type {MemoryEntry} */ entry, /** @type {number} */ t) => entry.expiresAt <= t,
+    isProtected: (/** @type {MemoryEntry} */ entry) =>
+      entry.protect === true || (entry.limit !== undefined && /** @type {number} */ (entry.count) > entry.limit),
   });
   const sweeper = createSweeper(map.sweep, sweepMs);
 
@@ -63,12 +72,20 @@ export function memoryStore(options = {}) {
 
   // Non-mutating fetch. Used by `read` and by any internal path that must
   // not disturb LRU order. The map drops an expired entry on its own.
+  /**
+   * @param {string} key
+   * @returns {MemoryEntry | null}
+   */
   function peekFresh(key) {
     return map.get(key) ?? null;
   }
 
   // Move to the newest position. Deleting first frees a slot, so the
   // re-insert can never be refused.
+  /**
+   * @param {string} key
+   * @param {MemoryEntry} entry
+   */
   function refresh(key, entry) {
     map.delete(key);
     map.set(key, entry);
@@ -76,6 +93,9 @@ export function memoryStore(options = {}) {
 
   // Fetch + move to newest position. Used by `get` and `incr` — any activity
   // on a key marks it recently-used so eviction doesn't clip a hot caller.
+  /**
+   * @param {string} key
+   */
   function touchFresh(key) {
     const entry = peekFresh(key);
     if (!entry) {
@@ -86,6 +106,9 @@ export function memoryStore(options = {}) {
   }
 
   // Protect a second key without touching its count, TTL or LRU position.
+  /**
+   * @param {string | undefined} key
+   */
   function protectExisting(key) {
     const entry = key === undefined ? null : peekFresh(key);
     if (entry) {
@@ -96,7 +119,7 @@ export function memoryStore(options = {}) {
   return {
     async get(key) {
       const entry = touchFresh(key);
-      return entry ? { count: entry.count, expiresAt: entry.expiresAt } : null;
+      return entry ? { count: /** @type {number} */ (entry.count), expiresAt: entry.expiresAt } : null;
     },
 
     // Non-mutating read: does NOT refresh LRU position. Use for
@@ -104,7 +127,7 @@ export function memoryStore(options = {}) {
     // shouldn't keep it alive.
     async read(key) {
       const entry = peekFresh(key);
-      return entry ? { count: entry.count, expiresAt: entry.expiresAt } : null;
+      return entry ? { count: /** @type {number} */ (entry.count), expiresAt: entry.expiresAt } : null;
     },
 
     async incr(key, ttlMs, hint) {
@@ -112,9 +135,9 @@ export function memoryStore(options = {}) {
       const t = now();
       const existing = peekFresh(key);
       if (existing) {
-        existing.count += 1;
+        existing.count = /** @type {number} */ (existing.count) + 1;
         refresh(key, existing);
-        return { count: existing.count, expiresAt: existing.expiresAt };
+        return { count: /** @type {number} */ (existing.count), expiresAt: existing.expiresAt };
       }
       const expiresAt = t + ttlMs;
       map.set(key, { count: 1, expiresAt, limit: hint?.limit });

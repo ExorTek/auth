@@ -44,6 +44,11 @@ export function sanitizeBody(input, options = {}) {
   const suspicious = options.suspicious ?? /^\$|\./;
   const maxDepth = options.maxDepth ?? 8;
 
+  /**
+   * @param {unknown} value
+   * @param {number} depth
+   * @returns {unknown}
+   */
   function walk(value, depth) {
     if (depth > maxDepth) {
       // A malicious payload can trivially self-reference; deep enough is
@@ -75,7 +80,7 @@ export function sanitizeBody(input, options = {}) {
       // Assign as an own property so a residual `__proto__`-like key can
       // never redefine `out`'s prototype via the assignment itself.
       Object.defineProperty(out, key, {
-        value: walk(value[key], depth + 1),
+        value: walk(/** @type {Record<string, unknown>} */ (value)[key], depth + 1),
         writable: true,
         enumerable: true,
         configurable: true,
