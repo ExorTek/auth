@@ -96,7 +96,7 @@ decision (`false`, an `{ allowed: false }` object, a deny), never a throw — se
 
 ## Mapping to your own HTTP statuses
 
-Every `SecurityError` reports status `400` regardless of `code` (see the Callout above). If you want
+Every `SecurityError` reports status `400` except `STORE_ERROR` (`500`), see the Callout above. If you want
 CSRF-style-403 / timeout-style-504 semantics in your own error handler, map `err.code` yourself:
 
 ```js
