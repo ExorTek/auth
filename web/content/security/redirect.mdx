@@ -85,7 +85,8 @@ safeRedirect(input, {
 
 - Accepted relative paths are returned with dot segments resolved (`/a/./b/../c` becomes `/a/c`), the form the
   browser would request.
-- `defaultTo` **must be a same-origin path starting with `/`** — the option itself is validated at parse time so you
+- `defaultTo` **must be a same-origin path starting with a single `/`** (no `//host`, whitespace or backslashes) — the
+  option itself is validated at parse time so you
   can't accidentally fall back to an attacker-friendly URL.
 - `allowedHosts` supports subdomain wildcards: `*.example.com` matches `sub.example.com` but not the apex `example.com`
   itself. Include both entries if you need the apex.

@@ -58,6 +58,10 @@ import { hostMatches, isValidHostname } from '../internal/hosts.js';
 // respecting the option verbatim.
 const HARD_BAN_SCHEMES = new Set(['javascript', 'data', 'vbscript', 'file', 'blob']);
 
+// Whitespace, control characters and backslashes. Browsers strip or rewrite
+// them, so a path that carries one is not the path it looks like.
+const ILLEGAL_CHARS = /[\x00-\x1f\s\\]/;
+
 /** @type {Readonly<RedirectPolicy>} */
 const DEFAULT_POLICY = Object.freeze({
   defaultTo: '/',
@@ -103,6 +107,17 @@ function unsafe(defaultTo, reason) {
 }
 
 /**
+ * True when a path starting with `/` sends the browser to another host: `//host`
+ * as written, or once dot segments resolve (`/..//host`).
+ *
+ * @param {string} path
+ * @returns {boolean}
+ */
+function isProtocolRelative(path) {
+  return path.startsWith('//') || new URL(path, 'http://x').pathname.startsWith('//');
+}
+
+/**
  * Validate and copy the options into a policy. Keys that are absent take the
  * value from `base`.
  *
@@ -119,9 +134,14 @@ function compilePolicy(options, base) {
 
   // Even the fallback shouldn't be attacker-friendly — reject configs that
   // set a defaultTo we ourselves wouldn't produce.
-  if (typeof defaultTo !== 'string' || !defaultTo.startsWith('/')) {
+  if (
+    typeof defaultTo !== 'string' ||
+    !defaultTo.startsWith('/') ||
+    ILLEGAL_CHARS.test(defaultTo) ||
+    isProtocolRelative(defaultTo)
+  ) {
     throw invalidArgument(
-      `safeRedirect: defaultTo must be a same-origin path starting with '/'; got ${JSON.stringify(defaultTo)}`,
+      `safeRedirect: defaultTo must be a same-origin path starting with a single '/', without whitespace or backslashes; got ${JSON.stringify(defaultTo)}`,
     );
   }
   return { defaultTo, allowedSchemes, allowedHosts, allowRelative };
@@ -142,7 +162,7 @@ function checkTarget(input, policy) {
   // Any whitespace, control char, or backslash disqualifies the input.
   // Whitespace can smuggle a scheme prefix past naive checks; backslashes
   // are treated as forward-slashes by some browsers on Windows.
-  if (/[\x00-\x1f\s\\]/.test(input)) {
+  if (ILLEGAL_CHARS.test(input)) {
     return unsafe(defaultTo, 'illegal-chars');
   }
 

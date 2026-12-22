@@ -134,3 +134,37 @@ test('createSafeRedirect: invalid overrides throw instead of being ignored', () 
   assert.throws(() => redirect('/x', { defaultTo: 'https://elsewhere.com' }), SecurityError);
   assert.throws(() => redirect('/x', { allowedHosts: [''] }), SecurityError);
 });
+
+// A fallback that leaves the site would turn every rejected input into the
+// open redirect the guard exists to stop.
+const OFF_SITE_DEFAULTS = [
+  '//evil.com',
+  '/\\evil.com',
+  '/\\/evil.com',
+  '/\t/evil.com',
+  '/\n/evil.com',
+  '/\r/evil.com',
+  '/ /evil.com',
+  '/..//evil.com',
+];
+
+const isInvalidArgument = err => err instanceof SecurityError && err.code === ErrorCode.INVALID_ARGUMENT;
+
+test('redirect guards refuse a defaultTo that can leave the site', () => {
+  const redirect = createSafeRedirect();
+  for (const defaultTo of OFF_SITE_DEFAULTS) {
+    const label = JSON.stringify(defaultTo);
+    assert.throws(() => safeRedirect('/x', { defaultTo }), isInvalidArgument, label);
+    assert.throws(() => createSafeRedirect({ defaultTo }), isInvalidArgument, label);
+    assert.throws(() => redirect('/x', { defaultTo }), isInvalidArgument, label);
+  }
+});
+
+test('redirect guards keep accepting same-origin defaultTo paths', () => {
+  const redirect = createSafeRedirect();
+  for (const defaultTo of ['/', '/path', '/a//b', '/login?next=%2Fhome#top']) {
+    assert.equal(safeRedirect('', { defaultTo }).url, defaultTo);
+    assert.equal(createSafeRedirect({ defaultTo })('').url, defaultTo);
+    assert.equal(redirect('', { defaultTo }).url, defaultTo);
+  }
+});
