@@ -60,6 +60,12 @@ export function createTrustedDeviceCookie(config) {
 
   // The cookie checks that need no revocation lookup. Returns the payload
   // of a valid, unexpired cookie that belongs to `userId`, else null.
+  /**
+   * @param {any} req
+   * @param {string} userId
+   * @param {number} now
+   * @returns {Record<string, any> | null}
+   */
   function readPayload(req, userId, now) {
     if (typeof userId !== 'string' || userId.length === 0) {
       return null;
@@ -70,7 +76,8 @@ export function createTrustedDeviceCookie(config) {
     }
     try {
       const { payload } = unseal(token, secret, { now });
-      return payload && payload.typ === TRUSTED_DEVICE_TYP && payload.uid === userId ? payload : null;
+      const claims = /** @type {Record<string, any> | undefined} */ (payload);
+      return claims && claims.typ === TRUSTED_DEVICE_TYP && claims.uid === userId ? claims : null;
     } catch {
       return null;
     }
@@ -78,6 +85,10 @@ export function createTrustedDeviceCookie(config) {
 
   // `null` / `undefined` mean "no cutoff". Anything else must be a finite
   // number; a value we cannot read counts as revoked rather than skipped.
+  /**
+   * @param {unknown} cutoff
+   * @param {Record<string, any>} payload
+   */
   function isRevoked(cutoff, payload) {
     if (cutoff === undefined || cutoff === null) {
       return false;
@@ -89,6 +100,11 @@ export function createTrustedDeviceCookie(config) {
   }
 
   // Sync path: a Promise is truthy and unreadable, so it is a programmer error.
+  /**
+   * @template T
+   * @param {T} value
+   * @param {string} hook
+   */
   function settled(value, hook) {
     if (!isPromiseLike(value)) {
       return value;
@@ -101,6 +117,7 @@ export function createTrustedDeviceCookie(config) {
     );
   }
 
+  /** @param {Record<string, any>} payload */
   function hasDeviceId(payload) {
     return isString(payload.did) && payload.did.length > 0;
   }
@@ -262,6 +279,10 @@ export function createTrustedDeviceCookie(config) {
   };
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is PromiseLike<unknown>}
+ */
 function isPromiseLike(value) {
-  return value !== null && typeof value === 'object' && isFunction(value.then);
+  return value !== null && typeof value === 'object' && isFunction(/** @type {{ then?: unknown }} */ (value).then);
 }

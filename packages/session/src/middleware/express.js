@@ -9,19 +9,19 @@ import { bindCookieHelpers, resolveManager } from './core.js';
  *   - `res.clearSessionCookie()`     — one-liner to install a delete-cookie
  *
  * @param {import('../manager.js').SessionManagerConfig | ReturnType<typeof import('../manager.js').createSessionManager>} configOrManager
- * @returns {{ manager, middleware }}
+ * @returns {{ manager: any, middleware: any }}
  */
 export function sessionMiddleware(configOrManager) {
   const sessions = resolveManager(configOrManager);
 
-  const middleware = async function (req, res, next) {
+  const middleware = async function (/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) {
     try {
       req.sessions = sessions;
       req.session = await sessions.verify(req);
       const helpers = bindCookieHelpers(
         {
           getHeader: () => res.getHeader('Set-Cookie'),
-          setHeader: value => res.setHeader('Set-Cookie', value),
+          setHeader: (/** @type {string | string[]} */ value) => res.setHeader('Set-Cookie', value),
         },
         sessions,
         req,

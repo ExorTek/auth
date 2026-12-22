@@ -60,6 +60,12 @@ export function createIssue(ctx, { verify }) {
     return issueLocked(options, now, userId);
   }
 
+  /**
+   * @param {import('./types.js').IssueOptions} options
+   * @param {number} now
+   * @param {string | null} userId
+   * @returns {Promise<import('./types.js').IssueResult>}
+   */
   async function issueLocked(options, now, userId) {
     if (concurrentLimit !== undefined && userId !== null) {
       // Evict until we're strictly below the limit — the store may
@@ -164,7 +170,7 @@ export function createIssue(ctx, { verify }) {
     }
     // Any valid session reached this point; whether it may borrow this
     // user's identity is the application's call.
-    const allowed = await impersonationAuthorize({
+    const allowed = await /** @type {NonNullable<typeof impersonationAuthorize>} */ (impersonationAuthorize)({
       admin: adminSession,
       targetUserId,
       reason: options.reason,
@@ -209,9 +215,10 @@ export function createIssue(ctx, { verify }) {
   }
 
   // A label is cosmetic, so a failing labeller never fails a login.
+  /** @param {string} ua */
   function labelFor(ua) {
     try {
-      const label = labelDevice(ua);
+      const label = /** @type {NonNullable<typeof labelDevice>} */ (labelDevice)(ua);
       return typeof label === 'string' ? label : undefined;
     } catch {
       return undefined;

@@ -3,11 +3,13 @@ import { createRedisRecordStore } from '@exortek/shared/record-store';
 
 import { ErrorCode, SessionError } from '../errors.js';
 import { invalidArgument } from '../internal/guards.js';
+import { markRevoked } from '../internal/revoke.js';
 
+/** @type {import('@exortek/shared/store-error').WrapRuntimeFn} */
 const storeError = (message, extra) => new SessionError(ErrorCode.STORE_ERROR, message, extra);
 
 // Records, tombstones and index entries all expire with the session.
-const remainingMs = record => Math.max(1, record.expiresAt - Date.now());
+const remainingMs = (/** @type {Record<string, any>} */ record) => Math.max(1, record.expiresAt - Date.now());
 
 /**
  * @typedef {import('./memory.js').SessionStore} SessionStore
@@ -85,15 +87,12 @@ export function redisStore(client, options = {}) {
     },
   });
 
-  const tombstone = reason => ({ reason: reason ?? null, at: Date.now() });
+  const tombstone = (/** @type {string | undefined} */ reason) => ({ reason: reason ?? null, at: Date.now() });
 
-  function markRevoked(record, reason) {
-    record.revoked = true;
-    if (reason) {
-      record.revokedReason = reason;
-    }
-  }
-
+  /**
+   * @param {string} sid
+   * @param {string} [reason]
+   */
   async function publish(sid, reason) {
     if (!publishRevocations || typeof client.publish !== 'function') {
       return;
@@ -105,24 +104,37 @@ export function redisStore(client, options = {}) {
     }
   }
 
+  /**
+   * @param {Record<string, any>} record
+   * @param {string} [reason]
+   */
   async function revokeRecord(record, reason) {
     await records.revokeRecord(record, tombstone(reason), target => markRevoked(target, reason), remainingMs(record));
     await publish(record.sid, reason);
   }
 
+  /**
+   * @param {string} uid
+   * @param {string | undefined} reason
+   * @param {(sid: string) => boolean} matches
+   */
   async function revokeMatching(uid, reason, matches) {
     const pairs = await records.fetchIndexRecords(uid);
     const targets = pairs
       .filter(([sid]) => matches(sid))
-      .map(([, record]) => record)
+      .map(([, record]) => /** @type {Record<string, any>} */ (record))
       .filter(record => record && !record.revoked);
     await Promise.all(targets.map(record => revokeRecord(record, reason)));
     return targets.length;
   }
 
   // Local functions, not `this.x`, so methods work when destructured.
+  /**
+   * @param {string} uid
+   * @returns {Promise<SessionRecord[]>}
+   */
   async function listByUser(uid) {
-    const list = await records.listByIndex(uid);
+    const list = /** @type {SessionRecord[]} */ (await records.listByIndex(uid));
     const now = Date.now();
     const out = list.filter(record => !record.revoked && record.expiresAt > now);
     out.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
@@ -133,7 +145,7 @@ export function redisStore(client, options = {}) {
     channel,
 
     async get(sid) {
-      return records.getById(sid);
+      return /** @type {Promise<SessionRecord | null>} */ (records.getById(sid));
     },
 
     async put(record) {
@@ -146,7 +158,7 @@ export function redisStore(client, options = {}) {
     // `current` (the record the caller just read) saves the re-read on the
     // hot rolling-touch path.
     async update(sid, patch, current) {
-      return records.update(sid, patch, remainingMs, current);
+      return /** @type {Promise<SessionRecord | null>} */ (records.update(sid, patch, remainingMs, current));
     },
 
     async revoke(sid, reason) {

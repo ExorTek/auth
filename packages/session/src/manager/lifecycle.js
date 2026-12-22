@@ -25,6 +25,10 @@ export function createLifecycle(ctx, { verify, issue }) {
    * Rotate the current request's session — mint a new token, revoke the
    * old server-side record. Standard practice after privilege
    * escalation, sensitive-action completion, or on a schedule.
+   *
+   * @param {any} req
+   * @param {{ claims?: object, now?: number }} [options]
+   * @returns {Promise<import('./types.js').IssueResult & { previousId: string }>}
    */
   async function rotate(req, options = {}) {
     const now = options.now ?? Date.now();
@@ -35,6 +39,12 @@ export function createLifecycle(ctx, { verify, issue }) {
     return mutex.withLock(`rotate:${current.id}`, () => rotateLocked(req, current, options, now));
   }
 
+  /**
+   * @param {any} req
+   * @param {import('./types.js').Session} current
+   * @param {{ claims?: object }} options
+   * @param {number} now
+   */
   async function rotateLocked(req, current, options, now) {
     // Re-fetch under the lock — a parallel rotate may have already
     // consumed the session between our verify above and the lock

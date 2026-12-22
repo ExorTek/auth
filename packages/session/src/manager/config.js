@@ -27,7 +27,9 @@ const SessionManagerConfigSchema = object({
   touchEvery: optional(duration()),
   cookie: optional(any()),
   anonymous: optional(boolean()),
-  concurrentLimit: optional(number().refine(v => Number.isInteger(v) && v >= 1, 'must be a positive integer')),
+  concurrentLimit: optional(
+    number().refine(v => Number.isInteger(v) && /** @type {number} */ (v) >= 1, 'must be a positive integer'),
+  ),
   bindTo: optional(array(oneOf(['ip', 'ua']))),
   bindStrictness: optional(oneOf(['strict', 'soft'])),
   impersonation: optional(boolean()),
@@ -68,6 +70,7 @@ export function createContext(config) {
     );
   }
   const concurrentLimit = config.concurrentLimit;
+  /** @type {ReadonlyArray<'ip' | 'ua'> | null} */
   const bindTo = isArray(config.bindTo) ? Object.freeze([...config.bindTo]) : null;
   const bindStrictness = config.bindStrictness ?? 'strict';
   const impersonationEnabled = config.impersonation === true;
@@ -93,6 +96,10 @@ export function createContext(config) {
   // store; distributed stores need their own atomic primitives.
   const mutex = createKeyMutex();
 
+  /**
+   * @param {string} value
+   * @param {import('../cookie.js').CookieOptions} [options]
+   */
   function cookieFor(value, options = {}) {
     return serialiseCookie(cookieName, value, { ...cookieOptions, ...options });
   }
@@ -124,6 +131,7 @@ export function createContext(config) {
   };
 }
 
+/** @param {import('./types.js').SessionManagerConfig['secret']} input */
 function normaliseSecret(input) {
   if (input === undefined || input === null) {
     throw invalidArgument('createSessionManager.config.secret is required');
@@ -143,6 +151,10 @@ function normaliseSecret(input) {
   return list;
 }
 
+/**
+ * @param {import('./types.js').SessionManagerConfig['suspiciousActivity']} input
+ * @param {import('./types.js').SessionEvents} events
+ */
 function normaliseSuspicious(input, events) {
   if (!input) {
     return null;

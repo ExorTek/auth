@@ -16,6 +16,11 @@ export async function detectSuspicious({ suspiciousActivity }, req, record) {
   if (!suspiciousActivity || !record?.uid) {
     return;
   }
+  /**
+   * @param {string} reason
+   * @param {object} previous
+   * @param {object} current
+   */
   const report = (reason, previous, current) =>
     fire(suspiciousActivity.onDetected, { userId: record.uid, sessionId: record.sid, reason, previous, current });
 
