@@ -86,3 +86,11 @@ Counter monotonicity: `newCounter > stored.counter` is required
 UNLESS both are 0 (spec-permitted for authenticators that don't
 count). A rollback raises `ErrorCode.COUNTER_ROLLBACK` — flag the
 credential as potentially cloned.
+
+## Counter policy
+
+A signature counter that does not increase can mean a cloned authenticator.
+By default `finish` raises `COUNTER_ROLLBACK`. Pass
+`onCounterRollback: 'report'` to accept the assertion with
+`cloneWarning: true` and decide yourself; `newCounter` then keeps the stored
+value.

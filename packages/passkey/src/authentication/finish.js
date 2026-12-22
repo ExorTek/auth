@@ -177,10 +177,16 @@ function decodeStoredCose(credential) {
  *   The assertion's userHandle is not signed. By default it is returned
  *   only when it matches `credential.userHandle`; set this to get the raw
  *   client-supplied value back (`userHandleVerified` stays false).
+ * @param {'throw' | 'report'} [params.onCounterRollback='throw']
+ *   What a signature counter that did not increase does (WebAuthn L3 §7.2
+ *   leaves it to the RP). `'throw'` raises `COUNTER_ROLLBACK`. `'report'`
+ *   accepts the assertion with `cloneWarning: true`, so you can apply your
+ *   own risk policy; `newCounter` then stays at the stored value.
  * @param {string} [params.challengePrefix]
  * @returns {Promise<{
  *   verified: true,
  *   newCounter: number,
+ *   cloneWarning: boolean,
  *   credentialId: string,
  *   userHandle: Uint8Array | null,
  *   userHandleVerified: boolean,
@@ -211,11 +217,15 @@ export async function finish(params) {
     expectedTopOrigin,
     allowAnyTopOrigin = false,
     returnUnverifiedUserHandle = false,
+    onCounterRollback = 'throw',
     challengePrefix,
   } = params;
 
   assertCredentialEnvelope(response, CALLER);
   assertCeremonyConfig({ challengeToken, expectedRpId, expectedOrigin }, CALLER);
+  if (onCounterRollback !== 'throw' && onCounterRollback !== 'report') {
+    throw invalidArgument(`${CALLER}: onCounterRollback must be 'throw' or 'report'`);
+  }
   if (!isObject(credential) || typeof credential.counter !== 'number') {
     throw invalidArgument('authentication.finish: credential must include the stored counter (number)');
   }
@@ -326,9 +336,9 @@ export async function finish(params) {
   // authenticators keep counter at 0 forever — that's allowed only
   // when the STORED counter is also 0; anything else must strictly
   // increase.
-  if (authData.signCount === 0 && credential.counter === 0) {
-    // OK — permitted no-counter case.
-  } else if (authData.signCount <= credential.counter) {
+  const cloneWarning =
+    !(authData.signCount === 0 && credential.counter === 0) && authData.signCount <= credential.counter;
+  if (cloneWarning && onCounterRollback === 'throw') {
     throw new PasskeyError(
       ErrorCode.COUNTER_ROLLBACK,
       `authentication.finish: counter did not increase (stored=${credential.counter}, received=${authData.signCount}) — possible cloned authenticator`,
@@ -337,7 +347,9 @@ export async function finish(params) {
 
   return {
     verified: true,
-    newCounter: authData.signCount,
+    // A reported rollback must not lower the stored counter.
+    newCounter: cloneWarning ? credential.counter : authData.signCount,
+    cloneWarning,
     credentialId: response.id ?? response.rawId,
     userHandle: userHandleVerified || returnUnverifiedUserHandle ? userHandle : null,
     userHandleVerified,

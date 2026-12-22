@@ -133,7 +133,7 @@ Two flows, two calls each. Every function throws `PasskeyError` on failure — n
 - `registration.begin({ rp, user, challengeSecret, challengeStore, ... })` → `{ options, challengeToken }`
 - `registration.finish({ response, challengeToken, expectedRpId, expectedOrigin, ... })` → `{ credential, userHandle, aaguid, deviceType, backedUp, attestation, extensionResults, rpId }`
 - `authentication.begin({ rpId, challengeSecret, challengeStore, ... })` → `{ options, challengeToken }`
-- `authentication.finish({ response, challengeToken, expectedRpId, expectedOrigin, credential, ... })` → `{ verified, newCounter, credentialId, userHandle, userHandleVerified, deviceType, backedUp, extensionResults, rpId }`
+- `authentication.finish({ response, challengeToken, expectedRpId, expectedOrigin, credential, ... })` → `{ verified, newCounter, cloneWarning, credentialId, userHandle, userHandleVerified, deviceType, backedUp, extensionResults, rpId }`
 
 See `web/content/passkey/*.mdx` (or [auth.memet.dev/passkey](https://auth.memet.dev/passkey)) for the full option-by-option breakdown.
 
