@@ -27,7 +27,10 @@
 import { isNumber, isString } from '@exortek/shared/predicates';
 import { createRedisRecordStore } from '@exortek/shared/record-store';
 
+import { ApiKeyError, ErrorCode } from '../errors.js';
 import { invalidArgument } from '../internal/guards.js';
+
+const storeError = (message, extra) => new ApiKeyError(ErrorCode.STORE_ERROR, message, extra);
 
 /**
  * @typedef {object} RedisStoreOptions
@@ -58,9 +61,8 @@ export function redisStore(client, options = {}) {
       }
       return record;
     },
-    wrap: msg => {
-      throw invalidArgument(msg);
-    },
+    wrap: invalidArgument,
+    wrapRuntime: storeError,
   });
 
   return {
