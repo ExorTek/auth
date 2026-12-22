@@ -85,7 +85,7 @@ test('decode: rejects payloads without sid', () => {
   // Craft a valid seal with a wrong-shape payload. encodeToken enforces
   // sid; we bypass it by hitting seal directly.
   const now = 1_000_000_000_000;
-  const token = seal({ not: 'a session' }, SECRET, { ttl: 60, now });
+  const token = seal({ not: 'a session' }, SECRET, { ttlSeconds: 60, now });
   assert.throws(
     () => decodeToken(token, SECRET, { now }),
     err => err instanceof SessionError && err.code === ErrorCode.INVALID_TOKEN,
@@ -104,7 +104,7 @@ test('decodeToken: a trusted-device cookie carrying a sid is not a session token
 
 test('decodeToken: a sealed payload without the session type is refused', () => {
   const now = 1_000_000_000_000;
-  const token = seal({ sid: 'sid-abc', iat: now, exp: now + 60_000 }, SECRET, { ttl: 60, now });
+  const token = seal({ sid: 'sid-abc', iat: now, exp: now + 60_000 }, SECRET, { ttlSeconds: 60, now });
   assert.throws(
     () => decodeToken(token, SECRET, { now }),
     err => err instanceof SessionError && err.code === ErrorCode.INVALID_TOKEN,

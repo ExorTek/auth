@@ -268,7 +268,10 @@ unseal(token:  string,
       ): { payload: any, expiresAt: number }
 
 interface SealOptions {
-  ttl:  number | string           // seconds, or '15m' / '1h' / '24h' / '7d' / '2w'
+  // exactly one of the three:
+  ttl?: string                    // '15m' / '1h' / '24h' / '7d' / '2 weeks'; unit required, no fractions
+  ttlSeconds?: number             // positive integer
+  ttlMs?: number                  // positive integer
   now?: number                    // injectable clock (ms), for tests
   context?: string                // flow label, 1-128 bytes — see below
 }
