@@ -5,10 +5,14 @@ import { test } from 'node:test';
 import express from 'express';
 import Fastify from 'fastify';
 
+import { createOAuth } from '../src/oauth.js';
+import { google } from '../src/providers/google.js';
+import { normalizeLoginConfig } from '../src/middleware/core.js';
 import { mountOAuthLogin } from '../src/middleware/express.js';
 import { oauthLoginPlugin } from '../src/middleware/fastify.js';
 
 const SECRET = 'flow-cookie-secret-value-32-bytes!';
+const preset = google({ clientId: 'id', clientSecret: 'secret' });
 
 const fakeOauth = () => ({
   authorize: async () => ({ url: 'https://provider.example/authorize', session: 'flow', warnings: [] }),
@@ -101,3 +105,14 @@ for (const [name, build] of [
     }
   });
 }
+
+test('the flow cookie lives as long as the hub accepts the session', () => {
+  const hub = security =>
+    createOAuth({ baseUrl: 'https://app.example', callback: '/cb/:provider', providers: [preset], security });
+  const maxAge = (oauth, cookie = {}) =>
+    normalizeLoginConfig({ oauth, cookie: { secret: SECRET, ...cookie } }).cookieOptions.maxAge;
+  assert.equal(maxAge(hub({ maxAuthAge: '1h' })), 3600);
+  assert.equal(maxAge(hub({ maxAuthAge: '90s' })), 90);
+  assert.equal(maxAge(hub()), 600);
+  assert.equal(maxAge(hub({ maxAuthAge: '1h' }), { maxAge: 30 }), 30);
+});

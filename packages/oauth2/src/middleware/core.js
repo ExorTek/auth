@@ -25,7 +25,7 @@ import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '@exortek/s
 import { hmac } from '@exortek/shared/hmac';
 import { encode as base64urlEncode } from '@exortek/shared/base64url';
 import { timingSafeEqualString } from '@exortek/shared/timing-safe';
-import { isFunction, isInteger, isNonEmptyString, isObject, isString } from '@exortek/shared/predicates';
+import { isFunction, isInteger, isNonEmptyString, isNumber, isObject, isString } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 
@@ -42,7 +42,8 @@ const BINDING_COOKIE_NAME = 'oauth_bind';
 const BINDING_BYTES = 32;
 
 /** @typedef {ReturnType<typeof normalizeLoginConfig>} ResolvedLoginConfig */
-const DEFAULT_MAX_AGE_SEC = 600; // 10 minutes — matches the default maxAuthAge
+// For a hub that does not say how long it accepts a session: createOAuth's default.
+const DEFAULT_MAX_AGE_SEC = 600; // 10 minutes
 
 /**
  * @typedef {'web' | 'api'} LoginMode
@@ -138,13 +139,19 @@ export function normalizeLoginConfig(config) {
       // `lax` lets the provider's top-level redirect carry the cookie back.
       sameSite: cookie.sameSite ?? 'lax',
       secure: cookieSecure,
-      maxAge: isInteger(cookie.maxAge) ? cookie.maxAge : DEFAULT_MAX_AGE_SEC,
+      // The cookie must not expire before the session inside it does.
+      maxAge: isInteger(cookie.maxAge) ? cookie.maxAge : sessionMaxAgeSec(config.oauth),
     },
     scope: config.scope,
     onSuccess: config.onSuccess,
     onError: config.onError,
     attach: isNonEmptyString(config.attach) ? config.attach : 'oauth',
   });
+}
+
+/** @param {{ maxAuthAgeMs?: number }} oauth @returns {number} */
+function sessionMaxAgeSec(oauth) {
+  return isNumber(oauth.maxAuthAgeMs) ? Math.ceil(oauth.maxAuthAgeMs / 1000) : DEFAULT_MAX_AGE_SEC;
 }
 
 /**
