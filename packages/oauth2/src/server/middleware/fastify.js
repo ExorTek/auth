@@ -13,9 +13,10 @@
  * (no encapsulation) without a hard dependency on the npm package.
  */
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
-import { isFunction, isObject, isString } from '@exortek/shared/predicates';
+import { isFunction, isObject } from '@exortek/shared/predicates';
 
 import { errorResponse } from '../response.js';
+import { pathOf } from './path-of.js';
 
 /**
  * @typedef {Object} OAuth2ServerPluginOptions
@@ -120,21 +121,6 @@ function endpointPaths(server) {
     out[key] = pathOf(url);
   }
   return out;
-}
-
-/**
- * @param {unknown} url
- * @returns {string}
- */
-function pathOf(url) {
-  if (!isString(url)) {
-    return '/';
-  }
-  try {
-    return new URL(url).pathname;
-  } catch {
-    return url.startsWith('/') ? url : `/${url}`;
-  }
 }
 
 /**
