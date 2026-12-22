@@ -7,7 +7,7 @@
  *
  * Kept as one newline-joined string so importing the module costs no parsing
  * into entries; the Set is built on the first lookup. Rollup emits this module
- * once, as `dist/common-passwords.*`, shared by every bundle that needs it.
+ * once, into a shared chunk under `dist/chunks/` that every entry needing it imports.
  */
 
 const LIST = `password
