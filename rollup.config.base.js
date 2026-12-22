@@ -7,13 +7,23 @@ import { dts } from 'rollup-plugin-dts';
 // all follow this convention.
 const resolveOnce = nodeResolve();
 
+/**
+ * External-id predicate for a package build: `node:*`, every declared
+ * dependency / peer / optional dependency, and any subpath of one
+ * (`@exortek/jwt/token-pair`). Matching bare names only would bundle a copy of
+ * the dependency's subpath into our dist. `@exortek/shared` is declared by no
+ * package, so it is never matched and stays inlined.
+ *
+ * @param {object} pkg  The consuming package's package.json.
+ * @returns {(id: string) => boolean}
+ */
+export function createExternal(pkg) {
+  const deps = Object.keys({ ...pkg.dependencies, ...pkg.peerDependencies, ...pkg.optionalDependencies });
+  return id => id.startsWith('node:') || deps.some(dep => id === dep || id.startsWith(`${dep}/`));
+}
+
 export function createConfig(pkg, options = {}) {
-  const external = [
-    ...Object.keys(pkg.dependencies || {}),
-    ...Object.keys(pkg.peerDependencies || {}),
-    ...Object.keys(pkg.optionalDependencies || {}),
-    /^node:/,
-  ];
+  const external = createExternal(pkg);
   const entries = options.entries || { index: 'src/index.js' };
   const plugins = [resolveOnce];
 
@@ -56,12 +66,7 @@ export function createConfig(pkg, options = {}) {
  *   only the keys matter — each names a `dist/<key>.d.ts` to flatten.
  */
 export function createDtsConfig(pkg, entries) {
-  const external = [
-    ...Object.keys(pkg.dependencies || {}),
-    ...Object.keys(pkg.peerDependencies || {}),
-    ...Object.keys(pkg.optionalDependencies || {}),
-    /^node:/,
-  ];
+  const external = createExternal(pkg);
   const plugin = dts({
     respectExternal: true,
     compilerOptions: {
