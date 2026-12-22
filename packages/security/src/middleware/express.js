@@ -1,5 +1,5 @@
-import { appendSetCookieHeader, mergeVary } from '@exortek/shared/http';
-import { isArray, isFunction } from '@exortek/shared/predicates';
+import { appendSetCookieExpress, mergeVary } from '@exortek/shared/http';
+import { isArray } from '@exortek/shared/predicates';
 
 import {
   normalizeUmbrella,
@@ -53,17 +53,6 @@ function makeExpressContext(req, res) {
   const put = (name, value) => {
     res.setHeader(name, name.toLowerCase() === 'vary' ? mergeVary(res.getHeader('Vary'), value) : value);
   };
-  const appendResponseCookie = value => {
-    // Prefer `appendHeader` (Express 5) so multiple middlewares' Set-Cookie
-    // headers don't clobber each other; on Express 4 read the current
-    // value and stack via the shared helper so we don't drop a
-    // previously-set cookie either.
-    if (isFunction(res.appendHeader)) {
-      res.appendHeader('Set-Cookie', value);
-    } else {
-      res.setHeader('Set-Cookie', appendSetCookieHeader(res.getHeader('Set-Cookie'), value));
-    }
-  };
   return {
     method: () => req.method,
     getHeader: name => {
@@ -80,7 +69,7 @@ function makeExpressContext(req, res) {
       }
     },
     setCookie: (name, value, opts) => {
-      appendResponseCookie(serializeCookie(name, value, opts));
+      appendSetCookieExpress(res, serializeCookie(name, value, opts));
     },
     json: (status, body, extraHeaders) => {
       res.statusCode = status;

@@ -15,6 +15,7 @@
  * directly instead.
  */
 import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '@exortek/shared/cookie';
+import { appendSetCookieExpress } from '@exortek/shared/http';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 import { sealFlowSession, openFlowSession } from '@exortek/oauth2';
 
@@ -42,15 +43,15 @@ export function oidcLogin(config) {
   }
   const client = config.client;
   const { name: cookieName, options: cookieOptions, secret, seal } = resolveFlowCookie(config.cookie, 'oidcLogin');
-  const clear = res => res.setHeader('Set-Cookie', serialiseDeleteCookie(cookieName, { path: cookieOptions.path }));
+  const clear = res => appendSetCookieExpress(res, serialiseDeleteCookie(cookieName, { path: cookieOptions.path }));
 
   return {
     async start(req, res, next) {
       try {
         const options = isFunction(config.authorizeOptions) ? config.authorizeOptions(req) : {};
         const { url, session } = await client.authorize(options);
-        res.setHeader(
-          'Set-Cookie',
+        appendSetCookieExpress(
+          res,
           serialiseCookie(cookieName, await sealFlowSession(session, { secret, seal }), cookieOptions),
         );
         res.redirect(url);

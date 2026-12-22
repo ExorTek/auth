@@ -4,6 +4,8 @@
  * belongs in the framework file, not here.
  */
 
+import { isFunction } from './predicates.js';
+
 /**
  * Append a `Set-Cookie` value to an existing header value, returning
  * whatever shape the caller should hand back to their framework.
@@ -14,9 +16,8 @@
  *
  * Multiple `Set-Cookie` values on one response are legal (RFC 7230
  * §3.2.2). Every framework this repo targets accepts an array as the
- * canonical multi-cookie form; those that need string / string form
- * (e.g. Fastify `reply.header('Set-Cookie', v)` REPLACES the current
- * value) still take the array shape.
+ * canonical multi-cookie form. Do not hand a merged array to Fastify's
+ * `reply.header` (it appends), use {@link appendSetCookieFastify}.
  *
  * @param {string | string[] | undefined | null} existing
  * @param {string} value
@@ -27,6 +28,36 @@ export function appendSetCookieHeader(existing, value) {
     return value;
   }
   return Array.isArray(existing) ? [...existing, value] : [existing, value];
+}
+
+/**
+ * Add a `Set-Cookie` value to an Express response without dropping the
+ * cookies already on it. `res.setHeader` replaces the header, so use
+ * `res.appendHeader` where present, else merge with the current value.
+ *
+ * @param {any} res
+ * @param {string} value
+ * @returns {void}
+ */
+export function appendSetCookieExpress(res, value) {
+  if (isFunction(res.appendHeader)) {
+    res.appendHeader('Set-Cookie', value);
+  } else {
+    res.setHeader('Set-Cookie', appendSetCookieHeader(res.getHeader('Set-Cookie'), value));
+  }
+}
+
+/**
+ * Add a `Set-Cookie` value to a Fastify reply. `reply.header` already
+ * appends for `set-cookie`, so pass only the new value: merging it with
+ * the existing header first would emit the earlier cookies twice.
+ *
+ * @param {any} reply
+ * @param {string} value
+ * @returns {void}
+ */
+export function appendSetCookieFastify(reply, value) {
+  reply.header('set-cookie', value);
 }
 
 /**

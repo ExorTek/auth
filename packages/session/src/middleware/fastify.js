@@ -1,4 +1,4 @@
-import { isFunction } from '@exortek/shared/predicates';
+import { appendSetCookieFastify } from '@exortek/shared/http';
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
 
 import { bindCookieHelpers, resolveManager } from './core.js';
@@ -31,10 +31,10 @@ export function sessionPlugin(configOrManager) {
         request.session = await sessions.verify(request);
         const helpers = bindCookieHelpers(
           {
-            getHeader: () => (isFunction(reply.getHeader) ? reply.getHeader('set-cookie') : undefined),
-            // `reply.header('Set-Cookie', v)` REPLACES the current value on
-            // Fastify — there's no implicit append, hence the read above.
-            setHeader: value => reply.header('Set-Cookie', value),
+            // Fastify appends `set-cookie` itself, so nothing is read back:
+            // a merged array would repeat the cookies already on the reply.
+            getHeader: () => undefined,
+            setHeader: value => appendSetCookieFastify(reply, value),
           },
           sessions,
           request,

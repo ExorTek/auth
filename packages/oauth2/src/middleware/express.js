@@ -25,6 +25,7 @@
  * callback route MUST sit at the `callback` template given to createOAuth.
  */
 import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '@exortek/shared/cookie';
+import { appendSetCookieExpress } from '@exortek/shared/http';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 
 import { normalizeLoginConfig, startLogin, completeLogin, handoff } from './core.js';
@@ -70,7 +71,7 @@ function webStart(cfg) {
     try {
       const { authorizeUrl, setCookie } = await startLogin(cfg, req.params.provider, {});
       if (setCookie) {
-        res.setHeader('Set-Cookie', serialiseCookie(setCookie.name, setCookie.value, setCookie.options));
+        appendSetCookieExpress(res, serialiseCookie(setCookie.name, setCookie.value, setCookie.options));
       }
       res.redirect(authorizeUrl);
     } catch (err) {
@@ -88,12 +89,12 @@ function webCallback(cfg) {
         bindingValue: cookies[cfg.bindingCookieName],
       });
       if (clearCookie) {
-        res.setHeader('Set-Cookie', serialiseDeleteCookie(clearCookie, { path: cfg.cookieOptions.path }));
+        appendSetCookieExpress(res, serialiseDeleteCookie(clearCookie, { path: cfg.cookieOptions.path }));
       }
       handoff(cfg, req, res, result, next);
     } catch (err) {
       if (cfg.failureClearCookie) {
-        res.setHeader('Set-Cookie', serialiseDeleteCookie(cfg.failureClearCookie, { path: cfg.cookieOptions.path }));
+        appendSetCookieExpress(res, serialiseDeleteCookie(cfg.failureClearCookie, { path: cfg.cookieOptions.path }));
       }
       onError(cfg, req, res, err, next);
     }
