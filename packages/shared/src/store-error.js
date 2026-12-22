@@ -5,6 +5,7 @@
  * own `STORE_ERROR`, and without one the {@link StoreError} below is thrown.
  */
 
+import { isStoreFull } from './bounded-map.js';
 import { BaseError } from './errors.js';
 
 export const STORE_ERROR = 'STORE_ERROR';
@@ -38,4 +39,31 @@ export async function runStoreOp(label, wrapRuntime, operation) {
     const message = `${label} failed — ${err instanceof Error ? err.message : String(err)}`;
     throw wrapRuntime ? wrapRuntime(message, { cause: err }) : new StoreError(STORE_ERROR, message, { cause: err });
   }
+}
+
+/**
+ * The core-level counterpart of {@link runStoreOp}: every store call a package
+ * makes goes through it, so a custom store's failure reaches the caller as the
+ * package's own error with the original on `cause`. An error that already is
+ * the package's passes through unchanged (its Redis stores throw those).
+ *
+ * @param {object} errors
+ * @param {Function} errors.PackageError  The package's error class.
+ * @param {WrapRuntimeFn} errors.storeError  Builds its `STORE_ERROR`.
+ * @param {WrapRuntimeFn} [errors.storeFull]  Builds its `STORE_FULL`; without
+ *   it a full store is reported as `STORE_ERROR`.
+ * @returns {<T>(where: string, operation: () => T | Promise<T>) => Promise<T>}
+ */
+export function makeCallStore({ PackageError, storeError, storeFull }) {
+  return async function callStore(where, operation) {
+    try {
+      return await operation();
+    } catch (err) {
+      if (err instanceof PackageError) {
+        throw err;
+      }
+      const build = storeFull && isStoreFull(err) ? storeFull : storeError;
+      throw build(`${where} failed: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    }
+  };
 }

@@ -12,6 +12,7 @@ import { serialiseCookie, serialiseDeleteCookie } from './cookie.js';
 import { computeFingerprint, readIp, readUserAgent } from './fingerprint.js';
 import { deriveDeviceLabel } from './device-label.js';
 import { readCookie, splitCookieConfig } from './internal/request.js';
+import { guardStore } from './internal/store-call.js';
 
 const SessionManagerConfigSchema = object({
   // `secret` and `store` are structural — normalisation and duck-typing
@@ -152,7 +153,10 @@ export function createSessionManager(config) {
     );
   }
   const { name: cookieName, options: cookieOptions } = splitCookieConfig(config.cookie, '__Host-sid');
-  const store = config.store ?? memoryStore();
+  // `sessions.store` hands back the caller's object; the manager itself only
+  // talks to the guarded view.
+  const userStore = config.store ?? memoryStore();
+  const store = guardStore(userStore);
   const anonymousAllowed = config.anonymous === true;
   // Rolling-touch sampling: writing lastSeenAt on every request is one
   // store write per request for information the idle-TTL check only
@@ -938,7 +942,7 @@ export function createSessionManager(config) {
       return cookieName;
     },
     get store() {
-      return store;
+      return userStore;
     },
     extractToken,
   };

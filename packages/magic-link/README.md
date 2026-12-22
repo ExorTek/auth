@@ -300,7 +300,7 @@ import { MagicLinkError, ErrorCode } from '@exortek/magic-link';
 | `INVALID_SECRET`    | 400  | Secret is under 32 bytes / wrong type. |
 | `INVALID_PREFIX`    | 400  | Prefix doesn't match `/^[A-Za-z0-9_-]{1,32}$/`. |
 | `RATE_LIMITED`      | 429  | `maxPerEmail` cap exceeded. |
-| `STORE_ERROR`       | 500  | `store.put` threw at create time, or a Redis store command failed (usually a DB outage). |
+| `STORE_ERROR`       | 500  | A store call failed (usually a DB outage); the store's error is on `err.cause`. `verifyMagicLink` reports it as `store_unavailable`. |
 | `STORE_FULL`        | 503  | The store has no room for a new link or rate counter (memory store). |
 
 ## Highlights

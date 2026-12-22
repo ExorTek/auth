@@ -8,13 +8,12 @@
  * for worked examples.
  */
 
-import { isStoreFull } from '@exortek/shared/bounded-map';
-import { parseDuration } from '@exortek/shared/duration';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { isArray, isFunction, isInteger, isNumber, isObject, isString, isUndefined } from '@exortek/shared/predicates';
 
 import { MagicLinkError, ErrorCode } from './errors.js';
-import { coerceSecret, invalidArgument, assertNonEmptyString } from './internal/guards.js';
+import { coerceSecret, invalidArgument, assertNonEmptyString, assertStore, parseDuration } from './internal/guards.js';
+import { callStore } from './internal/store-call.js';
 import {
   DEFAULT_PREFIX,
   assertPrefix,
@@ -31,6 +30,7 @@ export { DEFAULT_PREFIX, hashEmailValue } from './token.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const STORE_METHODS = ['put', 'getById', 'consume'];
 const invalidPrefix = msg => new MagicLinkError(ErrorCode.INVALID_PREFIX, msg);
 
 /**
@@ -182,8 +182,8 @@ export async function createMagicLink(options) {
   const secret = coerceSecret(options.secret, 'createMagicLink.options.secret');
   const email = _requireEmail(options.email, 'createMagicLink.options.email');
   const baseUrl = _requireBaseUrl(options.baseUrl, options.allowInsecureBaseUrl === true);
-  const ttlMs = _requireDuration(options.expiresIn, 'createMagicLink.options.expiresIn');
-  const maxTtlMs = _requireDuration(
+  const ttlMs = parseDuration(options.expiresIn, 'createMagicLink.options.expiresIn');
+  const maxTtlMs = parseDuration(
     options.maxExpiresIn ?? DEFAULT_MAX_EXPIRES_IN,
     'createMagicLink.options.maxExpiresIn',
   );
@@ -192,7 +192,7 @@ export async function createMagicLink(options) {
       `createMagicLink.options.expiresIn is ${ttlMs}ms, above maxExpiresIn (${maxTtlMs}ms). A bare number means milliseconds; raise maxExpiresIn if a longer link is intended.`,
     );
   }
-  _assertStore(options.store, 'createMagicLink.options.store');
+  assertStore(options.store, 'createMagicLink.options.store', STORE_METHODS);
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
     : assertPrefix(options.prefix, 'createMagicLink.options.prefix', invalidPrefix);
@@ -244,13 +244,11 @@ export async function createMagicLink(options) {
     record.metadata = { ...options.metadata };
   }
 
-  try {
-    await options.store.put(record);
-  } catch (err) {
-    throw _storeFailure(err, 'createMagicLink.store.put');
-  }
+  await callStore('createMagicLink.store.put', () => options.store.put(record));
   if (!isUndefined(maxPending)) {
-    await _trimPending(options.store, email, maxPending, now);
+    // A failure here fails the mint: the token is never handed out, so the
+    // record just stored is unreachable and expires on its own.
+    await callStore('createMagicLink.store.trimPending', () => _trimPending(options.store, email, maxPending, now));
   }
   return { token, url, id, expiresAt: record.expiresAt, record };
 }
@@ -270,7 +268,7 @@ export async function verifyMagicLink(token, options) {
     throw invalidArgument('verifyMagicLink.options must be an object');
   }
   const secret = coerceSecret(options.secret, 'verifyMagicLink.options.secret');
-  _assertStore(options.store, 'verifyMagicLink.options.store');
+  assertStore(options.store, 'verifyMagicLink.options.store', STORE_METHODS);
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
     : assertPrefix(options.prefix, 'verifyMagicLink.options.prefix', invalidPrefix);
@@ -357,20 +355,21 @@ export async function verifyMagicLink(token, options) {
  * implement `listByEmail`.
  *
  * @param {string} email
- * @param {{ store: MagicLinkStore }} options
+ * @param {{ store: MagicLinkStore, now?: number }} options
  * @returns {Promise<MagicLinkRecord[]>}
  */
 export async function listPendingForEmail(email, options) {
   if (!isObject(options)) {
     throw invalidArgument('listPendingForEmail.options must be an object');
   }
-  _assertStore(options.store, 'listPendingForEmail.options.store');
+  assertStore(options.store, 'listPendingForEmail.options.store', STORE_METHODS);
   const normalized = _requireEmail(email, 'listPendingForEmail.email');
   if (!isFunction(options.store.listByEmail)) {
     throw invalidArgument('listPendingForEmail requires store.listByEmail — the memory + Redis stores support it');
   }
-  const now = Date.now();
-  const rows = (await options.store.listByEmail(normalized)) ?? [];
+  const now = _now(options.now);
+  const rows =
+    (await callStore('listPendingForEmail.store.listByEmail', () => options.store.listByEmail(normalized))) ?? [];
   return rows.filter(r => !r.consumedAt && r.expiresAt > now);
 }
 
@@ -387,12 +386,12 @@ export async function revokeAllForEmail(email, options) {
   if (!isObject(options)) {
     throw invalidArgument('revokeAllForEmail.options must be an object');
   }
-  _assertStore(options.store, 'revokeAllForEmail.options.store');
+  assertStore(options.store, 'revokeAllForEmail.options.store', STORE_METHODS);
   const normalized = _requireEmail(email, 'revokeAllForEmail.email');
   if (!isFunction(options.store.revokeByEmail)) {
     throw invalidArgument('revokeAllForEmail requires store.revokeByEmail — the memory + Redis stores support it');
   }
-  return options.store.revokeByEmail(normalized);
+  return callStore('revokeAllForEmail.store.revokeByEmail', () => options.store.revokeByEmail(normalized));
 }
 
 // ---------------------------------------------------------------------
@@ -425,32 +424,6 @@ function normalizeEmail(email) {
   return email.trim().toLowerCase();
 }
 
-function _requireDuration(input, name) {
-  let ms;
-  try {
-    ms = parseDuration(input);
-  } catch (err) {
-    throw invalidArgument(`${name}: ${err.message}`, { cause: err });
-  }
-  if (!isNumber(ms) || ms <= 0) {
-    throw invalidArgument(`${name} must resolve to a positive duration; got ${ms}ms`);
-  }
-  return ms;
-}
-
-function _assertStore(v, name) {
-  if (!isObject(v) || !isFunction(v.put) || !isFunction(v.getById) || !isFunction(v.consume)) {
-    throw invalidArgument(`${name} must be an object with put / getById / consume methods`);
-  }
-}
-
-// A full store is its own code so callers can tell "out of room" (retry
-// later, shed load) from an outage.
-function _storeFailure(err, where) {
-  const code = isStoreFull(err) ? ErrorCode.STORE_FULL : ErrorCode.STORE_ERROR;
-  return new MagicLinkError(code, `${where} failed: ${err.message}`, { cause: err });
-}
-
 // Revoke the oldest pending links for an email beyond `cap`.
 async function _trimPending(store, email, cap, now) {
   const rows = (await store.listByEmail(email)) ?? [];
@@ -464,21 +437,15 @@ async function _applyRateLimit(config, email, store, name) {
   if (!isObject(config) || !isNumber(config.count) || config.count <= 0) {
     throw invalidArgument(`${name}.count must be a positive number`);
   }
-  const windowMs = _requireDuration(config.window, `${name}.window`);
+  const windowMs = parseDuration(config.window, `${name}.window`);
   if (!isFunction(store.incrRate)) {
     throw invalidArgument(
       'createMagicLink.options.store must implement incrRate(email, ttlMs) when maxPerEmail is set',
     );
   }
-  let res;
-  try {
-    res = await store.incrRate(email, windowMs, { limit: config.count });
-  } catch (err) {
-    if (isStoreFull(err)) {
-      throw _storeFailure(err, 'createMagicLink.store.incrRate');
-    }
-    throw err;
-  }
+  const res = await callStore('createMagicLink.store.incrRate', () =>
+    store.incrRate(email, windowMs, { limit: config.count }),
+  );
   if (!isObject(res) || !isNumber(res.count)) {
     throw new MagicLinkError(ErrorCode.STORE_ERROR, 'store.incrRate must return { count: number }');
   }

@@ -4,7 +4,14 @@
  * shared module directly.
  */
 
-import { makeInvalidArgument, makeAssertNonEmptyString, makeAssertOptionalString } from '@exortek/shared/asserts';
+import {
+  makeInvalidArgument,
+  makeAssertNonEmptyString,
+  makeAssertOptionalString,
+  makeAssertStore,
+  makeAssertStringArray,
+  makeParseDuration,
+} from '@exortek/shared/asserts';
 import { ApiKeyError, ErrorCode } from '../errors.js';
 
 /**
@@ -18,3 +25,6 @@ const wrap = (message, extra) => new ApiKeyError(ErrorCode.INVALID_ARGUMENT, mes
 export const invalidArgument = makeInvalidArgument(wrap);
 export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 export const assertOptionalString = makeAssertOptionalString(wrap);
+export const assertStore = makeAssertStore(wrap);
+export const assertStringArray = makeAssertStringArray(wrap);
+export const parseDuration = makeParseDuration(wrap);

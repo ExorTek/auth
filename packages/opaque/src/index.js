@@ -6,10 +6,11 @@
  */
 
 import { hash } from '@exortek/crypto';
-import { parseDuration } from '@exortek/shared/duration';
 import { isNonEmptyString, isFunction } from '@exortek/shared/predicates';
 import { generate } from './token.js';
-import { assertObject, assertNonEmptyString, invalidArgument } from './internal/guards.js';
+import { OpaqueError, ErrorCode } from './errors.js';
+import { assertObject, assertNonEmptyString, invalidArgument, parseDuration } from './internal/guards.js';
+import { callStore } from './internal/store-call.js';
 
 export { generate } from './token.js';
 
@@ -63,7 +64,7 @@ export async function create(options) {
   const hashedToken = hashToken(token, hashAlgo);
   // Parse once — stores also accept a number, so a single ms value keeps
   // the returned expiresAt and the store's TTL calculation in lockstep.
-  const expiresMs = expiresIn !== null ? parseDuration(expiresIn) : undefined;
+  const expiresMs = expiresIn !== null ? parseDuration(expiresIn, 'create.options.expiresIn') : undefined;
   const expiresAt = expiresMs !== undefined ? new Date(now + expiresMs) : undefined;
 
   if (metadata !== undefined) {
@@ -75,7 +76,7 @@ export async function create(options) {
   // The expiry rides inside the record so `verify` enforces it even when the
   // store never drops the entry (a custom store that ignores `expiresIn`).
   const record = expiresMs !== undefined ? { ...metadata, [EXP_FIELD]: now + expiresMs } : (metadata ?? {});
-  await store.set(hashedToken, record, { expiresIn: expiresMs });
+  await callStore('create.store.set', () => store.set(hashedToken, record, { expiresIn: expiresMs }));
 
   return { token, hash: hashedToken, expiresAt };
 }
@@ -84,28 +85,44 @@ export async function create(options) {
  * @typedef {object} VerifyOptions
  * @property {OpaqueStore} store
  * @property {import('@exortek/crypto').HashAlgorithm} [hashAlgo='sha256']
+ * @property {number} [now]   Override `Date.now()` for testing.
  */
 
 /**
  * Look up a token by its hash. Never throws for a bad/expired/unknown
- * token — that's a normal outcome, not a programmer error.
+ * token — that's a normal outcome, not a programmer error — nor for a store
+ * that fails, which is `reason: 'store_unavailable'`.
  *
  * @param {string} token
  * @param {VerifyOptions} options
- * @returns {Promise<{ valid: true, metadata: Record<string, unknown> } | { valid: false, reason: 'not_found' }>}
+ * @returns {Promise<{ valid: true, metadata: Record<string, unknown> } | { valid: false, reason: 'not_found' | 'store_unavailable' }>}
  */
 export async function verify(token, options) {
+  try {
+    return await lookup(token, options);
+  } catch (err) {
+    if (err instanceof OpaqueError && (err.code === ErrorCode.STORE_ERROR || err.code === ErrorCode.STORE_FULL)) {
+      return { valid: false, reason: 'store_unavailable' };
+    }
+    throw err;
+  }
+}
+
+// `verify` without the outage-to-reason mapping, so the introspection handler
+// can still hand the error to `onError`.
+async function lookup(token, options) {
   assertNonEmptyString(token, 'verify.token');
   assertObject(options, 'verify.options');
-  const { store, hashAlgo = 'sha256' } = options;
+  const { store, hashAlgo = 'sha256', now = Date.now() } = options;
   assertObject(store, 'verify.options.store');
 
-  const record = await store.get(hashToken(token, hashAlgo));
+  const hashedToken = hashToken(token, hashAlgo);
+  const record = await callStore('verify.store.get', () => store.get(hashedToken));
   if (record === null || record === undefined) {
     return { valid: false, reason: 'not_found' };
   }
   const { [EXP_FIELD]: exp, ...metadata } = record;
-  if (typeof exp === 'number' && exp <= Date.now()) {
+  if (typeof exp === 'number' && exp <= now) {
     // Same outcome as unknown/revoked: expiry must not be a distinguishable state.
     return { valid: false, reason: 'not_found' };
   }
@@ -127,7 +144,8 @@ export async function revoke(token, options) {
   const { store, hashAlgo = 'sha256' } = options;
   assertObject(store, 'revoke.options.store');
 
-  return store.delete(hashToken(token, hashAlgo));
+  const hashedToken = hashToken(token, hashAlgo);
+  return callStore('revoke.store.delete', () => store.delete(hashedToken));
 }
 
 /**
@@ -168,8 +186,8 @@ const JSON_HEADERS = Object.freeze({
  * @property {OpaqueStore} store
  * @property {import('@exortek/crypto').HashAlgorithm} [hashAlgo='sha256']
  * @property {string} [tokenField='token']  Field read from the parsed request body.
- * @property {(err: unknown) => void} [onError]  Called if `store.get`/`store.delete`
- *   throws. The handler still returns the no-oracle default so the endpoint
+ * @property {(err: unknown) => void} [onError]  Called with the `OpaqueError` if
+ *   `store.get`/`store.delete` fails. The handler still returns the no-oracle default so the endpoint
  *   never leaks store-health signals — this hook exists so the app can still
  *   log the failure.
  * @property {(req: any) => boolean | Promise<boolean>} [authorize]  Authenticates the CALLER of the
@@ -211,7 +229,7 @@ export function introspectionHandler(options) {
       return { status: 200, body: { active: false }, headers: { ...JSON_HEADERS } };
     }
     try {
-      const result = await verify(token, { store, hashAlgo });
+      const result = await lookup(token, { store, hashAlgo });
       const body = result.valid ? { ...result.metadata, active: true } : { active: false };
       return { status: 200, body, headers: { ...JSON_HEADERS } };
     } catch (err) {
@@ -262,4 +280,4 @@ export function revocationHandler(options) {
   };
 }
 
-export { OpaqueError, ErrorCode } from './errors.js';
+export { OpaqueError, ErrorCode };
