@@ -182,3 +182,19 @@ test('a self-registered client gets no code without consent', async () => {
   assert.ok(!redirected.code);
   assert.equal(errorOf(redirected.res), 'access_denied');
 });
+
+test('prompt=none with a signed-in user and no consent redirects consent_required', async () => {
+  for (const clientExtra of [{}, { skipConsent: false }]) {
+    const { server } = build({ clientExtra, ...hook({ subject: 'u' }) });
+    const { res, code } = await getAuthorizationCode(server, {
+      scope: 'openid',
+      extra: { prompt: 'none', state: 'xyz' },
+    });
+    assert.ok(!code);
+    assert.ok(res.headers.location.startsWith(`${CB}?`));
+    assert.equal(errorOf(res), 'consent_required');
+    assert.equal(new URL(res.headers.location).searchParams.get('state'), 'xyz');
+  }
+  const consented = build(hook({ subject: 'u', consent: true }));
+  assert.ok((await getAuthorizationCode(consented.server, { scope: 'openid', extra: { prompt: 'none' } })).code);
+});

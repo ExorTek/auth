@@ -143,7 +143,9 @@ export function createAuthorizeHandler(config) {
       enforceMaxAge(oidc?.maxAge, authn.authTime, state);
       // Signing in is not consenting: without an explicit `true`, no code.
       if (!skipConsent && authn.consent !== true) {
-        throw new ServerError(ProtocolError.ACCESS_DENIED, 'the resource owner has not consented to this client', {
+        // OIDC Core §3.1.2.6: prompt=none cannot show the consent screen.
+        const code = oidc?.prompt.includes('none') ? ProtocolError.CONSENT_REQUIRED : ProtocolError.ACCESS_DENIED;
+        throw new ServerError(code, 'the resource owner has not consented to this client', {
           redirectable: true,
           state,
         });

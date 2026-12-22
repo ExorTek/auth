@@ -4,7 +4,7 @@
 
 **Two BREAKING changes to the authorization server. Read both before upgrading.**
 
-**1. Consent is enforced.** For a client without `skipConsent: true` (the default, and every `/register` client), the `authenticateUser` result must carry `consent: true`. A result with a `subject` but no consent now answers `access_denied`. `prompt=consent` requires it from every client. The device flow is unchanged.
+**1. Consent is enforced.** For a client without `skipConsent: true` (the default, and every `/register` client), the `authenticateUser` result must carry `consent: true`. A result with a `subject` but no consent now answers `access_denied`, or `consent_required` when an `openid` request carries `prompt=none`. `prompt=consent` requires it from every client. The device flow is unchanged.
 
 **Action required:** return `consent: true` from your hook once the user has approved, or set `skipConsent: true` on trusted first-party clients.
 
