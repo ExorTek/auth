@@ -103,3 +103,39 @@ forEachRedisDriver('magic-link redis store', ({ test, client, ns, raw }) => {
     });
   });
 });
+
+forEachRedisDriver('magic-link redis store — consume keeps the record intact', ({ test, client, ns, raw }) => {
+  const metadata = { tags: [], nothing: null, big: 0.1234567890123456, nested: { list: [] } };
+
+  test('consume does not rewrite the caller metadata', async () => {
+    const prefix = ns('m');
+    const store = redisStore(client(), { keyPrefix: prefix });
+    await store.put(newRecord('id1', 'a@x.com', { metadata }));
+    const before = await raw.pttl(`${prefix}id1`);
+
+    assert.equal(await store.consume('id1'), true);
+
+    const after = await store.getById('id1');
+    assert.deepEqual(after.metadata, metadata);
+    assert.ok(after.consumedAt > 0);
+    const pttl = await raw.pttl(`${prefix}id1`);
+    assert.ok(pttl > 0 && pttl <= before, `consume must keep the TTL; got ${pttl}`);
+    assert.equal(await store.consume('id1'), false);
+  });
+
+  test('revokeByEmail does not rewrite the caller metadata', async () => {
+    const store = redisStore(client(), { keyPrefix: ns('r') });
+    await store.put(newRecord('id1', 'a@x.com', { metadata }));
+    assert.equal(await store.revokeByEmail('a@x.com'), 1);
+    assert.deepEqual((await store.getById('id1')).metadata, metadata);
+  });
+
+  test('a record consumed by the previous script still reads as consumed', async () => {
+    const prefix = ns('o');
+    const store = redisStore(client(), { keyPrefix: prefix });
+    // The old script re-encoded the record, leaving consumedAt anywhere in it.
+    const old = JSON.stringify({ ...newRecord('id1', 'a@x.com'), consumedAt: 1 });
+    await raw.setWithTTL(`${prefix}id1`, old, 60_000);
+    assert.equal(await store.consume('id1'), false);
+  });
+});

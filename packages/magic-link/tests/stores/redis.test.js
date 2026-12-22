@@ -7,8 +7,7 @@ import { MagicLinkError, ErrorCode } from '../../src/index.js';
 /**
  * Minimal in-memory fake of ioredis's contract. Enough of `eval` to
  * run the CONSUME_SCRIPT semantics and the INCR_RATE_SCRIPT semantics
- * without a live Redis. We simulate cjson.decode/encode as
- * JSON.parse/stringify.
+ * without a live Redis. The real script runs in the integration suite.
  */
 function fakeClient() {
   const kv = new Map();
@@ -57,15 +56,14 @@ function fakeClient() {
     status: 'ready',
     async eval(script, _numKeys, ...args) {
       // CONSUME_SCRIPT — flips consumedAt in-place.
-      if (script.includes('record.consumedAt = now')) {
+      if (script.includes('"consumedAt":')) {
         const key = args[0];
         const now = Number(args[1]);
         const raw = kv.get(key);
         if (!raw) return 0;
         const record = JSON.parse(raw);
         if (record.consumedAt) return 0;
-        record.consumedAt = now;
-        kv.set(key, JSON.stringify(record));
+        kv.set(key, `${raw.slice(0, -1)},"consumedAt":${now}}`);
         return 1;
       }
       // INCR_RATE_SCRIPT — INCR + PEXPIRE on first hit.

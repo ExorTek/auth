@@ -9,7 +9,7 @@
  *
  * The record blob carries an EXPIRE tied to `record.expiresAt` so
  * finished links naturally roll off. `consume` runs a Lua CAS that
- * flips `consumedAt` in-place — atomic across workers, no TOCTOU.
+ * stamps `consumedAt` (keeping the TTL, Redis ≥ 6.0) — atomic across workers, no TOCTOU.
  *
  * Cluster-safe. Works with any client exposing `eval` + `get` + `set`
  * + `del` + `sadd` + `srem` + `smembers`. `ioredis` and `node-redis` take
@@ -31,10 +31,13 @@ const storeError = (message, extra) => new MagicLinkError(ErrorCode.STORE_ERROR,
 
 // Atomic consume: only flips consumedAt if the record exists and
 // hasn't been consumed yet. Returns 1 on success, 0 otherwise.
+//
+// cjson is used to read only: re-encoding the record would turn the caller's
+// empty arrays into objects and round its numbers. The stamp is appended to the
+// stored JSON instead; a later key wins in both JSON.parse and cjson, so it
+// also overrides an explicit `consumedAt: null`.
 const CONSUME_SCRIPT = `
-local key = KEYS[1]
-local now = tonumber(ARGV[1])
-local raw = redis.call('GET', key)
+local raw = redis.call('GET', KEYS[1])
 if not raw then
   return 0
 end
@@ -44,13 +47,7 @@ local record = cjson.decode(raw)
 if record.consumedAt ~= nil and record.consumedAt ~= cjson.null then
   return 0
 end
-record.consumedAt = now
-local pttl = redis.call('PTTL', key)
-if pttl > 0 then
-  redis.call('SET', key, cjson.encode(record), 'PX', pttl)
-else
-  redis.call('SET', key, cjson.encode(record))
-end
+redis.call('SET', KEYS[1], string.sub(raw, 1, -2) .. ',"consumedAt":' .. ARGV[1] .. '}', 'KEEPTTL')
 return 1
 `.trim();
 
