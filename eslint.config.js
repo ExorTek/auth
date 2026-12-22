@@ -24,7 +24,7 @@ export default [
     },
   },
   {
-    files: ['packages/*/tests/**/*.test.js'],
+    files: ['packages/*/tests/**/*.test.js', 'scripts/tests/**/*.test.js'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
