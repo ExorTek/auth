@@ -42,10 +42,11 @@
  *   }
  */
 
-import crypto, { constants, createHmac, sign as _sign, verify as _verify } from 'node:crypto';
+import { constants, createHmac, sign as _sign, verify as _verify } from 'node:crypto';
 
 import { EC_COORD_BYTES } from './ecdsa.js';
 import { lookupOwn } from './lookup-own.js';
+import { timingSafeEqual } from './timing-safe.js';
 
 /** HMAC minimum secret sizes per RFC 7518 §3.2 — key must be ≥ hash output. */
 const HMAC_MIN_BYTES = { HS256: 32, HS384: 48, HS512: 64 };
@@ -126,10 +127,7 @@ export function hmac(alg, hash) {
     },
     async verify(key, message, signature) {
       const expected = createHmac(hash, key).update(message).digest();
-      if (signature.length !== expected.length) {
-        return false;
-      }
-      return crypto.timingSafeEqual(signature, expected);
+      return timingSafeEqual(signature, expected);
     },
   };
 }
