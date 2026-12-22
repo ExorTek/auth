@@ -27,7 +27,7 @@ registration.begin({
   excludeCredentials?: Array<{ id, type?, transports? }>,
   extensions?: { credProps?, largeBlob?, prf?, hmacCreateSecret?, minPinLength?,
                  credentialProtectionPolicy?, appidExclude? },
-  supportedAlgorithms?: number[],                    // default [-8, -7, -257]
+  supportedAlgorithms?: number[],                    // default [-8, -7, -257]; also -9 (ESP256), -19 (Ed25519), -53 (Ed448)
   challengeExpiresIn?: string | number,              // default '5m'
 }): Promise<{ options: object, challengeToken: string }>
 ```

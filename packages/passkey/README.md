@@ -188,7 +188,7 @@ Every code branches on `err.code` and maps to an HTTP status via `err.status`. F
 - WebAuthn L3 hints, Related Origin Requests (`relatedOrigins`), several RP IDs (`rpId` and `expectedRpId` accept string or string[]).
 - Conditional UI mediation (`authentication.begin({ conditional: true })`).
 - Backup-state policy dials (`requireBackedUp`, `requireBackupEligible`).
-- SafetyNet CTS toggle, RSA-PSS, EdDSA/Ed25519, ES256/384/512.
+- SafetyNet CTS toggle, RSA-PSS, EdDSA/Ed25519, ES256/384/512, the RFC 9864 fully-specified ids ESP256 (-9), Ed25519 (-19) and Ed448 (-53) via `supportedAlgorithms`.
 - In-house CBOR + COSE + minimal ASN.1/DER — no `@peculiar/asn1-*`, no `cbor-x`, no transitive dep bloat.
 - Challenge lifecycle via `@exortek/challenge` (single-use, TTL, method+step binding).
 - Framework-agnostic — four functions, no HTTP handler assumptions.
