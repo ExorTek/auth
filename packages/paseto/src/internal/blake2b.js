@@ -44,21 +44,40 @@ const SIGMA = new Uint8Array(
 const v = new Uint32Array(32);
 const m = new Uint32Array(32);
 
-/** v[a] += v[b] (64-bit, lane indices are word offsets). */
+/**
+ * v[a] += v[b] (64-bit, lane indices are word offsets).
+ *
+ * @param {number} a
+ * @param {number} b
+ */
 function add64(a, b) {
   const lo = v[a] + v[b];
   v[a + 1] = v[a + 1] + v[b + 1] + (lo >= 0x100000000 ? 1 : 0);
   v[a] = lo;
 }
 
-/** v[a] += m[x] (64-bit). */
+/**
+ * v[a] += m[x] (64-bit).
+ *
+ * @param {number} a
+ * @param {number} x
+ */
 function add64m(a, x) {
   const lo = v[a] + m[x];
   v[a + 1] = v[a + 1] + m[x + 1] + (lo >= 0x100000000 ? 1 : 0);
   v[a] = lo;
 }
 
-/** The G mixing function on lanes a, b, c, d with message words x, y. */
+/**
+ * The G mixing function on lanes a, b, c, d with message words x, y.
+ *
+ * @param {number} a
+ * @param {number} b
+ * @param {number} c
+ * @param {number} d
+ * @param {number} x
+ * @param {number} y
+ */
 function mix(a, b, c, d, x, y) {
   add64(a, b);
   add64m(a, x);
@@ -161,6 +180,14 @@ export function blake2b(input, { key = new Uint8Array(0), dkLen = 64 } = {}) {
   }
 }
 
+/**
+ * @param {Uint32Array} h
+ * @param {Uint8Array} block
+ * @param {Uint8Array} input
+ * @param {Uint8Array} key
+ * @param {number} dkLen
+ * @returns {Uint8Array}
+ */
 function run(h, block, input, key, dkLen) {
   let counter = 0;
 

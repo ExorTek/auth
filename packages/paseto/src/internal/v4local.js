@@ -28,7 +28,12 @@ export const HEADER = `${V4_LOCAL}.`;
 const ENCRYPTION_KEY_DOMAIN = Buffer.from('paseto-encryption-key');
 const AUTH_KEY_DOMAIN = Buffer.from('paseto-auth-key-for-aead');
 
-/** Derive `{ Ek, n2, Ak }` from the 32-byte key and 32-byte nonce. */
+/**
+ * Derive `{ Ek, n2, Ak }` from the 32-byte key and 32-byte nonce.
+ *
+ * @param {Uint8Array} key
+ * @param {Uint8Array} nonce
+ */
 function deriveKeys(key, nonce) {
   const tmp = blake2b(Buffer.concat([ENCRYPTION_KEY_DOMAIN, nonce]), { key, dkLen: 56 });
   const Ek = tmp.subarray(0, 32);

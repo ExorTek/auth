@@ -19,10 +19,10 @@ import { resolveKey } from './key.js';
  * @property {string | number} [expiresIn]     duration → `exp`
  * @property {string | number} [notBefore]     duration → `nbf`
  * @property {boolean} [iat=true]              stamp `iat`
- * @property {string} [issuer]                 → `iss`
- * @property {string} [subject]                → `sub`
- * @property {string} [audience]               → `aud`
- * @property {string} [jti]                    → `jti`
+ * @property {string} [issuer]                 sets `iss`
+ * @property {string} [subject]                sets `sub`
+ * @property {string} [audience]               sets `aud`
+ * @property {string} [jti]                    sets `jti`
  * @property {Record<string, unknown> | string} [footer]   authenticated, not encrypted
  * @property {string | Uint8Array} [assertion]  implicit assertion (bound, not stored)
  *
@@ -49,7 +49,7 @@ import { resolveKey } from './key.js';
  * @returns {string}
  */
 export function encrypt(payload, key, options = {}) {
-  const k = resolveKey(key, 'local', 'encrypt');
+  const k = /** @type {Buffer} */ (resolveKey(key, 'local', 'encrypt'));
   return encryptRaw({
     message: serializePayload(payload, options),
     key: k,
@@ -67,7 +67,7 @@ export function encrypt(payload, key, options = {}) {
  * @returns {Record<string, unknown> | string | { payload: unknown, footer: string, version: string, purpose: string }}
  */
 export function decrypt(token, key, options = {}) {
-  const k = resolveKey(key, 'local', 'decrypt');
+  const k = /** @type {Buffer} */ (resolveKey(key, 'local', 'decrypt'));
   assertNonEmptyString(token, 'decrypt.token');
   assertTokenSize(token, options.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE);
   const { message, footer } = decryptRaw({
