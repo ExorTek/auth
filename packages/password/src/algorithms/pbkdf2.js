@@ -5,7 +5,7 @@ import { PasswordError, ErrorCode } from '../errors.js';
 import { assertPositiveInt } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
 import { parseHash, serialiseHash } from '../phc.js';
-import { isSaneHashLength, resolveVerifyLimits } from '../internal/limits.js';
+import { assertHashLength, isSaneHashLength, resolveVerifyLimits } from '../internal/limits.js';
 
 const pbkdf2Async = promisify(pbkdf2Cb);
 
@@ -36,7 +36,7 @@ const SUPPORTED_HASHES = new Set(['sha256', 'sha512']);
  * @typedef {object} Pbkdf2HashOptions
  * @property {Pbkdf2HashName} [hash='sha256']
  * @property {number} [iterations]           OWASP 2024: 600k for sha256, 210k for sha512.
- * @property {number} [keyLength=32]         Output length in bytes.
+ * @property {number} [keyLength=32]         Output length in bytes, 16–64.
  * @property {number} [saltLength=16]        Random salt length. 16 bytes = 128 bits.
  * @property {Buffer} [salt]                 Pre-generated salt (KAT vectors only).
  */
@@ -74,6 +74,7 @@ export async function hash(password, options = {}) {
   const saltLength = options.saltLength ?? DEFAULTS.saltLength;
   assertPositiveInt(iterations, 'pbkdf2.options.iterations');
   assertPositiveInt(keyLength, 'pbkdf2.options.keyLength');
+  assertHashLength(keyLength, 'pbkdf2.options.keyLength');
   assertPositiveInt(saltLength, 'pbkdf2.options.saltLength');
 
   const pwBytes = normalizePassword(password);

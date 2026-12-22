@@ -4,7 +4,7 @@ import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
 import { parseHash, serialiseHash } from '../phc.js';
-import { isSaneHashLength, resolveVerifyLimits } from '../internal/limits.js';
+import { assertHashLength, isSaneHashLength, resolveVerifyLimits } from '../internal/limits.js';
 
 const scryptAsync = promisify(scryptCb);
 
@@ -30,8 +30,8 @@ const DEFAULTS = Object.freeze({
  * @property {number} [r=8]             Block size — RFC 7914 fixes this at 8 for
  *                                       memory-hardness; do not change without a reason.
  * @property {number} [p=1]             Parallelism.
- * @property {number} [keyLength=32]    Output length in bytes. 32 covers a full
- *                                       256-bit derived key.
+ * @property {number} [keyLength=32]    Output length in bytes, 16–64. 32 covers a
+ *                                       full 256-bit derived key.
  * @property {number} [saltLength=16]   Random salt length in bytes. 16 bytes = 128 bits;
  *                                       the RFC 7914 recommended minimum.
  * @property {Buffer} [salt]            Pre-generated salt. Almost always omitted —
@@ -83,6 +83,7 @@ export async function hash(password, options = {}) {
   assertPositiveInt(r, 'scrypt.options.r');
   assertPositiveInt(p, 'scrypt.options.p');
   assertPositiveInt(keyLength, 'scrypt.options.keyLength');
+  assertHashLength(keyLength, 'scrypt.options.keyLength');
   assertPositiveInt(saltLength, 'scrypt.options.saltLength');
 
   const pwBytes = normalizePassword(password);

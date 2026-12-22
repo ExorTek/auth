@@ -12,11 +12,32 @@ const MIN_HASH_BYTES = 16;
 const MAX_HASH_BYTES = 64;
 
 /**
+ * @param {number} length
+ * @returns {boolean}
+ */
+function isSaneByteLength(length) {
+  return length >= MIN_HASH_BYTES && length <= MAX_HASH_BYTES;
+}
+
+/**
  * @param {Uint8Array} hash
  * @returns {boolean}
  */
 export function isSaneHashLength(hash) {
-  return hash.length >= MIN_HASH_BYTES && hash.length <= MAX_HASH_BYTES;
+  return isSaneByteLength(hash.length);
+}
+
+/**
+ * The hash-side twin of {@link isSaneHashLength}: refuse to mint an output
+ * length that verify would never accept.
+ *
+ * @param {number} length
+ * @param {string} name     Option path used in the error message.
+ */
+export function assertHashLength(length, name) {
+  if (!isSaneByteLength(length)) {
+    throw invalidArgument(`${name} must be between ${MIN_HASH_BYTES} and ${MAX_HASH_BYTES} bytes; got ${length}`);
+  }
 }
 
 /**

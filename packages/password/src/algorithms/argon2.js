@@ -2,7 +2,7 @@ import { PasswordError, ErrorCode } from '../errors.js';
 import { assertPositiveInt } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
 import { parseHash } from '../phc.js';
-import { isSaneHashLength, resolveVerifyLimits } from '../internal/limits.js';
+import { assertHashLength, isSaneHashLength, resolveVerifyLimits } from '../internal/limits.js';
 import { isString } from '@exortek/shared/predicates';
 
 // OWASP Password Storage Cheat Sheet (2024) Argon2id first-line
@@ -48,7 +48,7 @@ const SUPPORTED_TYPES = new Set(['argon2id', 'argon2i', 'argon2d']);
  *   Lanes / threads. 1 is safest — parallelism > 1 has open questions
  *   around timing behaviour under contention.
  * @property {number} [hashLength=32]
- *   Output length in bytes.
+ *   Output length in bytes, 16–64.
  * @property {number} [saltLength=16]
  *   Random salt length. Argon2 recommends ≥ 16 bytes.
  * @property {Buffer} [salt]
@@ -142,6 +142,7 @@ export async function hash(password, options = {}) {
   assertPositiveInt(timeCost, 'argon2.options.timeCost');
   assertPositiveInt(parallelism, 'argon2.options.parallelism');
   assertPositiveInt(hashLength, 'argon2.options.hashLength');
+  assertHashLength(hashLength, 'argon2.options.hashLength');
   assertPositiveInt(saltLength, 'argon2.options.saltLength');
 
   const pwBytes = normalizePassword(password);
