@@ -88,6 +88,13 @@ describe('createFingerprint()', () => {
     assert.equal(fp('64:ff9b::198.51.100.1'), fp('64:ff9b:0:0:0:0:c633:6401'));
   });
 
+  it('does not throw on a malformed IPv6-like address', () => {
+    for (const ip of ['1:2:3:4:5:6:7:8:9::', '::1:2:3:4:5:6:7:8:9', '1:2:3:4:5::6:7:8:9:a']) {
+      assert.match(createFingerprint({ ua: CHROME_WIN_UA, ip }, { subnet: true }), /^fp_[0-9a-f]{32}$/);
+      assert.match(fingerprintRequest({ headers: {}, ip }, { subnet: true }), /^fp_[0-9a-f]{32}$/);
+    }
+  });
+
   it('handles IPv6 subnet', () => {
     const fp1 = createFingerprint({ ua: CHROME_WIN_UA, ip: '2001:db8:85a3:0:0:8a2e:370:7334' }, { subnet: true });
     const fp2 = createFingerprint({ ua: CHROME_WIN_UA, ip: '2001:db8:85a3:0:1:2:3:4' }, { subnet: true });
