@@ -252,6 +252,7 @@ export function unseal(token, secret, options) {
   return { payload, expiresAt };
 }
 
+/** @param {unknown} payload */
 function _serialise(payload) {
   let s;
   try {

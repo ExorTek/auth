@@ -65,7 +65,7 @@ export const SIGN_ALGOS = /** @type {SignAlgorithm[]} */ (Object.keys(SIGN));
 export function assertKeyMatchesSpec(key, spec, algo, name) {
   const type = key.asymmetricKeyType;
   const details = key.asymmetricKeyDetails ?? {};
-  const bad = why => {
+  const bad = (/** @type {string} */ why) => {
     throw new CryptoError(ErrorCode.INVALID_KEY, `${name} cannot be used with algo '${algo}': ${why}`);
   };
   if (spec.type === 'rsa') {
@@ -92,6 +92,10 @@ export function assertKeyMatchesSpec(key, spec, algo, name) {
  * - ECDSA:   force IEEE-P1363 (raw R||S) encoding — the JOSE / JWS format,
  *            not Node's default DER. Downstream JWT libraries expect this.
  * - Otherwise: pass the KeyObject through directly.
+ *
+ * @param {import('node:crypto').KeyObject} key
+ * @param {{ type: string, padding?: number }} spec
+ * @returns {import('node:crypto').KeyObject | import('node:crypto').SignKeyObjectInput}
  */
 export function keyInput(key, spec) {
   if (spec.padding !== undefined) {

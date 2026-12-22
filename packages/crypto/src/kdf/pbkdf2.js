@@ -87,7 +87,8 @@ export async function pbkdf2(password, options) {
       `options.hash ${JSON.stringify(hash)} is not supported for PBKDF2. Expected one of: ${SUPPORTED_PBKDF2_HASHES.join(', ')}. sha512 is the default.`,
     );
   }
-  const iterations = options.iterations ?? PBKDF2_OWASP_ITERATIONS[hash];
+  const iterations =
+    options.iterations ?? PBKDF2_OWASP_ITERATIONS[/** @type {keyof typeof PBKDF2_OWASP_ITERATIONS} */ (hash)];
   assertPositiveInt(iterations, 'options.iterations');
   const keyLength = options.keyLength ?? 32;
   assertPositiveInt(keyLength, 'options.keyLength');

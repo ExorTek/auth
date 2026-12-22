@@ -98,6 +98,7 @@ export function decryptAsymmetric(ciphertext, privateKey, options) {
 
 /**
  * @private
+ * @param {AsymmetricOptions} options
  */
 function _resolveAsymmetric(options) {
   const spec = lookupOwn(ASYMMETRIC, options.algo);

@@ -3,10 +3,6 @@ import { CryptoError, ErrorCode } from '../errors.js';
 import { isBytes, isFunction, isObject, isString } from '@exortek/shared/predicates';
 
 /**
- * @typedef {import('node:crypto').KeyObject} KeyObject
- */
-
-/**
  * Human-readable hint about what a caller passed instead of a
  * `KeyObject`. Called on the failure path only — the goal is to save
  * the reader a debug session when the shape looks like a common
