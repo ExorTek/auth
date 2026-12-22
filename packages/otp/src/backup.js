@@ -86,8 +86,9 @@ export const backupPresets = Object.freeze({
  *   How many dash-separated groups to visually split the code into
  *   for readability. Set to `1` to disable grouping.
  * @property {string} [alphabet]
- *   Override the character set. The default (Crockford Base32) skips
- *   the ambiguous `0/O/1/I/L` glyphs.
+ *   Override the character set. The default (Crockford Base32) omits
+ *   `I`, `L`, `O` and `U`, so no look-alike glyph is printed. Typed
+ *   `O`, `I` and `L` still verify: they read as `0`, `1` and `1`.
  */
 
 /**
