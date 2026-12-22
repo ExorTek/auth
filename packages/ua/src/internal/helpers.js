@@ -62,6 +62,27 @@ export function parseBrandList(header) {
 }
 
 /**
+ * A structured-field list of strings, e.g. `"Tablet", "XR"`. Members that are
+ * not quoted strings are skipped.
+ *
+ * @param {string} header
+ * @returns {string[]|undefined}
+ */
+export function parseStringList(header) {
+  if (!isString(header)) {
+    return undefined;
+  }
+  const items = [];
+  for (const token of header.substring(0, UA_MAX_LENGTH).split(',')) {
+    const value = /^\\?"([^"\\]+)\\?"$/.exec(token.trim())?.[1];
+    if (value) {
+      items.push(value);
+    }
+  }
+  return items.length > 0 ? items : undefined;
+}
+
+/**
  * @param {string} header
  * @returns {string|undefined}
  */

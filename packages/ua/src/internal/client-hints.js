@@ -15,7 +15,7 @@ import {
   EMBEDDED,
   WEARABLE,
 } from './constants.js';
-import { parseBrandList, parseHeaderValue } from './helpers.js';
+import { parseBrandList, parseHeaderValue, parseStringList } from './helpers.js';
 
 /**
  * @typedef {Object} ClientHints
@@ -67,7 +67,6 @@ export function parseClientHints(headers) {
   const get = (/** @type {string} */ name) => headers[name] ?? undefined;
 
   const mobileRaw = get(CH_UA_MOBILE);
-  const ffRaw = get(CH_UA_FORM_FACTORS);
 
   return {
     brands: parseBrandList(get(CH_UA)),
@@ -77,9 +76,7 @@ export function parseClientHints(headers) {
     platform: parseHeaderValue(get(CH_UA_PLATFORM)),
     platformVersion: parseHeaderValue(get(CH_UA_PLATFORM_VERSION)),
     architecture: parseHeaderValue(get(CH_UA_ARCH)),
-    formFactors: ffRaw
-      ? /** @type {string[] | undefined} */ (parseBrandList(ffRaw)?.map(b => b.brand || b))
-      : undefined,
+    formFactors: parseStringList(get(CH_UA_FORM_FACTORS)),
     bitness: parseHeaderValue(get(CH_UA_BITNESS)),
   };
 }
