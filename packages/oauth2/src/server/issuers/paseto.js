@@ -14,7 +14,7 @@ import { parseDuration } from '@exortek/shared/duration';
 import { isArray, isNonEmptyString, isNullish, isObject } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
-import { randomState } from '../../internal/state.js';
+import { randomToken } from '../../internal/state.js';
 import {
   ACCESS_TOKEN_TYP,
   buildAccessClaims,
@@ -58,7 +58,7 @@ export function pasetoIssuer(config) {
      * @returns {Promise<{ accessToken: string, tokenType: string, expiresIn: number, jti: string }>}
      */
     async issue(grant, ctx) {
-      const jti = randomState();
+      const jti = randomToken();
       const claims = buildAccessClaims(grant);
       // PASETO `aud` is a single registered claim string; join a multi-resource
       // grant with a space (mirrors how `scope` is encoded).

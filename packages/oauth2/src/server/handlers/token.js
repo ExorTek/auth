@@ -19,13 +19,22 @@ import { clientCredentialsGrant } from '../grants/client-credentials.js';
 import { deviceCodeGrant } from '../grants/device-code.js';
 import { tokenExchangeGrant } from '../grants/token-exchange.js';
 
+const GRANTS = Object.freeze({
+  authorization_code: authorizationCodeGrant,
+  refresh_token: refreshTokenGrant,
+  client_credentials: clientCredentialsGrant,
+  'urn:ietf:params:oauth:grant-type:device_code': deviceCodeGrant,
+  'urn:ietf:params:oauth:grant-type:token-exchange': tokenExchangeGrant,
+});
+
+/** The grant_type values the token endpoint can dispatch. */
+export const KNOWN_GRANTS = Object.freeze(Object.keys(GRANTS));
+
 /**
  * @param {Record<string, any>} config
  * @returns {(raw: import('../request.js').RawRequest) => Promise<import('../response.js').ServerResponse>}
  */
 export function createTokenHandler(config) {
-  const grants = buildGrantTable(config);
-
   return postEndpoint(
     config,
     'token',
@@ -34,7 +43,7 @@ export function createTokenHandler(config) {
       if (!isNonEmptyString(grantType)) {
         throw new ServerError(ProtocolError.INVALID_REQUEST, 'missing grant_type');
       }
-      const grant = grants[grantType];
+      const grant = GRANTS[grantType];
       if (!grant || !config.grantTypes.includes(grantType)) {
         throw new ServerError(
           ProtocolError.UNSUPPORTED_GRANT_TYPE,
@@ -55,21 +64,4 @@ export function createTokenHandler(config) {
     },
     { authenticate: false },
   );
-}
-
-/** The grant_type values the token endpoint can dispatch. */
-export const KNOWN_GRANTS = Object.freeze(Object.keys(buildGrantTable()));
-
-/**
- * @param {Record<string, any>} [_config]
- * @returns {Record<string, (req: any, ctx: any) => Promise<Record<string, unknown>>>}
- */
-function buildGrantTable(_config) {
-  return {
-    authorization_code: authorizationCodeGrant,
-    refresh_token: refreshTokenGrant,
-    client_credentials: clientCredentialsGrant,
-    'urn:ietf:params:oauth:grant-type:device_code': deviceCodeGrant,
-    'urn:ietf:params:oauth:grant-type:token-exchange': tokenExchangeGrant,
-  };
 }

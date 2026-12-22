@@ -17,7 +17,7 @@ import { isArray, isBoolean, isFunction, isNonEmptyString, isObject } from '@exo
 
 import { ProtocolError, ServerError } from '../errors.js';
 import { OAuth2Error } from '../../internal/errors.js';
-import { randomState } from '../../internal/state.js';
+import { randomToken } from '../../internal/state.js';
 import { json } from '../response.js';
 import { postEndpoint } from './_endpoint.js';
 
@@ -168,7 +168,7 @@ function buildClientConfig(meta, reg, config) {
 
   /** @type {import('../clients.js').ClientConfig} */
   const cfg = {
-    clientId: randomState(),
+    clientId: randomToken(),
     redirectUris: isArray(redirectUris) ? redirectUris : [],
     tokenEndpointAuthMethod: authMethod,
     grantTypes,
@@ -180,7 +180,7 @@ function buildClientConfig(meta, reg, config) {
     cfg.resources = defaults.resources;
   }
   if (SECRET_BASED.has(authMethod)) {
-    cfg.clientSecret = randomState(48);
+    cfg.clientSecret = randomToken(48);
   }
   const responseTypes = toArray(meta.response_types) ?? defaults.responseTypes;
   // This server is code-only (metadata `response_types_supported`).

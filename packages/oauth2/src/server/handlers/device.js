@@ -15,15 +15,15 @@ import { sampleAlphabet } from '@exortek/shared/sample';
 
 import { ProtocolError, ServerError } from '../errors.js';
 import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
-import { randomState } from '../../internal/state.js';
+import { randomToken } from '../../internal/state.js';
 import { secretDigest } from '../stores-digest.js';
+import { DEFAULT_DEVICE_INTERVAL_SEC } from '../grants/device-code.js';
 import { json } from '../response.js';
 import { postEndpoint } from './_endpoint.js';
 import { packResources, requestedResources } from '../security/resource.js';
 import { assertWithinCeiling, parseScope, scopeCeiling } from '../security/scope.js';
 
 const DEFAULT_TTL_MS = 600_000; // 10 minutes
-const DEFAULT_INTERVAL_SEC = 5;
 const USER_CODE_ATTEMPTS = 5;
 // Crockford-ish alphabet: no 0/O/1/I/L to keep the user_code unambiguous.
 const USER_CODE_ALPHABET = 'BCDFGHJKMNPQRSTVWXYZ23456789';
@@ -34,7 +34,7 @@ const USER_CODE_ALPHABET = 'BCDFGHJKMNPQRSTVWXYZ23456789';
  */
 export function createDeviceHandler(config) {
   const ttlMs = config.deviceCodeTtlMs ?? DEFAULT_TTL_MS;
-  const interval = config.deviceInterval ?? DEFAULT_INTERVAL_SEC;
+  const interval = config.deviceInterval ?? DEFAULT_DEVICE_INTERVAL_SEC;
   const verificationUri = config.deviceVerificationUri ?? `${config.issuer.replace(/\/$/, '')}/device`;
 
   // The client authenticates by its registered method (RFC 8628 §3.1). A public
@@ -47,7 +47,7 @@ export function createDeviceHandler(config) {
 
     const scope = parseScope(req.form.scope);
     assertWithinCeiling(scope, scopeCeiling(client, config));
-    const deviceCode = randomState();
+    const deviceCode = randomToken();
     // RFC 8707: bind the requested resource now; the token endpoint uses it.
     const resource = packResources(requestedResources(req.form.resource, config, client));
     const userCode = await freshUserCode(config.stores.device);

@@ -70,7 +70,7 @@ const DEFAULT_REFRESH_TTL = '30d';
 
 /**
  * PKCE S256 is always required on the code grant (OAuth 2.1) — there is no
- * off-switch, so `requirePkce` is intentionally not a knob here.
+ * off-switch, so it is intentionally not a knob here.
  *
  * @typedef {Object} ServerSecurity
  * @property {string|number} [authorizationCodeTtl='1m']
@@ -252,7 +252,7 @@ export function createServer(config) {
   }
 
   // FAPI 2.0 tightens several defaults at once.
-  const { fapi, requirePkce, requirePar, dpopRequired } = applyFapiProfile(security);
+  const { fapi, requirePar, dpopRequired } = applyFapiProfile(security);
 
   // OpenID Connect: the server is an OpenID Provider when an id_token
   // signer is configured, and a plain OAuth 2.1 AS otherwise. The signer is
@@ -268,7 +268,7 @@ export function createServer(config) {
     );
   }
 
-  /** @type {ResolvedServerConfig & { registry, tokens, stores, security, requirePkce, requirePar, requireSignedRequestObject, allowUntypedRequestObject, dpopRequired, authenticateUser, authorizationCodeTtlMs, parTtlMs, fapi }} */
+  /** @type {ResolvedServerConfig & { registry, tokens, stores, security, requirePar, requireSignedRequestObject, allowUntypedRequestObject, dpopRequired, authenticateUser, authorizationCodeTtlMs, parTtlMs, fapi }} */
   const resolved = {
     issuer,
     endpoints,
@@ -296,7 +296,6 @@ export function createServer(config) {
     idTokenSigner,
     stores,
     security,
-    requirePkce,
     dpopRequired,
     dpopNonceRequired: security.dpop?.nonce === true,
     dpopNonces: createDpopNonces(security.dpop?.nonceSecret),

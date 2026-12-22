@@ -15,7 +15,7 @@
  */
 import { isArray, isInteger, isNonEmptyString, isNumber, isObject, isString } from '@exortek/shared/predicates';
 
-import { randomState } from '../../internal/state.js';
+import { randomToken } from '../../internal/state.js';
 import { ProtocolError, ServerError } from '../errors.js';
 import { normalizeRequest } from '../request.js';
 import { redirect, redirectError, jsonError } from '../response.js';
@@ -86,7 +86,7 @@ export function createAuthorizeHandler(config) {
         });
       }
 
-      const challenge = resolvePkceChallenge(params, { required: config.requirePkce, redirectableState: state });
+      const challenge = resolvePkceChallenge(params, { redirectableState: state });
       const scope = resolveScope(params.scope, client, config, state);
 
       // RFC 8707 resource indicator + RFC 9396 authorization_details are
@@ -151,7 +151,7 @@ export function createAuthorizeHandler(config) {
         });
       }
 
-      const code = randomState();
+      const code = randomToken();
       await config.stores.authCode.save(
         code,
         {
@@ -169,7 +169,7 @@ export function createAuthorizeHandler(config) {
           authorizationDetails,
           dpopJkt: isNonEmptyString(params.dpop_jkt) ? params.dpop_jkt : undefined,
           // Minted now so a replay of the code can revoke what it produced.
-          familyId: randomState(),
+          familyId: randomToken(),
         },
         config.authorizationCodeTtlMs,
       );

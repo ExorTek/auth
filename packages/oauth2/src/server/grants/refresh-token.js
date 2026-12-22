@@ -8,7 +8,7 @@
 import { isNonEmptyString, isNumber } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from '../errors.js';
-import { randomState } from '../../internal/state.js';
+import { randomToken } from '../../internal/state.js';
 import { resolveTokenAudience } from '../security/resource.js';
 import { narrowScope } from '../security/scope.js';
 import { buildAccessResponse, revokeFamilyTokens, withFamilyClaim } from './_issue.js';
@@ -65,7 +65,7 @@ export async function refreshTokenGrant(req, ctx) {
   // token, not the grant, so a refresh family still dies `refreshTokenTtl`
   // after the user authorized it. (A record written before expiries were
   // carried gets a fresh one rather than none.)
-  const nextToken = randomState();
+  const nextToken = randomToken();
   const rotated = await config.stores.refresh.rotate(presented, {
     token: nextToken,
     familyId: record.familyId,

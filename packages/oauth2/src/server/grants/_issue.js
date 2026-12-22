@@ -8,7 +8,7 @@
  */
 import { isArray, isNonEmptyString } from '@exortek/shared/predicates';
 
-import { randomState } from '../../internal/state.js';
+import { randomToken } from '../../internal/state.js';
 
 /**
  * @typedef {import('../issuers/_claims.js').AccessGrant & {
@@ -147,8 +147,8 @@ export async function maybeIssueIdToken(config, body, grant) {
  * @returns {Promise<string>} the opaque refresh token
  */
 export async function mintRefreshToken(config, grant) {
-  const token = randomState();
-  const familyId = isNonEmptyString(grant.familyId) ? grant.familyId : randomState();
+  const token = randomToken();
+  const familyId = isNonEmptyString(grant.familyId) ? grant.familyId : randomToken();
   await config.stores.refresh.save({
     token,
     familyId,

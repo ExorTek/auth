@@ -14,7 +14,7 @@
 import { isNonEmptyString } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from '../errors.js';
-import { randomState } from '../../internal/state.js';
+import { randomToken } from '../../internal/state.js';
 import { json } from '../response.js';
 import { postEndpoint } from './_endpoint.js';
 import { resolveDpopBinding } from '../security/dpop.js';
@@ -68,7 +68,7 @@ export function createParHandler(config) {
     if (signed) {
       params[SIGNED_REQUEST_PARAM] = true;
     }
-    const requestUri = REQUEST_URI_PREFIX + randomState();
+    const requestUri = REQUEST_URI_PREFIX + randomToken();
     await config.stores.par.save(requestUri, params, config.parTtlMs);
 
     return json(201, {
