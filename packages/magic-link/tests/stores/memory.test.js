@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { assertStoreIsolation } from '@exortek/shared/test-helpers/store-contract';
+
 import { memoryStore } from '../../src/stores/memory.js';
 import { MagicLinkError } from '../../src/errors.js';
 
@@ -199,4 +201,17 @@ test('revokeByEmail does not count records that already expired, like in Redis',
   } finally {
     store._stop();
   }
+});
+
+test('memory store shares no object with its caller (same as Redis)', async () => {
+  const store = memoryStore();
+  await assertStoreIsolation({
+    put: metadata => store.put({ id: 'id1', email: 'a@x.com', expiresAt: Date.now() + 60_000, metadata }),
+    get: async () => (await store.getById('id1')).metadata,
+  });
+  await assertStoreIsolation({
+    put: metadata => store.put({ id: 'id2', email: 'b@x.com', expiresAt: Date.now() + 60_000, metadata }),
+    get: async () => (await store.listByEmail('b@x.com'))[0].metadata,
+  });
+  store._stop();
 });

@@ -1,5 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { assertStoreIsolation } from '@exortek/shared/test-helpers/store-contract';
+
 import { memoryStore } from '../../src/stores/memory.js';
 import { OpaqueError } from '../../src/errors.js';
 
@@ -80,4 +82,13 @@ describe('memoryStore — options', () => {
     store._stop();
     store.stop();
   });
+});
+
+test('memory store shares no object with its caller (same as Redis)', async () => {
+  const store = memoryStore();
+  await assertStoreIsolation({
+    put: value => store.set('h1', value),
+    get: () => store.get('h1'),
+  });
+  store._stop();
 });

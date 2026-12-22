@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { assertStoreIsolation } from '@exortek/shared/test-helpers/store-contract';
+
 import { memoryStore } from '../../src/stores/memory.js';
 
 function record(id, userId) {
@@ -96,4 +98,16 @@ test('put: mutating the input record afterwards does not change the stored one',
   input.scopes.push('admin:*');
   const stored = await store.getById('id1');
   assert.deepEqual(stored.scopes, ['read']);
+});
+
+test('memory store shares no object with its caller (same as Redis)', async () => {
+  const store = memoryStore();
+  await assertStoreIsolation({
+    put: metadata => store.put({ id: 'k1', userId: 'u1', metadata }),
+    get: async () => (await store.getById('k1')).metadata,
+  });
+  await assertStoreIsolation({
+    put: metadata => store.put({ id: 'k2', userId: 'u2', metadata }),
+    get: async () => (await store.listByUser('u2'))[0].metadata,
+  });
 });

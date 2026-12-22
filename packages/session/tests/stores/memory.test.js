@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { assertStoreIsolation } from '@exortek/shared/test-helpers/store-contract';
+
 import { memoryStore } from '../../src/stores/memory.js';
 
 function makeRecord(overrides = {}) {
@@ -312,4 +314,17 @@ test('busiest-user tracking follows uid changes and sweeps', async () => {
   assert.equal(await store.get('a2'), null, 'c holds three sessions and pays');
   assert.ok(await store.get('b'));
   store._stop();
+});
+
+test('memory store shares no object with its caller (same as Redis)', async () => {
+  const store = memoryStore();
+  await assertStoreIsolation({
+    put: claims => store.put({ sid: 's1', uid: 'u1', claims, expiresAt: Date.now() + 60_000, lastSeenAt: 1 }),
+    get: async () => (await store.get('s1')).claims,
+  });
+  await assertStoreIsolation({
+    put: claims => store.put({ sid: 's2', uid: 'u2', claims, expiresAt: Date.now() + 60_000, lastSeenAt: 1 }),
+    get: async () => (await store.listByUser('u2'))[0].claims,
+  });
+  store._stop?.();
 });

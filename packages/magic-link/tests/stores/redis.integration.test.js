@@ -16,6 +16,7 @@
 import assert from 'node:assert/strict';
 
 import { forEachRedisDriver } from '@exortek/shared/test-helpers/redis-drivers';
+import { assertStoreIsolation } from '@exortek/shared/test-helpers/store-contract';
 
 import { redisStore } from '../../src/stores/redis.js';
 
@@ -88,5 +89,17 @@ forEachRedisDriver('magic-link redis store', ({ test, client, ns, raw }) => {
     await store.put(newRecord('b', 'u@x.com', { expiresAt: Date.now() + 5_000 }));
     const second = await raw.pttl(`${keyPrefix}e:u@x.com`);
     assert.ok(second > 5_000, `a shorter link must not shorten the index TTL, got ${second}`);
+  });
+
+  test('shares no object with its caller (same as memory)', async () => {
+    const store = redisStore(client(), { keyPrefix: ns('contract') });
+    await assertStoreIsolation({
+      put: metadata => store.put({ id: 'id1', email: 'a@x.com', expiresAt: Date.now() + 60_000, metadata }),
+      get: async () => (await store.getById('id1')).metadata,
+    });
+    await assertStoreIsolation({
+      put: metadata => store.put({ id: 'id2', email: 'b@x.com', expiresAt: Date.now() + 60_000, metadata }),
+      get: async () => (await store.listByEmail('b@x.com'))[0].metadata,
+    });
   });
 });

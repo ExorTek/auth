@@ -47,7 +47,8 @@
     "./fastify-plugin": "./src/fastify-plugin.js",
     "./fetch-capped": "./src/fetch-capped.js",
     "./test-helpers/redis-drivers": "./test-helpers/redis-drivers.js",
-    "./test-helpers/redis-mocks": "./test-helpers/redis-mocks.js"
+    "./test-helpers/redis-mocks": "./test-helpers/redis-mocks.js",
+    "./test-helpers/store-contract": "./test-helpers/store-contract.js"
   },
   "scripts": {
     "build": "echo 'shared has no build step — source consumed via bundler inline'",
