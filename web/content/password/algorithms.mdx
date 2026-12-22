@@ -39,8 +39,9 @@ const stored = await password.argon2.hash(pw, { timeCost: 8, limits });
 await password.argon2.verify(pw, stored, { limits });
 ```
 
-For `constantTimeVerify`, `options.limits` also covers minting the decoy. If
-you call `createDecoy` at boot, put `limits` in its params.
+Decoys for `constantTimeVerify` are minted without these ceilings, so a heavy
+decoy never makes the unknown-user path throw while known users get `false`.
+Pass the same `limits` to `constantTimeVerify` that you pass to `verify()`.
 
 ## `argon2` — OWASP 2024 gold
 

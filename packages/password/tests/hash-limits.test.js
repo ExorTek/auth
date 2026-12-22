@@ -200,3 +200,12 @@ test('createDecoy: a decoy minted at boot with limits is reused by constantTimeV
   await boot;
   assert.equal(createDecoy('scrypt', params), boot);
 });
+
+// An unknown user must look like a known one: a decoy heavier than the
+// verify limits still yields `false`, as a stored hash with those params
+// would, instead of throwing on the unknown-user path only.
+test('constantTimeVerify: a decoy above the limits returns false, never throws', async () => {
+  const decoy = { algorithm: 'scrypt', params: { N: 1 << 10, p: 5 } };
+  assert.equal(await constantTimeVerify('pw', null, { decoy, limits: { scryptParallelism: 4 } }), false);
+  assert.equal(await constantTimeVerify('pw', null, { decoy }), false);
+});

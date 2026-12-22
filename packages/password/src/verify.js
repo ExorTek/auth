@@ -6,6 +6,7 @@ import * as argon2 from './algorithms/argon2.js';
 import * as bcrypt from './algorithms/bcrypt.js';
 import { isString } from '@exortek/shared/predicates';
 import { invalidArgument } from './internal/guards.js';
+import { DEFAULT_VERIFY_LIMITS } from './internal/limits.js';
 
 // Static route table — one lookup, no runtime allocations. The bcrypt
 // entry accepts an extra option pass-through for `mode`; the others
@@ -128,7 +129,16 @@ let decoyWarned = false;
  * @typedef {'argon2id' | 'argon2i' | 'argon2d' | 'scrypt' | 'bcrypt' | 'pbkdf2-sha256' | 'pbkdf2-sha512'} DecoyAlgorithm
  */
 
-function mintDecoy(algorithm, params) {
+// A decoy is never stored or checked for a real user, so its mint skips the
+// cost ceilings. Throwing there would fire on the unknown-user path only and
+// tell an attacker which accounts exist; verify() then refuses the decoy the
+// same way it refuses a real hash with those params.
+const UNBOUNDED_LIMITS = Object.freeze(
+  Object.fromEntries(Object.keys(DEFAULT_VERIFY_LIMITS).map(key => [key, Number.MAX_SAFE_INTEGER])),
+);
+
+function mintDecoy(algorithm, input) {
+  const params = { ...input, limits: UNBOUNDED_LIMITS };
   if (algorithm === 'scrypt') {
     return scrypt.hash(DECOY_PASSWORD, params);
   }
@@ -147,8 +157,8 @@ function mintDecoy(algorithm, params) {
  * first unknown-user login does not pay the one-off minting cost.
  *
  * @param {DecoyAlgorithm} algorithm
- * @param {object} [params]  The hash options you pass when hashing real passwords,
- *                           including `limits` if they need raised ceilings.
+ * @param {object} [params]  The hash options you pass when hashing real passwords.
+ *                           `limits` is ignored: a decoy is minted without cost ceilings.
  * @returns {Promise<string>}
  * @throws {PasswordError} `INVALID_ARGUMENT` for an unsupported algorithm.
  */
@@ -158,7 +168,7 @@ export function createDecoy(algorithm, params = {}) {
       `createDecoy.algorithm must be one of ${DECOY_ALGORITHMS.join(', ')}; got ${String(algorithm)}`,
     );
   }
-  // `limits` only gates the mint and does not change its cost, so it stays out of the key.
+  // `limits` does not change what is minted (see mintDecoy), so it stays out of the key.
   const cacheKey = `${algorithm}:${JSON.stringify({ ...params, limits: undefined })}`;
   let pending = decoyCache.get(cacheKey);
   if (!pending) {
@@ -170,13 +180,12 @@ export function createDecoy(algorithm, params = {}) {
   return pending;
 }
 
-async function resolveDecoy(decoy, limits) {
+async function resolveDecoy(decoy) {
   if (isString(decoy) && decoy.length > 0) {
     return decoy;
   }
   if (decoy !== undefined && decoy !== null) {
-    // Heavier-than-default decoy params need the caller's ceilings to mint.
-    return createDecoy(decoy.algorithm, { limits, ...decoy.params });
+    return createDecoy(decoy.algorithm, decoy.params);
   }
   if (!decoyWarned) {
     decoyWarned = true;
@@ -231,7 +240,7 @@ export async function constantTimeVerify(input, storedHash, options = {}) {
   }
   // No usable hash — run the decoy verify to burn the same time budget.
   // We always return `false` regardless of the decoy's result.
-  const decoy = await resolveDecoy(options.decoy, options.limits);
+  const decoy = await resolveDecoy(options.decoy);
   await verify(input, decoy, options);
   return false;
 }
