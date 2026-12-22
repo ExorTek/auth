@@ -37,6 +37,7 @@
     "./ecdsa": "./src/ecdsa.js",
     "./incr-store": "./src/incr-store.js",
     "./bounded-map": "./src/bounded-map.js",
+    "./store-error": "./src/store-error.js",
     "./redis-helpers": "./src/redis-helpers.js",
     "./record-store": "./src/record-store.js",
     "./custom-store": "./src/custom-store.js",

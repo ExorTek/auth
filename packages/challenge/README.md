@@ -110,7 +110,7 @@ createChallenge({
 }): Promise<string>
 ```
 
-Returns the compact token string. Throws `ChallengeError` with `ErrorCode.INVALID_ARGUMENT` on bad options or `ErrorCode.INVALID_SECRET` when the secret is under 32 bytes.
+Returns the compact token string. Throws `ChallengeError` with `ErrorCode.INVALID_ARGUMENT` on bad options or `ErrorCode.INVALID_SECRET` when the secret is under 32 bytes. The Redis store rejects with `ErrorCode.STORE_ERROR` when a command fails; `verifyChallenge` reports that as `store_unavailable`.
 
 ### `verifyChallenge(token, options)`
 

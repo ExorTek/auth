@@ -16,7 +16,10 @@
 
 import { createRedisIncrStore } from '@exortek/shared/incr-store';
 
+import { ChallengeError, ErrorCode } from '../errors.js';
 import { invalidArgument } from '../internal/guards.js';
+
+const storeError = (message, extra) => new ChallengeError(ErrorCode.STORE_ERROR, message, extra);
 
 /**
  * @typedef {object} RedisStoreOptions
@@ -29,7 +32,7 @@ import { invalidArgument } from '../internal/guards.js';
  * @returns {import('./index.js').IncrStore}
  */
 export function redisStore(client, options = {}) {
-  return createRedisIncrStore(client, { keyPrefix: options.keyPrefix ?? 'chall:' }, msg => {
-    throw invalidArgument(`redisStore.client: ${msg}`);
-  });
+  return createRedisIncrStore(client, { keyPrefix: options.keyPrefix ?? 'chall:', wrapRuntime: storeError }, msg =>
+    invalidArgument(`redisStore.client: ${msg}`),
+  );
 }

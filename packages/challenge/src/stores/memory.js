@@ -35,7 +35,5 @@ import { invalidArgument } from '../internal/guards.js';
  * @returns {import('./index.js').IncrStore & { _size: () => number, _stop: () => void }}
  */
 export function memoryStore(options = {}) {
-  return createMemoryIncrStore(options, msg => {
-    throw invalidArgument(msg);
-  });
+  return createMemoryIncrStore(options, invalidArgument);
 }
