@@ -1,84 +1,30 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { begin as regBegin, finish as regFinish } from '../../src/registration/index.js';
-import { begin as authBegin, finish as authFinish } from '../../src/authentication/index.js';
 import { parseClientData } from '../../src/webauthn/client-data.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
-import { makeNoneResponse, makeAssertionResponse, makeClientDataJSON } from '../_helpers/webauthnFixture.js';
+import { makeClientDataJSON } from '../_helpers/webauthnFixture.js';
+import { memoryIncrStore } from '../_helpers/challengeStore.js';
+import { ORIGIN, register as ceremonyRegister, login as ceremonyLogin } from '../_helpers/ceremony.js';
 
-const RP_ID = 'example.com';
-const ORIGIN = 'https://example.com';
 const TOP = 'https://partner.example.org';
-const SECRET = 'a'.repeat(64);
 
-function memoryIncrStore() {
-  const map = new Map();
-  return {
-    async incr(key, ttlMs) {
-      const now = Date.now();
-      const entry = map.get(key);
-      if (!entry || entry.expiresAt <= now) {
-        const fresh = { count: 1, expiresAt: now + ttlMs };
-        map.set(key, fresh);
-        return fresh;
-      }
-      entry.count += 1;
-      return entry;
-    },
-  };
-}
-
-const common = store => ({
-  expectedRpId: RP_ID,
-  expectedOrigin: ORIGIN,
-  challengeSecret: SECRET,
-  challengeStore: store,
-  allowCrossOriginCeremony: true,
-});
-
-async function register(store, { crossOrigin, topOrigin, extra = {} } = {}) {
-  const begin = await regBegin({
-    rp: { id: RP_ID, name: 'Example' },
-    user: { id: 'u_1', name: 'alice', displayName: 'Alice' },
-    challengeSecret: SECRET,
-    challengeStore: store,
-  });
-  const fixture = makeNoneResponse({
-    rpId: RP_ID,
-    challengeBase64Url: begin.options.challenge,
-    origin: ORIGIN,
+const register = (store, { crossOrigin, topOrigin, extra = {} } = {}) =>
+  ceremonyRegister(store, {
     crossOrigin,
     topOrigin,
+    extra: { allowCrossOriginCeremony: true, expectedUserId: undefined, ...extra },
   });
-  const res = await regFinish({
-    response: fixture.response,
-    challengeToken: begin.challengeToken,
-    ...common(store),
-    ...extra,
-  });
-  return { res, privateKey: fixture.privateKey };
-}
 
-async function login(store, reg, { crossOrigin, topOrigin, extra = {} } = {}) {
-  const begin = await authBegin({ rpId: RP_ID, challengeSecret: SECRET, challengeStore: store });
-  const assertion = makeAssertionResponse({
-    rpId: RP_ID,
-    challengeBase64Url: begin.options.challenge,
-    origin: ORIGIN,
-    privateKey: reg.privateKey,
-    counter: 3,
-    credentialId: reg.res.credential.idBytes,
-    crossOrigin,
-    topOrigin,
-  });
-  return authFinish({
-    response: assertion,
-    challengeToken: begin.challengeToken,
-    ...common(store),
+const login = (store, reg, { crossOrigin, topOrigin, extra = {} } = {}) =>
+  ceremonyLogin(store, {
     credential: { ...reg.res.credential },
-    ...extra,
+    privateKey: reg.privateKey,
+    credentialId: reg.res.credential.idBytes,
+    counter: 3,
+    crossOrigin,
+    topOrigin,
+    extra: { allowCrossOriginCeremony: true, ...extra },
   });
-}
 
 const code = c => err => err instanceof PasskeyError && err.code === c;
 

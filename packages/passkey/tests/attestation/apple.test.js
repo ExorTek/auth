@@ -1,14 +1,14 @@
-import { describe, test, after } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
-import { writeFileSync, readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { createHash, createPublicKey, X509Certificate } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
 import { verifyApple } from '../../src/attestation/apple.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 import { coseEs256, hex } from '../_helpers/webauthnFixture.js';
+import { HAS_OPENSSL, makeWorkDir } from '../_helpers/openssl.js';
 
 // Apple attestation verification is tightly coupled to (a) the leaf
 // cert carrying a specific nonce extension whose value equals
@@ -18,18 +18,7 @@ import { coseEs256, hex } from '../_helpers/webauthnFixture.js';
 // generate a fresh cert per test via openssl.
 
 const OPENSSL = 'openssl';
-const HAS_OPENSSL = (() => {
-  try {
-    execSync(`${OPENSSL} version`, { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-})();
-
-// Unique per run: parallel test runs must not share key / certificate files.
-const WORK = HAS_OPENSSL ? mkdtempSync(join(tmpdir(), 'passkey-apple-attestation-tests-')) : '';
-after(() => WORK && rmSync(WORK, { recursive: true, force: true }));
+const WORK = makeWorkDir('passkey-apple-attestation-tests');
 
 /**
  * Build authData / clientDataHash for a fixed rpId + credential key

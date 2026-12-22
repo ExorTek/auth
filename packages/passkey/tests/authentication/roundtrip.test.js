@@ -1,62 +1,12 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { begin as regBegin, finish as regFinish } from '../../src/registration/index.js';
 import { begin as authBegin, finish as authFinish } from '../../src/authentication/index.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 import { importCoseKey } from '../../src/cose/key.js';
 import { generateKeyPairSync } from 'node:crypto';
-import { makeNoneResponse, makeAssertionResponse } from '../_helpers/webauthnFixture.js';
-
-const RP_ID = 'example.com';
-const ORIGIN = 'https://example.com';
-const SECRET = 'a'.repeat(64);
-
-function memoryIncrStore() {
-  const map = new Map();
-  return {
-    async incr(key, ttlMs) {
-      const now = Date.now();
-      const entry = map.get(key);
-      if (!entry || entry.expiresAt <= now) {
-        const fresh = { count: 1, expiresAt: now + ttlMs };
-        map.set(key, fresh);
-        return { count: 1, expiresAt: fresh.expiresAt };
-      }
-      entry.count += 1;
-      return { count: entry.count, expiresAt: entry.expiresAt };
-    },
-    async get(key) {
-      return map.get(key) ?? null;
-    },
-    async delete(key) {
-      map.delete(key);
-    },
-  };
-}
-
-async function register(store) {
-  const beginRes = await regBegin({
-    rp: { id: RP_ID, name: 'Example' },
-    user: { id: 'u_1', name: 'alice', displayName: 'Alice' },
-    challengeSecret: SECRET,
-    challengeStore: store,
-  });
-  const fixture = makeNoneResponse({
-    rpId: RP_ID,
-    challengeBase64Url: beginRes.options.challenge,
-    origin: ORIGIN,
-  });
-  const finishRes = await regFinish({
-    response: fixture.response,
-    challengeToken: beginRes.challengeToken,
-    expectedRpId: RP_ID,
-    expectedOrigin: ORIGIN,
-    challengeSecret: SECRET,
-    challengeStore: store,
-    expectedUserId: 'u_1',
-  });
-  return { credential: finishRes.credential, privateKey: fixture.privateKey };
-}
+import { makeAssertionResponse } from '../_helpers/webauthnFixture.js';
+import { memoryIncrStore } from '../_helpers/challengeStore.js';
+import { RP_ID, ORIGIN, SECRET, register } from '../_helpers/ceremony.js';
 
 describe('authentication.begin', () => {
   test('returns options + challengeToken with rpId echoed', async () => {

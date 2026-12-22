@@ -7,21 +7,11 @@ import { begin as beginAuthentication } from '../../src/authentication/begin.js'
 import { finish as finishAuthentication } from '../../src/authentication/finish.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 import { cborEncode, coseEs256, makeAuthData, makeClientDataJSON } from '../_helpers/webauthnFixture.js';
+import { memoryIncrStore } from '../_helpers/challengeStore.js';
 
 const RP_ID = 'example.com';
 const ORIGIN = 'https://example.com';
 const SECRET = 'a'.repeat(64);
-
-function memoryIncrStore() {
-  const map = new Map();
-  return {
-    async incr(key) {
-      const count = (map.get(key) ?? 0) + 1;
-      map.set(key, count);
-      return { count };
-    },
-  };
-}
 
 const beginParams = overrides => ({
   rp: { id: RP_ID, name: 'Example' },

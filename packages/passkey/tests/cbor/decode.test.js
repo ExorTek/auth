@@ -1,18 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decode, decodeWithLength } from '../../src/cbor/decode.js';
-
-/**
- * @param {string} hex
- */
-function h(hex) {
-  const clean = hex.replace(/\s+/g, '');
-  const out = new Uint8Array(clean.length / 2);
-  for (let i = 0; i < out.length; i += 1) {
-    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
-  }
-  return out;
-}
+import { hex as h } from '../_helpers/webauthnFixture.js';
 
 describe('CBOR — RFC 8949 Appendix A unsigned/negative integers', () => {
   for (const [hex, expected] of [

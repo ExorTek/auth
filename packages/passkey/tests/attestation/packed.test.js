@@ -1,28 +1,17 @@
-import { describe, test, after } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
-import { writeFileSync, readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { createHash, createPrivateKey, createSign, X509Certificate } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
 import { verifyPacked } from '../../src/attestation/packed.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 import { coseEs256, hex } from '../_helpers/webauthnFixture.js';
+import { HAS_OPENSSL, makeWorkDir } from '../_helpers/openssl.js';
 
 const OPENSSL = 'openssl';
-const HAS_OPENSSL = (() => {
-  try {
-    execSync(`${OPENSSL} version`, { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-})();
-
-// Unique per run: parallel test runs must not share key / certificate files.
-const WORK = HAS_OPENSSL ? mkdtempSync(join(tmpdir(), 'passkey-packed-attestation-tests-')) : '';
-after(() => WORK && rmSync(WORK, { recursive: true, force: true }));
+const WORK = makeWorkDir('passkey-packed-attestation-tests');
 
 const SUBJECT = 'C = US\nCN = Packed Test\nOU = Authenticator Attestation\nO = Passkey Test';
 
