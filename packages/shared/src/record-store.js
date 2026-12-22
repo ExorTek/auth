@@ -2,8 +2,9 @@
  * Shared indexed record store — primary key + secondary owner-index.
  *
  * Memory and Redis factories for the CRUD + index pattern used by
- * `@exortek/apikey`, `@exortek/magic-link`, and the `@exortek/oauth2` server
- * stores (`@exortek/session` has its own store and does not use these).
+ * `@exortek/apikey`, `@exortek/magic-link`, the `@exortek/oauth2` server stores
+ * and, for Redis, `@exortek/session` (its memory store has its own eviction
+ * policy).
  *
  * Each consuming package wraps these factories and adds its own
  * domain-specific methods (revoke, consume, etc.). The factories
@@ -11,7 +12,7 @@
  */
 
 import { StoreFullError, STORE_FULL } from './bounded-map.js';
-import { isString, isUndefined } from './predicates.js';
+import { isFunction, isString, isUndefined } from './predicates.js';
 import { assertRedisClient } from './redis-guard.js';
 import { createRedisHelpers } from './redis-helpers.js';
 import { runStoreOp } from './store-error.js';
@@ -221,6 +222,9 @@ export function createMemoryRecordStore(config) {
  * @property {string} [tombstonePrefix='rev:']
  * @property {string} [indexPrefix='u:']
  * @property {boolean} [ttl=false]       Whether records have TTL.
+ * @property {boolean} [bestEffortIndexTtl=false]
+ *   Ignore a failure to extend the index set's expiry instead of failing the
+ *   write that triggered it.
  * @property {(record: object, parsedTomb: object) => object} [applyTombstone]
  *   Required when `tombstones: true`. Receives the parsed record and
  *   the parsed tombstone — must mutate and return the record.
@@ -234,12 +238,15 @@ export function createMemoryRecordStore(config) {
  * @returns {{
  *   put: (record: object, ttlMs?: number) => Promise<void>,
  *   getById: (id: string) => Promise<object|null>,
- *   update: (id: string, patch: object, ttlMs?: number) => Promise<object|null>,  without `ttlMs` a TTL store keeps the key's remaining expiry
+ *   update: (id: string, patch: object, ttlMs?: number | ((next: any) => number), current?: any) => Promise<object|null>,  without `ttlMs` a TTL store keeps the key's remaining expiry
  *   listByIndex: (indexValue: string) => Promise<object[]>,
  *   readRecord: (id: string) => Promise<object|null>,
  *   writeRecord: (record: object, ttlMs?: number) => Promise<void>,
  *   writeTombstone: (id: string, data: object, ttlMs?: number) => Promise<void>,
+ *   revokeRecord: (record: any, data: object, mutate: (record: any) => void, ttlMs?: number) => Promise<void>,
+ *   claimTombstone: (id: string, data: object, ttlMs: number) => Promise<boolean>,
  *   fetchIndexRecords: (indexValue: string) => Promise<[string, object|null][]>,
+ *   indexSize: (indexValue: string) => Promise<number | null>,
  *   indexAdd: (indexValue: string, id: string, ttlMs?: number) => Promise<void>,
  *   indexRemove: (indexValue: string, id: string) => Promise<void>,
  *   helpers: ReturnType<typeof createRedisHelpers>,
@@ -257,6 +264,7 @@ export function createRedisRecordStore(client, config) {
     tombstonePrefix = 'rev:',
     indexPrefix = 'u:',
     ttl = false,
+    bestEffortIndexTtl = false,
     applyTombstone,
   } = config;
 
@@ -273,6 +281,7 @@ export function createRedisRecordStore(client, config) {
     srem: guard('srem', raw.srem),
     expireAtLeast: guard('expireAtLeast', raw.expireAtLeast),
     smembers: guard('smembers', raw.smembers),
+    scard: guard('scard', raw.scard),
     setWithTTL: guard('setWithTTL', raw.setWithTTL),
     setPlain: guard('setPlain', raw.setPlain),
     setKeepTTL: guard('setKeepTTL', raw.setKeepTTL),
@@ -288,11 +297,9 @@ export function createRedisRecordStore(client, config) {
     if (!record || !rawTomb || !applyTombstone) {
       return record;
     }
-    const tomb = helpers.parseRecord(rawTomb);
-    if (!tomb) {
-      return record;
-    }
-    return applyTombstone(record, tomb);
+    // An unreadable tombstone is still a tombstone: handing it on as empty data
+    // keeps the record revoked rather than letting it back in.
+    return applyTombstone(record, helpers.parseRecord(rawTomb) ?? {});
   }
 
   async function readRecord(id) {
@@ -337,8 +344,27 @@ export function createRedisRecordStore(client, config) {
   async function indexAdd(indexValue, id, ttlMs) {
     await helpers.sadd(ik(indexValue), id);
     if (ttl && ttlMs !== undefined) {
-      await helpers.expireAtLeast(ik(indexValue), ttlMs);
+      try {
+        await helpers.expireAtLeast(ik(indexValue), ttlMs);
+      } catch (err) {
+        if (!bestEffortIndexTtl) {
+          throw err;
+        }
+      }
     }
+  }
+
+  // Tombstone first: should the rewrite fail, the record is already revoked.
+  async function revokeRecord(record, data, mutate, ttlMs) {
+    await writeTombstone(record[idField], data, ttlMs);
+    mutate(record);
+    await writeRecord(record, ttlMs);
+  }
+
+  // `SET … NX` on the tombstone key: of any number of concurrent callers,
+  // across processes, exactly one gets `true`.
+  async function claimTombstone(id, data, ttlMs) {
+    return helpers.setIfAbsent(revk(id), JSON.stringify(data), ttlMs);
   }
 
   async function indexRemove(indexValue, id) {
@@ -377,25 +403,35 @@ export function createRedisRecordStore(client, config) {
     return pairs;
   }
 
+  /** Size of an index set, stale entries included; `null` if the client has no SCARD. */
+  async function indexSize(indexValue) {
+    return helpers.scard(ik(indexValue));
+  }
+
   return {
+    // Independent writes, sent together. Should only one land, the index
+    // entry is pruned on the next read.
     async put(record, ttlMs) {
-      await writeRecord(record, ttlMs);
-      if (isString(record[indexField])) {
-        await indexAdd(record[indexField], record[idField], ttlMs);
-      }
+      await Promise.all([
+        writeRecord(record, ttlMs),
+        isString(record[indexField]) ? indexAdd(record[indexField], record[idField], ttlMs) : undefined,
+      ]);
     },
 
     async getById(id) {
       return readRecord(id);
     },
 
-    async update(id, patch, ttlMs) {
-      const existing = await readRecord(id);
+    async update(id, patch, ttl_, current) {
+      // `current` is what the caller just read; revocations live in their own
+      // key, so writing over a stale copy cannot undo one.
+      const existing = current !== undefined && current?.[idField] === id ? current : await readRecord(id);
       if (!existing) {
         return null;
       }
       const oldIndex = existing[indexField];
       const next = { ...existing, ...patch };
+      const ttlMs = isFunction(ttl_) ? ttl_(next) : ttl_;
       await rewriteRecord(next, ttlMs);
       if (!isUndefined(patch[indexField]) && patch[indexField] !== oldIndex) {
         if (isString(oldIndex)) {
@@ -416,7 +452,10 @@ export function createRedisRecordStore(client, config) {
     readRecord,
     writeRecord,
     writeTombstone,
+    revokeRecord,
+    claimTombstone,
     fetchIndexRecords,
+    indexSize,
     indexAdd,
     indexRemove,
     helpers,

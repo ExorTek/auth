@@ -273,7 +273,7 @@ export function createSessionManager(config) {
       // already be OVER it (limit lowered between deploys, or a
       // multi-worker race slipped extras in), and a single eviction
       // would leave it there forever.
-      let active = await store.countActive(userId);
+      let active = await store.countActive(userId, { limit: concurrentLimit });
       while (active >= concurrentLimit) {
         const list = await store.listByUser(userId);
         const oldest = list[list.length - 1];

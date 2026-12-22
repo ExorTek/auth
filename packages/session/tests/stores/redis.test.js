@@ -321,3 +321,70 @@ test('redisStore: countActive works when destructured from the store', async () 
   const { countActive } = store;
   assert.equal(await countActive('u1'), 1);
 });
+
+test('redisStore: a sid re-put under another user leaves the old index', async () => {
+  const store = redisStore(fakeIoredis());
+  await store.put(makeRecord({ sid: 'a', uid: 'u1' }));
+  await store.put(makeRecord({ sid: 'a', uid: 'u2' }));
+  assert.deepEqual(await store.listByUser('u1'), []);
+  assert.equal(await store.revokeAllForUser('u1'), 0);
+  assert.equal((await store.get('a')).revoked, false);
+  assert.equal(await store.countActive('u2'), 1);
+});
+
+test('redisStore: an unreadable tombstone still revokes the session', async () => {
+  const client = fakeIoredis();
+  const store = redisStore(client);
+  await store.put(makeRecord({ sid: 'a' }));
+  await client.set('sess:rev:a', '{broken', 'PX', 60_000);
+  assert.equal((await store.get('a')).revoked, true);
+  assert.equal(await store.countActive('u1'), 0);
+});
+
+function countingClient() {
+  const client = fakeIoredis();
+  const calls = { smembers: 0, scard: 0 };
+  const smembers = client.smembers.bind(client);
+  client.smembers = key => (calls.smembers++, smembers(key));
+  client.scard = async key => (calls.scard++, (await smembers(key)).length);
+  return { client, calls };
+}
+
+test('redisStore: countActive under a limit hint costs one SCARD', async () => {
+  const { client, calls } = countingClient();
+  const store = redisStore(client);
+  await store.put(makeRecord({ sid: 'a' }));
+  await store.put(makeRecord({ sid: 'b' }));
+  assert.equal(await store.countActive('u1', { limit: 5 }), 2);
+  assert.deepEqual(calls, { smembers: 0, scard: 1 });
+});
+
+test('redisStore: countActive is exact once the index reaches the limit, and prunes revoked sids', async () => {
+  const { client, calls } = countingClient();
+  const store = redisStore(client);
+  for (const sid of ['a', 'b', 'c']) {
+    await store.put(makeRecord({ sid }));
+  }
+  await store.revoke('a');
+  await store.revoke('b');
+  assert.equal(await store.countActive('u1', { limit: 2 }), 1);
+  assert.equal(calls.smembers, 1);
+  // The revoked sids are gone from the index, so the next call is cheap again.
+  assert.equal(await store.countActive('u1', { limit: 2 }), 1);
+  assert.equal(calls.smembers, 1);
+});
+
+test('rotate and issue keep concurrentLimit with a Redis store that answers from SCARD', async () => {
+  const { client } = countingClient();
+  const sessions = createSessionManager({
+    secret: 'thirty-two-byte-secret-for-session-tests',
+    ttl: '7d',
+    idleTtl: '30m',
+    concurrentLimit: 2,
+    store: redisStore(client),
+  });
+  for (let i = 0; i < 4; i++) {
+    await sessions.issue({ userId: 'dana' });
+  }
+  assert.equal((await sessions.listActive('dana')).length, 2);
+});

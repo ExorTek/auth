@@ -82,6 +82,7 @@ return 1
  *   srem: (key: string, member: string) => Promise<any>,
  *   expireAtLeast: (key: string, ttlMs: number) => Promise<void>,
  *   smembers: (key: string) => Promise<string[]>,
+ *   scard: (key: string) => Promise<number | null>,
  *   setWithTTL: (key: string, value: string, ttlMs: number) => Promise<void>,
  *   setPlain: (key: string, value: string) => Promise<void>,
  *   setKeepTTL: (key: string, value: string) => Promise<void>,
@@ -145,6 +146,17 @@ export function createRedisHelpers(client) {
           await pexpire(key, px);
         }
       }
+    },
+
+    // `null` when the client cannot count a set without reading it.
+    async scard(key) {
+      if (isFunction(client.scard)) {
+        return Number(await client.scard(key));
+      }
+      if (isFunction(client.sCard)) {
+        return Number(await client.sCard(key));
+      }
+      return null;
     },
 
     async smembers(key) {
