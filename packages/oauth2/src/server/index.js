@@ -148,7 +148,23 @@ export function createServer(config) {
   if (!isObject(config)) {
     throw invalidArgument('createServer requires a config object');
   }
-  const resolved = resolveServerConfig(config);
+  /** @type {import('./stores.js').Sweeper[]} */
+  const sweepers = [];
+  try {
+    return assembleServer(config, sweepers);
+  } catch (err) {
+    // No server is returned, so `close()` can never reach these timers.
+    stopAll(sweepers);
+    throw err;
+  }
+}
+
+/**
+ * @param {ServerConfig} config
+ * @param {import('./stores.js').Sweeper[]} sweepers  collects the timers of the default stores
+ */
+function assembleServer(config, sweepers) {
+  const resolved = resolveServerConfig(config, sweepers);
   const { onError } = config;
   if (onError !== undefined && !isFunction(onError)) {
     throw invalidArgument('createServer onError must be a function');
@@ -209,14 +225,19 @@ export function createServer(config) {
      * longer collected.
      */
     async close() {
-      for (const sweeper of resolved.sweepers) {
-        sweeper.stop();
-      }
+      stopAll(resolved.sweepers);
     },
 
     /** @internal exposed for tests and the framework adapters */
     _config: resolved,
   };
+}
+
+/** @param {import('./stores.js').Sweeper[]} sweepers */
+function stopAll(sweepers) {
+  for (const sweeper of sweepers) {
+    sweeper.stop();
+  }
 }
 
 // REQUEST HOOKS

@@ -83,9 +83,11 @@ const DEFAULT_REFRESH_TTL = '30d';
  * Validate a `createServer` config and apply every default.
  *
  * @param {ServerConfig} config
+ * @param {import('./stores.js').Sweeper[]} sweepers  filled as default stores are built, so the caller can
+ *   stop them even when a later check throws
  * @returns {ResolvedServerConfig}
  */
-export function resolveServerConfig(config) {
+export function resolveServerConfig(config, sweepers) {
   const issuer = requireNonEmptyString(config.issuer, 'issuer');
   assertHttpsIssuer(issuer);
 
@@ -124,8 +126,6 @@ export function resolveServerConfig(config) {
   }
   const endpoints = resolveEndpoints(issuer, config.endpoints);
 
-  /** @type {import('./stores.js').Sweeper[]} */
-  const sweepers = [];
   /** @type {<T>(create: (options: { sweepers: import('./stores.js').Sweeper[] }) => T) => () => T} */
   const owned = create => () => create({ sweepers });
   const stores = {
