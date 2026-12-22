@@ -1,5 +1,11 @@
 # @exortek/ua
 
+## 1.2.1
+
+### Patch Changes
+
+- 5d5f41c: Read the `Sec-CH-UA-Form-Factors` client hint. It was parsed as a brand list, so every value was discarded and `device.type` never reflected the form factor. With client hints enabled, `device.type` can now be `tablet`, `mobile`, `xr`, `wearable`, `embedded` or `smarttv` as reported by the browser.
+
 ## 1.2.0
 
 ### Minor Changes
