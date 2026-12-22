@@ -22,15 +22,41 @@ try {
   /* skip */
 }
 
-async function median(fn, runs = 7) {
-  const samples = [];
-  for (let i = 0; i < runs; i++) {
+function median(samples) {
+  const sorted = [...samples].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+/**
+ * Median of `time(b) / time(a)` over back-to-back pairs, after one warm-up
+ * call each; the order inside a pair alternates. Timing one path in a block
+ * and then the other lets a change in machine load between the blocks (other
+ * test files running in parallel, JIT tier-up of a pure-JS hasher) show up as
+ * a parity gap. A pair runs within a few milliseconds, so both of its halves
+ * see the same load, and the median drops pairs that straddle a load burst.
+ */
+async function pairedRatio(a, b, runs = 15) {
+  await a();
+  await b();
+  const ratios = [];
+  const time = async fn => {
     const t0 = performance.now();
     await fn();
-    samples.push(performance.now() - t0);
+    return performance.now() - t0;
+  };
+  for (let i = 0; i < runs; i++) {
+    let ta;
+    let tb;
+    if (i % 2 === 0) {
+      ta = await time(a);
+      tb = await time(b);
+    } else {
+      tb = await time(b);
+      ta = await time(a);
+    }
+    ratios.push(tb / ta);
   }
-  samples.sort((a, b) => a - b);
-  return samples[Math.floor(samples.length / 2)];
+  return median(ratios);
 }
 
 const SCRYPT = { algorithm: 'scrypt', params: { N: 1 << 14 } };
@@ -55,10 +81,11 @@ async function assertParity(spec) {
   const real = await mint(spec);
   const decoy = await createDecoy(spec.algorithm, spec.params);
   assert.notEqual(decoy, real);
-  const known = await median(() => constantTimeVerify('wrong', real));
-  const unknown = await median(() => constantTimeVerify('wrong', null, { decoy }));
-  const ratio = Math.abs(unknown - known) / known;
-  assert.ok(ratio < 0.35, `unknown ${unknown}ms vs known ${known}ms (ratio ${ratio})`);
+  const ratio = await pairedRatio(
+    () => constantTimeVerify('wrong', real),
+    () => constantTimeVerify('wrong', null, { decoy }),
+  );
+  assert.ok(Math.abs(ratio - 1) < 0.35, `unknown/known time ratio ${ratio}`);
 }
 
 test('constantTimeVerify: scrypt decoy matches a scrypt-stored user', () => assertParity(SCRYPT));
@@ -97,9 +124,11 @@ test('constantTimeVerify: options.decoy accepts { algorithm, params }', async ()
 
 test('constantTimeVerify: unparseable non-empty hash burns decoy time', async () => {
   const decoy = await createDecoy(SCRYPT.algorithm, SCRYPT.params);
-  const missing = await median(() => constantTimeVerify('pw', null, { decoy }));
-  const locked = await median(() => constantTimeVerify('pw', '!locked-account', { decoy }));
-  assert.ok(locked >= missing * 0.5, `unparseable hash took ${locked}ms vs decoy path ${missing}ms`);
+  const ratio = await pairedRatio(
+    () => constantTimeVerify('pw', null, { decoy }),
+    () => constantTimeVerify('pw', '!locked-account', { decoy }),
+  );
+  assert.ok(ratio >= 0.5, `unparseable hash took ${ratio}x the decoy path`);
   assert.equal(await constantTimeVerify('pw', '!locked-account', { decoy }), false);
 });
 
