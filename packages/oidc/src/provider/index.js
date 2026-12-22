@@ -16,6 +16,7 @@
  * work.
  */
 import { createIdTokenSigner } from '@exortek/oauth2/server';
+import { parseBearer } from '@exortek/shared/http';
 import { isArray, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
 import { invalidArgument } from '../internal/errors.js';
@@ -381,13 +382,9 @@ function normalizeJwks(jwks) {
 
 /** @param {import('../internal/http-io.js').OidcRequest} req */
 function bearerToken(req) {
-  const auth = req.header('authorization');
-  if (isNonEmptyString(auth) && auth.slice(0, 7).toLowerCase() === 'bearer ') {
-    return auth.slice(7).trim();
-  }
   // Header only: a token in the query string (RFC 6750 §2.3) ends up in
   // access logs, browser history and Referer headers.
-  return undefined;
+  return parseBearer(req.header('authorization'));
 }
 
 /**

@@ -416,7 +416,7 @@ function requireRegisteredRedirectUri(redirectUri, client) {
   return redirectUri;
 }
 
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]']);
+const LOOPBACK_IP_LITERALS = new Set(['127.0.0.1', '[::1]']);
 
 /**
  * @param {string} registered
@@ -446,7 +446,7 @@ function parseLoopback(value) {
   } catch {
     return undefined;
   }
-  if (url.protocol !== 'http:' || !LOOPBACK_HOSTS.has(url.hostname) || url.username || url.password || url.hash) {
+  if (url.protocol !== 'http:' || !LOOPBACK_IP_LITERALS.has(url.hostname) || url.username || url.password || url.hash) {
     return undefined;
   }
   return url;

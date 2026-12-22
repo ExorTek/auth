@@ -60,6 +60,7 @@ export {
   createRedisReplayStore,
   createRedisRevocationStore,
 } from './stores/redis.js';
+import { isLoopbackHost } from '../internal/redirect-uri.js';
 
 const DEFAULT_GRANTS = ['authorization_code', 'refresh_token', 'client_credentials'];
 const DEFAULT_AUTH_CODE_TTL = '1m';
@@ -532,8 +533,7 @@ function assertHttpsIssuer(issuer) {
   } catch {
     throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `issuer ${JSON.stringify(issuer)} is not a valid URL`);
   }
-  const isLoopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
-  if (url.protocol !== 'https:' && !isLoopback) {
+  if (url.protocol !== 'https:' && !isLoopbackHost(url.hostname)) {
     throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'issuer must be an https URL (localhost exempt)');
   }
   if (isNonEmptyString(url.search) || isNonEmptyString(url.hash)) {

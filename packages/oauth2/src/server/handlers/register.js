@@ -11,6 +11,7 @@
  * frozen through {@link import('../clients.js').defineClient}, so a
  * registration can never produce a malformed or downgraded client.
  */
+import { parseBearer } from '@exortek/shared/http';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { isArray, isBoolean, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
@@ -109,7 +110,7 @@ async function authorizeRegistration(req, reg) {
     // Neither opened nor gated by a token → refuse rather than run open.
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'dynamic registration requires an initial access token');
   }
-  const presented = bearer(req.header('authorization'));
+  const presented = parseBearer(req.header('authorization'));
   if (!isNonEmptyString(presented) || !constantEquals(presented, reg.initialAccessToken)) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'a valid initial access token is required to register');
   }
@@ -267,15 +268,6 @@ function toArray(value) {
     return value.split(/\s+/).filter(Boolean);
   }
   return undefined;
-}
-
-/** @param {string | undefined} header @returns {string | undefined} */
-function bearer(header) {
-  if (!isNonEmptyString(header)) {
-    return undefined;
-  }
-  const [scheme, token] = header.split(' ', 2);
-  return scheme.toLowerCase() === 'bearer' && isNonEmptyString(token) ? token : undefined;
 }
 
 /** @param {string} a @param {string} b @returns {boolean} */

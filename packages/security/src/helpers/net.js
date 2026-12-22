@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 
+import { parseBearer } from '@exortek/shared/http';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { isArray, isBuffer, isInteger, isString } from '@exortek/shared/predicates';
 
@@ -178,19 +179,7 @@ function isNonEmptySecret(secret) {
  * @returns {string | null}
  */
 export function bearer(headerValue) {
-  if (!isString(headerValue)) {
-    return null;
-  }
-  const idx = headerValue.indexOf(' ');
-  if (idx < 0) {
-    return null;
-  }
-  const scheme = headerValue.slice(0, idx).toLowerCase();
-  if (scheme !== 'bearer') {
-    return null;
-  }
-  const token = headerValue.slice(idx + 1).trim();
-  return token.length ? token : null;
+  return parseBearer(headerValue);
 }
 
 /**
