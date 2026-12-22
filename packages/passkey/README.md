@@ -138,6 +138,7 @@ Two flows, two calls each. Every function throws `PasskeyError` on failure — n
 - `authentication.finish({ ..., resolveCredential })` — instead of `credential`, for usernameless logins
 - `authentication.finish({ ..., resolveCredential })` — instead of `credential`, for usernameless logins
 - `relatedOrigins.wellKnown({ origins })` / `relatedOrigins.assertExpectedOrigins({ rpId, expectedOrigin, related })` — [Related Origin Requests](https://w3c.github.io/webauthn/#sctn-related-origins)
+- `signal.unknownCredential(...)` / `signal.allAcceptedCredentials(...)` / `signal.currentUserDetails(...)` — payloads for the client's `PublicKeyCredential.signal*()` calls
 - `serializeCredential(result, { userId? })` → the JSON-safe record to store; `deserializeCredential(row)` → the `credential` argument of `authentication.finish`
 
 See `web/content/passkey/*.mdx` (or [auth.memet.dev/passkey](https://auth.memet.dev/passkey)) for the full option-by-option breakdown.

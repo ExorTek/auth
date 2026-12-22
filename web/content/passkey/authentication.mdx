@@ -134,3 +134,17 @@ req.session.userId = credential.userId;
 
 Without `expectedUserId`, the assertion must carry a `userHandle` that matches
 the stored one.
+
+## Keeping the passkey provider in sync
+
+`signal` builds the payloads of the WebAuthn L3 Signal API. Return them to your
+client, which passes each to the matching browser method.
+
+| Server                                                          | Browser                                              |
+| --------------------------------------------------------------- | ---------------------------------------------------- |
+| `signal.unknownCredential({ rpId, credentialId })`              | `PublicKeyCredential.signalUnknownCredential()`      |
+| `signal.allAcceptedCredentials({ rpId, userId, credentialIds })` | `PublicKeyCredential.signalAllAcceptedCredentials()` |
+| `signal.currentUserDetails({ rpId, userId, name, displayName })` | `PublicKeyCredential.signalCurrentUserDetails()`     |
+
+Send `allAcceptedCredentials` only to the signed-in user, and only with their
+complete list: the provider may delete what is missing.
