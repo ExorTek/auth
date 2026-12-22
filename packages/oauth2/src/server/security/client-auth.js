@@ -31,6 +31,7 @@ import { ProtocolError, ServerError } from '../errors.js';
 import { readClientCredentials } from '../request.js';
 import { parseDn, sameDn, subjectAttributes } from './dn.js';
 import { isRequestObjectTyp } from './jar-jarm.js';
+import { clientJtiKey } from './replay.js';
 
 const JWT_BEARER_ASSERTION = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 // RFC 7523 §3 requires `exp`; bound its reach so the jti replay guard
@@ -302,7 +303,7 @@ async function assertSingleUse(clientId, jti, replay) {
   if (!isNonEmptyString(jti)) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion is missing jti');
   }
-  if (await replay.seen('assertion', `${clientId}:${jti}`, MAX_ASSERTION_LIFETIME_MS)) {
+  if (await replay.seen('assertion', clientJtiKey(clientId, jti), MAX_ASSERTION_LIFETIME_MS)) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion jti has already been used (replay)');
   }
 }

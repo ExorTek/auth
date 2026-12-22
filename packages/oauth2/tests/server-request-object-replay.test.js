@@ -10,9 +10,9 @@ import { assertionClient, body, buildServer, form, post, ISSUER } from './helper
 
 const JWT_BEARER = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 
-async function setup(security) {
+async function setup(security, ids = ['one', 'two']) {
   const clients = {};
-  for (const id of ['one', 'two']) {
+  for (const id of ids) {
     clients[id] = await assertionClient(id);
   }
   const { server } = buildServer({
@@ -82,6 +82,22 @@ test('a request object jti is single-use for its client', async () => {
   const jwt = await requestObject(clients, 'one', { jti: 'once' });
   assert.ok(issuedCode(await authorize(server, 'one', jwt)));
   assertRefused(await authorize(server, 'one', jwt), /replay/);
+});
+
+test('a client id containing ":" cannot spend another client\'s jti', async () => {
+  const { server, clients } = await setup(undefined, ['a', 'a:b']);
+  assert.ok(issuedCode(await authorize(server, 'a', await requestObject(clients, 'a', { jti: 'b:c' }))));
+  assert.ok(issuedCode(await authorize(server, 'a:b', await requestObject(clients, 'a:b', { jti: 'c' }))));
+  const credentials = async (id, jti) =>
+    server.token(
+      post({
+        grant_type: 'client_credentials',
+        client_assertion_type: JWT_BEARER,
+        client_assertion: await clients[id].assertion(jti),
+      }),
+    );
+  assert.equal((await credentials('a', 'b:d')).status, 200);
+  assert.equal((await credentials('a:b', 'd')).status, 200);
 });
 
 test('a jti spent by a client assertion cannot be spent by a request object', async () => {

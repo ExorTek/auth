@@ -15,6 +15,7 @@ import { sign as jwtSign, verify as jwtVerify, decode as jwtDecode, JwtError } f
 import { isNonEmptyString, isNumber, isObject, isString } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from '../errors.js';
+import { clientJtiKey } from './replay.js';
 
 // A JAR request object is short-lived; bound its accepted lifetime so a
 // captured one cannot be replayed indefinitely, and remember its `jti`
@@ -165,8 +166,10 @@ export async function parseRequestObject(requestJwt, outerClientId, config, { pu
   // Same namespace and key as client assertions: both are JWTs signed by the
   // client, so one `jti` is good for one of them, once, per client.
   const claimJti = async () => {
-    const key = `${clientId}:${jti}`;
-    if (isNonEmptyString(jti) && (await config.replay.seen('assertion', key, MAX_REQUEST_OBJECT_LIFETIME_MS))) {
+    if (
+      isNonEmptyString(jti) &&
+      (await config.replay.seen('assertion', clientJtiKey(clientId, jti), MAX_REQUEST_OBJECT_LIFETIME_MS))
+    ) {
       throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object jti has already been used (replay)');
     }
   };

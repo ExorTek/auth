@@ -24,6 +24,19 @@ import { createReplayCache } from './replay-cache.js';
  */
 
 /**
+ * The replay id of a `jti` signed by one client. The length prefix keeps the
+ * pair unambiguous when either part contains `:` — without it client `a` with
+ * jti `b:c` and client `a:b` with jti `c` would share one record.
+ *
+ * @param {string} clientId
+ * @param {string} jti
+ * @returns {string}
+ */
+export function clientJtiKey(clientId, jti) {
+  return `${clientId.length}:${clientId}:${jti}`;
+}
+
+/**
  * @param {unknown} value
  * @returns {value is ReplayStore}
  */
