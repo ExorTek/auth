@@ -1,0 +1,103 @@
+// Response shapes of the two RP login adapters, driven through real frameworks.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import express from 'express';
+import Fastify from 'fastify';
+
+import { mountOAuthLogin } from '../src/middleware/express.js';
+import { oauthLoginPlugin } from '../src/middleware/fastify.js';
+
+const SECRET = 'flow-cookie-secret-value-32-bytes!';
+
+const fakeOauth = () => ({
+  authorize: async () => ({ url: 'https://provider.example/authorize', session: 'flow', warnings: [] }),
+  callback: async () => ({ tokens: { access_token: 'AT' }, user: { sub: 'u1' }, warnings: [] }),
+});
+
+async function fastifyApp(t, options) {
+  const app = Fastify();
+  await app.register(oauthLoginPlugin, { oauth: fakeOauth(), ...options });
+  t.after(() => app.close());
+  return async ({ method = 'GET', url, headers, body }) => {
+    const res = await app.inject({ method, url, headers, payload: body });
+    return {
+      status: res.statusCode,
+      location: res.headers.location,
+      cookies: [res.headers['set-cookie'] ?? []].flat(),
+      text: res.body,
+    };
+  };
+}
+
+async function expressApp(t, options) {
+  const app = express();
+  app.use(express.json());
+  mountOAuthLogin(app, { oauth: fakeOauth(), ...options });
+  app.use((_req, res) => res.status(418).end('next'));
+  app.use((err, _req, res, _next) => res.status(419).end(err.code));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => server.close());
+  return async ({ method = 'GET', url, headers, body }) => {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}${url}`, {
+      method,
+      headers: { ...headers, ...(body && { 'content-type': 'application/json' }) },
+      body: body && JSON.stringify(body),
+      redirect: 'manual',
+    });
+    return {
+      status: res.status,
+      location: res.headers.get('location') ?? undefined,
+      cookies: res.headers.getSetCookie(),
+      text: await res.text(),
+    };
+  };
+}
+
+for (const [name, build] of [
+  ['express', expressApp],
+  ['fastify', fastifyApp],
+]) {
+  test(`${name}: web flow redirects with a flow cookie, then expires it`, async t => {
+    const send = await build(t, { cookie: { secret: SECRET } });
+    const start = await send({ url: '/auth/google' });
+    assert.equal(start.status, 302);
+    assert.equal(start.location, 'https://provider.example/authorize');
+    const cookie = start.cookies[0].split(';')[0];
+    assert.ok(cookie.startsWith('__Host-oauth_flow='));
+
+    const done = await send({ url: '/auth/google/callback?state=s&code=c', headers: { cookie } });
+    assert.match(done.cookies[0], /^__Host-oauth_flow=;.*Max-Age=0/i);
+    // Without onSuccess Express hands on to the next handler, Fastify replies.
+    assert.equal(done.status, name === 'express' ? 418 : 200);
+  });
+
+  test(`${name}: api flow answers JSON without the provider tokens`, async t => {
+    const send = await build(t, { mode: 'api', secret: SECRET });
+    const start = JSON.parse((await send({ method: 'POST', url: '/auth/google', body: {} })).text);
+    assert.equal(start.authorizeUrl, 'https://provider.example/authorize');
+    const done = await send({
+      method: 'POST',
+      url: '/auth/google/callback',
+      body: { session: start.session, state: 's', code: 'c' },
+    });
+    assert.deepEqual(JSON.parse(done.text), { user: { sub: 'u1' }, warnings: [], provider: 'google' });
+    assert.deepEqual(done.cookies, []);
+  });
+
+  test(`${name}: a failed callback expires the flow cookie`, async t => {
+    const send = await build(t, { cookie: { secret: SECRET } });
+    const res = await send({
+      url: '/auth/google/callback?state=s&code=c',
+      headers: { cookie: '__Host-oauth_flow=forged.value' },
+    });
+    assert.match(res.cookies[0], /^__Host-oauth_flow=;/);
+    if (name === 'express') {
+      assert.equal(res.status, 419);
+      assert.equal(res.text, 'MISSING_STATE');
+    } else {
+      assert.equal(JSON.parse(res.text).error, 'MISSING_STATE');
+    }
+  });
+}
