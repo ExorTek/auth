@@ -132,10 +132,8 @@ Every adapter ships a CSRF-only middleware plus a bundle. See [middleware](/secu
 <Tabs items={['Fastify', 'Express']}>
   <Tabs.Tab>
     ```js
-    import fastifyCookie from '@fastify/cookie'
     import { csrfPlugin } from '@exortek/security/fastify'
 
-    await app.register(fastifyCookie)
     await app.register(csrfPlugin, { secret: process.env.CSRF_SECRET })
     // Handlers get req.csrfToken() to render into forms.
     ```

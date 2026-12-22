@@ -102,14 +102,26 @@
     "url": "https://github.com/ExorTek/auth/issues"
   },
   "peerDependencies": {
+    "@fastify/cookie": ">=9.0.0",
     "express": ">=4",
-    "fastify": ">=4"
+    "fastify": ">=4",
+    "ioredis": ">=5.0.0",
+    "redis": ">=4.0.0"
   },
   "peerDependenciesMeta": {
+    "@fastify/cookie": {
+      "optional": true
+    },
     "express": {
       "optional": true
     },
     "fastify": {
+      "optional": true
+    },
+    "ioredis": {
+      "optional": true
+    },
+    "redis": {
       "optional": true
     }
   },

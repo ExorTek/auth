@@ -1,11 +1,12 @@
 import { mergeVary } from '@exortek/shared/http';
-import { isArray } from '@exortek/shared/predicates';
+import { isArray, isFunction } from '@exortek/shared/predicates';
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
 import {
   normalizeUmbrella,
   normalizeCsrf,
   normalizeRateLimit,
   parseCookies,
+  serializeCookie,
   buildCorsCheck,
   buildHeaders,
   runCors,
@@ -13,7 +14,6 @@ import {
   runCsrf,
   requestOrigin,
 } from './core.js';
-import { invalidArgument } from '../internal/guards.js';
 
 /*
  * Fastify adapter. Each concern is exposed both as its own plugin
@@ -63,8 +63,14 @@ function makeFastifyContext(request, reply) {
         reply.header(name, value);
       }
     },
+    // `@fastify/cookie` is optional. Without it, Fastify appends each
+    // `set-cookie` header to the ones already set.
     setCookie: (name, value, opts) => {
-      reply.setCookie(name, value, opts);
+      if (isFunction(reply.setCookie)) {
+        reply.setCookie(name, value, opts);
+      } else {
+        reply.header('set-cookie', serializeCookie(name, value, opts));
+      }
     },
     json: (status, body, extraHeaders) => {
       if (extraHeaders) {
@@ -113,14 +119,6 @@ function attachHeaders(fastify, entries) {
   });
 }
 
-function requireCookiePlugin(fastify) {
-  if (!fastify.hasPlugin('@fastify/cookie')) {
-    throw invalidArgument(
-      "@exortek/security: csrf requires '@fastify/cookie' to be registered first. Do `await app.register(import('@fastify/cookie'))` before enabling CSRF.",
-    );
-  }
-}
-
 /** Only-CORS plugin. */
 export const corsPlugin = fastifyPlugin(
   async function corsPluginImpl(fastify, options) {
@@ -142,13 +140,10 @@ export const headersPlugin = fastifyPlugin(
   { name: '@exortek/security/headers', fastify: '>=4' },
 );
 
-/** Only-CSRF plugin. Requires `@fastify/cookie` unless `mode: 'session'`. */
+/** Only-CSRF plugin. Uses `@fastify/cookie` when registered; it is not required. */
 export const csrfPlugin = fastifyPlugin(
   async function csrfPluginImpl(fastify, options) {
     const csrf = normalizeCsrf(options);
-    if (!csrf.getSessionId) {
-      requireCookiePlugin(fastify);
-    }
     // preHandler, not onRequest: the form-field token lives in the body,
     // which Fastify has not parsed yet during onRequest.
     attachRunner(fastify, ctx => runCsrf(csrf, ctx), 'preHandler');
@@ -189,9 +184,6 @@ export const securityPlugin = fastifyPlugin(
       attachRunner(fastify, ctx => runRateLimit(cfg.rateLimit, ctx));
     }
     if (cfg.csrf) {
-      if (!cfg.csrf.getSessionId) {
-        requireCookiePlugin(fastify);
-      }
       attachRunner(fastify, ctx => runCsrf(cfg.csrf, ctx), 'preHandler');
     }
   },

@@ -15,18 +15,12 @@ Every framework itself is an **optional peer** — install the ones you use.
 
 ## Fastify
 
-```bash
-npm install @fastify/cookie   # only needed if you enable CSRF
-```
-
 ```js
 import Fastify from 'fastify';
-import fastifyCookie from '@fastify/cookie';
 import { securityPlugin } from '@exortek/security/fastify';
 import { rateLimit } from '@exortek/security';
 
 const app = Fastify();
-await app.register(fastifyCookie);
 await app.register(securityPlugin, {
   headers: {},
   cors: { origin: ['https://app.example.com'], credentials: true },
@@ -42,8 +36,8 @@ await app.register(securityPlugin, {
 ```
 
 The plugin is wrapped with `fastify-plugin` so its hooks apply globally, not just to routes registered on the plugin
-itself. CSRF enforcement checks at boot that `@fastify/cookie` is registered — you get an actionable error message if
-you forgot to add it.
+itself. CSRF does not need `@fastify/cookie`: without it the plugin reads the `Cookie` header and appends its own
+`Set-Cookie`. With it registered, the cookie goes through `reply.setCookie`.
 
 Individual plugins:
 

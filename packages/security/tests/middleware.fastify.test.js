@@ -198,12 +198,6 @@ test('fastify: req.csrfToken() reuses a valid cookie and sets no new one', async
   await app.close();
 });
 
-test('fastify: csrfPlugin throws if @fastify/cookie is not registered', async () => {
-  const app = Fastify({ logger: false });
-  await assert.rejects(() => app.register(csrfPlugin, { secret: SECRET }).then(() => app.ready()), /fastify\/cookie/i);
-  await app.close();
-});
-
 test('fastify: securityPlugin composes all four when enabled', async () => {
   const store = rateLimit.stores.memory();
   const app = await build(async a => {
@@ -339,3 +333,35 @@ test("fastify: csrf mode 'session' works without @fastify/cookie", async () => {
   assert.equal((await post('s2')).statusCode, 403);
   await app.close();
 });
+
+for (const [label, register] of [
+  ['csrfPlugin', app => app.register(csrfPlugin, { secret: SECRET })],
+  ['securityPlugin', app => app.register(securityPlugin, { csrf: { secret: SECRET } })],
+]) {
+  test(`fastify: ${label} issues and verifies the CSRF cookie without @fastify/cookie`, async () => {
+    const app = Fastify();
+    await register(app);
+    app.addHook('onRequest', async (_req, reply) => {
+      reply.header('set-cookie', 'other=1');
+    });
+    app.get('/ping', async () => ({ ok: true }));
+    app.post('/echo', async () => ({ ok: true }));
+
+    const issued = await app.inject('/ping');
+    assert.equal(issued.statusCode, 200);
+    const setCookies = [issued.headers['set-cookie']].flat();
+    assert.ok(setCookies.includes('other=1'), 'other cookies are kept');
+    const csrfCookie = setCookies.find(c => c.startsWith('__Host-csrf='));
+    for (const flag of [/; Path=\//i, /; HttpOnly/i, /; Secure/i, /; SameSite=Strict/i]) {
+      assert.match(csrfCookie, flag);
+    }
+    const cookie = csrfCookie.split(';')[0];
+    const token = cookie.slice(cookie.indexOf('=') + 1);
+
+    const ok = await app.inject({ method: 'POST', url: '/echo', headers: { cookie, 'x-csrf-token': token } });
+    assert.equal(ok.statusCode, 200);
+    const bad = await app.inject({ method: 'POST', url: '/echo', headers: { cookie, 'x-csrf-token': 'no' } });
+    assert.equal(bad.statusCode, 403);
+    await app.close();
+  });
+}
