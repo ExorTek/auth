@@ -19,6 +19,7 @@
  *     (RFC 8628), approved or denied out of band.
  */
 import { createMemoryRecordStore } from '@exortek/shared/record-store';
+import { createSweeper } from '@exortek/shared/bounded-map';
 import { isFunction, isNumber, isObject } from '@exortek/shared/predicates';
 import { createBoundedMap } from '@exortek/shared/bounded-map';
 
@@ -243,23 +244,10 @@ export function createRefreshStore({ sweepIntervalMs = 60_000 } = {}) {
 
   // The record store has no TTL of its own: evict expired tokens in the
   // background so a family that is never presented again cannot leak.
-  const sweep = setInterval(() => {
-    const now = Date.now();
-    for (const [token, record] of store.byId) {
-      const { expiresAt, familyId } = /** @type {RefreshRecord} */ (record);
-      if (isNumber(expiresAt) && expiresAt <= now) {
-        store.byId.delete(token);
-        const members = store.byIndex.get(familyId);
-        members?.delete(token);
-        if (members?.size === 0) {
-          store.byIndex.delete(familyId);
-        }
-      }
-    }
-  }, sweepIntervalMs);
-  if (isFunction(sweep.unref)) {
-    sweep.unref();
-  }
+  createSweeper(
+    () => store.sweep((record, now) => isNumber(record.expiresAt) && record.expiresAt <= now),
+    sweepIntervalMs,
+  );
 
   return {
     async save(record) {
@@ -276,19 +264,26 @@ export function createRefreshStore({ sweepIntervalMs = 60_000 } = {}) {
     // Compare-and-set: the check and the `used` flip happen in one
     // synchronous step, so of two concurrent redemptions exactly one wins.
     async rotate(oldToken, next) {
-      const existing = /** @type {RefreshRecord | undefined} */ (store.byId.get(oldToken));
-      if (!existing || existing.used === true || existing.revoked === true) {
-        return false;
-      }
-      existing.used = true;
-      await store.put(next);
-      return true;
+      let saved;
+      // `next` is written in the same synchronous step as the claim, so a
+      // family revocation can never run between the two and miss it.
+      const claimed = await store.mutate(oldToken, existing => {
+        if (existing.used === true || existing.revoked === true) {
+          return false;
+        }
+        existing.used = true;
+        saved = store.put(next);
+        return true;
+      });
+      await saved;
+      return claimed;
     },
     async revokeFamily(familyId) {
-      const members = await store.listByIndex(familyId);
-      for (const member of members) {
-        await store.update(member.token, { used: true, revoked: true });
-      }
+      await store.mutateByIndex(familyId, member => {
+        member.used = true;
+        member.revoked = true;
+        return true;
+      });
     },
   };
 }

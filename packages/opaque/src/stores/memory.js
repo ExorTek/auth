@@ -15,7 +15,7 @@
  */
 
 import { parseDuration } from '@exortek/shared/duration';
-import { createBoundedMap } from '@exortek/shared/bounded-map';
+import { createBoundedMap, createSweeper } from '@exortek/shared/bounded-map';
 import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
 
 /**
@@ -42,12 +42,7 @@ export function memoryStore(options = {}) {
     invalidArgument,
   );
 
-  const timer = setInterval(() => map.sweep(), sweepMs);
-  if (typeof timer.unref === 'function') {
-    timer.unref();
-  }
-
-  const stop = () => clearInterval(timer);
+  const sweeper = createSweeper(() => map.sweep(), sweepMs);
 
   return {
     async set(key, value, opts = {}) {
@@ -65,7 +60,7 @@ export function memoryStore(options = {}) {
     },
 
     _size: () => map.size,
-    _stop: stop,
-    stop,
+    _stop: sweeper.stop,
+    stop: sweeper.stop,
   };
 }

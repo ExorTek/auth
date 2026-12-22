@@ -9,8 +9,8 @@
  * Consumers: `@exortek/challenge`, `@exortek/magic-link` (rate limiter).
  */
 
-import { createBoundedMap } from './bounded-map.js';
-import { isFunction, isInteger } from './predicates.js';
+import { createBoundedMap, createSweeper } from './bounded-map.js';
+import { isInteger } from './predicates.js';
 import { assertRedisClient } from './redis-guard.js';
 import { evalScript } from './redis-helpers.js';
 import { runStoreOp } from './store-error.js';
@@ -50,16 +50,10 @@ export function createMemoryIncrStore(options = {}, wrap) {
     },
     fail,
   );
-  let timer = null;
+  let sweeper = null;
 
   function scheduleSweeper() {
-    if (timer) {
-      return;
-    }
-    timer = setInterval(map.sweep, sweepMs);
-    if (isFunction(timer.unref)) {
-      timer.unref();
-    }
+    sweeper ??= createSweeper(map.sweep, sweepMs);
   }
 
   return {
@@ -78,10 +72,8 @@ export function createMemoryIncrStore(options = {}, wrap) {
 
     _size: () => map.size,
     _stop: () => {
-      if (timer) {
-        clearInterval(timer);
-        timer = null;
-      }
+      sweeper?.stop();
+      sweeper = null;
     },
   };
 }
