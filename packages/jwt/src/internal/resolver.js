@@ -7,8 +7,7 @@
  * {@link ErrorCode.KEY_NOT_FOUND}.
  */
 
-import { createKeyResolver } from '@exortek/shared/key-resolver';
-import { isObject } from '@exortek/shared/predicates';
+import { makeResolveKey } from '@exortek/shared/jose-sig';
 
 import { JwtError, ErrorCode } from './errors.js';
 import { normalizeKey } from './keys.js';
@@ -19,21 +18,5 @@ import { normalizeKey } from './keys.js';
  * @typedef {(header: Record<string, unknown>) => KeyInput | Promise<KeyInput>} KeyResolverFn
  */
 
-const _resolveKey = createKeyResolver(normalizeKey);
-
-/**
- * @param {KeyInput | KeyInput[] | KeyResolverFn} keyish
- * @param {Record<string, unknown>} header
- * @param {string} alg
- * @returns {Promise<KeyObj>}
- */
-export async function resolveKey(keyish, header, alg) {
-  try {
-    return await _resolveKey(keyish, header, alg);
-  } catch (err) {
-    if (isObject(err) && 'keyNotFound' in err) {
-      throw new JwtError(ErrorCode.KEY_NOT_FOUND, /** @type {Error} */ (err).message);
-    }
-    throw err;
-  }
-}
+/** @type {(keyish: KeyInput | KeyInput[] | KeyResolverFn, header: Record<string, unknown>, alg: string) => Promise<KeyObj>} */
+export const resolveKey = makeResolveKey(JwtError, ErrorCode, normalizeKey);

@@ -14,7 +14,7 @@ import { JwsError, ErrorCode } from './internal/errors.js';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { assertVerifySide as assertCritVerify, resolveB64 } from './internal/crit.js';
 import { decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
-import { requireAllowlist, assertHeaderShape } from './internal/allowlist.js';
+import { requireAllowlist, assertHeaderShape, assertAlgAllowed } from './internal/allowlist.js';
 import { resolveKey } from './internal/resolver.js';
 import { splitCompact, decodePayload } from './internal/compact.js';
 
@@ -57,7 +57,7 @@ export async function verify(token, keyish, options) {
   assertHeaderShape(header, 'verify');
 
   const alg = /** @type {string} */ (header.alg);
-  _assertAlgAllowed(alg, allowlist);
+  assertAlgAllowed(alg, allowlist);
 
   assertCritVerify(header.crit, header, options.knownCriticalHeaders);
   const b64 = resolveB64(header);
@@ -111,7 +111,7 @@ export async function verifyDetached(token, detachedPayload, keyish, options) {
   assertHeaderShape(header, 'verify');
 
   const alg = /** @type {string} */ (header.alg);
-  _assertAlgAllowed(alg, allowlist);
+  assertAlgAllowed(alg, allowlist);
 
   assertCritVerify(header.crit, header, options.knownCriticalHeaders);
   const b64 = resolveB64(header);
@@ -133,25 +133,6 @@ export async function verifyDetached(token, detachedPayload, keyish, options) {
   }
 
   return { header, payload: payloadBuf, kid: /** @type {string | undefined} */ (header.kid) };
-}
-
-/**
- * @param {string} alg
- * @param {string[]} allowlist
- */
-function _assertAlgAllowed(alg, allowlist) {
-  if (alg === 'none') {
-    throw new JwsError(
-      ErrorCode.ALGORITHM_NONE_FORBIDDEN,
-      'verify: token uses alg "none" — refused unconditionally (RFC 8725 §3.1)',
-    );
-  }
-  if (!allowlist.includes(alg)) {
-    throw new JwsError(
-      ErrorCode.ALGORITHM_MISMATCH,
-      `verify: token alg ${JSON.stringify(alg)} is not in the caller's allowlist [${allowlist.map(a => JSON.stringify(a)).join(', ')}]`,
-    );
-  }
 }
 
 /**

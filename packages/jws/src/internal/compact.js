@@ -1,24 +1,12 @@
+import { makeSplitCompact } from '@exortek/shared/jose-sig';
 import { JwsError, ErrorCode } from './errors.js';
 import { decode as b64uDecode, decodeJson as b64uDecodeJson } from './base64url.js';
 
 /**
  * Split a compact JWS into its three base64url segments. Shared by
  * `decode` and `verify`.
- *
- * @param {string} token
- * @returns {{ encHeader: string, encPayload: string, encSig: string }}
  */
-export function splitCompact(token) {
-  if (typeof token !== 'string') {
-    throw new JwsError(ErrorCode.INVALID_TOKEN, 'compact JWS: expected a string token');
-  }
-  const parts = token.split('.');
-  if (parts.length !== 3) {
-    throw new JwsError(ErrorCode.INVALID_TOKEN, `compact JWS: expected 3 "."-separated segments, got ${parts.length}`);
-  }
-  const [encHeader, encPayload, encSig] = parts;
-  return { encHeader, encPayload, encSig };
-}
+export const splitCompact = makeSplitCompact(JwsError, ErrorCode, 'compact JWS');
 
 /**
  * Payload decoding shared by `decode` and `verify`. Honours RFC 7797

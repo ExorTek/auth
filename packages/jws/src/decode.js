@@ -6,6 +6,7 @@
  * a token from a log. Anything real must go through `verify`.
  */
 
+import { makeDecodeProtectedHeader } from '@exortek/shared/jose-sig';
 import { JwsError, ErrorCode } from './internal/errors.js';
 import { resolveB64 } from './internal/crit.js';
 import { splitCompact, decodePayload } from './internal/compact.js';
@@ -37,13 +38,4 @@ export function decode(token) {
  * @param {string} token
  * @returns {Record<string, unknown>}
  */
-export function decodeProtectedHeader(token) {
-  if (typeof token !== 'string') {
-    throw new JwsError(ErrorCode.INVALID_TOKEN, 'decodeProtectedHeader: expected a string token');
-  }
-  const dot = token.indexOf('.');
-  if (dot === -1) {
-    throw new JwsError(ErrorCode.INVALID_TOKEN, 'decodeProtectedHeader: token is not a compact JWS (no "." separator)');
-  }
-  return /** @type {Record<string, unknown>} */ (b64uDecodeJson(token.slice(0, dot), 'header'));
-}
+export const decodeProtectedHeader = makeDecodeProtectedHeader(JwsError, ErrorCode, b64uDecodeJson);
