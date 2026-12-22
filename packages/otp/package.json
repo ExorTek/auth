@@ -37,7 +37,8 @@
       "types": "./dist/enroll.d.ts",
       "import": "./dist/enroll.mjs",
       "require": "./dist/enroll.cjs"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",

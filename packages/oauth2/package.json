@@ -127,7 +127,8 @@
       "types": "./dist/providers/salesforce.d.ts",
       "import": "./dist/providers/salesforce.mjs",
       "require": "./dist/providers/salesforce.cjs"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",

@@ -42,7 +42,8 @@
       "types": "./dist/provider/fastify.d.ts",
       "import": "./dist/provider/fastify.mjs",
       "require": "./dist/provider/fastify.cjs"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
