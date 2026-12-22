@@ -46,6 +46,38 @@ google({ clientId, clientSecret, scope: ['email', 'profile'] });
   userinfo endpoint. Either way you get a normalised `{ sub, email, … }`.
 </Callout>
 
+## Sign in with Apple
+
+```js
+import { readFileSync } from 'node:fs';
+import { apple } from '@exortek/oauth2/providers/apple';
+
+apple({
+  clientId: 'com.example.web', // your Services ID
+  teamId: process.env.APPLE_TEAM_ID,
+  keyId: process.env.APPLE_KEY_ID,
+  privateKey: readFileSync('./AuthKey.p8', 'utf8'), // PEM string or KeyObject
+});
+```
+
+| Option       | Notes                                                                 |
+| ------------ | --------------------------------------------------------------------- |
+| `teamId`     | Apple developer Team ID, the `iss` of the client secret               |
+| `keyId`      | id of the Sign in with Apple key, the `kid` header                    |
+| `privateKey` | the `.p8` EC P-256 private key, PEM string or `KeyObject`             |
+
+The three go together and replace `clientSecret`. The preset signs the ES256
+client secret (`sub` = `clientId`, `aud` = `https://appleid.apple.com`, one-hour
+life), caches it and renews it before expiry. A static `clientSecret` still works.
+
+**The callback is a POST** (`response_mode=form_post`); see
+[Login middleware](/oauth2/middleware#form_post-callbacks-sign-in-with-apple).
+
+**The name arrives once.** Apple sends it only on the first authorization, in a
+`user` form field. It appears as `user.name` on that callback only, so store it
+then. Apple does not sign it: treat it as user input. The email always comes
+from the verified `id_token`.
+
 ## Options
 
 Every preset takes the same shape:

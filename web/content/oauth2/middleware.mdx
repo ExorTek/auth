@@ -71,6 +71,37 @@ app-wide — no global hook that runs on the rest of your backend. Want the
 handlers on your own routes instead? `oauthLogin(config)` is exported here
 too, returning `{ start, callback }`.
 
+## `form_post` callbacks (Sign in with Apple)
+
+Apple answers with a cross-site `POST` to the callback. When the hub holds such a
+provider, `mountOAuthLogin` and `oauthLoginPlugin` also register `POST` on the
+callback path. The body goes through the same `state` / PKCE / nonce checks as a
+`GET` callback. It must be `application/x-www-form-urlencoded`, at most 16 KiB,
+and no body parser is needed. Each provider answers on its own method only.
+
+On your own routes, register both:
+
+```js
+app.get('/auth/:provider/callback', login.callback);
+app.post('/auth/:provider/callback', login.callback); // Fastify: needs @fastify/formbody
+```
+
+Browsers send only `SameSite=None; Secure` cookies on a cross-site POST, so the
+flow (or binding) cookie of a `form_post` provider is issued that way. It
+overrides `cookie.sameSite`, and `cookie.secure: false` is refused. Other
+providers keep `SameSite=Lax`.
+
+CSRF protection does not rest on `SameSite` here. A forged POST needs the `state`
+held by the victim's HttpOnly, short-lived cookie (or its binding), and the code
+is redeemed with that flow's PKCE verifier and checked against its nonce. Keep
+the default `__Host-` cookie name, which stops a sibling subdomain from planting
+a cookie.
+
+<Callout type="warning">
+  Your app's `Lax` / `Strict` cookies are not sent on the provider's POST, and an
+  app-wide CSRF-token check has to exempt the callback path.
+</Callout>
+
 ## `api` mode — mobile / SPA / CLI
 
 Flip `mode: 'api'`: no cookie, the start route returns the opaque session
