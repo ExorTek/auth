@@ -149,14 +149,15 @@ const server = createServer({
   issuer: 'https://as.example.com',
   clients: [{ clientId: 'app', clientSecret: process.env.APP_SECRET, redirectUris: ['https://app.example.com/cb'] }],
   tokens: jwtIssuer({ signingKey, alg: 'ES256' }), // RFC 9068 at+jwt; pasetoIssuer is pluggable
-  authenticateUser: req => resolveLoggedInUser(req), // your login + consent UI
+  authenticateUser: req => resolveLoggedInUser(req), // your login + consent UI → { subject, consent: true }
 });
 
 mountOAuth2Server(app, server); // /authorize /token /revoke /introspect /par /device_authorization + metadata
 ```
 
-The hook decides each authorization request. The server has no consent screen of
-its own, so it tells the hook what is being asked for:
+The hook decides each authorization request. The consent screen is yours: the
+server tells the hook what is being asked for, and issues a code only when the
+result says the user consented:
 
 ```js
 authenticateUser: async (req, { clientId, redirectUri, scope, resource, authorizationDetails, skipConsent }) => {
@@ -165,14 +166,15 @@ authenticateUser: async (req, { clientId, redirectUri, scope, resource, authoriz
   if (!skipConsent && !(await hasConsented(user, { clientId, scope, resource, authorizationDetails }))) {
     return { response: toConsentPage(req) };
   }
-  return { subject: user.id };
+  return { subject: user.id, consent: true };
 },
 ```
 
-`skipConsent` is `true` only for a client defined with `skipConsent: true`, and
-`false` whenever the request carries `prompt=consent`. It defaults to `false`,
-and a dynamically registered client never gets it, whatever it or
-`registration.defaults` say.
+A result with a `subject` but without `consent: true` is `access_denied`, unless
+`skipConsent` is `true`. That is so only for a client defined with
+`skipConsent: true`, and never when the request carries `prompt=consent`. It
+defaults to `false`, and a dynamically registered client never gets it, whatever
+it or `registration.defaults` say.
 
 ### Resource indicators (RFC 8707)
 
@@ -196,8 +198,12 @@ createServer({
 - A resource removed from a list is no longer issued, also for existing grants.
 - With `pasetoIssuer`, several resources are one space-separated `aud` string.
 
-**Upgrading from 2.x.** Earlier versions accepted any absolute URI as `resource`.
-Set `resources` before upgrading, or every such request fails.
+**Upgrading from 2.x.** Two changes break existing setups:
+
+- Your hook must return `consent: true`, or every client needs `skipConsent: true`.
+- Any absolute URI used to be accepted as `resource`. Set `resources`, or every
+  such request fails. Codes and refresh tokens already bound to an unlisted
+  resource stop working.
 
 Want route-level control? `oauth2Handlers(server)` returns the per-endpoint
 handlers to mount yourself (with your own paths / middleware) — the same factory
@@ -311,7 +317,7 @@ const server = createServer({
   issuer: 'https://as.example.com',
   clients,
   tokens: jwtIssuer({ signingKey, alg: 'ES256' }),
-  authenticateUser: req => resolveLoggedInUser(req), // may return { subject, authTime }
+  authenticateUser: req => resolveLoggedInUser(req), // may return { subject, consent, authTime }
   oidc: { idToken: { signingKey, alg: 'ES256' } }, // → OpenID Provider
 });
 ```

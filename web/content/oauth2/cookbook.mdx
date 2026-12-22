@@ -62,7 +62,7 @@ const server = createServer({
   issuer: 'https://as.example.com',
   clients: [{ clientId: 'spa', tokenEndpointAuthMethod: 'none', redirectUris: ['https://spa.example.com/cb'] }],
   tokens: jwtIssuer({ signingKey, alg: 'ES256' }),
-  authenticateUser: req => resolveLoggedInUser(req),
+  authenticateUser: req => resolveLoggedInUser(req), // { subject, consent: true } once the user approves
 });
 
 mountOAuth2Server(app, server);

@@ -22,22 +22,39 @@ const server = createServer({
     { clientId: 'app', clientSecret: process.env.APP_SECRET, redirectUris: ['https://app.example.com/cb'] },
   ],
   tokens: jwtIssuer({ signingKey, alg: 'ES256' }), // RFC 9068 at+jwt (default backend)
-  authenticateUser: req => resolveLoggedInUser(req), // your login + consent UI
+  authenticateUser: req => resolveLoggedInUser(req), // your login + consent UI → { subject, consent: true }
 });
 
 mountOAuth2Server(app, server);
 ```
 
-`authenticateUser` decides the request: return `{ subject }` to allow, `null`
+`authenticateUser` decides the request: return `{ subject, consent: true }` to allow, `null`
 to deny, or `{ response }` to answer with a ready response — typically a
 redirect to your login page — without deciding. The user comes back to the
 same `/authorize` URL, and a pushed `request_uri` or a request object's `jti`
 is only spent by the final allow or deny, so that return trip still works.
 
+## Upgrading from 2.x
+
+<Callout type="warning">
+  Both changes below break existing setups.
+</Callout>
+
+1. **Consent is enforced.** A hook that returns only `{ subject }` now gets
+   `access_denied`. Return `consent: true` once the user has approved, or mark
+   trusted first-party clients `skipConsent: true`. Records in a custom registry
+   default to `skipConsent: false`.
+2. **Resources are allowlisted.** Earlier versions accepted any absolute URI as
+   `resource`. Now every request carrying one is refused until you set
+   `resources`. Authorization codes and refresh tokens already bound to a resource
+   that is not listed stop working, even when the request sends no `resource`.
+
 ## Consent
 
-The server has no consent screen of its own. The hook is where consent happens,
-and its second argument says what is being asked for: `clientId`, `redirectUri`,
+The consent screen is yours: the hook is where consent happens. The server issues
+a code only when the result carries `consent: true` (the boolean, nothing else);
+a `subject` without it is redirected back as `access_denied`. The second argument
+says what is being asked for: `clientId`, `redirectUri`,
 `scope`, `resource` (an array, empty when none) and `authorizationDetails` (the
 parsed RFC 9396 array, when the request has one).
 
@@ -48,17 +65,18 @@ authenticateUser: async (req, { clientId, scope, resource, authorizationDetails,
   if (!skipConsent && !(await hasConsented(user, { clientId, scope, resource, authorizationDetails }))) {
     return { response: toConsentPage(req) };
   }
-  return { subject: user.id };
+  return { subject: user.id, consent: true };
 },
 ```
 
 `skipConsent` comes from the client record and defaults to `false`. Set
-`skipConsent: true` only on first-party clients you trust. It reads `false` when
-the request carries `prompt=consent`. A client created through `/register` always
+`skipConsent: true` only on first-party clients you trust: their result may omit
+`consent`. It reads `false` when the request carries `prompt=consent`, so
+`consent: true` is required again. A client created through `/register` always
 has `skipConsent: false`, whatever its metadata or `registration.defaults` say.
 
-The device flow has no `skipConsent`: the user approves every `user_code` on your
-verification page.
+The device flow does not use either field: the user approves every `user_code` on
+your verification page, and calling `server.device.approve` is the consent.
 
 ## Resource indicators (RFC 8707)
 
@@ -89,11 +107,6 @@ at `/token`. A token exchange `resource` must also be in
 may repeat. RFC 8707 defines no server metadata, so nothing is advertised. With
 `pasetoIssuer`, several resources are one space-separated `aud` string.
 
-<Callout type="warning">
-  **Upgrading from 2.x.** Earlier versions accepted any absolute URI. Now every
-  request carrying `resource` is refused until you set `resources`. A code or
-  refresh token already bound to an unlisted resource stops working too.
-</Callout>
 
 Fastify is the same server as a plugin:
 
