@@ -23,7 +23,7 @@
 import { createHash } from 'node:crypto';
 
 import { verify as jwtVerify, decode as jwtDecode, JwtError } from '@exortek/jwt';
-import { timingSafeEqual } from '@exortek/shared/timing-safe';
+import { timingSafeEqualString } from '@exortek/shared/timing-safe';
 import { encode as base64urlEncode } from '@exortek/shared/base64url';
 import { isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 
@@ -165,9 +165,7 @@ function verifySecret(presented, registered) {
   if (!isNonEmptyString(presented) || !isNonEmptyString(registered)) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, INVALID_CREDENTIALS);
   }
-  const a = Buffer.from(presented, 'utf8');
-  const b = Buffer.from(registered, 'utf8');
-  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+  if (!timingSafeEqualString(presented, registered)) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, INVALID_CREDENTIALS);
   }
 }
@@ -366,9 +364,7 @@ function thumbprintMatches(client, thumb) {
   if (!isNonEmptyString(client.certificateThumbprint)) {
     return false;
   }
-  const a = Buffer.from(client.certificateThumbprint, 'utf8');
-  const b = Buffer.from(thumb, 'utf8');
-  return a.length === b.length && timingSafeEqual(a, b);
+  return timingSafeEqualString(client.certificateThumbprint, thumb);
 }
 
 /**

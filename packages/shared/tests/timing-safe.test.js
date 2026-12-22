@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { timingSafeEqual } from '../src/timing-safe.js';
+import { timingSafeEqual, timingSafeEqualString } from '../src/timing-safe.js';
 
 test('equal buffers → true', () => {
   const a = Buffer.from('secret');
@@ -22,4 +22,12 @@ test('accepts Uint8Array input', () => {
   const a = new Uint8Array([1, 2, 3]);
   const b = new Uint8Array([1, 2, 3]);
   assert.equal(timingSafeEqual(a, b), true);
+});
+
+test('timingSafeEqualString compares the UTF-8 bytes and never throws on length', () => {
+  assert.equal(timingSafeEqualString('sécret', 'sécret'), true);
+  assert.equal(timingSafeEqualString('secret', 'secreT'), false);
+  assert.equal(timingSafeEqualString('a', 'aaa'), false);
+  // Same UTF-16 length, different byte length.
+  assert.equal(timingSafeEqualString('e', 'é'), false);
 });

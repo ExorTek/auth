@@ -23,7 +23,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { encrypt as jweEncrypt, decrypt as jweDecrypt } from '@exortek/jwe';
 import { hmac } from '@exortek/shared/hmac';
 import { encode as base64urlEncode } from '@exortek/shared/base64url';
-import { timingSafeEqual } from '@exortek/shared/timing-safe';
+import { timingSafeEqualString } from '@exortek/shared/timing-safe';
 import { isFunction, isInteger, isNonEmptyString, isObject, isString } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
@@ -336,9 +336,8 @@ export function unsignValue(signed, secret) {
     return undefined;
   }
   const value = signed.slice(0, dot);
-  const a = Buffer.from(signed.slice(dot + 1));
-  const b = Buffer.from(base64urlEncode(hmac('sha256', secret, value)));
-  return a.length === b.length && timingSafeEqual(a, b) ? value : undefined;
+  const expected = base64urlEncode(hmac('sha256', secret, value));
+  return timingSafeEqualString(signed.slice(dot + 1), expected) ? value : undefined;
 }
 
 /**

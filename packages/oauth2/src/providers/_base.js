@@ -9,7 +9,7 @@
  * derived from the provider `kind` (`oidc` vs `oauth2`), never applied
  * blindly.
  */
-import { timingSafeEqual } from '@exortek/shared/timing-safe';
+import { timingSafeEqualString } from '@exortek/shared/timing-safe';
 import { isArray, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
@@ -291,7 +291,7 @@ export async function handleCallback(provider, opts) {
   }
 
   // CSRF: state generated and verified, constant-time.
-  if (!isNonEmptyString(query.state) || !safeEqual(query.state, session.state)) {
+  if (!isNonEmptyString(query.state) || !timingSafeEqualString(query.state, session.state)) {
     throw new OAuth2Error(ErrorCode.STATE_MISMATCH, 'callback `state` does not match the flow session');
   }
 
@@ -307,7 +307,10 @@ export async function handleCallback(provider, opts) {
 
   // the same user who started the flow must finish it.
   if (session.sessionBinding !== undefined) {
-    if (!isNonEmptyString(opts.sessionBinding) || !safeEqual(opts.sessionBinding, session.sessionBinding)) {
+    if (
+      !isNonEmptyString(opts.sessionBinding) ||
+      !timingSafeEqualString(opts.sessionBinding, String(session.sessionBinding))
+    ) {
       throw new OAuth2Error(ErrorCode.SESSION_MISMATCH, 'callback session binding does not match the flow session');
     }
   }
@@ -502,11 +505,6 @@ function narrowedScopes(requested, grantedScope) {
   }
   const granted = new Set(grantedScope.split(/\s+/));
   return requested.filter(s => s !== 'openid' && !granted.has(s));
-}
-
-/** Length-safe string equality on the UTF-8 bytes. */
-function safeEqual(a, b) {
-  return timingSafeEqual(Buffer.from(String(a), 'utf8'), Buffer.from(String(b), 'utf8'));
 }
 
 /**
