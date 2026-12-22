@@ -149,6 +149,8 @@ cspNonce(bytes = 16): string
 Fresh base64-encoded random nonce for per-response CSP. Embed the same value in your CSP `script-src` **and** every
 `<script nonce>` in the HTML — the browser then executes only the whitelisted inline scripts.
 
+`bytes` must be an integer from 8 to 64. Any other value throws `SecurityError` with `INVALID_ARGUMENT`.
+
 ```js
 import { headers, cspNonce } from '@exortek/security';
 
