@@ -9,10 +9,10 @@
  *   await app.register(oidcProviderPlugin, { provider: createProvider({ ... }) });
  *
  * `fastify-plugin` is an OPTIONAL peer — pulled from `@exortek/shared`'s
- * bundled `fastifyPlugin` so the routes register at the app's top level
+ * bundled `definePlugin` so the routes register at the app's top level
  * without a hard dependency on the npm package.
  */
-import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
+import { definePlugin, toRawRequest } from '@exortek/shared/fastify-adapter';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 
 import { pathOf, sendFastifyResponse } from '@exortek/shared/http';
@@ -28,13 +28,7 @@ function adapt(handler) {
   return async function oidcFastifyRoute(/** @type {any} */ request, /** @type {any} */ reply) {
     let out;
     try {
-      out = await handler({
-        method: request.method,
-        url: request.url,
-        headers: request.headers,
-        query: request.query,
-        body: request.body,
-      });
+      out = await handler(toRawRequest(request));
     } catch {
       out = serverError();
     }
@@ -57,7 +51,4 @@ async function oidcProviderPluginFn(fastify, options) {
   }
 }
 
-export const oidcProviderPlugin = fastifyPlugin(oidcProviderPluginFn, {
-  fastify: '>=4',
-  name: '@exortek/oidc-provider',
-});
+export const oidcProviderPlugin = definePlugin(oidcProviderPluginFn, '@exortek/oidc-provider');

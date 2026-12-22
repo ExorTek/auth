@@ -13,6 +13,7 @@
  * from Express's native `req`/`res`, and mounts each endpoint at the path the
  * discovery document advertises.
  */
+import { toRawRequest } from '@exortek/shared/express-adapter';
 import { pathOf, sendExpressResponse } from '@exortek/shared/http';
 import { serverError } from '../internal/http-io.js';
 import { providerRoutes } from './routes.js';
@@ -29,14 +30,8 @@ export function expressHandler(handler) {
     // than escaping as an unhandled rejection (Express 4 does not catch it).
     let out;
     try {
-      out = await handler({
-        method: req.method,
-        url: req.originalUrl ?? req.url,
-        headers: req.headers,
-        query: req.query,
-        // Parsed by the app's `express.urlencoded()`.
-        body: req.body,
-      });
+      // `body` is what the app's `express.urlencoded()` parsed.
+      out = await handler(toRawRequest(req));
     } catch {
       out = serverError();
     }
