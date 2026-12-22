@@ -50,6 +50,13 @@ code (`invalid_request`, `invalid_grant`, `unauthorized_client`,
 unexpected throw is masked as `server_error` at the adapter boundary — no
 stack trace leaks to the client.
 
+Client authentication failures do not say why. An unknown `client_id`, a
+wrong secret or method, a bad assertion or certificate all answer
+`invalid client credentials`, so client ids cannot be enumerated. A request
+object that cannot be verified answers `request object signature is invalid`
+whether or not the client exists. The precise reason is on `err.detail`,
+which is never written to a response.
+
 ```js
 import { ServerError, ProtocolError } from '@exortek/oauth2/server';
 ```

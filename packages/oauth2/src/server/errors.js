@@ -81,12 +81,16 @@ export class ServerError extends BaseError {
   /**
    * @param {string} code                       a {@link ProtocolError} value
    * @param {string} message                    human-readable `error_description`
-   * @param {{ cause?: unknown, status?: number, redirectable?: boolean, errorUri?: string, state?: string, headers?: Record<string,string> }} [options]
+   * @param {{ cause?: unknown, status?: number, redirectable?: boolean, errorUri?: string, state?: string, headers?: Record<string,string>, detail?: string }} [options]
    */
   constructor(code, message, options = {}) {
     super(code, message, options);
     /** @type {boolean} the error belongs in an authorize redirect, not a JSON body */
     this.redirectable = options.redirectable === true;
+    if (options.detail !== undefined) {
+      /** @type {string | undefined} the precise reason, for the operator only; never written to a response */
+      this.detail = options.detail;
+    }
     if (options.errorUri !== undefined) {
       /** @type {string | undefined} RFC 6749 `error_uri` */
       this.errorUri = options.errorUri;
