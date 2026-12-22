@@ -256,7 +256,15 @@ import { sessionStore } from '@exortek/session';
 const store = sessionStore.memory({ maxSessions: 100_000, maxSessionsPerUser: 50, sweepMs: 60_000 });
 ```
 
-Single-process only. Full LRU eviction, background sweep for expired entries.
+Single-process only, with a background sweep for expired entries. When a user goes over `maxSessionsPerUser`, their
+least-recently-used session is dropped. When the store holds `maxSessions`, room is made in this order:
+
+1. expired and revoked entries,
+2. the least-recently-seen anonymous session,
+3. the least-recently-used session of the user holding the most sessions (ties: whoever reached that count first),
+4. the globally least-recently-seen session, only when no user holds more than one.
+
+Eviction does not stop an attacker who spreads sessions over many accounts: rate-limit the login endpoint as well.
 
 ### Redis (subpath)
 
