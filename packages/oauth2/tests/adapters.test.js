@@ -185,3 +185,24 @@ test('fastify: the server plugin answers a form-encoded POST to /authorize', asy
     await app.close();
   }
 });
+
+test('fastify: the server plugin answers a form-encoded token request', async () => {
+  const { default: Fastify } = await import('fastify');
+  const app = Fastify();
+  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) =>
+    done(null, body),
+  );
+  await app.register(oauth2ServerPlugin, { server: buildServer().server });
+  try {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/token',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      payload: 'grant_type=client_credentials&client_id=app&client_secret=s3cret-value-strong',
+    });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.json().token_type, 'Bearer');
+  } finally {
+    await app.close();
+  }
+});

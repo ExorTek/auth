@@ -5,7 +5,7 @@ import { ErrorCode } from '../src/index.js';
 import { defineProvider, WarningCode } from '../src/providers/_base.js';
 import { buildAuthorization } from '../src/flow/authorize.js';
 import { handleCallback } from '../src/flow/callback.js';
-import { makeSigner, startStubAS } from './helpers/oidc.js';
+import { makeSigner, startStubAS } from '@exortek/shared/test-helpers/oidc-stub';
 
 const CLIENT_ID = 'client-abc';
 const REDIRECT = 'https://app.com/auth/test/callback';

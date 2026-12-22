@@ -154,7 +154,7 @@ export async function resolveDpopBinding(req, config, client, options = {}) {
  * @param {{ htm: string, htu: string, ath?: string, replay?: import('./replay.js').ReplayGuard, algs?: string[] }} binding  `algs` narrows the accepted proof algs (default: every asymmetric alg)
  * @returns {Promise<{ jkt: string, nonce: string | undefined }>}
  */
-export async function verifyDpopProof(proof, binding) {
+async function verifyDpopProof(proof, binding) {
   let header;
   try {
     header = decodeProtectedHeader(proof);

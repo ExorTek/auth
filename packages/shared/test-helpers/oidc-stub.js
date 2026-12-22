@@ -1,8 +1,8 @@
 /**
- * Hermetic OIDC test rig — a locally-signed id_token plus a stub
- * authorization server that serves the matching JWKS, discovery document,
- * token, and userinfo endpoints. No network, no live provider. Adapted from
- * the `@exortek/oauth2` test helper.
+ * Hermetic OIDC test rig for `@exortek/oauth2` and `@exortek/oidc` — a
+ * locally-signed id_token plus a stub authorization server that serves the
+ * matching JWKS, discovery document, token and userinfo endpoints. No
+ * network, no live provider.
  */
 import { createServer } from 'node:http';
 
@@ -40,6 +40,8 @@ export async function makeSigner({ kid = 'test-key-1', alg = 'ES256' } = {}) {
  */
 export async function startStubAS(config) {
   const { publicJwks, token, userinfo, extraDiscovery } = config;
+  // Declared before the handler so the discovery route never hits it in the
+  // temporal dead zone (a request landing between listen() and the assignment).
   let base = '';
   const server = createServer((req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);

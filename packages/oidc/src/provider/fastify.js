@@ -24,7 +24,7 @@ import { providerRoutes } from './routes.js';
  *
  * @param {(raw: object) => (object | Promise<object>)} handler
  */
-export function adapt(handler) {
+function adapt(handler) {
   return async function oidcFastifyRoute(request, reply) {
     let out;
     try {

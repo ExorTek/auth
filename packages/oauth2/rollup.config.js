@@ -3,26 +3,10 @@ import { createConfig } from '../../rollup.config.base.js';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
-const providers = [
-  'google',
-  'github',
-  'microsoft',
-  'discord',
-  'facebook',
-  'linkedin',
-  'spotify',
-  'twitch',
-  'apple',
-  'twitter',
-  'okta',
-  'azure',
-  'gitlab',
-  'bitbucket',
-  'slack',
-  'reddit',
-  'amazon',
-  'salesforce',
-];
+// Adding a provider takes its source file and one `exports` block.
+const providers = Object.keys(pkg.exports)
+  .filter(subpath => subpath.startsWith('./providers/'))
+  .map(subpath => subpath.slice('./providers/'.length));
 
 export default createConfig(pkg, {
   entries: {

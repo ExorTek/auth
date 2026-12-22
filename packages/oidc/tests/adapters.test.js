@@ -9,7 +9,7 @@ import { mountOidcProvider } from '../src/provider/express.js';
 import { oidcProviderPlugin } from '../src/provider/fastify.js';
 import { oidcLoginPlugin } from '../src/client/fastify.js';
 import { mountOidcLogin, oidcLogin } from '../src/client/express.js';
-import { makeSigner, startStubAS } from './helpers/oidc.js';
+import { makeSigner, startStubAS } from '@exortek/shared/test-helpers/oidc-stub';
 
 const ISSUER = 'https://auth.example.com';
 const CLIENT_ID = 'test-client';
@@ -150,24 +150,19 @@ describe('provider adapter error boundary', () => {
   });
 
   it('fastify: a throwing handler becomes a 500 server_error', async () => {
-    const { adapt } = await import('../src/provider/fastify.js');
-    const reply = {
-      code: 0,
-      headers: {},
-      status(c) {
-        this.code = c;
-        return this;
-      },
-      header(k, v) {
-        this.headers[k] = v;
-      },
-      send(b) {
-        this.body = b;
-      },
-    };
-    await adapt(boom)({ method: 'GET', url: '/x', headers: {}, query: {} }, reply);
-    assert.equal(reply.code, 500);
-    assert.equal(JSON.parse(reply.body).error, 'server_error');
+    const app = Fastify();
+    cleanups.push(() => app.close());
+    const provider = await providerFor();
+    await app.register(oidcProviderPlugin, { provider: { ...provider, discoveryHandler: () => boom } });
+    const res = await app.inject({ method: 'GET', url: '/.well-known/openid-configuration' });
+    assert.equal(res.statusCode, 500);
+    assert.equal(res.json().error, 'server_error');
+    assert.ok(!res.body.includes('secret internal detail'));
+  });
+
+  it('fastify: the adapter entry exports the plugin only', async () => {
+    const entry = await import('../src/provider/fastify.js');
+    assert.deepEqual(Object.keys(entry), ['oidcProviderPlugin']);
   });
 
   it('mounts userinfo for POST as well as GET', async () => {
@@ -326,6 +321,28 @@ describe('oidc flow cookie hardening', () => {
     await callback({ headers: { cookie: '__Host-oidc_flow=eyJzdGF0ZSI6InMifQ' }, query: {} }, res, e => (failure = e));
     assert.match(failure.message, /tampered/);
     assert.match(String(res.headers['Set-Cookie']), /^__Host-oidc_flow=;.*Max-Age=0/i);
+  });
+});
+
+describe('client express onError', () => {
+  it('receives start and callback failures instead of next()', async () => {
+    const failing = {
+      authorize: async () => {
+        throw new Error('start failed');
+      },
+      handleCallback: async () => ({}),
+    };
+    const seen = [];
+    const { start, callback } = oidcLogin({
+      client: failing,
+      cookie: { secret: 'oidc-flow-secret-0123456789abcdef-xyz' },
+      onError: ({ error }) => seen.push(error.message),
+    });
+    const res = { getHeader: () => undefined, setHeader: () => {} };
+    const next = () => assert.fail('next() must not run');
+    await start({}, res, next);
+    await callback({ headers: {}, query: {} }, res, next);
+    assert.deepEqual(seen, ['start failed', 'missing or tampered flow cookie']);
   });
 });
 

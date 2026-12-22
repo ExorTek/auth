@@ -6,7 +6,7 @@ import { encode as base64urlEncode } from '@exortek/shared/base64url';
 
 import { ErrorCode } from '../src/index.js';
 import { createJwksResolver, verifyIdToken } from '../src/internal/id-token.js';
-import { makeSigner, startStubAS } from './helpers/oidc.js';
+import { makeSigner, startStubAS } from '@exortek/shared/test-helpers/oidc-stub';
 
 let signer;
 let as;
