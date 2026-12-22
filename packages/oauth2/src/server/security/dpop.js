@@ -20,24 +20,13 @@ import { encode as base64urlEncode, decode as base64urlDecode } from '@exortek/s
 import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 
+import { CLIENT_JWS_ALGS } from '../../internal/algs.js';
 import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
 import { ProtocolError, ServerError } from '../errors.js';
 import { createReplayGuard } from './replay.js';
 
 // RFC 9449 §4.2 — the proof `alg` must be an asymmetric JWS alg; symmetric
 // and `none` are rejected so the embedded JWK is a real public key.
-const ALLOWED_ALGS = new Set([
-  'ES256',
-  'ES384',
-  'ES512',
-  'RS256',
-  'RS384',
-  'RS512',
-  'PS256',
-  'PS384',
-  'PS512',
-  'EdDSA',
-]);
 // Proofs are single-use and short-lived; §4.3 recommends a small window.
 const MAX_PROOF_AGE_MS = 60_000;
 
@@ -176,7 +165,7 @@ export async function verifyDpopProof(proof, binding) {
   if (header.typ !== 'dpop+jwt') {
     throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof typ must be dpop+jwt');
   }
-  if (!isNonEmptyString(header.alg) || !ALLOWED_ALGS.has(header.alg)) {
+  if (!isNonEmptyString(header.alg) || !CLIENT_JWS_ALGS.has(header.alg)) {
     throw new ServerError(
       ProtocolError.INVALID_DPOP_PROOF,
       `DPoP proof alg ${JSON.stringify(header.alg)} is not an accepted asymmetric algorithm`,

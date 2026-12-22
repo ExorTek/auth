@@ -14,6 +14,7 @@
 import { sign as jwtSign, verify as jwtVerify, decode as jwtDecode, JwtError } from '@exortek/jwt';
 import { isNonEmptyString, isNumber, isObject, isString } from '@exortek/shared/predicates';
 
+import { CLIENT_JWS_ALGS } from '../../internal/algs.js';
 import { ProtocolError, ServerError } from '../errors.js';
 import { clientJtiKey } from './replay.js';
 
@@ -46,19 +47,6 @@ function normalizeTyp(typ) {
 export function isRequestObjectTyp(typ) {
   return normalizeTyp(typ) === REQUEST_OBJECT_TYP;
 }
-
-const REQUEST_OBJECT_ALGS = new Set([
-  'ES256',
-  'ES384',
-  'ES512',
-  'RS256',
-  'RS384',
-  'RS512',
-  'PS256',
-  'PS384',
-  'PS512',
-  'EdDSA',
-]);
 
 /**
  * Verify a JAR request object and return the authorization parameters it
@@ -112,7 +100,7 @@ export async function parseRequestObject(requestJwt, outerClientId, config, { pu
   }
 
   const alg = unverified.header?.alg;
-  if (!isNonEmptyString(alg) || !REQUEST_OBJECT_ALGS.has(alg)) {
+  if (!isNonEmptyString(alg) || !CLIENT_JWS_ALGS.has(alg)) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, `request object alg ${JSON.stringify(alg)} is not accepted`);
   }
 
