@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
-import { CryptoError, ErrorCode } from '../errors.js';
-import { assertString, assertUint48 } from '../internal/guards.js';
+import { assertString, assertUint48, invalidArgument } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
 import { hash } from '../hash/hash.js';
 import { decode as hexDecode } from '../encode/hex.js';
@@ -208,8 +207,7 @@ export function uuid7(time) {
 export function uuid5(namespace, name) {
   assertString(namespace, 'namespace');
   if (!UUID_RE.test(namespace)) {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       `namespace must be a valid UUID string in canonical 8-4-4-4-12 form; got ${JSON.stringify(namespace)}. Use one of the exported constants (NAMESPACE_DNS / NAMESPACE_URL / NAMESPACE_OID / NAMESPACE_X500) or your own uuid4().`,
     );
   }
@@ -219,7 +217,7 @@ export function uuid5(namespace, name) {
   const nameBytes = toBuffer(name, 'name');
   const digest = /** @type {Buffer} */ (
     hash(Buffer.concat([namespaceBytes, nameBytes]), {
-      algo: 'sha1',
+      hash: 'sha1',
       encoding: 'buffer',
     })
   );

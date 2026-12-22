@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { base64 } from '../../src/index.js';
+import { base64 } from '../../src/random/index.js';
 import { CryptoError, ErrorCode } from '../../src/errors.js';
 
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;

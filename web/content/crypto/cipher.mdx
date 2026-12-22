@@ -228,7 +228,7 @@ decryptWithPassphrase(token:      string,
 interface PassphraseOptions {
   iterations?: number                                  // default 210_000 (OWASP); encryption refuses less than the
                                                        // floor for the digest: SHA-512 210k, SHA-256 / SHA-384 600k
-  kdf?:        'sha256' | 'sha384' | 'sha512'          // default 'sha512'
+  hash?:       'sha256' | 'sha384' | 'sha512'          // default 'sha512'
   encoding?:   'hex' | 'base64url'                     // default 'base64url'
 }
 ```
@@ -249,7 +249,7 @@ unlocks something.
 **Don't use for:** storing password verifiers (login flows). PBE encrypts data with a passphrase key; password
 _verification_ wants a one-way, memory-hard hash like Argon2id — a different primitive.
 
-If you tune `iterations` or `kdf`, you must pass the same values on decrypt. They're not embedded in the token to keep
+If you tune `iterations` or `hash`, you must pass the same values on decrypt. They're not embedded in the token to keep
 it compact.
 
 ## Sealed tokens

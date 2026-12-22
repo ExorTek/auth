@@ -1,9 +1,16 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { CryptoError, ErrorCode } from '../errors.js';
-import { assertBytesOrString, assertEncoding, assertOptionalObject, assertPositiveInt } from '../internal/guards.js';
+import {
+  assertBytesOrString,
+  assertEncoding,
+  assertOptionalObject,
+  assertPositiveInt,
+  requireSalt,
+  invalidArgument,
+} from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
 import { isPowerOfTwo, scryptMaxmem } from '@exortek/shared/kdf-params';
+import { encodeOutput } from '../internal/output.js';
 
 const scryptAsync = promisify(crypto.scrypt);
 
@@ -61,19 +68,14 @@ const scryptAsync = promisify(crypto.scrypt);
 export async function scrypt(password, options) {
   assertBytesOrString(password, 'password');
   assertOptionalObject(options, 'options');
-  if (options === undefined || options.salt === undefined) {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
-      "options.salt is required — pass at least 16 random bytes unique per password. Example: scrypt('pw', { salt: random.bytes(16) })",
-    );
-  }
+  requireSalt(options, "scrypt('pw', { salt: random.bytes(16) })");
   assertBytesOrString(options.salt, 'options.salt');
 
   const keyLength = options.keyLength ?? 32;
   assertPositiveInt(keyLength, 'options.keyLength');
   const N = options.N ?? 32768;
   if (!isPowerOfTwo(N) || N < 2) {
-    throw new CryptoError(ErrorCode.INVALID_ARGUMENT, `options.N must be a power of two ≥ 2; got ${N}`);
+    throw invalidArgument(`options.N must be a power of two ≥ 2; got ${N}`);
   }
   const r = options.r ?? 8;
   assertPositiveInt(r, 'options.r');
@@ -98,11 +100,10 @@ export async function scrypt(password, options) {
     );
   } catch (err) {
     // Node throws for out-of-range N/r/p combinations or maxmem exhaustion.
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       'scrypt derivation failed — the N / r / p combination is out of range or needs more memory than options.maxmem allows',
       { cause: err },
     );
   }
-  return encoding === 'buffer' ? derived : derived.toString(encoding);
+  return encodeOutput(derived, encoding);
 }

@@ -75,7 +75,7 @@ bundle.
 
 | Module                   | Purpose                           | Key exports                                                                                                                                                                                                                                                                |
 | ------------------------ | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`random`](./src/random) | CSPRNG helpers                    | `bytes` · `hex` · `base64url` · `base58` · `crockford` · `alphanumeric` · `numeric` · `pin` · `code` · `serial` · `token` · `uuid4` / `uuid5` / `uuid7` · `ulid`                                                                                                           |
+| [`random`](./src/random) | CSPRNG helpers                    | `bytes` · `random.hex` / `.base64` / `.base64url` / `.base58` / `.crockford` · `alphanumeric` · `numeric` · `pin` · `code` · `serial` · `token` · `uuid4` / `uuid5` / `uuid7` · `ulid`                                                                                                           |
 | [`hash`](./src/hash)     | digests, HMAC, KDFs               | `hash` · `hmac` · `compare` (timing-safe) · `verifyHmac` · `pbkdf2` · `hkdf` · `scrypt` · `signValue` / `unsignValue` · `fingerprint`                                                                                                                                      |
 | [`cipher`](./src/cipher) | symmetric + asymmetric encryption | `generateKey` / `generateKeyPair` · `encryptSymmetric` / `decryptSymmetric` (AES-GCM/CBC, ChaCha20-Poly1305) · `encryptAsymmetric` / `decryptAsymmetric` (RSA-OAEP) · `encryptHybrid` · `deriveSharedSecret` (ECDH / X25519) · `encryptWithPassphrase` · `seal` / `unseal` |
 | [`sign`](./src/sign)     | asymmetric signatures             | `sign` · `verify` · `generateSignKeyPair` · `thumbprint` — supports RS/PS/ES 256/384/512 and EdDSA                                                                                                                                                                         |
@@ -101,6 +101,39 @@ import { random, cipher } from '@exortek/crypto';
 random.uuid4();
 await cipher.generateKey();
 ```
+
+## Naming
+
+`hex`, `base64`, `base64url`, `crockford` and `base58` exist twice: as random generators and as codecs. The package root
+does not export them as flat names.
+
+```js
+import { random, encode } from '@exortek/crypto';
+
+random.base64url(32); // a random string
+encode.base64url.decode(token); // the codec
+
+import { base64url as randomBase64url } from '@exortek/crypto/random'; // the generator
+import { base64url } from '@exortek/crypto/encode'; // the codec
+```
+
+## Choosing the digest
+
+One option name selects the digest everywhere: `hash`. The older spellings still work as deprecated aliases and will be
+removed in the next major. Passing `hash` and an alias with different values throws `INVALID_ARGUMENT`.
+
+| Functions                                                  | Option | Deprecated alias | Default  | Output length option |
+| ---------------------------------------------------------- | ------ | ---------------- | -------- | -------------------- |
+| `hash`, `hmac`, `verifyHmac`, `fingerprint`                | `hash` | `algo`           | `sha256` | —                    |
+| `signValue`, `unsignValue`                                 | `hash` | `algo`           | `sha256` | —                    |
+| `pbkdf2`                                                   | `hash` | `digest`         | `sha512` | `keyLength`          |
+| `encryptWithPassphrase`, `decryptWithPassphrase`           | `hash` | `kdf`            | `sha512` | —                    |
+| `hkdf`                                                     | `hash` | —                | `sha256` | `length`             |
+| `thumbprint`, `deriveSharedSecret`                         | `hash` | —                | `sha256` | —                    |
+| `scrypt`                                                   | —      | —                | —        | `keyLength`          |
+
+`options.algo` on `sign`, `verify` and the cipher functions names a signature or cipher algorithm, not a digest, and is
+unchanged.
 
 ## Error handling
 

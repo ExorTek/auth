@@ -1,5 +1,4 @@
-import { CryptoError, ErrorCode } from '../errors.js';
-import { assertNonNegativeInt, assertObject, assertString } from '../internal/guards.js';
+import { assertNonNegativeInt, assertObject, assertString, invalidArgument } from '../internal/guards.js';
 import { base64url } from './base64url.js';
 import { base64 } from './base64.js';
 import { hex } from './hex.js';
@@ -75,17 +74,13 @@ export function token(size, options) {
     if (options.separator !== undefined) {
       assertString(options.separator, 'options.separator');
       if (options.separator === '') {
-        throw new CryptoError(
-          ErrorCode.INVALID_ARGUMENT,
+        throw invalidArgument(
           "options.separator must be a non-empty string; got ''. Omit the option to use the default '_', or pass a single character like '-'.",
         );
       }
     }
     if (options.encoding !== undefined && !hasOwnKey(ENCODERS, options.encoding)) {
-      throw new CryptoError(
-        ErrorCode.INVALID_ARGUMENT,
-        `options.encoding must be one of: ${TOKEN_ENCODINGS.join(', ')}`,
-      );
+      throw invalidArgument(`options.encoding must be one of: ${TOKEN_ENCODINGS.join(', ')}`);
     }
   }
 

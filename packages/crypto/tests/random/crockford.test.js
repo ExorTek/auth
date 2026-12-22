@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { crockford } from '../../src/index.js';
+import { crockford } from '../../src/random/index.js';
 import { decode, encode } from '../../src/encode/crockford.js';
 import { CryptoError, ErrorCode } from '../../src/errors.js';
 

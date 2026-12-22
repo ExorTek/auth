@@ -54,3 +54,25 @@ export function invalidKey(msg, extra) {
     ? new CryptoError(ErrorCode.INVALID_KEY, msg, { cause: extra.cause })
     : new CryptoError(ErrorCode.INVALID_KEY, msg);
 }
+
+/**
+ * Construct (not throw) a `CryptoError(UNSUPPORTED_ALGORITHM, msg)`.
+ *
+ * @param {string} msg
+ * @returns {CryptoError}
+ */
+export function unsupportedAlgorithm(msg) {
+  return new CryptoError(ErrorCode.UNSUPPORTED_ALGORITHM, msg);
+}
+
+/**
+ * @param {{ salt?: unknown } | undefined} options
+ * @param {string} example  Shown in the message, e.g. `"pbkdf2('pw', …)"`.
+ */
+export function requireSalt(options, example) {
+  if (options === undefined || options.salt === undefined) {
+    throw invalidArgument(
+      `options.salt is required — pass at least 16 random bytes unique per password. Example: ${example}`,
+    );
+  }
+}

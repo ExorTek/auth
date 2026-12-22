@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
-import { assertBytesOrString, assertOptionalObject, assertString } from '../internal/guards.js';
+import { assertBytesOrString, assertOptionalObject, assertString, invalidArgument } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
-import { decodeStrict } from '../internal/token-encoding.js';
+import { decodeToken } from '../internal/strict-decode.js';
+import { hashName } from '../internal/hash-name.js';
 import { GCM_IV_BYTES, GCM_TAG_BYTES, gcmDecrypt, gcmEncrypt } from '../internal/aes-gcm.js';
 import { pbkdf2 } from '../kdf/pbkdf2.js';
 import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
@@ -26,10 +27,11 @@ const MIN_ITERATIONS = PBKDF2_OWASP_ITERATIONS;
 /**
  * @typedef {object} PassphraseOptions
  * @property {number}                             [iterations] PBKDF2 iterations. Defaults to the digest's floor (210000 for sha512, 600000 for sha256/sha384). Higher = safer + slower.
- * @property {'sha256' | 'sha384' | 'sha512'}     [kdf='sha512']      Underlying PBKDF2 hash.
+ * @property {'sha256' | 'sha384' | 'sha512'}     [hash='sha512']     Underlying PBKDF2 hash.
+ * @property {'sha256' | 'sha384' | 'sha512'}     [kdf]                Deprecated alias of `hash`.
  * @property {'hex' | 'base64url'}                [encoding='base64url'] Token output encoding.
  *
- * The `kdf` + `iterations` used at encryption MUST be supplied again at
+ * The `hash` + `iterations` used at encryption MUST be supplied again at
  * decryption — they are not embedded in the token to keep it compact.
  * If you customise them, make sure both sides agree.
  */
@@ -45,7 +47,7 @@ const MIN_ITERATIONS = PBKDF2_OWASP_ITERATIONS;
  *   4. Return base64url(salt || iv || tag || ciphertext).
  *
  * The passphrase is NOT stored — you must supply it again for decryption.
- * The salt, IV and tag travel in the token; `kdf` and `iterations` do not,
+ * The salt, IV and tag travel in the token; `hash` and `iterations` do not,
  * so {@link decryptWithPassphrase} needs the same values if you customised
  * them.
  *
@@ -77,21 +79,17 @@ export async function encryptWithPassphrase(data, passphrase, options) {
   assertBytesOrString(passphrase, 'passphrase');
   assertOptionalObject(options, 'options');
 
-  const kdf = options?.kdf ?? DEFAULT_KDF_DIGEST;
-  const floor = MIN_ITERATIONS[/** @type {keyof typeof MIN_ITERATIONS} */ (kdf)] ?? MIN_ITERATIONS.sha256;
+  const hash = hashName(options, 'kdf') ?? DEFAULT_KDF_DIGEST;
+  const floor = MIN_ITERATIONS[/** @type {keyof typeof MIN_ITERATIONS} */ (hash)] ?? MIN_ITERATIONS.sha256;
   const iterations = options?.iterations ?? floor;
   if (!Number.isSafeInteger(iterations) || iterations < floor) {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
-      `options.iterations must be an integer ≥ ${floor} for PBKDF2-${kdf.toUpperCase()}; got ${iterations}`,
+    throw invalidArgument(
+      `options.iterations must be an integer ≥ ${floor} for PBKDF2-${hash.toUpperCase()}; got ${iterations}`,
     );
   }
   const encoding = options?.encoding ?? 'base64url';
   if (encoding !== 'hex' && encoding !== 'base64url') {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
-      `options.encoding must be 'hex' or 'base64url' (URL-safe); got ${JSON.stringify(encoding)}`,
-    );
+    throw invalidArgument(`options.encoding must be 'hex' or 'base64url' (URL-safe); got ${JSON.stringify(encoding)}`);
   }
 
   const salt = crypto.randomBytes(SALT_LENGTH);
@@ -99,7 +97,7 @@ export async function encryptWithPassphrase(data, passphrase, options) {
     salt,
     iterations,
     keyLength: 32,
-    digest: kdf,
+    hash,
     encoding: 'buffer',
   });
 
@@ -114,7 +112,7 @@ export async function encryptWithPassphrase(data, passphrase, options) {
  * the AES key with PBKDF2 + the embedded salt, and decrypts with
  * AES-256-GCM.
  *
- * The `iterations` and `kdf` MUST match what was used at encryption
+ * The `iterations` and `hash` MUST match what was used at encryption
  * (defaults: SHA-512 with 210,000 iterations; 600,000 for sha256/sha384). If you passed custom values
  * to {@link encryptWithPassphrase}, pass the same here.
  *
@@ -144,18 +142,15 @@ export async function decryptWithPassphrase(token, passphrase, options) {
   assertBytesOrString(passphrase, 'passphrase');
   assertOptionalObject(options, 'options');
 
-  const kdf = options?.kdf ?? DEFAULT_KDF_DIGEST;
+  const hash = hashName(options, 'kdf') ?? DEFAULT_KDF_DIGEST;
   const iterations =
-    options?.iterations ?? MIN_ITERATIONS[/** @type {keyof typeof MIN_ITERATIONS} */ (kdf)] ?? MIN_ITERATIONS.sha256;
+    options?.iterations ?? MIN_ITERATIONS[/** @type {keyof typeof MIN_ITERATIONS} */ (hash)] ?? MIN_ITERATIONS.sha256;
   const encoding = options?.encoding ?? 'base64url';
   if (encoding !== 'hex' && encoding !== 'base64url') {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
-      `options.encoding must be 'hex' or 'base64url' (URL-safe); got ${JSON.stringify(encoding)}`,
-    );
+    throw invalidArgument(`options.encoding must be 'hex' or 'base64url' (URL-safe); got ${JSON.stringify(encoding)}`);
   }
 
-  const packed = decodeToken(token, encoding);
+  const packed = decodeForEncoding(token, encoding);
   if (packed.length < HEADER_LENGTH) {
     throw new CryptoError(
       ErrorCode.INVALID_CIPHERTEXT,
@@ -172,7 +167,7 @@ export async function decryptWithPassphrase(token, passphrase, options) {
     salt,
     iterations,
     keyLength: 32,
-    digest: kdf,
+    hash,
     encoding: 'buffer',
   });
 
@@ -181,7 +176,7 @@ export async function decryptWithPassphrase(token, passphrase, options) {
   } catch (err) {
     throw new CryptoError(
       ErrorCode.DECRYPT_FAILED,
-      `passphrase decryption failed — wrong passphrase, tampered token, or mismatched KDF options (iterations must be ${iterations}, kdf must be '${kdf}' — the same values used at encryption time)`,
+      `passphrase decryption failed — wrong passphrase, tampered token, or mismatched KDF options (iterations must be ${iterations}, hash must be '${hash}' — the same values used at encryption time)`,
       { cause: err },
     );
   }
@@ -195,9 +190,9 @@ export async function decryptWithPassphrase(token, passphrase, options) {
  * @param {'hex' | 'base64url'} encoding
  * @returns {Buffer}
  */
-function decodeToken(token, encoding) {
+function decodeForEncoding(token, encoding) {
   if (encoding === 'base64url') {
-    return decodeStrict(token, ErrorCode.INVALID_CIPHERTEXT);
+    return decodeToken(token, ErrorCode.INVALID_CIPHERTEXT);
   }
   if (!HEX_RE.test(token)) {
     throw new CryptoError(ErrorCode.INVALID_CIPHERTEXT, 'token is not valid hex');

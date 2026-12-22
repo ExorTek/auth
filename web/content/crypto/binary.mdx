@@ -118,7 +118,7 @@ import { random, binary, hash } from '@exortek/crypto';
 
 // Server has TOKEN_SECRET; wants to give client a per-request-masked variant
 const rawToken = random.bytes(32);
-const mask = hash(clientNonce, { algo: 'sha256', encoding: 'buffer' });
+const mask = hash(clientNonce, { hash: 'sha256', encoding: 'buffer' });
 const masked = binary.xor(rawToken, mask);
 // Client can recover: binary.xor(masked, mask) === rawToken (only if they know clientNonce)
 ```

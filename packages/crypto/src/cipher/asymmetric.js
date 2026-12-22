@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { isBuffer } from '@exortek/shared/predicates';
 
 import { CryptoError, ErrorCode } from '../errors.js';
-import { assertBytes, assertObject } from '../internal/guards.js';
+import { assertBytes, assertObject, unsupportedAlgorithm } from '../internal/guards.js';
 
 import { assertKeyObject } from '../internal/key-object.js';
 import { toBuffer } from '../internal/bytes.js';
@@ -102,8 +102,7 @@ export function decryptAsymmetric(ciphertext, privateKey, options) {
 function _resolveAsymmetric(options) {
   const spec = lookupOwn(ASYMMETRIC, options.algo);
   if (!spec) {
-    throw new CryptoError(
-      ErrorCode.UNSUPPORTED_ALGORITHM,
+    throw unsupportedAlgorithm(
       `options.algo ${JSON.stringify(options.algo)} is not a supported asymmetric algorithm. Expected one of: ${ASYMMETRIC_ALGOS.join(', ')}. Prefer 'rsa-oaep-256' (SHA-256 padding).`,
     );
   }

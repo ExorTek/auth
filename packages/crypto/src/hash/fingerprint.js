@@ -42,13 +42,13 @@ import { hash } from './hash.js';
  * @param {HashOptions} [options]
  * @returns {string | Buffer}
  * @throws {CryptoError} `INVALID_ARGUMENT` for unsupported types or cycles,
- *                       `UNSUPPORTED_ALGORITHM` for a bad `options.algo`.
+ *                       `UNSUPPORTED_ALGORITHM` for a bad `options.hash`.
  *
  * @example
  * fingerprint({ b: 2, a: 1 }) === fingerprint({ a: 1, b: 2 })  // true
  * fingerprint({ items: [{ id: 2 }, { id: 1 }] })              // stable across
  *                                                              // Node versions
- * fingerprint(payload, { algo: 'sha512', encoding: 'base64url' })
+ * fingerprint(payload, { hash: 'sha512', encoding: 'base64url' })
  */
 export function fingerprint(value, options) {
   const canonical = _canonicalize(value, new WeakSet(), 'value');

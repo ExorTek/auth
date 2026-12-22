@@ -37,7 +37,7 @@ export { generate } from './token.js';
 const EXP_FIELD = '_exp';
 
 function hashToken(token, hashAlgo) {
-  return /** @type {string} */ (hash(token, { algo: hashAlgo }));
+  return /** @type {string} */ (hash(token, { hash: hashAlgo }));
 }
 
 /**

@@ -1,5 +1,4 @@
-import { assertString } from '../internal/guards.js';
-import { CryptoError, ErrorCode } from '../errors.js';
+import { assertString, invalidArgument } from '../internal/guards.js';
 import { biasFreeSample } from '../internal/sample.js';
 import { ALPHANUM, DIGITS, LOWER, UPPER } from '../internal/alphabets.js';
 
@@ -43,8 +42,7 @@ const PLACEHOLDERS = {
 export function code(pattern) {
   assertString(pattern, 'pattern');
   if (pattern.length === 0) {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       "pattern must be a non-empty string. Use placeholders X (alphanumeric), A (uppercase letter), a (lowercase letter), # (digit); anything else stays literal. Example: 'XXXX-####' → 'AB3F-8127'.",
     );
   }

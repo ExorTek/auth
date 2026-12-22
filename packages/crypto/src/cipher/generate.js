@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { CryptoError, ErrorCode } from '../errors.js';
 import {
   ASYMMETRIC,
   KEY_AGREEMENT,
@@ -10,6 +9,7 @@ import {
   KEY_AGREEMENT_ALGOS,
 } from './algorithms.js';
 import { lookupOwn } from '@exortek/shared/lookup-own';
+import { unsupportedAlgorithm } from '../internal/guards.js';
 
 const generateKeyPairAsync = promisify(crypto.generateKeyPair);
 const generateSecretKeyAsync = promisify(crypto.generateKey);
@@ -45,8 +45,7 @@ const generateSecretKeyAsync = promisify(crypto.generateKey);
 export async function generateKey(algo = 'aes-256-gcm') {
   const spec = lookupOwn(SYMMETRIC, algo);
   if (!spec) {
-    throw new CryptoError(
-      ErrorCode.UNSUPPORTED_ALGORITHM,
+    throw unsupportedAlgorithm(
       `generateKey algo ${JSON.stringify(algo)} is not a supported symmetric algorithm. Expected one of: ${SYMMETRIC_ALGOS.join(', ')}. If you want a signing keypair use generateSignKeyPair(); for RSA-OAEP or X25519 use generateKeyPair().`,
     );
   }
@@ -82,8 +81,7 @@ export async function generateKeyPair(algo) {
     }
     return generateKeyPairAsync('ec', { namedCurve: kaSpec.namedCurve });
   }
-  throw new CryptoError(
-    ErrorCode.UNSUPPORTED_ALGORITHM,
+  throw unsupportedAlgorithm(
     `generateKeyPair algo ${JSON.stringify(algo)} is not supported. Expected one of: ${[...ASYMMETRIC_ALGOS, ...KEY_AGREEMENT_ALGOS].join(', ')}. For a signing keypair use generateSignKeyPair(); for symmetric use generateKey().`,
   );
 }

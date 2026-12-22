@@ -1,10 +1,17 @@
 import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
-import { assertBytes, assertBytesOrString, assertObject, assertString } from '../internal/guards.js';
+import {
+  assertBytes,
+  assertBytesOrString,
+  assertObject,
+  assertString,
+  invalidArgument,
+  unsupportedAlgorithm,
+} from '../internal/guards.js';
 
 import { assertKeyObject } from '../internal/key-object.js';
 import { toBuffer } from '../internal/bytes.js';
-import { decodeStrict } from '../internal/token-encoding.js';
+import { decodeToken } from '../internal/strict-decode.js';
 import { SYMMETRIC, SYMMETRIC_ALGOS } from './algorithms.js';
 import { lookupOwn } from '@exortek/shared/lookup-own';
 
@@ -57,10 +64,7 @@ function cbcTag(macKey, algo, iv, ciphertext) {
  */
 function assertAadSupported(spec) {
   if (spec.spec.mode !== 'aead') {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
-      `options.aad is only supported by AEAD algorithms; ${spec.algo} cannot authenticate it`,
-    );
+    throw invalidArgument(`options.aad is only supported by AEAD algorithms; ${spec.algo} cannot authenticate it`);
   }
 }
 
@@ -186,10 +190,7 @@ export function decryptSymmetric(ciphertext, key, options) {
   assertKeyLength(key, spec);
   const unsafe = options.unsafeNoAuth === true;
   if (unsafe && spec.algo !== 'aes-256-cbc') {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
-      `options.unsafeNoAuth only applies to aes-256-cbc; ${spec.algo} is always authenticated`,
-    );
+    throw invalidArgument(`options.unsafeNoAuth only applies to aes-256-cbc; ${spec.algo} is always authenticated`);
   }
   if (!unsafe) {
     assertBytes(options.tag, 'options.tag', {
@@ -207,10 +208,7 @@ export function decryptSymmetric(ciphertext, key, options) {
   // A short tag is a weaker MAC: GCM happily verifies a 4-byte tag unless
   // the expected length is pinned, giving a forger 2^32 instead of 2^128.
   if (options.iv.length !== spec.spec.ivLength) {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
-      `options.iv must be ${spec.spec.ivLength} bytes for ${spec.algo}; got ${options.iv.length}`,
-    );
+    throw invalidArgument(`options.iv must be ${spec.spec.ivLength} bytes for ${spec.algo}; got ${options.iv.length}`);
   }
   if (!unsafe && options.tag.length !== spec.spec.tagLength) {
     throw new CryptoError(
@@ -316,7 +314,7 @@ export function encryptToString(data, key, options) {
 export function decryptFromString(token, key, options) {
   assertString(token, 'token');
   const spec = _resolveSymmetric(options);
-  const packed = decodeStrict(token, ErrorCode.INVALID_CIPHERTEXT);
+  const packed = decodeToken(token, ErrorCode.INVALID_CIPHERTEXT);
   const minLen = spec.spec.ivLength + spec.spec.tagLength;
   if (packed.length < minLen) {
     throw new CryptoError(
@@ -346,8 +344,7 @@ function _resolveSymmetric(options) {
   const algo = options?.algo ?? 'aes-256-gcm';
   const spec = lookupOwn(SYMMETRIC, algo);
   if (!spec) {
-    throw new CryptoError(
-      ErrorCode.UNSUPPORTED_ALGORITHM,
+    throw unsupportedAlgorithm(
       `options.algo ${JSON.stringify(algo)} is not a supported symmetric algorithm. Expected one of: ${SYMMETRIC_ALGOS.join(', ')}. Prefer aes-256-gcm or chacha20-poly1305 (both AEAD).`,
     );
   }

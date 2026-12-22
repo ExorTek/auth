@@ -1,15 +1,23 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { CryptoError, ErrorCode } from '../errors.js';
-import { assertBytesOrString, assertEncoding, assertOptionalObject, assertPositiveInt } from '../internal/guards.js';
+import {
+  assertBytesOrString,
+  assertEncoding,
+  assertOptionalObject,
+  assertPositiveInt,
+  requireSalt,
+  unsupportedAlgorithm,
+} from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
 import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
+import { encodeOutput } from '../internal/output.js';
+import { SHA2_DIGESTS, isSha2Digest } from '../internal/digests.js';
+import { hashName } from '../internal/hash-name.js';
 
 const pbkdf2Async = promisify(crypto.pbkdf2);
 
 /** Supported PBKDF2 underlying hash functions. */
-export const SUPPORTED_PBKDF2_HASHES = /** @type {const} */ (['sha256', 'sha384', 'sha512']);
-const _SUPPORTED = new Set(SUPPORTED_PBKDF2_HASHES);
+export const SUPPORTED_PBKDF2_HASHES = SHA2_DIGESTS;
 
 /**
  * @typedef {object} Pbkdf2Options
@@ -21,9 +29,10 @@ const _SUPPORTED = new Set(SUPPORTED_PBKDF2_HASHES);
  *                                                                   210000 for sha512. Higher = slower + safer.
  * @property {number}                            [keyLength=32]      Output key length in bytes.
  *                                                                   `32` matches AES-256 / HMAC-SHA-256.
- * @property {'sha256' | 'sha384' | 'sha512'}    [digest='sha512']   Underlying HMAC hash. SHA-512 is
+ * @property {'sha256' | 'sha384' | 'sha512'}    [hash='sha512']     Underlying HMAC hash. SHA-512 is
  *                                                                   marginally faster on 64-bit CPUs
  *                                                                   for the same security level.
+ * @property {'sha256' | 'sha384' | 'sha512'}    [digest]            Deprecated alias of `hash`.
  * @property {'hex' | 'base64' | 'base64url' | 'buffer'} [encoding='buffer']
  *                                                                   Output format.
  */
@@ -37,7 +46,7 @@ const _SUPPORTED = new Set(SUPPORTED_PBKDF2_HASHES);
  * required.
  *
  * The output is deterministic under a fixed `(password, salt, iterations,
- * keyLength, digest)` tuple. You must supply the same tuple later to
+ * keyLength, hash)` tuple. You must supply the same tuple later to
  * recover the same key — treat all five as part of the "recipe" and
  * store what you need to reproduce it (usually just the salt).
  *
@@ -51,7 +60,7 @@ const _SUPPORTED = new Set(SUPPORTED_PBKDF2_HASHES);
  * @throws {CryptoError}   With code:
  *   - `INVALID_ARGUMENT` if `password` / `salt` types are wrong,
  *     `iterations` / `keyLength` are not positive integers
- *   - `UNSUPPORTED_ALGORITHM` if `digest` is not one of {@link SUPPORTED_PBKDF2_HASHES}
+ *   - `UNSUPPORTED_ALGORITHM` if `hash` is not one of {@link SUPPORTED_PBKDF2_HASHES}
  *
  * @example
  * // Derive a 32-byte AES-256 key from a passphrase:
@@ -64,27 +73,21 @@ const _SUPPORTED = new Set(SUPPORTED_PBKDF2_HASHES);
  *   salt,
  *   iterations: 600_000,
  *   keyLength: 64,     // HMAC-SHA-512 key size
- *   digest: 'sha512',
+ *   hash: 'sha512',
  * })
  */
 export async function pbkdf2(password, options) {
   assertBytesOrString(password, 'password');
   assertOptionalObject(options, 'options');
-  if (options === undefined || options.salt === undefined) {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
-      "options.salt is required — pass at least 16 random bytes unique per password. Example: pbkdf2('pw', { salt: random.bytes(16) })",
-    );
-  }
+  requireSalt(options, "pbkdf2('pw', { salt: random.bytes(16) })");
   assertBytesOrString(options.salt, 'options.salt');
-  const digest = options.digest ?? 'sha512';
-  if (!_SUPPORTED.has(digest)) {
-    throw new CryptoError(
-      ErrorCode.UNSUPPORTED_ALGORITHM,
-      `options.digest ${JSON.stringify(digest)} is not supported for PBKDF2. Expected one of: ${SUPPORTED_PBKDF2_HASHES.join(', ')}. sha512 is the default.`,
+  const hash = hashName(options, 'digest') ?? 'sha512';
+  if (!isSha2Digest(hash)) {
+    throw unsupportedAlgorithm(
+      `options.hash ${JSON.stringify(hash)} is not supported for PBKDF2. Expected one of: ${SUPPORTED_PBKDF2_HASHES.join(', ')}. sha512 is the default.`,
     );
   }
-  const iterations = options.iterations ?? PBKDF2_OWASP_ITERATIONS[digest];
+  const iterations = options.iterations ?? PBKDF2_OWASP_ITERATIONS[hash];
   assertPositiveInt(iterations, 'options.iterations');
   const keyLength = options.keyLength ?? 32;
   assertPositiveInt(keyLength, 'options.keyLength');
@@ -97,7 +100,7 @@ export async function pbkdf2(password, options) {
     toBuffer(options.salt, 'options.salt'),
     iterations,
     keyLength,
-    digest,
+    hash,
   );
-  return encoding === 'buffer' ? derived : derived.toString(encoding);
+  return encodeOutput(derived, encoding);
 }

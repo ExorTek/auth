@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { OtpError, ErrorCode } from './internal/errors.js';
 import * as base32 from './internal/base32.js';
 import { isBuffer, isString } from '@exortek/shared/predicates';
+import { invalidArgument } from './internal/guards.js';
 
 // 80 bits keeps legacy Google Authenticator secrets working; RFC 4226 §4 R6
 // asks for 128 bits, which generateSecret() enforces for new secrets.
@@ -56,8 +57,7 @@ export function generateSecret(options = {}) {
   const encoding = options.encoding ?? 'base32';
 
   if (!Number.isInteger(bytes) || bytes < 16 || bytes > 128) {
-    throw new OtpError(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       `generateSecret: bytes must be an integer in [16, 128]; got ${bytes}. 20 for SHA-1, 32 for SHA-256, 64 for SHA-512.`,
     );
   }
@@ -79,8 +79,7 @@ export function generateSecret(options = {}) {
     case 'raw':
       return buffer;
     default:
-      throw new OtpError(
-        ErrorCode.INVALID_ARGUMENT,
+      throw invalidArgument(
         `generateSecret: unsupported encoding '${encoding}'. Use 'base32' (default), 'base32padded', 'hex', or 'raw'.`,
       );
   }
@@ -109,10 +108,7 @@ export function decodeSecret(secret, options = {}) {
   const key = _decode(secret, options);
   const minBytes = options.minBytes ?? DEFAULT_MIN_SECRET_BYTES;
   if (!Number.isInteger(minBytes) || minBytes < 1) {
-    throw new OtpError(
-      ErrorCode.INVALID_ARGUMENT,
-      `decodeSecret: minBytes must be a positive integer; got ${minBytes}`,
-    );
+    throw invalidArgument(`decodeSecret: minBytes must be a positive integer; got ${minBytes}`);
   }
   if (key.length < minBytes) {
     throw new OtpError(
@@ -140,10 +136,7 @@ function _decode(secret, options) {
 
   const encoding = options.encoding;
   if (encoding !== undefined && encoding !== 'base32' && encoding !== 'hex') {
-    throw new OtpError(
-      ErrorCode.INVALID_ARGUMENT,
-      `decodeSecret: encoding must be 'base32' or 'hex'; got ${JSON.stringify(encoding)}`,
-    );
+    throw invalidArgument(`decodeSecret: encoding must be 'base32' or 'hex'; got ${JSON.stringify(encoding)}`);
   }
 
   // Explicit hex — no auto-detect, so hex secrets that also happen to be

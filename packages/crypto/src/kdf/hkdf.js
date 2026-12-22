@@ -1,11 +1,18 @@
 import crypto from 'node:crypto';
-import { CryptoError, ErrorCode } from '../errors.js';
-import { assertBytesOrString, assertEncoding, assertOptionalObject, assertPositiveInt } from '../internal/guards.js';
+import {
+  assertBytesOrString,
+  assertEncoding,
+  assertOptionalObject,
+  assertPositiveInt,
+  invalidArgument,
+  unsupportedAlgorithm,
+} from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
+import { encodeOutput } from '../internal/output.js';
+import { SHA2_DIGESTS, isSha2Digest } from '../internal/digests.js';
 
 /** Supported HKDF underlying hash functions. */
-export const SUPPORTED_HKDF_HASHES = /** @type {const} */ (['sha256', 'sha384', 'sha512']);
-const _SUPPORTED = new Set(SUPPORTED_HKDF_HASHES);
+export const SUPPORTED_HKDF_HASHES = SHA2_DIGESTS;
 
 /** Output length in bytes of each supported hash — HKDF max output is 255 × hashLen. */
 const _HASH_LEN = /** @type {const} */ ({ sha256: 32, sha384: 48, sha512: 64 });
@@ -69,9 +76,8 @@ export function hkdf(ikm, options) {
   assertOptionalObject(options, 'options');
 
   const hash = options?.hash ?? 'sha256';
-  if (!_SUPPORTED.has(hash)) {
-    throw new CryptoError(
-      ErrorCode.UNSUPPORTED_ALGORITHM,
+  if (!isSha2Digest(hash)) {
+    throw unsupportedAlgorithm(
       `options.hash ${JSON.stringify(hash)} is not supported for HKDF. Expected one of: ${SUPPORTED_HKDF_HASHES.join(', ')}. Prefer sha256.`,
     );
   }
@@ -82,8 +88,7 @@ export function hkdf(ikm, options) {
   // letting Node throw a raw RangeError for e.g. sha256 + length 10000.
   const maxLength = 255 * _HASH_LEN[hash];
   if (length > maxLength) {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       `options.length ${length} exceeds HKDF maximum of ${maxLength} bytes for ${hash} (255 × ${_HASH_LEN[hash]}). For more key material, call hkdf multiple times with distinct info strings.`,
     );
   }
@@ -95,5 +100,5 @@ export function hkdf(ikm, options) {
 
   // hkdfSync returns ArrayBuffer; wrap in Buffer for ergonomic API.
   const derived = Buffer.from(crypto.hkdfSync(hash, toBuffer(ikm, 'ikm'), salt, info, length));
-  return encoding === 'buffer' ? derived : derived.toString(encoding);
+  return encodeOutput(derived, encoding);
 }

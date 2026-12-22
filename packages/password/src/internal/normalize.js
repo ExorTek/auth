@@ -1,5 +1,6 @@
 import { PasswordError, ErrorCode } from '../errors.js';
 import { isNull, isObject, isString, isUndefined } from '@exortek/shared/predicates';
+import { invalidArgument } from './guards.js';
 
 // A hard upper bound on password length, applied to ALL algorithms. Node
 // happily hashes a 100 MB "password" — memory-hard KDFs turn that into
@@ -36,10 +37,7 @@ const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true });
  */
 export function normalizePassword(password, options = {}) {
   if (!isString(password) && !Buffer.isBuffer(password) && !(password instanceof Uint8Array)) {
-    throw new PasswordError(
-      ErrorCode.INVALID_ARGUMENT,
-      `password must be a string, Buffer, or Uint8Array; got ${describe(password)}`,
-    );
+    throw invalidArgument(`password must be a string, Buffer, or Uint8Array; got ${describe(password)}`);
   }
   let str;
   if (isString(password)) {
@@ -51,15 +49,13 @@ export function normalizePassword(password, options = {}) {
     try {
       str = UTF8_STRICT.decode(password);
     } catch (cause) {
-      throw new PasswordError(
-        ErrorCode.INVALID_ARGUMENT,
-        'binary passwords must be valid UTF-8; hex/base64-encode them into a string first',
-        { cause },
-      );
+      throw invalidArgument('binary passwords must be valid UTF-8; hex/base64-encode them into a string first', {
+        cause,
+      });
     }
   }
   if (str.length === 0) {
-    throw new PasswordError(ErrorCode.INVALID_ARGUMENT, 'password must not be empty');
+    throw invalidArgument('password must not be empty');
   }
   const cap = options.maxBytes ?? MAX_PASSWORD_BYTES;
   // Check before normalizing: NFKC over a 100 MB string is itself the
@@ -77,8 +73,7 @@ export function normalizePassword(password, options = {}) {
     str = str.normalize(form);
   }
   if (str.includes('\0')) {
-    throw new PasswordError(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       'password contains a NUL byte (U+0000) — several hash algorithms silently truncate at NUL. Reject at your input layer.',
     );
   }
