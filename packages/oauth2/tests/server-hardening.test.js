@@ -559,7 +559,11 @@ test('DPoP nonces issued by one node are accepted by another with the same secre
   const nonce = a._config.dpopNonces.issue();
   assert.equal(b._config.dpopNonces.isValid(nonce), true);
   assert.equal(buildServer({ security: { dpop: { nonce: true } } }).server._config.dpopNonces.isValid(nonce), false);
-  assert.equal(b._config.dpopNonces.isValid(`${nonce.slice(0, -2)}AA`), false);
+  // Flip a MAC byte. Overwriting the last characters with a fixed value is a
+  // no-op whenever the nonce already ends in it (about 1 window in 1024).
+  const tampered = Buffer.from(nonce, 'base64url');
+  tampered[tampered.length - 1] ^= 0x01;
+  assert.equal(b._config.dpopNonces.isValid(tampered.toString('base64url')), false);
   assert.throws(() => buildServer({ security: { dpop: { nonce: true, nonceSecret: 'short' } } }), /32 bytes/);
 });
 
