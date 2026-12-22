@@ -76,9 +76,9 @@ A claim option is authoritative: when both the option and the payload carry the 
 | `requireExp`     | boolean           | Reject a token that carries no `exp` (default `false`). |
 | `maxAge`         | string \| number  | Require `iat`, no older than this and not in the future. |
 | `ignoreNbf`      | boolean           | Skip `nbf` check.                                      |
-| `issuer`         | string            | Required `iss` — else `CLAIM_MISMATCH`.               |
-| `subject`        | string            | Required `sub`.                                        |
-| `audience`       | string            | Required `aud` (matches a string or array member).    |
+| `issuer`         | string            | Required `iss` — else `INVALID_ISSUER`.               |
+| `subject`        | string            | Required `sub` — else `INVALID_SUBJECT`.               |
+| `audience`       | string            | Required `aud` (string or array member) — else `INVALID_AUDIENCE`. |
 | `assertion`      | string \| bytes   | Must match the value bound at encrypt time.            |
 | `maxTokenSize`   | number            | Reject larger tokens (default `8192`, `TOKEN_TOO_LARGE`). |
 | `complete`       | boolean           | Return `{ payload, footer, version, purpose }`.        |

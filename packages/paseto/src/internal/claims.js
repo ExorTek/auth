@@ -130,21 +130,21 @@ export function validateClaims(payload, options = {}, now = new Date()) {
   }
   if (!options.ignoreNbf && payload.nbf !== undefined) {
     if (nowMs + tolerance < claimTime(payload.nbf, 'nbf')) {
-      throw new PasetoError(ErrorCode.NOT_YET_VALID, 'token is not yet valid (nbf)');
+      throw new PasetoError(ErrorCode.TOKEN_NOT_YET_VALID, 'token is not yet valid (nbf)');
     }
   }
 
   if (options.issuer !== undefined && payload.iss !== options.issuer) {
-    throw new PasetoError(ErrorCode.CLAIM_MISMATCH, `iss mismatch: expected ${options.issuer}`);
+    throw new PasetoError(ErrorCode.INVALID_ISSUER, `iss mismatch: expected ${options.issuer}`);
   }
   if (options.subject !== undefined && payload.sub !== options.subject) {
-    throw new PasetoError(ErrorCode.CLAIM_MISMATCH, `sub mismatch: expected ${options.subject}`);
+    throw new PasetoError(ErrorCode.INVALID_SUBJECT, `sub mismatch: expected ${options.subject}`);
   }
   if (options.audience !== undefined) {
     const aud = payload.aud;
     const ok = isArray(aud) ? aud.includes(options.audience) : aud === options.audience;
     if (!ok) {
-      throw new PasetoError(ErrorCode.CLAIM_MISMATCH, `aud mismatch: expected ${options.audience}`);
+      throw new PasetoError(ErrorCode.INVALID_AUDIENCE, `aud mismatch: expected ${options.audience}`);
     }
   }
 }

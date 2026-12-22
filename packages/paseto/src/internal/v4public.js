@@ -63,7 +63,7 @@ export function verifyRaw({ token, publicKey, implicit = Buffer.alloc(0) }) {
 
   const m2 = pae([Buffer.from(HEADER), message, footer, implicit]);
   if (!edVerify(null, m2, pk, sig)) {
-    throw new PasetoError(ErrorCode.SIGNATURE_INVALID, 'v4.public signature verification failed');
+    throw new PasetoError(ErrorCode.INVALID_SIGNATURE, 'v4.public signature verification failed');
   }
   return { message, footer };
 }

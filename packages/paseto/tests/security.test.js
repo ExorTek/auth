@@ -43,15 +43,16 @@ test('not-yet-valid token is rejected with NOT_YET_VALID', () => {
   );
 });
 
-test('issuer / subject / audience mismatches raise CLAIM_MISMATCH', () => {
+test('issuer / subject / audience mismatches raise the jwt error codes', () => {
   const key = generateKey();
   const token = encrypt({ x: 1 }, key, { issuer: 'a', subject: 's', audience: 'aud1' });
   assert.equal(decrypt(token, key, { issuer: 'a', subject: 's', audience: 'aud1' }).x, 1);
-  for (const bad of [{ issuer: 'b' }, { subject: 't' }, { audience: 'aud2' }]) {
-    assert.throws(
-      () => decrypt(token, key, bad),
-      err => err.code === ErrorCode.CLAIM_MISMATCH,
-    );
+  for (const [bad, code] of [
+    [{ issuer: 'b' }, 'INVALID_ISSUER'],
+    [{ subject: 't' }, 'INVALID_SUBJECT'],
+    [{ audience: 'aud2' }, 'INVALID_AUDIENCE'],
+  ]) {
+    assert.throws(() => decrypt(token, key, bad), { code, status: 401 });
   }
 });
 
@@ -252,4 +253,17 @@ test('maxAge rejects old and future-dated iat, and a missing iat', () => {
     );
   }
   assert.equal(decrypt(fresh, key, { maxAge: '10m' }).a, 1);
+});
+
+test('signature and nbf failures use the jwt code names, old enum members alias them', () => {
+  assert.equal(ErrorCode.INVALID_SIGNATURE, 'INVALID_SIGNATURE');
+  assert.equal(ErrorCode.SIGNATURE_INVALID, 'INVALID_SIGNATURE');
+  assert.equal(ErrorCode.TOKEN_NOT_YET_VALID, 'TOKEN_NOT_YET_VALID');
+  assert.equal(ErrorCode.NOT_YET_VALID, 'TOKEN_NOT_YET_VALID');
+  const key = generateKey();
+  const early = encrypt({ a: 1 }, key, { notBefore: '1h' });
+  assert.throws(() => decrypt(early, key), { code: 'TOKEN_NOT_YET_VALID', status: 401 });
+  const { secretKey } = generateKeyPair();
+  const token = sign({ a: 1 }, secretKey);
+  assert.throws(() => verify(token, generateKeyPair().publicKey), { code: 'INVALID_SIGNATURE', status: 401 });
 });
