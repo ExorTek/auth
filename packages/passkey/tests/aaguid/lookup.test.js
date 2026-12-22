@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { lookup, table } from '../../src/aaguid.js';
 
-const TABLE_SOURCE = fileURLToPath(new URL('../../data/aaguid-table.js', import.meta.url));
+const TABLE_SOURCE = fileURLToPath(new URL('../../src/aaguid-table.js', import.meta.url));
 
 describe('aaguid lookup', () => {
   test('returns the entry for a known AAGUID', () => {
@@ -15,6 +15,12 @@ describe('aaguid lookup', () => {
 
   test('returns null for unknown AAGUID', () => {
     assert.equal(lookup('00000000-0000-0000-0000-000000000000'), null);
+  });
+
+  test('returns null for Object.prototype keys', () => {
+    for (const key of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      assert.equal(lookup(key), null, key);
+    }
   });
 
   test('table is a plain object and non-empty', () => {
