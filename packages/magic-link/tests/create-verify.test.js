@@ -26,7 +26,7 @@ test('round-trip: create → verify returns { valid: true, email }', async () =>
       expiresIn: '15m',
       store,
     });
-    assert.match(token, /^mlink_v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+    assert.match(token, /^mlink_v2\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
     assert.match(url, new RegExp(`^${BASE_URL.replace('/', '\\/')}\\?token=`));
     const res = await verifyMagicLink(token, { secret: SECRET, store });
     assert.equal(res.valid, true);

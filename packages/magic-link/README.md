@@ -37,11 +37,26 @@ Node.js 22 LTS or newer.
 <prefix>.<base64url(JSON payload)>.<base64url(HMAC-SHA256 tag)>
 ```
 
-Default prefix `mlink_v1`. Payload is intentionally minimal:
+Default prefix `mlink_v2`. Payload is intentionally minimal:
 
 - `id`  — 128-bit random, the store lookup key.
 - `iat` / `exp` — seconds since epoch.
-- `eh`  — `HMAC-SHA256(secret, email)` when `hashEmail: true` (default).
+- `eh`  — `HMAC-SHA256(emailKey, email)` when `hashEmail: true` (default).
+
+The secret is not used directly. Two sub-keys are derived from it, so a token tag and an email hash never share a key:
+
+```
+sigKey   = HMAC-SHA256(secret, 'exortek/magic-link/v2/sig')     // token tag
+emailKey = HMAC-SHA256(secret, 'exortek/magic-link/v2/email')   // eh
+```
+
+`hashEmailValue(secret, email)` returns the `eh` value of a newly issued token.
+
+### Upgrading from `mlink_v1`
+
+`mlink_v1` tokens used the raw secret for both. `verifyMagicLink` still accepts them until they expire, with the default prefix or your own custom one; nothing new is issued in that format. Passing `prefix: 'mlink_v1'` is treated as the default, so new links are `mlink_v2`. No store migration is needed.
+
+Older releases cannot verify `mlink_v2` links. During a rolling deploy, a link minted by an upgraded instance fails on one that has not been upgraded yet.
 
 The email never appears in the URL — only in the store. `redirectTo` (if any) also stays in the store, so it cannot be tampered with by editing the link. `createMagicLink` accepts only a same-origin path (`/dashboard`) by default and throws `INVALID_ARGUMENT` for anything else (`https://…`, `//host`, `javascript:`, backslashes, control characters); list trusted absolute targets in `allowedRedirectOrigins: ['https://app.example']`. `baseUrl` must be `https:` (plain `http:` only for `localhost`, or with `allowInsecureBaseUrl`).
 
@@ -101,7 +116,7 @@ createMagicLink({
   metadata?:   Record<string, unknown>,
 
   hashEmail?:  boolean,                         // default true
-  prefix?:     string,                          // default 'mlink_v1'
+  prefix?:     string,                          // default 'mlink_v2'
 
   store:       MagicLinkStore,
   maxPerEmail?: { count: number, window: string | number },

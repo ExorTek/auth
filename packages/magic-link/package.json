@@ -1,7 +1,7 @@
 {
   "name": "@exortek/magic-link",
   "version": "3.0.0",
-  "description": "Passwordless email-link auth for Node.js — HMAC-signed short-lived tokens (mlink_v1.<payload>.<hmac>), single-use enforcement, opt-in per-email rate limiting, hashed email in payload by default (SHA-256), configurable prefix, memory + Redis stores. Ships the token — you send the email.",
+  "description": "Passwordless email-link auth for Node.js — HMAC-signed short-lived tokens (mlink_v2.<payload>.<hmac>), single-use enforcement, opt-in per-email rate limiting, keyed email hash in payload by default (HMAC-SHA256), configurable prefix, memory + Redis stores. Ships the token — you send the email.",
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.cjs",

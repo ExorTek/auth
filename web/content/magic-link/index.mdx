@@ -28,11 +28,22 @@ send the email.
 <prefix>.<base64url(JSON payload)>.<base64url(HMAC-SHA256 tag)>
 ```
 
-Default prefix `mlink_v1`. Payload is intentionally minimal —
+Default prefix `mlink_v2`. Payload is intentionally minimal —
 `{ id, iat, exp, eh? }`:
 
 - `id` — 128-bit random, store lookup key.
-- `eh` — `SHA-256(secret ‖ email)` when `hashEmail: true` (default). Lets `verifyMagicLink` short-circuit a wrong-email reject without touching the store; also gives you cross-check against a poisoned store row swapping the email under a valid id.
+- `eh` — `HMAC-SHA256(emailKey, email)` when `hashEmail: true` (default). Lets `verifyMagicLink` short-circuit a wrong-email reject without touching the store; also gives you cross-check against a poisoned store row swapping the email under a valid id.
+
+The secret is not used directly. Two sub-keys are derived from it, so
+a token tag and an email hash never share a key:
+
+```
+sigKey   = HMAC-SHA256(secret, 'exortek/magic-link/v2/sig')     // token tag
+emailKey = HMAC-SHA256(secret, 'exortek/magic-link/v2/email')   // eh
+```
+
+Unexpired `mlink_v1` links, which used the raw secret for both, still
+verify. See [`verifyMagicLink`](/magic-link/verify#mlink_v1-links).
 
 The email itself never appears in the URL — only in the store.
 `redirectTo` (if any) also stays in the store, not the URL, so it

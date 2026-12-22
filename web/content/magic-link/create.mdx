@@ -21,7 +21,7 @@ createMagicLink({
   metadata?:   Record<string, unknown>,
 
   hashEmail?:  boolean,                         // default true
-  prefix?:     string,                          // default 'mlink_v1'
+  prefix?:     string,                          // default 'mlink_v2'
 
   store:       MagicLinkStore,
   maxPerEmail?: { count: number, window: string | number },
@@ -90,13 +90,14 @@ budget without external rate-limit infrastructure.
 ```js
 await createMagicLink({
   /* ... */
-  prefix: 'login_v1', // instead of 'mlink_v1'
+  prefix: 'login_v1', // instead of 'mlink_v2'
 });
 ```
 
 Same rules as challenge/apikey — `/^[A-Za-z0-9_-]{1,32}$/`, no `.`.
 The same prefix must be passed to `verifyMagicLink` or verification
-returns `reason: 'malformed'`.
+returns `reason: 'malformed'`. `'mlink_v1'` is treated as the default,
+so new links are `mlink_v2`.
 
 ## Errors
 
