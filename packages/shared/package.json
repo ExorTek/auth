@@ -37,6 +37,7 @@
     "./asserts": "./src/asserts.js",
     "./crit": "./src/crit.js",
     "./token-size": "./src/token-size.js",
+    "./signed-token": "./src/signed-token.js",
     "./ecdsa": "./src/ecdsa.js",
     "./incr-store": "./src/incr-store.js",
     "./bounded-map": "./src/bounded-map.js",

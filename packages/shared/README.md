@@ -57,6 +57,7 @@ src/
   polymorphic.js     resolveOrCall / resolveHashFn / resolveEncoding
   sample.js          bias-free rejection sampling (alphabet + uint16)
   secret.js          HMAC shared-secret input handling
+  signed-token.js    <prefix>.<payload>.<HMAC-SHA256> token codec (challenge, magic-link)
   store-error.js     wraps shared-store call failures
   timing-safe.js     length-safe constant-time compare (no throw on length mismatch)
   token-pair.js      access + refresh pair with reuse detection (jwt, paseto)
