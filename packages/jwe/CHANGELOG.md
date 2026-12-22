@@ -4,6 +4,8 @@
 
 ### Minor Changes
 
+- a02998e: `decrypt` and `decryptJson` results now also carry `header` and `kid`, matching the
+  `{ header, payload, kid }` shape of `jws` / `jwt` `verify`. `protectedHeader` stays.
 - 92f0698: Export `./package.json` so tooling can read the package manifest, matching `@exortek/jwks`.
 - 4ff4d2d: Security: `decrypt()` and `decryptJson()` no longer skip expiry checks on malformed input.
   

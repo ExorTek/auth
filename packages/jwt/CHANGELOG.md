@@ -1,6 +1,15 @@
 # @exortek/jwt
 
-## 2.1.0
+## 3.0.0
+
+### Major Changes
+
+- a02998e: `sign` (and `signDetached` / `signJson` in jws) now lets the top-level `kid`
+  (and `typ` in jwt) win over the same member of `options.header`, as
+  `@exortek/jwe` already did. Before, `options.header` silently overrode them.
+  
+  Migration: only calls that pass both with different values change. Remove the
+  top-level option to keep the value from `options.header`.
 
 ### Minor Changes
 
@@ -23,6 +32,8 @@
 
 ### Patch Changes
 
+- 10d2857: Type declarations only: references to types that did not exist now point at real ones, so they no longer resolve to `any`.
+  No runtime change.
 - 698d3b7: Build each package's typed base64url codec from one shared binding. Decode failures in `@exortek/jws`, `@exortek/jwe` and `@exortek/jwt` now carry the original error as `cause`. `@exortek/paseto` now throws `PasetoError` with `INVALID_ARGUMENT` when it is asked to base64url-encode something that is not bytes, instead of a bare `TypeError`.
 - 7b9a9d4: Move the compact-token split and payload decode helpers into `internal/`. The `@exortek/jws/decode` and `@exortek/jwe/decode` bundles no longer export the undocumented `_splitCompact` and `_decodePayload` names. They were not part of the documented API.
 - c1d51cd: The HMAC secret length check and the RSA 2048-bit floor now come from one shared implementation. Error codes and messages are unchanged.

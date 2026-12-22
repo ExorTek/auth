@@ -1,6 +1,75 @@
 # @exortek/crypto
 
-## 2.1.0
+## 3.0.0
+
+### Major Changes
+
+- 49caa94: The digest is now selected by `options.hash` in every function. Before, it was
+  `algo` (`hash`, `hmac`, `verifyHmac`, `signValue`, `unsignValue`,
+  `fingerprint`), `digest` (`pbkdf2`) or `kdf` (`encryptWithPassphrase`,
+  `decryptWithPassphrase`).
+  
+  Migration: rename the option to `hash`.
+  
+  ```js
+  hmac(data, secret, { hash: 'sha512' }); // was { algo: 'sha512' }
+  await pbkdf2(password, { salt, hash: 'sha256' }); // was { digest: 'sha256' }
+  await encryptWithPassphrase(data, pass, { hash: 'sha256' }); // was { kdf: 'sha256' }
+  ```
+  
+  The old names still work as deprecated aliases for this major. Passing `hash`
+  together with an old name that says something else now throws
+  `INVALID_ARGUMENT`. Error messages name `options.hash`. `options.algo` on
+  `sign`, `verify` and the ciphers is unchanged.
+- 578922d: PBKDF2 and scrypt parameters now come from one table shared with
+  `@exortek/password`.
+  
+  `pbkdf2(pw, { salt, digest: 'sha384' })` without explicit `iterations` now runs
+  600,000 iterations instead of 250,000 and derives a different key. Keys derived
+  before used 250,000; pass `iterations: 250_000` to reproduce them. Other
+  digests, and `encryptWithPassphrase` / `decryptWithPassphrase`, are unchanged.
+  
+  `scrypt`:
+  
+  - A non-power-of-two `N` now fails with an error that says so.
+  - `maxmem` defaults to `128 * N * r` + 16 MiB instead of Node's 32 MiB, so
+    larger `N` values work without it. Set `maxmem` if you need to cap memory.
+- d9cdb54: Removed the undocumented `encode.base64.randomBase64`. Use `random.base64` from
+  `@exortek/crypto/random`, or `bytes(n).toString('base64')`.
+- 49caa94: The package root no longer exports `hex`, `base64`, `base64url`, `crockford`
+  or `base58` as flat names. They were the random generators, while
+  `@exortek/crypto/encode` uses the same five names for the codecs.
+  
+  Migration:
+  
+  ```js
+  // before
+  import { base64url } from '@exortek/crypto';
+  base64url(32);
+  
+  // after
+  import { random } from '@exortek/crypto';
+  random.base64url(32);
+  // or: import { base64url } from '@exortek/crypto/random';
+  ```
+  
+  `@exortek/crypto/random` is unchanged. In `@exortek/auth`, `crypto.hex` and
+  the other four become `crypto.random.hex`.
+- a7cf5cf: `seal()` no longer takes a bare number as `ttl`. It meant seconds here and
+  milliseconds in every other duration option, so `{ ttl: 60000 }` silently made
+  a 16-hour token.
+  
+  Migration:
+  
+  - `seal(x, secret, { ttl: 900 })` → `seal(x, secret, { ttlSeconds: 900 })`
+    (or `{ ttl: '15m' }`)
+  - `ttlMs` is available for millisecond values.
+  - Pass exactly one of `ttl`, `ttlSeconds`, `ttlMs`.
+  - `ttl` strings now accept the same units as the rest of the stack
+    (`'15 minutes'`, `'2 hours'`, `'1y'`). A unit is required, and fractional or
+    negative values are refused.
+  
+  Tokens already issued still open: the token format did not change.
 
 ### Minor Changes
 
@@ -20,6 +89,18 @@
 
 ### Patch Changes
 
+- 15f3721: `encode.base64url.decode` (and `verify` / `verifyHmac` with `encoding:
+  'base64url'`) now refuse a wrong number of `=` padding characters, such as
+  `'QUJD=='` or `'QQ='`. Unpadded and correctly padded input still works.
+- 15f3721: `decryptWithPassphrase` now refuses a token that is not the exact string
+  `encryptWithPassphrase` produced (stray padding, whitespace or other
+  characters), with `INVALID_CIPHERTEXT`.
+- c475d2c: `seal` / `unseal` now cache the derived key for Buffer and Uint8Array secrets
+  too, not only strings, so they no longer re-run HKDF on every call. The cache
+  is keyed by a hash of the secret's contents and holds at most 8 keys.
+- 6f03bc7: `./package.json` is now listed in `exports`, so
+  `require('@exortek/<name>/package.json')` no longer throws
+  `ERR_PACKAGE_PATH_NOT_EXPORTED`. Every published package now does this.
 - 452df30: Failures that used to escape as raw Node errors now carry a `CryptoError` code. A symmetric key whose size does not match the algorithm (for example a 256-bit key with `aes-128-gcm`) throws `INVALID_KEY` instead of a `RangeError`; an object that merely looks like a `KeyObject` (`{ type: 'secret' }`) is rejected with `INVALID_KEY` because key checks now use `instanceof KeyObject`; and `fingerprint` of input nested more than 64 levels throws `INVALID_ARGUMENT` instead of overflowing the stack.
 - 452df30: Option tables ignore inherited `Object.prototype` keys. `token(32, { encoding: 'constructor' })` used to return a Number object with no randomness, and `algo: 'constructor'` escaped as a raw `TypeError`; both now fail with a coded `CryptoError`.
 - 941ed73: `encryptWithPassphrase` / `decryptWithPassphrase` now default `iterations` to the floor of the chosen `kdf` (210,000 for `sha512`, 600,000 for `sha256` and `sha384`). Before, the single 210,000 default was below the `sha256` / `sha384` floor, so those digests always threw `INVALID_ARGUMENT` unless `iterations` was passed explicitly. The default `sha512` behaviour is unchanged.

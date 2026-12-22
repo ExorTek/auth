@@ -17,6 +17,20 @@
 
 ### Minor Changes
 
+- 6afae92: `cors` accepts `originHosts`: hostnames (or `*.hostname`) matched against the parsed `Origin`, `https` only, any port.
+  It adds to `origin`, and is the whole allowlist when `origin` is omitted.
+- c320c57: CSRF middleware accepts `fetchMetadata: true`. Unsafe requests with `Sec-Fetch-Site: same-origin` or `none` then pass
+  without a token, `cross-site` ones are refused, and all others are checked against the token as before. Off by default.
+- c320c57: CSRF middleware accepts `mode: 'session'` with `getSessionId(req)`: the token is derived from the session id
+  (`generateForSession`), no CSRF cookie is set, and Fastify does not need `@fastify/cookie` in that mode.
+- 132fcef: The Fastify adapter no longer requires `@fastify/cookie` for CSRF. Without the plugin it reads the `Cookie` header and
+  appends its own `Set-Cookie`; with the plugin registered nothing changes. `@fastify/cookie`, `ioredis` and `redis` are now
+  declared as optional peer dependencies.
+- 8f6915a: Rate-limit middleware accepts `headers: 'draft-8'`, which sends the `RateLimit` and `RateLimit-Policy` structured fields
+  of draft-ietf-httpapi-ratelimit-headers-08. The default headers are unchanged.
+  
+  New `rateLimit.presets.login({ store })`: a sliding-window limiter for password and one-time-code endpoints, 5 attempts
+  per 15 minutes; `requests`, `window` and `name` can be overridden.
 - 3bd8662: Security: the memory rate-limit store no longer lets a flood of new keys lift an existing throttle.
   
   Previously, when `maxKeys` was reached the store evicted the least-recently-used key whatever it held, so an attacker creating thousands of junk keys (usernames, or IPv6 /64 buckets from a /48) reset the counter or ended the `withBan` ban that was throttling a victim key. The store now keeps every key that is holding a caller back: an active ban, a counter past its limit, and an exhausted token or leaky bucket. Everything else is still evicted least-recently-used. If only protected keys remain, the new key is refused with a `StoreFullError` (`code: 'STORE_FULL'`) and the Express and Fastify middleware answer `429` for that client.
@@ -51,6 +65,14 @@
 
 ### Patch Changes
 
+- 6f03bc7: `./package.json` is now listed in `exports`, so
+  `require('@exortek/<name>/package.json')` no longer throws
+  `ERR_PACKAGE_PATH_NOT_EXPORTED`. Every published package now does this.
+- 5d72043: Correct the `leakyBucket` documentation. It never refused bursts: `leakyBucket` and `tokenBucket` have the same admission
+  behaviour, a burst of up to `capacity` requests and then the steady rate. Behaviour and stored state are unchanged.
+- 1373585: The rate-limit Redis store now picks the `EVAL` calling form the same way the other Redis stores do, so a wrapped ioredis
+  client without `defineCommand` is called correctly. Fractional TTLs are rounded up to whole milliseconds, and a client no
+  longer needs a `get` method.
 - 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
 - 1e6e77c: CSRF middleware (express and fastify) now adds `Cache-Control: private, no-store` to any response that sets the CSRF cookie, so a shared cache cannot replay one visitor's token to another. A `Cache-Control` the app already set is left untouched.
 - 02df338: The CSRF cookie name warning now matches the `__Host-` prefix case-insensitively, as browsers do. A name such as `__host-csrf` no longer warns.

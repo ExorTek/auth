@@ -4,6 +4,42 @@
 
 ### Minor Changes
 
+- 75868a9: `authentication.begin({ conditional: true })` now always sends an empty
+  `allowCredentials`, so autofill can offer any discoverable passkey; a list you
+  pass with it is ignored. `registration.finish` returns `residentKey`, the
+  client-reported `credProps.rk`.
+- 75868a9: `authentication.finish({ onCounterRollback: 'report' })` accepts an assertion
+  whose signature counter did not increase and returns `cloneWarning: true`
+  instead of throwing `COUNTER_ROLLBACK`. The default stays `'throw'`.
+- 75868a9: Add `serializeCredential(result)` and `deserializeCredential(row)`: the
+  JSON-safe credential record to store after registration and to pass back to
+  `authentication.finish`.
+- 66d9629: `@exortek/passkey` no longer depends on `@exortek/crypto`: its only use was
+  base64url, which is now built in. The same inputs are accepted, including
+  canonically `=`-padded values.
+- 75868a9: Accept the RFC 9864 fully-specified COSE algorithms ESP256 (`-9`), Ed25519
+  (`-19`) and Ed448 (`-53`). Add them to `supportedAlgorithms` to request them;
+  the default list is unchanged.
+- 75868a9: `@exortek/passkey/mds` now exports `PasskeyError` and `ErrorCode`.
+- 75868a9: PRF outputs are secrets meant to stay in the client. When a response carries
+  `prf.results`, they are no longer copied into `extensionResults.client.raw`, and
+  a `PASSKEY_PRF_RESULTS_ON_SERVER` process warning is emitted once. The parsed
+  `prf.results` is unchanged.
+- 75868a9: Add `relatedOrigins.wellKnown({ origins })`, which builds the
+  `/.well-known/webauthn` document for Related Origin Requests, and
+  `relatedOrigins.assertExpectedOrigins(...)`, a startup check that every accepted
+  origin is covered by the RP ID.
+- 75868a9: `authentication.finish` accepts `resolveCredential(credentialId, userHandle)`
+  instead of `credential` for discoverable logins. It applies the same ownership
+  checks and, when no `expectedUserId` is given, requires the assertion's
+  `userHandle` to match the stored one. The record comes back as
+  `result.credential`.
+- 75868a9: Add `signal.unknownCredential`, `signal.allAcceptedCredentials` and
+  `signal.currentUserDetails`: the WebAuthn L3 Signal API payloads to hand to
+  your client.
+- 75868a9: `tpm` attestation results now carry `attestation.tpm` (`manufacturer`, `model`,
+  `firmwareVersion`), parsed from the AIK certificate's subjectAltName when
+  present. Nothing new is required of the certificate.
 - 7250662: Two attestation formats enforce more of the WebAuthn rules. `packed` full attestation now requires a non-empty `C`, `O` and `CN` in the leaf subject (§8.2 step 2.3) and refuses an AAGUID extension marked critical (§8.2.1); `attestationOptions: { packed: { requireSubjectFields: false } }` accepts vendors that omit a field. `android-key` now requires `origin = KM_ORIGIN_GENERATED` and `purpose` to include `KM_PURPOSE_SIGN` in the key description (§8.4 step 4), and `attestationOptions: { 'android-key': { requireHardware: true } }` reads the TEE-enforced list only so a software-only key is refused.
   
   Both are behaviour changes for attestation statements that previously passed without these properties.
@@ -37,6 +73,23 @@
 
 ### Patch Changes
 
+- 6f03bc7: `./package.json` is now listed in `exports`, so
+  `require('@exortek/<name>/package.json')` no longer throws
+  `ERR_PACKAGE_PATH_NOT_EXPORTED`. Every published package now does this.
+- 66d9629: `registration.finish({ attestationOptions })` can no longer replace the
+  verifier's inputs (`attStmt`, `authDataBytes`, `clientDataHash`,
+  `attestedCredentialData`). Format options such as `trustAnchors` still apply.
+- 66d9629: `authentication.finish` now rejects a missing `expectedRpId` / `expectedOrigin`
+  or a non-string `challengeToken` with `INVALID_ARGUMENT` before it consumes the
+  single-use challenge, as `registration.finish` already did.
+  `authentication.begin` rejects a `timeoutMs` that is not a positive integer.
+- 2667dd8: CBOR byte strings decoded from a `Buffer` are now copies. Before, they were
+  views over the input, so mutating it changed the decoded credential data.
+- 2667dd8: A challenge store that is unreachable or full now raises `STORE_ERROR` (HTTP
+  500) from `registration.finish` / `authentication.finish`. Before, it raised
+  `CHALLENGE_INVALID` (400), which told the client its request was bad.
+- Updated dependencies [1831523]
+  - @exortek/challenge@2.1.0
 - 97d9bd4: **Behaviour change.** `createChallenge` refuses an empty-string `userId`, `method`, `step` or `nextStep` with `INVALID_ARGUMENT`, and `verifyChallenge` refuses an empty `expectedUserId`, `expectedMethod`, `expectedStep` or `expectedNextStep`. Before, `createChallenge({ userId: '' })` silently dropped the field, so a later `expectedUserId: ''` could never match. `@exortek/passkey` rejects an empty `user.id` / `userId` / `expectedUserId` with its own `PasskeyError`.
   
   The docs now say plainly that the challenge token is signed, not encrypted: its payload (`userId`, `ip`, `ua`, `metadata`) is readable by whoever holds it, so keep it server-side or in an encrypted cookie.
@@ -69,7 +122,7 @@
 - Updated dependencies [3bd8662]
 - Updated dependencies [eb14065]
   - @exortek/challenge@2.1.0
-  - @exortek/crypto@2.1.0
+  - @exortek/crypto@3.0.0
 
 ## 2.0.0
 

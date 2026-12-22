@@ -1,9 +1,27 @@
 # @exortek/oidc
 
-## 2.1.0
+## 3.0.0
+
+### Major Changes
+
+- ddaea18: **Breaking:** `@exortek/oidc/provider/fastify` no longer exports `adapt`; it was an internal helper of the plugin.
+  
+  Register `oidcProviderPlugin` (with `basePath` if needed) instead of adapting handlers yourself. For a single custom route, call the handler directly: `const out = await provider.userinfoHandler()({ method: request.method, url: request.url, headers: request.headers, query: request.query, body: request.body })`, then `reply.status(out.status).headers(out.headers).send(out.body)`.
 
 ### Minor Changes
 
+- 124a0b3: The adapters now mount `/authorize` and `/end_session` for a form-encoded `POST` as well as `GET` (RFC 6749 §3.1, OIDC
+  Core §3.1.2.1, RP-Initiated Logout §2). `POST` needs a form body parser: `express.urlencoded()` on Express,
+  `@fastify/formbody` on Fastify.
+  
+  If your app registers its own `POST` route on either path next to `mountOAuth2Server`, `oauth2ServerPlugin`,
+  `mountOidcProvider` or `oidcProviderPlugin`, the two now collide: move yours to another path.
+- aad8d70: `@exortek/oidc/client`: `handleCallback` now returns the UserInfo response itself as `userinfo`. It used to return the
+  `id_token` claims with UserInfo merged over them, so `userinfo` also carried `iss`, `aud`, `exp` and `nonce`. The merged
+  set is still on `user.raw`, and the `id_token` payload on `claims`. `userinfo` is `undefined` when the provider has no
+  UserInfo endpoint.
+  
+  `@exortek/oauth2`: the callback result also carries `idTokenClaims` and `userinfo`.
 - 6d7689e: Fix: discovery documents are derived from the configuration instead of restating it.
   
   `@exortek/oauth2` server metadata: `token_endpoint_auth_methods_supported` lists the methods the registered clients use (plus the dynamic-registration allowlist when registration is on; a custom registry still advertises every method), `device_authorization_endpoint` appears only when the device grant is enabled, and the document now carries `request_parameter_supported`, `claims_parameter_supported: false`, `introspection_` / `revocation_endpoint_auth_methods_supported` and `authorization_details_types_supported` (when an allowlist is configured). `server.metadataDocument()` returns the document as a plain object. **Behaviour change:** `createServer` throws `INVALID_ARGUMENT` for an OpenID Provider (`oidc.idToken`) without `jwksUri`, which OIDC Discovery makes REQUIRED; add `jwksUri`.
@@ -22,6 +40,34 @@
 
 ### Patch Changes
 
+- 6f03bc7: `./package.json` is now listed in `exports`, so
+  `require('@exortek/<name>/package.json')` no longer throws
+  `ERR_PACKAGE_PATH_NOT_EXPORTED`. Every published package now does this.
+- bda8a84: `@exortek/oauth2` exports `discover(issuer, { ttl, timeout, fetchImpl })`. Its cache now holds at most 100 issuers.
+  
+  `@exortek/oidc/client` uses it for `endSessionUrl` instead of fetching the discovery document a second time. The
+  document must now also carry `authorization_endpoint` and `token_endpoint`, as the login flow already requires.
+- 0d384b5: `@exortek/oauth2` exports `mapStandardClaims`, the `mapUser` for providers that return the registered OIDC claims.
+  `@exortek/oidc/client` uses it instead of its own copy.
+- Updated dependencies [6f03bc7]
+- Updated dependencies [a02998e]
+- Updated dependencies [a02998e]
+- Updated dependencies [0a09e6e]
+- Updated dependencies [a298010]
+- Updated dependencies [bda8a84]
+- Updated dependencies [0a09e6e]
+- Updated dependencies [0a09e6e]
+- Updated dependencies [0d384b5]
+- Updated dependencies [124a0b3]
+- Updated dependencies [757a131]
+- Updated dependencies [757a131]
+- Updated dependencies [5cb8a24]
+- Updated dependencies [c205fb1]
+- Updated dependencies [aad8d70]
+- Updated dependencies [10d2857]
+  - @exortek/oauth2@3.0.0
+  - @exortek/jwks@2.0.0
+  - @exortek/jwt@3.0.0
 - 9e107ff: Error messages for a failed JWKS fetch name only the origin and path of the endpoint. Credentials (`user:pass@`) and the query string, where tokens tend to live, no longer end up in logs. The same redaction now applies to the other packages that fetch through the shared capped fetch (OAuth 2.0 / OIDC discovery, the Have I Been Pwned lookup).
 - 9e1216d: Discovery documents are now checked before use. oauth2 rejects a discovered authorization, token, userinfo, jwks or revocation endpoint that is not https (http stays allowed for loopback hosts). oidc applies the same check to the endpoints in the OP metadata and expires its per-issuer cache after 24 hours (`ttl` option). Registered private-use redirect schemes must now be a reverse domain name such as `com.example.app`, and script-style roots (`javascript`, `data`, `vbscript`, `file`, `blob`, `about`) are refused.
 - 1938f66: The Express login adapter now appends its flow cookie instead of replacing the `Set-Cookie` header, so cookies set earlier in the middleware chain are no longer dropped.
@@ -96,8 +142,8 @@
 - Updated dependencies [d486aeb]
 - Updated dependencies [d486aeb]
 - Updated dependencies [3c663f7]
-  - @exortek/jwt@2.1.0
-  - @exortek/jwks@1.2.0
+  - @exortek/jwt@3.0.0
+  - @exortek/jwks@2.0.0
   - @exortek/oauth2@3.0.0
 
 ## 2.0.0
