@@ -29,3 +29,21 @@ export function splitToken(token, mismatch) {
   const footer = parts.length === 4 ? b64.decode(parts[3]) : Buffer.alloc(0);
   return { version, purpose, header: `${version}.${purpose}.`, body, footer };
 }
+
+/**
+ * Parse `text` when it holds a JSON object or array, else return it as is.
+ *
+ * @param {string} text
+ * @returns {any}
+ */
+export function parseMaybeJson(text) {
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  }
+  return text;
+}

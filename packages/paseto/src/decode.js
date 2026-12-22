@@ -14,7 +14,7 @@
 
 import { isString } from '@exortek/shared/predicates';
 
-import { splitToken } from './internal/token.js';
+import { splitToken, parseMaybeJson } from './internal/token.js';
 import { assertTokenSize, DEFAULT_MAX_TOKEN_SIZE } from './internal/size.js';
 import { PasetoError, ErrorCode } from './internal/errors.js';
 
@@ -47,20 +47,7 @@ export function decode(token, options = {}) {
     throw new PasetoError(ErrorCode.INVALID_TOKEN, `decode: unsupported version/purpose '${version}.${purpose}'`);
   }
 
-  let footer;
-  if (bytes.length > 0) {
-    const text = bytes.toString('utf8');
-    const trimmed = text.trimStart();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      try {
-        footer = JSON.parse(text);
-      } catch {
-        footer = text;
-      }
-    } else {
-      footer = text;
-    }
-  }
+  const footer = bytes.length > 0 ? parseMaybeJson(bytes.toString('utf8')) : undefined;
 
   return { version, purpose, footer };
 }

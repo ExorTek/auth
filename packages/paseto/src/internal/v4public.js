@@ -14,10 +14,11 @@ import { sign as edSign, verify as edVerify } from 'node:crypto';
 import { pae } from './pae.js';
 import * as b64 from './base64url.js';
 import { splitToken } from './token.js';
+import { V4_PUBLIC } from './versions.js';
 import { ed25519PrivateKey, ed25519PublicKey } from './keys.js';
 import { PasetoError, ErrorCode } from './errors.js';
 
-export const HEADER = 'v4.public.';
+export const HEADER = `${V4_PUBLIC}.`;
 
 const SIG_LEN = 64;
 

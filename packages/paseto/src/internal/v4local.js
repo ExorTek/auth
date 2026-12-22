@@ -19,10 +19,11 @@ import { xchacha20 } from './xchacha20.js';
 import { pae } from './pae.js';
 import * as b64 from './base64url.js';
 import { splitToken } from './token.js';
+import { V4_LOCAL } from './versions.js';
 import { symmetricKey } from './keys.js';
 import { PasetoError, ErrorCode } from './errors.js';
 
-export const HEADER = 'v4.local.';
+export const HEADER = `${V4_LOCAL}.`;
 
 const ENCRYPTION_KEY_DOMAIN = Buffer.from('paseto-encryption-key');
 const AUTH_KEY_DOMAIN = Buffer.from('paseto-auth-key-for-aead');
