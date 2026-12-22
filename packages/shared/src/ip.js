@@ -55,7 +55,8 @@ export function expandIpv6Groups(addr) {
   const emptyIdx = parts.indexOf('');
   if (emptyIdx !== -1) {
     const filled = parts.filter(Boolean);
-    const missing = 8 - filled.length;
+    // Malformed input can have more than eight groups.
+    const missing = Math.max(0, 8 - filled.length);
     parts.splice(emptyIdx, parts.lastIndexOf('') - emptyIdx + 1, ...Array(missing).fill('0000'));
   }
   return parts.map(p => p.padStart(4, '0')).slice(0, 8);
