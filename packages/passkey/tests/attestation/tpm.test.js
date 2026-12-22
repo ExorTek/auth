@@ -1,28 +1,17 @@
-import { describe, test, after } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
-import { writeFileSync, readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { createHash, createPrivateKey, createSign, generateKeyPairSync, X509Certificate } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
 import { verifyTpm } from '../../src/attestation/tpm.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
-import { coseRs256, hex } from '../_helpers/webauthnFixture.js';
+import { coseRs256, hex, concat } from '../_helpers/webauthnFixture.js';
+import { HAS_OPENSSL, makeWorkDir } from '../_helpers/openssl.js';
 
 const OPENSSL = 'openssl';
-const HAS_OPENSSL = (() => {
-  try {
-    execSync(`${OPENSSL} version`, { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-})();
-
-// Unique per run: parallel test runs must not share key / certificate files.
-const WORK = HAS_OPENSSL ? mkdtempSync(join(tmpdir(), 'passkey-tpm-attestation-tests-')) : '';
-after(() => WORK && rmSync(WORK, { recursive: true, force: true }));
+const WORK = makeWorkDir('passkey-tpm-attestation-tests');
 
 // TPM constants used by the fixture builder.
 const TPM_ALG_RSA = 0x0001;
@@ -44,10 +33,6 @@ function u32(n) {
 function b16(bytes) {
   return Buffer.concat([Buffer.from(u16(bytes.byteLength)), Buffer.from(bytes)]);
 }
-function concat(...chunks) {
-  return Buffer.concat(chunks.map(c => Buffer.from(c)));
-}
-
 /**
  * Build a TPMT_PUBLIC for an RSA credential key.
  *   type       : TPM_ALG_RSA

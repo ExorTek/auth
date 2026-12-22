@@ -1,28 +1,17 @@
-import { describe, test, after } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { createHash, createPrivateKey, createSign, X509Certificate } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
 import { verifyAndroidSafetynet } from '../../src/attestation/android-safetynet.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 import { hex } from '../_helpers/webauthnFixture.js';
+import { HAS_OPENSSL, makeWorkDir } from '../_helpers/openssl.js';
 
 const OPENSSL = 'openssl';
-const HAS_OPENSSL = (() => {
-  try {
-    execSync(`${OPENSSL} version`, { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-})();
-
-// Unique per run: parallel test runs must not share key / certificate files.
-const WORK = HAS_OPENSSL ? mkdtempSync(join(tmpdir(), 'passkey-safetynet-attestation-tests-')) : '';
-after(() => WORK && rmSync(WORK, { recursive: true, force: true }));
+const WORK = makeWorkDir('passkey-safetynet-attestation-tests');
 
 /**
  * Mint an RSA-2048 keypair + self-signed cert with subject

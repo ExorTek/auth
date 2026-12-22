@@ -1,27 +1,16 @@
-import { describe, test, after } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { createPrivateKey, createSign, sign, X509Certificate } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
 import { verifyMdsBlob, buildAaguidIndex } from '../../src/mds.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
+import { HAS_OPENSSL, makeWorkDir } from '../_helpers/openssl.js';
 
 const OPENSSL = 'openssl';
-const HAS_OPENSSL = (() => {
-  try {
-    execSync(`${OPENSSL} version`, { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-})();
-
-// Unique per run: parallel test runs must not share key / certificate files.
-const WORK = HAS_OPENSSL ? mkdtempSync(join(tmpdir(), 'passkey-mds-tests-')) : '';
-after(() => WORK && rmSync(WORK, { recursive: true, force: true }));
+const WORK = makeWorkDir('passkey-mds-tests');
 
 /**
  * Mint a self-signed RSA cert for signing MDS blobs. Because we

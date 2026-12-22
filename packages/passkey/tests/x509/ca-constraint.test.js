@@ -1,24 +1,13 @@
-import { describe, test, after } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { verifyChain } from '../../src/x509/chain.js';
+import { HAS_OPENSSL, makeWorkDir } from '../_helpers/openssl.js';
 
 const OPENSSL = 'openssl';
-const HAS_OPENSSL = (() => {
-  try {
-    execSync(`${OPENSSL} version`, { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-})();
-
-// Unique per run: parallel test runs must not share key / certificate files.
-const WORK = HAS_OPENSSL ? mkdtempSync(join(tmpdir(), 'passkey-ca-constraint-tests-')) : '';
-after(() => WORK && rmSync(WORK, { recursive: true, force: true }));
+const WORK = makeWorkDir('passkey-ca-constraint-tests');
 
 const sh = cmd => execSync(cmd, { stdio: 'ignore' });
 const p = name => join(WORK, name);

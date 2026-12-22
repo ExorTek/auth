@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TAG, contextTag, readTlv, intoSequence, decodeOid, encodeOid, findExtension } from '../../src/asn1/der.js';
+import { concat, hex as h } from '../_helpers/webauthnFixture.js';
 
 /**
  * Assemble one TLV. Uses short-form length when the payload fits,
@@ -24,26 +25,6 @@ function tlv(tag, contents) {
   const out = new Uint8Array(header.length + len);
   out.set(header, 0);
   out.set(body, header.length);
-  return out;
-}
-
-function concat(...chunks) {
-  const total = chunks.reduce((n, c) => n + c.byteLength, 0);
-  const out = new Uint8Array(total);
-  let pos = 0;
-  for (const c of chunks) {
-    out.set(c, pos);
-    pos += c.byteLength;
-  }
-  return out;
-}
-
-function h(hex) {
-  const clean = hex.replace(/\s+/g, '');
-  const out = new Uint8Array(clean.length / 2);
-  for (let i = 0; i < out.length; i += 1) {
-    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
-  }
   return out;
 }
 

@@ -1,29 +1,16 @@
-import { after, describe, test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { verifyChain } from '../../src/x509/chain.js';
 import { listExtensions, signatureAlgorithmOid } from '../../src/asn1/der.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
+import { HAS_OPENSSL, makeWorkDir } from '../_helpers/openssl.js';
 
-const HAS_OPENSSL = (() => {
-  try {
-    execSync('openssl version', { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-})();
 // A fresh directory per run: a fixed path collides when two runs (or two
 // worktrees) mint the same file names at once.
-const WORK = HAS_OPENSSL ? mkdtempSync(join(tmpdir(), 'passkey-x509-hardening-')) : '';
-after(() => {
-  if (WORK) {
-    rmSync(WORK, { recursive: true, force: true });
-  }
-});
+const WORK = makeWorkDir('passkey-x509-hardening');
 const sh = cmd => execSync(cmd, { stdio: 'ignore' });
 const DAY = 86_400_000;
 

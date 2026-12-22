@@ -1,27 +1,17 @@
-import { describe, test, after } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { createHash, createPrivateKey, createSign, generateKeyPairSync, X509Certificate } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
 import { begin } from '../../src/registration/begin.js';
 import { finish } from '../../src/registration/finish.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 import { cborEncode, coseEs256, concat, hex, makeAuthData, makeClientDataJSON } from '../_helpers/webauthnFixture.js';
+import { HAS_OPENSSL, makeWorkDir } from '../_helpers/openssl.js';
 
-const HAS_OPENSSL = (() => {
-  try {
-    execSync('openssl version', { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-})();
-// Unique per run: parallel test runs must not share key / certificate files.
-const WORK = HAS_OPENSSL ? mkdtempSync(join(tmpdir(), 'passkey-finish-opt-outs-')) : '';
-after(() => WORK && rmSync(WORK, { recursive: true, force: true }));
+const WORK = makeWorkDir('passkey-finish-opt-outs');
 const sh = cmd => execSync(cmd, { stdio: 'ignore' });
 
 const RP_ID = 'example.com';

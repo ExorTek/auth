@@ -4,33 +4,11 @@ import { begin } from '../../src/registration/begin.js';
 import { finish, resolveAttestationOptions } from '../../src/registration/finish.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 import { makeNoneResponse, makePackedSelfResponse, cborEncode } from '../_helpers/webauthnFixture.js';
+import { memoryIncrStore } from '../_helpers/challengeStore.js';
 
 const RP_ID = 'example.com';
 const ORIGIN = 'https://example.com';
 const SECRET = 'a'.repeat(64);
-
-function memoryIncrStore() {
-  const map = new Map();
-  return {
-    async incr(key, ttlMs) {
-      const now = Date.now();
-      const entry = map.get(key);
-      if (!entry || entry.expiresAt <= now) {
-        const fresh = { count: 1, expiresAt: now + ttlMs };
-        map.set(key, fresh);
-        return { count: 1, expiresAt: fresh.expiresAt };
-      }
-      entry.count += 1;
-      return { count: entry.count, expiresAt: entry.expiresAt };
-    },
-    async get(key) {
-      return map.get(key) ?? null;
-    },
-    async delete(key) {
-      map.delete(key);
-    },
-  };
-}
 
 describe('registration.begin', () => {
   test('returns options + challengeToken', async () => {

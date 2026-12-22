@@ -21,10 +21,27 @@ export default [
       'no-var': 'error',
       eqeqeq: ['error', 'always', { null: 'ignore' }],
       curly: ['error', 'all'],
+      // shared's test helpers pull in node:test and optional Redis drivers;
+      // a src import would inline them into a published bundle.
+      'no-restricted-imports': ['error', { patterns: ['@exortek/shared/test-helpers/*'] }],
     },
   },
   {
-    files: ['packages/*/tests/**/*.test.js', 'scripts/tests/**/*.test.js'],
+    // Guards are bound once per package, in internal/guards.js (AGENTS.md).
+    files: ['packages/*/src/**/*.js'],
+    ignores: ['**/internal/guards.js', 'packages/shared/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'warn',
+        {
+          selector: "ImportDeclaration[source.value='@exortek/shared/asserts']",
+          message: "Bind shared asserts in the package's internal/guards.js and import from there.",
+        },
+      ],
+    },
+  },
+  {
+    files: ['packages/*/tests/**/*.test.js', 'packages/shared/test-helpers/**/*.js', 'scripts/tests/**/*.test.js'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',

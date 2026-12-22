@@ -6,33 +6,12 @@ import { applyMetadata } from '../../src/registration/metadata.js';
 import { buildAaguidIndex, COMPROMISED_STATUSES } from '../../src/mds.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 import { makeNoneResponse } from '../_helpers/webauthnFixture.js';
+import { memoryIncrStore } from '../_helpers/challengeStore.js';
 
 const RP_ID = 'example.com';
 const ORIGIN = 'https://example.com';
 const SECRET = 'a'.repeat(64);
 const AAGUID = '00112233-4455-6677-8899-aabbccddeeff'; // what makeNoneResponse embeds
-
-function memoryIncrStore() {
-  const map = new Map();
-  return {
-    async incr(key, ttlMs) {
-      const entry = map.get(key);
-      if (!entry || entry.expiresAt <= Date.now()) {
-        const fresh = { count: 1, expiresAt: Date.now() + ttlMs };
-        map.set(key, fresh);
-        return { count: 1, expiresAt: fresh.expiresAt };
-      }
-      entry.count += 1;
-      return { count: entry.count, expiresAt: entry.expiresAt };
-    },
-    async get(key) {
-      return map.get(key) ?? null;
-    },
-    async delete(key) {
-      map.delete(key);
-    },
-  };
-}
 
 async function register(extra = {}) {
   const store = memoryIncrStore();
