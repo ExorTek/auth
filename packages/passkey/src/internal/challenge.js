@@ -150,6 +150,9 @@ export async function consumePasskeyChallenge(options) {
     if (result.reason === 'replay') {
       throw new PasskeyError(ErrorCode.CHALLENGE_ALREADY_USED, `passkey: challenge already used`);
     }
+    if (result.reason === 'store_unavailable' || result.reason === 'store_full') {
+      throw new PasskeyError(ErrorCode.STORE_ERROR, `passkey: challenge store failed (${result.reason})`);
+    }
     throw new PasskeyError(ErrorCode.CHALLENGE_INVALID, `passkey: challenge verify failed (${result.reason})`);
   }
   if (result.payload.jti !== challengeBase64UrlFromClient) {

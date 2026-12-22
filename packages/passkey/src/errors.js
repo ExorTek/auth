@@ -8,6 +8,8 @@ export const ErrorCode = Object.freeze({
   CHALLENGE_EXPIRED: 'CHALLENGE_EXPIRED',
   CHALLENGE_ALREADY_USED: 'CHALLENGE_ALREADY_USED',
   CHALLENGE_INVALID: 'CHALLENGE_INVALID',
+  // The challenge store failed or is full: a server-side fault, not a bad request.
+  STORE_ERROR: 'STORE_ERROR',
 
   // Client / authenticator data checks
   ORIGIN_MISMATCH: 'ORIGIN_MISMATCH',
@@ -54,6 +56,7 @@ export class PasskeyError extends BaseError {
     [ErrorCode.CHALLENGE_EXPIRED]: 400,
     [ErrorCode.CHALLENGE_ALREADY_USED]: 400,
     [ErrorCode.CHALLENGE_INVALID]: 400,
+    [ErrorCode.STORE_ERROR]: 500,
     [ErrorCode.ORIGIN_MISMATCH]: 400,
     [ErrorCode.RP_ID_MISMATCH]: 400,
     [ErrorCode.CLIENT_DATA_INVALID]: 400,
