@@ -9,12 +9,22 @@
  * Works with any client exposing `get` / `set` / `del` — verified
  * against `ioredis`, `node-redis@4+`, and `@upstash/redis` via the
  * shared cross-client helpers.
+ *
+ * A failed command rejects with `OpaqueError` `STORE_ERROR` (driver error
+ * on `cause`).
  */
 
 import { assertRedisClient } from '@exortek/shared/redis-guard';
 import { createRedisHelpers } from '@exortek/shared/redis-helpers';
 import { parseDuration } from '@exortek/shared/duration';
+import { runStoreOp } from '@exortek/shared/store-error';
+import { ErrorCode, OpaqueError } from '../errors.js';
 import { invalidArgument } from '../internal/guards.js';
+
+const storeError = (message, extra) => new OpaqueError(ErrorCode.STORE_ERROR, message, extra);
+
+// Every command goes through this, so no driver error leaves the store raw.
+const guard = (label, operation) => runStoreOp(label, storeError, operation);
 
 /**
  * @typedef {object} RedisStoreOptions
@@ -36,18 +46,19 @@ export function redisStore(client, options = {}) {
     async set(key, value, opts = {}) {
       const json = JSON.stringify(value ?? {});
       if (opts.expiresIn !== undefined) {
-        await helpers.setWithTTL(rk(key), json, parseDuration(opts.expiresIn));
+        const ttlMs = parseDuration(opts.expiresIn);
+        await guard('redisStore.set: SET', () => helpers.setWithTTL(rk(key), json, ttlMs));
       } else {
-        await helpers.setPlain(rk(key), json);
+        await guard('redisStore.set: SET', () => helpers.setPlain(rk(key), json));
       }
     },
 
     async get(key) {
-      return helpers.parseRecord(await client.get(rk(key)));
+      return helpers.parseRecord(await guard('redisStore.get: GET', () => client.get(rk(key))));
     },
 
     async delete(key) {
-      const removed = await client.del(rk(key));
+      const removed = await guard('redisStore.delete: DEL', () => client.del(rk(key)));
       return removed > 0;
     },
   };
