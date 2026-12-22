@@ -4,6 +4,31 @@
 
 ### Minor Changes
 
+- 6f73c2f: `createSessionManager` accepts `deviceLabel: (userAgent) => string` to replace the built-in device labeller, for example
+  with `@exortek/ua`. A throw or a non-string result leaves the session unlabelled.
+- 7233671: Trusted-device cookies carry a device id (`issue(userId, { deviceId })`, random when omitted), readable with
+  `readDeviceId(req, userId)`. The new `isDeviceRevoked(userId, deviceId)` hook forgets a single device. When it is set,
+  cookies issued before this release carry no device id and are refused.
+- 1831523: Aliases that line the store packages up with each other; nothing is renamed or removed.
+  
+  - `@exortek/session/stores` exports `memoryStore`, `redisStore` and `customStore`.
+  - `@exortek/apikey/express` and `@exortek/apikey/fastify` are the same modules as `./middleware/express` and
+    `./middleware/fastify`.
+  - `@exortek/challenge` exports `DEFAULT_PREFIX`.
+- 22969f5: A failing store is now reported the same way by every function, custom stores included.
+  
+  **Behaviour change.** Functions that used to let the store's own error escape now throw the package error with
+  `code: 'STORE_ERROR'` and the original on `err.cause`. If you catch driver errors around these calls, read `err.cause`.
+  
+  - `apikey`: `revokeApiKey`, `revokeAllForUser`, `listApiKeys`, `rehashApiKey`.
+  - `magic-link`: `createMagicLink` (rate counter and pending-link trim), `listPendingForEmail`, `revokeAllForEmail`.
+  - `session`: every manager call that reaches the store. `sessions.store` still returns your object.
+  - `opaque`: `create` and `revoke` throw `STORE_ERROR`, or the new `STORE_FULL` (503) when the store is at capacity.
+    `verify` no longer rejects: it resolves `{ valid: false, reason: 'store_unavailable' }`. The introspection handler
+    passes the `OpaqueError` to `onError`.
+  
+  `@exortek/opaque` `create` also rejects an `expiresIn` that does not parse or is not positive with `INVALID_ARGUMENT`;
+  `0` or a negative value used to mint an already expired token.
 - 3bd8662: Security: revoked trusted devices and a missing `await` can no longer slip through.
   
   - `trustedDevice.verify()` now throws `INVALID_ARGUMENT` when `revokedBefore` returns a Promise, and returns `false` when it returns anything other than a finite number, `null` or `undefined`. Previously an async `revokedBefore` (database, Redis) was silently ignored, so revoked devices kept skipping the second factor. The new `trustedDevice.verifyAsync()` awaits `revokedBefore`, and fails closed if it rejects.
@@ -18,6 +43,25 @@
 
 ### Patch Changes
 
+- d21e164: With `concurrentLimit`, the Redis store checks a user's session count with one `SCARD` while they are under the limit,
+  instead of reading every session record. `SessionStore.countActive` receives an optional `{ limit }` hint, which custom
+  stores may ignore.
+- d21e164: The session Redis store now runs on the same record store as the other packages (same key layout).
+  
+  - `session`: a sid that was `put` again under another user no longer shows up in, or gets revoked with, the old user's
+    sessions.
+  - `apikey`: a revocation tombstone that cannot be parsed now keeps the key revoked instead of being ignored.
+- a7cf5cf: Use the `ttlSeconds` option of `@exortek/crypto`'s `seal()`. No behaviour change.
+- Updated dependencies [15f3721]
+- Updated dependencies [49caa94]
+- Updated dependencies [578922d]
+- Updated dependencies [15f3721]
+- Updated dependencies [d9cdb54]
+- Updated dependencies [49caa94]
+- Updated dependencies [c475d2c]
+- Updated dependencies [a7cf5cf]
+- Updated dependencies [6f03bc7]
+  - @exortek/crypto@3.0.0
 - 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
 - ca3e7e9: Cookie name prefixes `__Host-` and `__Secure-` are now matched case-insensitively, as browsers match them (RFC 6265bis). A name such as `__host-sid` with `secure: false`, a `domain` or a `path` other than `/` now throws when the cookie is serialised. Before, it was emitted and the browser silently dropped it.
 - 1938f66: The Fastify plugin no longer duplicates `Set-Cookie` headers. When the reply already carried a cookie, `setSessionCookie` and `clearSessionCookie` sent the earlier cookies a second time.
@@ -40,7 +84,7 @@
 - Updated dependencies [452df30]
 - Updated dependencies [33065ab]
 - Updated dependencies [80350ab]
-  - @exortek/crypto@2.1.0
+  - @exortek/crypto@3.0.0
 
 ## 2.0.0
 

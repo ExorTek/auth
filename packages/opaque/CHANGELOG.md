@@ -4,6 +4,26 @@
 
 ### Minor Changes
 
+- 9d56ecb: The memory stores reject invalid `sweepMs` (and, for magic-link, `maxRecords`) values with the package error instead of
+  accepting them: `sweepMs: 0` used to start a 1 ms timer and `maxRecords: 0` refused every link.
+  
+  `@exortek/opaque`: the memory store now also exposes `_stop()`, the name the other packages use. `stop()` keeps working.
+- 22969f5: `listPendingForEmail` and opaque `verify` accept `now`, the testing clock override the neighbouring functions already
+  take.
+- 22969f5: A failing store is now reported the same way by every function, custom stores included.
+  
+  **Behaviour change.** Functions that used to let the store's own error escape now throw the package error with
+  `code: 'STORE_ERROR'` and the original on `err.cause`. If you catch driver errors around these calls, read `err.cause`.
+  
+  - `apikey`: `revokeApiKey`, `revokeAllForUser`, `listApiKeys`, `rehashApiKey`.
+  - `magic-link`: `createMagicLink` (rate counter and pending-link trim), `listPendingForEmail`, `revokeAllForEmail`.
+  - `session`: every manager call that reaches the store. `sessions.store` still returns your object.
+  - `opaque`: `create` and `revoke` throw `STORE_ERROR`, or the new `STORE_FULL` (503) when the store is at capacity.
+    `verify` no longer rejects: it resolves `{ valid: false, reason: 'store_unavailable' }`. The introspection handler
+    passes the `OpaqueError` to `onError`.
+  
+  `@exortek/opaque` `create` also rejects an `expiresIn` that does not parse or is not positive with `INVALID_ARGUMENT`;
+  `0` or a negative value used to mint an already expired token.
 - 1b4c418: New `ErrorCode.STORE_ERROR` (500). Redis store: a failing Redis command is now `OpaqueError` `STORE_ERROR` (driver error on `cause`) instead of the raw driver error.
 - 3d0a6d0: `generate()` no longer treats names from `Object.prototype` as formats: `format: 'toString'` used to return the constant `"[object Object]"` and `generator: 'toString'` returned `usr_[object Undefined]`; both now throw `INVALID_ARGUMENT`.
   
@@ -13,6 +33,18 @@
 
 ### Patch Changes
 
+- 10d2857: Type declarations only: references to types that did not exist now point at real ones, so they no longer resolve to `any`.
+  No runtime change.
+- Updated dependencies [15f3721]
+- Updated dependencies [49caa94]
+- Updated dependencies [578922d]
+- Updated dependencies [15f3721]
+- Updated dependencies [d9cdb54]
+- Updated dependencies [49caa94]
+- Updated dependencies [c475d2c]
+- Updated dependencies [a7cf5cf]
+- Updated dependencies [6f03bc7]
+  - @exortek/crypto@3.0.0
 - 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
 - eb14065: Declare `ioredis` and `redis` as optional peer dependencies (the Redis stores accept either client) and export `./package.json`, matching `@exortek/session` and `@exortek/paseto`.
 - Updated dependencies [452df30]
@@ -27,7 +59,7 @@
 - Updated dependencies [452df30]
 - Updated dependencies [33065ab]
 - Updated dependencies [80350ab]
-  - @exortek/crypto@2.1.0
+  - @exortek/crypto@3.0.0
 
 ## 2.0.0
 

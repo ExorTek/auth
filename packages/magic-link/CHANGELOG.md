@@ -4,6 +4,22 @@
 
 ### Minor Changes
 
+- 22969f5: `listPendingForEmail` and opaque `verify` accept `now`, the testing clock override the neighbouring functions already
+  take.
+- 22969f5: A failing store is now reported the same way by every function, custom stores included.
+  
+  **Behaviour change.** Functions that used to let the store's own error escape now throw the package error with
+  `code: 'STORE_ERROR'` and the original on `err.cause`. If you catch driver errors around these calls, read `err.cause`.
+  
+  - `apikey`: `revokeApiKey`, `revokeAllForUser`, `listApiKeys`, `rehashApiKey`.
+  - `magic-link`: `createMagicLink` (rate counter and pending-link trim), `listPendingForEmail`, `revokeAllForEmail`.
+  - `session`: every manager call that reaches the store. `sessions.store` still returns your object.
+  - `opaque`: `create` and `revoke` throw `STORE_ERROR`, or the new `STORE_FULL` (503) when the store is at capacity.
+    `verify` no longer rejects: it resolves `{ valid: false, reason: 'store_unavailable' }`. The introspection handler
+    passes the `OpaqueError` to `onError`.
+  
+  `@exortek/opaque` `create` also rejects an `expiresIn` that does not parse or is not positive with `INVALID_ARGUMENT`;
+  `0` or a negative value used to mint an already expired token.
 - 3bd8662: Security: the memory store no longer loses pending links or locks issuance under a flood.
   
   - A pending link is never evicted. Previously, once `maxRecords` was reached the oldest record was dropped, so a flood of requests turned a victim's link into `not_found`. The store now reclaims consumed and expired records, and otherwise refuses the new record.
@@ -23,6 +39,17 @@
 
 ### Patch Changes
 
+- 9d56ecb: Redis `consume` / `revokeByEmail` no longer re-encode the record through `cjson`, which turned empty arrays in
+  `metadata` into objects and rounded long numbers in the stored record.
+  
+  Needs Redis server 6.0 or later (`SET … KEEPTTL`), as the oauth2, security and shared Redis stores already do.
+- 9d56ecb: The memory store now behaves like the Redis store in three edge cases: a record put without `expiresAt` lives 60 s
+  instead of forever, `put` rejects a record without a string `id`, and `revokeByEmail` no longer counts records that
+  already expired.
+- 9d56ecb: The memory stores reject invalid `sweepMs` (and, for magic-link, `maxRecords`) values with the package error instead of
+  accepting them: `sweepMs: 0` used to start a 1 ms timer and `maxRecords: 0` refused every link.
+  
+  `@exortek/opaque`: the memory store now also exposes `_stop()`, the name the other packages use. `stop()` keeps working.
 - f04ac7e: `memoryStore` now rejects an invalid `maxRateKeys` with `MagicLinkError` `INVALID_ARGUMENT` instead of a `TypeError`.
 - 2d65912: The Redis store's `revokeByEmail` now works when destructured from the store object. Before, it threw a `TypeError`.
 - f04ac7e: Redis store: EVAL failures are now `STORE_ERROR` (500, driver error on `cause`) instead of `INVALID_ARGUMENT`. Other failing Redis commands, `consume` included, also reject with `STORE_ERROR` instead of the raw driver error.

@@ -4,6 +4,12 @@
 
 ### Minor Changes
 
+- 1831523: Aliases that line the store packages up with each other; nothing is renamed or removed.
+  
+  - `@exortek/session/stores` exports `memoryStore`, `redisStore` and `customStore`.
+  - `@exortek/apikey/express` and `@exortek/apikey/fastify` are the same modules as `./middleware/express` and
+    `./middleware/fastify`.
+  - `@exortek/challenge` exports `DEFAULT_PREFIX`.
 - 97d9bd4: **Behaviour change.** `createChallenge` refuses an empty-string `userId`, `method`, `step` or `nextStep` with `INVALID_ARGUMENT`, and `verifyChallenge` refuses an empty `expectedUserId`, `expectedMethod`, `expectedStep` or `expectedNextStep`. Before, `createChallenge({ userId: '' })` silently dropped the field, so a later `expectedUserId: ''` could never match. `@exortek/passkey` rejects an empty `user.id` / `userId` / `expectedUserId` with its own `PasskeyError`.
   
   The docs now say plainly that the challenge token is signed, not encrypted: its payload (`userId`, `ip`, `ua`, `metadata`) is readable by whoever holds it, so keep it server-side or in an encrypted cookie.

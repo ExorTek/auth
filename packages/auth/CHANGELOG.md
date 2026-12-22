@@ -4,10 +4,209 @@
 
 ### Major Changes
 
+- 49caa94: The digest is now selected by `options.hash` in every function. Before, it was
+  `algo` (`hash`, `hmac`, `verifyHmac`, `signValue`, `unsignValue`,
+  `fingerprint`), `digest` (`pbkdf2`) or `kdf` (`encryptWithPassphrase`,
+  `decryptWithPassphrase`).
+  
+  Migration: rename the option to `hash`.
+  
+  ```js
+  hmac(data, secret, { hash: 'sha512' }); // was { algo: 'sha512' }
+  await pbkdf2(password, { salt, hash: 'sha256' }); // was { digest: 'sha256' }
+  await encryptWithPassphrase(data, pass, { hash: 'sha256' }); // was { kdf: 'sha256' }
+  ```
+  
+  The old names still work as deprecated aliases for this major. Passing `hash`
+  together with an old name that says something else now throws
+  `INVALID_ARGUMENT`. Error messages name `options.hash`. `options.algo` on
+  `sign`, `verify` and the ciphers is unchanged.
+- 578922d: PBKDF2 and scrypt parameters now come from one table shared with
+  `@exortek/password`.
+  
+  `pbkdf2(pw, { salt, digest: 'sha384' })` without explicit `iterations` now runs
+  600,000 iterations instead of 250,000 and derives a different key. Keys derived
+  before used 250,000; pass `iterations: 250_000` to reproduce them. Other
+  digests, and `encryptWithPassphrase` / `decryptWithPassphrase`, are unchanged.
+  
+  `scrypt`:
+  
+  - A non-power-of-two `N` now fails with an error that says so.
+  - `maxmem` defaults to `128 * N * r` + 16 MiB instead of Node's 32 MiB, so
+    larger `N` values work without it. Set `maxmem` if you need to cap memory.
+- d9cdb54: Removed the undocumented `encode.base64.randomBase64`. Use `random.base64` from
+  `@exortek/crypto/random`, or `bytes(n).toString('base64')`.
+- 49caa94: The package root no longer exports `hex`, `base64`, `base64url`, `crockford`
+  or `base58` as flat names. They were the random generators, while
+  `@exortek/crypto/encode` uses the same five names for the codecs.
+  
+  Migration:
+  
+  ```js
+  // before
+  import { base64url } from '@exortek/crypto';
+  base64url(32);
+  
+  // after
+  import { random } from '@exortek/crypto';
+  random.base64url(32);
+  // or: import { base64url } from '@exortek/crypto/random';
+  ```
+  
+  `@exortek/crypto/random` is unchanged. In `@exortek/auth`, `crypto.hex` and
+  the other four become `crypto.random.hex`.
+- a7cf5cf: `seal()` no longer takes a bare number as `ttl`. It meant seconds here and
+  milliseconds in every other duration option, so `{ ttl: 60000 }` silently made
+  a 16-hour token.
+  
+  Migration:
+  
+  - `seal(x, secret, { ttl: 900 })` → `seal(x, secret, { ttlSeconds: 900 })`
+    (or `{ ttl: '15m' }`)
+  - `ttlMs` is available for millisecond values.
+  - Pass exactly one of `ttl`, `ttlSeconds`, `ttlMs`.
+  - `ttl` strings now accept the same units as the rest of the stack
+    (`'15 minutes'`, `'2 hours'`, `'1y'`). A unit is required, and fractional or
+    negative values are refused.
+  
+  Tokens already issued still open: the token format did not change.
+- a02998e: A missing key now reports `KEY_NOT_FOUND`, the code `@exortek/jws`, `jwt` and
+  `jwe` already use, instead of `KID_NOT_FOUND`.
+  
+  Migration: code that compares against `ErrorCode.KID_NOT_FOUND` keeps working
+  (it is now a deprecated alias). Code that compares against the string
+  `'KID_NOT_FOUND'` must use `'KEY_NOT_FOUND'`.
+- a02998e: Error codes now use the names `@exortek/jwt` uses.
+  
+  | Before | After |
+  | --- | --- |
+  | `SIGNATURE_INVALID` | `INVALID_SIGNATURE` |
+  | `NOT_YET_VALID` | `TOKEN_NOT_YET_VALID` |
+  | `CLAIM_MISMATCH` (issuer) | `INVALID_ISSUER` |
+  | `CLAIM_MISMATCH` (subject) | `INVALID_SUBJECT` |
+  | `CLAIM_MISMATCH` (audience) | `INVALID_AUDIENCE` |
+  
+  Migration: `ErrorCode.SIGNATURE_INVALID` and `ErrorCode.NOT_YET_VALID` keep
+  working as deprecated aliases, but comparisons against the old strings must use
+  the new ones. Branches on `CLAIM_MISMATCH` for `iss` / `sub` / `aud` must move
+  to the three new codes. `CLAIM_MISMATCH` is still raised for a missing `exp` or
+  `iat`, a `maxAge` failure, and claims required from a non-object payload.
+- a02998e: `sign` (and `signDetached` / `signJson` in jws) now lets the top-level `kid`
+  (and `typ` in jwt) win over the same member of `options.header`, as
+  `@exortek/jwe` already did. Before, `options.header` silently overrode them.
+  
+  Migration: only calls that pass both with different values change. Remove the
+  top-level option to keep the value from `options.header`.
+- 0a09e6e: **Breaking:** in `mode: 'api'` the Express login adapter now answers a failed start or callback with JSON `{ error, error_description }` and the error's status, as the Fastify adapter does, instead of calling `next(err)`. Web mode is unchanged.
+  
+  To keep the previous behaviour, pass `onError: ({ req, error }) => req.next(error)`.
+- ddaea18: **Breaking:** `@exortek/oidc/provider/fastify` no longer exports `adapt`; it was an internal helper of the plugin.
+  
+  Register `oidcProviderPlugin` (with `basePath` if needed) instead of adapting handlers yourself. For a single custom route, call the handler directly: `const out = await provider.userinfoHandler()({ method: request.method, url: request.url, headers: request.headers, query: request.query, body: request.body })`, then `reply.status(out.status).headers(out.headers).send(out.body)`.
+- d9cdb54: Internal helpers are no longer exported from public subpaths. They were never
+  documented as API.
+  
+  - `@exortek/otp/hotp` no longer exports `_hotpFromKey` or `_verifyHotpForward`.
+    The subpath exports `hotp`, `verifyHotp` and `resynchronize`.
+  - `@exortek/password/bcrypt` no longer exports `preparePasswordForBcrypt`.
 - 03a66ab: `@exortek/auth` re-exports `@exortek/oauth2` and `@exortek/security`, and both have breaking changes in this release, so the umbrella does too. See the `@exortek/oauth2` 3.0.0 notes (allowlisted resource indicators, enforced consent) and the `@exortek/security` 3.0.0 notes (header defaults, HTTPS-only redirects, `SecurityError` for every bad argument).
+
+### Minor Changes
+
+- 0cd2aaf: The UA middleware accepts `attach` for the request property, as the other adapters do; `property` still works. The
+  Express bot guard is also exported as `./middleware/bot-guard/express` (`./middleware/bot-guard` stays), and both
+  Fastify plugins declare `fastify: '>=4'`.
 
 ### Patch Changes
 
+- 6f03bc7: `./package.json` is now listed in `exports`, so
+  `require('@exortek/<name>/package.json')` no longer throws
+  `ERR_PACKAGE_PATH_NOT_EXPORTED`. Every published package now does this.
+- Updated dependencies [15f3721]
+- Updated dependencies [49caa94]
+- Updated dependencies [578922d]
+- Updated dependencies [15f3721]
+- Updated dependencies [d9cdb54]
+- Updated dependencies [49caa94]
+- Updated dependencies [c475d2c]
+- Updated dependencies [a7cf5cf]
+- Updated dependencies [6f03bc7]
+- Updated dependencies [a02998e]
+- Updated dependencies [a02998e]
+- Updated dependencies [a02998e]
+- Updated dependencies [a02998e]
+- Updated dependencies [9d56ecb]
+- Updated dependencies [9d56ecb]
+- Updated dependencies [0a09e6e]
+- Updated dependencies [a298010]
+- Updated dependencies [bda8a84]
+- Updated dependencies [0a09e6e]
+- Updated dependencies [0a09e6e]
+- Updated dependencies [0d384b5]
+- Updated dependencies [124a0b3]
+- Updated dependencies [757a131]
+- Updated dependencies [757a131]
+- Updated dependencies [5cb8a24]
+- Updated dependencies [c205fb1]
+- Updated dependencies [ddaea18]
+- Updated dependencies [aad8d70]
+- Updated dependencies [2e349b4]
+- Updated dependencies [d9cdb54]
+- Updated dependencies [881c73f]
+- Updated dependencies [66d9629]
+- Updated dependencies [66d9629]
+- Updated dependencies [2667dd8]
+- Updated dependencies [75868a9]
+- Updated dependencies [75868a9]
+- Updated dependencies [75868a9]
+- Updated dependencies [66d9629]
+- Updated dependencies [75868a9]
+- Updated dependencies [75868a9]
+- Updated dependencies [75868a9]
+- Updated dependencies [75868a9]
+- Updated dependencies [75868a9]
+- Updated dependencies [75868a9]
+- Updated dependencies [2667dd8]
+- Updated dependencies [75868a9]
+- Updated dependencies [10d2857]
+- Updated dependencies [5d72043]
+- Updated dependencies [6afae92]
+- Updated dependencies [c320c57]
+- Updated dependencies [c320c57]
+- Updated dependencies [132fcef]
+- Updated dependencies [8f6915a]
+- Updated dependencies [1373585]
+- Updated dependencies [d21e164]
+- Updated dependencies [6f73c2f]
+- Updated dependencies [d21e164]
+- Updated dependencies [a7cf5cf]
+- Updated dependencies [7233671]
+- Updated dependencies [9d56ecb]
+- Updated dependencies [1831523]
+- Updated dependencies [22969f5]
+- Updated dependencies [22969f5]
+- Updated dependencies [0cd2aaf]
+- Updated dependencies [e1f1154]
+- Updated dependencies [387f393]
+- Updated dependencies [0cd2aaf]
+  - @exortek/crypto@3.0.0
+  - @exortek/oauth2@3.0.0
+  - @exortek/oidc@3.0.0
+  - @exortek/otp@2.0.0
+  - @exortek/passkey@2.1.0
+  - @exortek/security@3.0.0
+  - @exortek/ua@1.1.0
+  - @exortek/jwe@2.1.0
+  - @exortek/jwks@2.0.0
+  - @exortek/paseto@3.0.0
+  - @exortek/jws@2.0.0
+  - @exortek/jwt@3.0.0
+  - @exortek/magic-link@3.1.0
+  - @exortek/password@3.0.0
+  - @exortek/opaque@2.1.0
+  - @exortek/session@2.1.0
+  - @exortek/apikey@1.3.0
+  - @exortek/challenge@2.1.0
 - Updated dependencies [2d65912]
 - Updated dependencies [452df30]
 - Updated dependencies [452df30]
@@ -222,19 +421,19 @@
   - @exortek/apikey@1.3.0
   - @exortek/challenge@2.1.0
   - @exortek/passkey@2.1.0
-  - @exortek/crypto@2.1.0
-  - @exortek/jws@1.2.0
+  - @exortek/crypto@3.0.0
+  - @exortek/jws@2.0.0
   - @exortek/jwe@2.1.0
-  - @exortek/jwt@2.1.0
+  - @exortek/jwt@3.0.0
   - @exortek/jwk@1.1.0
-  - @exortek/paseto@2.1.0
-  - @exortek/jwks@1.2.0
+  - @exortek/paseto@3.0.0
+  - @exortek/jwks@2.0.0
   - @exortek/oauth2@3.0.0
-  - @exortek/oidc@2.1.0
-  - @exortek/password@2.1.0
+  - @exortek/oidc@3.0.0
+  - @exortek/password@3.0.0
   - @exortek/magic-link@3.1.0
   - @exortek/opaque@2.1.0
-  - @exortek/otp@1.2.0
+  - @exortek/otp@2.0.0
   - @exortek/security@3.0.0
   - @exortek/session@2.1.0
   - @exortek/ua@1.1.0

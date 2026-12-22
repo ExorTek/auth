@@ -4,6 +4,9 @@
 
 ### Major Changes
 
+- 0a09e6e: **Breaking:** in `mode: 'api'` the Express login adapter now answers a failed start or callback with JSON `{ error, error_description }` and the error's status, as the Fastify adapter does, instead of calling `next(err)`. Web mode is unchanged.
+  
+  To keep the previous behaviour, pass `onError: ({ req, error }) => req.next(error)`.
 - 984e14f: **Two BREAKING changes to the authorization server. Read both before upgrading.**
   
   **1. Consent is enforced.** For a client without `skipConsent: true` (the default, and every `/register` client), the `authenticateUser` result must carry `consent: true`. A result with a `subject` but no consent now answers `access_denied`, or `consent_required` when an `openid` request carries `prompt=none`. `prompt=consent` requires it from every client. The device flow is unchanged.
@@ -22,6 +25,25 @@
 
 ### Minor Changes
 
+- a298010: `defineProvider` also accepts a function `(appOptions) => definition` for presets whose endpoints depend on a per-app value such as a tenant or API version, and an `oidc` definition may now omit `mapUser` to get the standard-claims mapping.
+- bda8a84: `@exortek/oauth2` exports `discover(issuer, { ttl, timeout, fetchImpl })`. Its cache now holds at most 100 issuers.
+  
+  `@exortek/oidc/client` uses it for `endSessionUrl` instead of fetching the discovery document a second time. The
+  document must now also carry `authorization_endpoint` and `token_endpoint`, as the login flow already requires.
+- 0d384b5: `@exortek/oauth2` exports `mapStandardClaims`, the `mapUser` for providers that return the registered OIDC claims.
+  `@exortek/oidc/client` uses it instead of its own copy.
+- 124a0b3: The adapters now mount `/authorize` and `/end_session` for a form-encoded `POST` as well as `GET` (RFC 6749 §3.1, OIDC
+  Core §3.1.2.1, RP-Initiated Logout §2). `POST` needs a form body parser: `express.urlencoded()` on Express,
+  `@fastify/formbody` on Fastify.
+  
+  If your app registers its own `POST` route on either path next to `mountOAuth2Server`, `oauth2ServerPlugin`,
+  `mountOidcProvider` or `oidcProviderPlugin`, the two now collide: move yours to another path.
+- aad8d70: `@exortek/oidc/client`: `handleCallback` now returns the UserInfo response itself as `userinfo`. It used to return the
+  `id_token` claims with UserInfo merged over them, so `userinfo` also carried `iss`, `aud`, `exp` and `nonce`. The merged
+  set is still on `user.raw`, and the `id_token` payload on `claims`. `userinfo` is `undefined` when the provider has no
+  UserInfo endpoint.
+  
+  `@exortek/oauth2`: the callback result also carries `idTokenClaims` and `userinfo`.
 - 6e6177f: Sign in with Apple now works through the Express and Fastify login middleware.
   
   - Apple delivers its callback as a cross-site POST (`response_mode=form_post`). `mountOAuthLogin` and `oauthLoginPlugin` register that POST route and read the urlencoded body themselves (16 KiB cap, other content types refused). If you mount the handlers on your own routes, register `post` next to `get` for the callback path.
@@ -97,6 +119,29 @@
 
 ### Patch Changes
 
+- 6f03bc7: `./package.json` is now listed in `exports`, so
+  `require('@exortek/<name>/package.json')` no longer throws
+  `ERR_PACKAGE_PATH_NOT_EXPORTED`. Every published package now does this.
+- 0a09e6e: The login adapters no longer put the message of an unexpected or server-side error in a response: it answers `server_error` with a fixed description. A 4xx `OAuth2Error` is described as before. This covers both modes on Fastify, which previously echoed every message (including one thrown by `onSuccess`) and now writes server-side failures to `request.log`, and `api` mode on Express; in `web` mode Express still passes the original error to `next(err)` and writes nothing itself. Use `onError` to see the original error on either framework.
+- 0a09e6e: The RP login adapters now give the flow cookie the lifetime set by `createOAuth`'s `security.maxAuthAge` instead of a fixed 10 minutes, so a longer window is no longer cut short and a shorter one no longer leaves a dead cookie behind. `cookie.maxAge` still overrides it.
+- 757a131: The Redis auth-code, PAR, device and revocation stores now reject a missing or non-Redis client with `INVALID_ARGUMENT` when they are created, instead of failing with a `TypeError` or on first use.
+- 757a131: The Redis refresh store's `rotate` now resolves `false` for a token that has no record, as the in-memory store does, instead of persisting a successor for it.
+- 5cb8a24: Make the replay key for client assertion and request object `jti` values unambiguous. A client id containing `:` could
+  share a record with another client, so one of them had a fresh `jti` refused as a replay. The key format changes, so
+  replay records start over once on upgrade: a `jti` used just before the upgrade is accepted one more time within its
+  remaining lifetime (at most five minutes).
+- c205fb1: The `ServerConfig` type now declares `jarm`, `device`, `introspection` and `authorizationDetailsTypes`, and `Endpoints` declares `registration`, so TypeScript no longer rejects these supported options.
+- Updated dependencies [a02998e]
+- Updated dependencies [a02998e]
+- Updated dependencies [a02998e]
+- Updated dependencies [a02998e]
+- Updated dependencies [881c73f]
+- Updated dependencies [10d2857]
+  - @exortek/jwe@2.1.0
+  - @exortek/jwks@2.0.0
+  - @exortek/paseto@3.0.0
+  - @exortek/jws@2.0.0
+  - @exortek/jwt@3.0.0
 - 9e107ff: Error messages for a failed JWKS fetch name only the origin and path of the endpoint. Credentials (`user:pass@`) and the query string, where tokens tend to live, no longer end up in logs. The same redaction now applies to the other packages that fetch through the shared capped fetch (OAuth 2.0 / OIDC discovery, the Have I Been Pwned lookup).
 - 2e630f1: The authorization endpoint now answers a malformed request (invalid JSON body, non-object descriptor) with a rendered `400 invalid_request`, like the other endpoints, instead of throwing.
 - be36ca8: `/token`, `/par`, `/introspect`, `/revoke` and `/device_authorization` no longer reveal which client ids exist or how they are registered. An unknown `client_id`, a wrong secret, a wrong authentication method, a bad assertion or certificate, and a public client calling `/introspect` now all return the same `invalid_client` / `invalid client credentials` response. A request object naming an unknown client now returns `invalid_request` / `request object signature is invalid`, the same as a bad signature.
@@ -186,12 +231,12 @@
 - Updated dependencies [d486aeb]
 - Updated dependencies [d486aeb]
 - Updated dependencies [3c663f7]
-  - @exortek/jws@1.2.0
+  - @exortek/jws@2.0.0
   - @exortek/jwe@2.1.0
-  - @exortek/jwt@2.1.0
+  - @exortek/jwt@3.0.0
   - @exortek/jwk@1.1.0
-  - @exortek/paseto@2.1.0
-  - @exortek/jwks@1.2.0
+  - @exortek/paseto@3.0.0
+  - @exortek/jwks@2.0.0
 
 ## 2.0.0
 

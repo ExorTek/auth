@@ -4,10 +4,35 @@
 
 ### Minor Changes
 
+- 1831523: Aliases that line the store packages up with each other; nothing is renamed or removed.
+  
+  - `@exortek/session/stores` exports `memoryStore`, `redisStore` and `customStore`.
+  - `@exortek/apikey/express` and `@exortek/apikey/fastify` are the same modules as `./middleware/express` and
+    `./middleware/fastify`.
+  - `@exortek/challenge` exports `DEFAULT_PREFIX`.
+- 22969f5: A failing store is now reported the same way by every function, custom stores included.
+  
+  **Behaviour change.** Functions that used to let the store's own error escape now throw the package error with
+  `code: 'STORE_ERROR'` and the original on `err.cause`. If you catch driver errors around these calls, read `err.cause`.
+  
+  - `apikey`: `revokeApiKey`, `revokeAllForUser`, `listApiKeys`, `rehashApiKey`.
+  - `magic-link`: `createMagicLink` (rate counter and pending-link trim), `listPendingForEmail`, `revokeAllForEmail`.
+  - `session`: every manager call that reaches the store. `sessions.store` still returns your object.
+  - `opaque`: `create` and `revoke` throw `STORE_ERROR`, or the new `STORE_FULL` (503) when the store is at capacity.
+    `verify` no longer rejects: it resolves `{ valid: false, reason: 'store_unavailable' }`. The introspection handler
+    passes the `OpaqueError` to `onError`.
+  
+  `@exortek/opaque` `create` also rejects an `expiresIn` that does not parse or is not positive with `INVALID_ARGUMENT`;
+  `0` or a negative value used to mint an already expired token.
 - 452df30: **Behaviour change.** The middleware answers every key-dependent 401 with `{ error: 'invalid_api_key' }` and a missing scope with 403 `{ error: 'insufficient_scope' }`; the bearer scheme sends `WWW-Authenticate` (RFC 6750). Before, the body named the reason (`not_found` vs `bad_secret`), an existence oracle for key ids. Set `exposeReason: true` to get the old body back; the new `onFailure(ctx, verifyResult)` hook receives the real reason for logging.
 
 ### Patch Changes
 
+- d21e164: The session Redis store now runs on the same record store as the other packages (same key layout).
+  
+  - `session`: a sid that was `put` again under another user no longer shows up in, or gets revoked with, the old user's
+    sessions.
+  - `apikey`: a revocation tombstone that cannot be parsed now keeps the key revoked instead of being ignored.
 - 2d65912: `maskApiKey` is deprecated. It is the same function as `mask`; use `mask`. The alias is removed in the next major.
 - 452df30: The in-memory store now deep-copies records on the way in and out, and `verifyApiKey` returns a frozen `scopes` array. Before, a handler that did `req.apiKey.scopes.push('admin:*')` permanently widened the stored key for every later request in single-process and test setups.
 - e51dc36: The Redis store now reports the revocation time stored in the tombstone as `revokedAt`. Before, a record overwritten by a concurrent update showed the time of each read instead.

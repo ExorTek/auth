@@ -4,10 +4,26 @@
 
 ### Minor Changes
 
+- 0cd2aaf: The UA middleware accepts `attach` for the request property, as the other adapters do; `property` still works. The
+  Express bot guard is also exported as `./middleware/bot-guard/express` (`./middleware/bot-guard` stays), and both
+  Fastify plugins declare `fastify: '>=4'`.
+- e1f1154: The bot guard takes an opt-in `verify` option: a claimed Google, Bing, Apple or Yandex crawler is checked by
+  forward-confirmed reverse DNS, with a timeout and a bounded cache, and impostors are blocked. A failed lookup is let
+  through unless `verify.onError` is `'block'`.
+- 0cd2aaf: The Express and Fastify middleware take a `hints` option, and the default changed: `Accept-CH` and `Vary` now name only
+  `sec-ch-ua`, `sec-ch-ua-mobile` and `sec-ch-ua-platform`, and only the listed hints are parsed. Full versions, platform
+  version, model, architecture and form factor are no longer requested or applied by default. Pass `hints: 'all'` for the
+  previous behaviour. `ACCEPT_CH` and `VARY_CH` are unchanged.
 - 452df30: The `browser`, `os`, `device`, `engine` and `cpu` sections of a `parse()` result are now frozen. `parse()` returns one cached object per UA, so a caller that assigned to `result.browser.name` changed what every later request with that UA saw. Assigning to a section now throws a `TypeError` in strict mode (ES modules) and is ignored otherwise. Copy a section with `{ ...result.browser }` before changing it.
 
 ### Patch Changes
 
+- 6f03bc7: `./package.json` is now listed in `exports`, so
+  `require('@exortek/<name>/package.json')` no longer throws
+  `ERR_PACKAGE_PATH_NOT_EXPORTED`. Every published package now does this.
+- 387f393: `createFingerprint` and `fingerprintRequest` with `subnet: true` no longer throw a `RangeError` on a malformed IPv6-like address
+  with more than eight groups and a `::`. A client can put such a value in `req.ip` behind `trust proxy`. Fingerprints of
+  addresses that did not throw before are unchanged.
 - 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
 - 6358439: Fingerprint `subnet` mode no longer puts every IPv4 client behind a dual-stack listener into one subnet. IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`) now use the IPv4 /24, IPv6 zone ids (`fe80::1%eth0`) are dropped, and a trailing dotted quad expands to two hex groups. With `includeIP`, a mapped address now fingerprints the same as its plain IPv4 form, so stored fingerprints for such clients change once.
 - d49a698: `Vary` is merged instead of replaced. The CORS layer of the Express and Fastify adapters and the `ua` Fastify plugin (and the `ua` Express middleware on a response without `appendHeader`) wrote `Vary` with a plain set, which dropped what an earlier middleware had added (`Accept-Encoding`, `Origin`, client hints). With both plugins registered a credentialed, origin-specific CORS response could leave without `Vary: Origin`, letting a shared cache serve one origin's response to another. Tokens are now unioned case-insensitively (`*` wins) on allowed, denied and preflight responses.

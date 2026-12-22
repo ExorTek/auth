@@ -1,6 +1,24 @@
 # @exortek/paseto
 
-## 2.1.0
+## 3.0.0
+
+### Major Changes
+
+- a02998e: Error codes now use the names `@exortek/jwt` uses.
+  
+  | Before | After |
+  | --- | --- |
+  | `SIGNATURE_INVALID` | `INVALID_SIGNATURE` |
+  | `NOT_YET_VALID` | `TOKEN_NOT_YET_VALID` |
+  | `CLAIM_MISMATCH` (issuer) | `INVALID_ISSUER` |
+  | `CLAIM_MISMATCH` (subject) | `INVALID_SUBJECT` |
+  | `CLAIM_MISMATCH` (audience) | `INVALID_AUDIENCE` |
+  
+  Migration: `ErrorCode.SIGNATURE_INVALID` and `ErrorCode.NOT_YET_VALID` keep
+  working as deprecated aliases, but comparisons against the old strings must use
+  the new ones. Branches on `CLAIM_MISMATCH` for `iss` / `sub` / `aud` must move
+  to the three new codes. `CLAIM_MISMATCH` is still raised for a missing `exp` or
+  `iat`, a `maxAge` failure, and claims required from a non-object payload.
 
 ### Minor Changes
 
@@ -14,6 +32,8 @@
 
 ### Patch Changes
 
+- 881c73f: `decode` now refuses a token with an empty footer segment (`v4.local.<body>.`)
+  with `INVALID_TOKEN`, as `decrypt` and `verify` already did.
 - 698d3b7: Build each package's typed base64url codec from one shared binding. Decode failures in `@exortek/jws`, `@exortek/jwe` and `@exortek/jwt` now carry the original error as `cause`. `@exortek/paseto` now throws `PasetoError` with `INVALID_ARGUMENT` when it is asked to base64url-encode something that is not bytes, instead of a bare `TypeError`.
 - 0c489bc: Share one token-size guard across the token packages. `@exortek/jwe` now measures a compact token in UTF-8 bytes, as its siblings and its own JSON path already did, instead of UTF-16 characters; the `TOKEN_TOO_LARGE` message says "bytes" accordingly. The default limits (8192 bytes compact, 65536 bytes JSON) are unchanged.
 - 967b4a4: Comments only: removed notes that described features as still to come when they have shipped.

@@ -1,9 +1,23 @@
 # @exortek/otp
 
-## 1.2.0
+## 2.0.0
+
+### Major Changes
+
+- d9cdb54: Internal helpers are no longer exported from public subpaths. They were never
+  documented as API.
+  
+  - `@exortek/otp/hotp` no longer exports `_hotpFromKey` or `_verifyHotpForward`.
+    The subpath exports `hotp`, `verifyHotp` and `resynchronize`.
+  - `@exortek/password/bcrypt` no longer exports `preparePasswordForBcrypt`.
 
 ### Minor Changes
 
+- 2e349b4: `parseProvisioningUri` returns `null` when the URI carries a value the rest of
+  the package would refuse: an `algorithm` other than SHA1 / SHA224 / SHA256 /
+  SHA384 / SHA512, `digits` outside 6-10, `period` outside 1-3600, or a `digits`,
+  `period` or `counter` that is not a plain non-negative integer. It used to
+  return such values as they were (`algorithm: 'MD5'`, `digits: 99`).
 - 452df30: Add hashed, single-use backup codes: `hashBackupCode`, `hashBackupCodes`, `verifyHashedBackupCode` and `consumeBackupCode`, plus `enroll({ backupCodeSecret })` returning `backupCodeHashes`.
   
   Security: `verifyBackupCode` only compares plaintext, so a list stored hashed (as the README advised) never matched and the easy path was to store 2FA bypass codes in clear. There was also no way to spend a code atomically; a read, verify, write sequence accepted all 20 of 20 concurrent uses of one code. `consumeBackupCode` resolves true for exactly one caller through an atomic `store.remove`. The `short`, `numeric` and `hex` presets are documented as requiring rate limiting. `verifyBackupCode` is unchanged.
@@ -19,6 +33,9 @@
 
 ### Patch Changes
 
+- 6f03bc7: `./package.json` is now listed in `exports`, so
+  `require('@exortek/<name>/package.json')` no longer throws
+  `ERR_PACKAGE_PATH_NOT_EXPORTED`. Every published package now does this.
 - 452df30: `normalizeBackupCode`, `compareBackupCode` and `verifyBackupCode` read a typed `O` as `0` and `I` / `L` as `1`, as the Crockford alphabet intends. Pass `{ crockford: false }` for a custom alphabet that uses those letters. The README no longer claims the alphabet has no `0` or `1`.
 - 452df30: Fix `verifyTotp` with `options.replay` rejecting a valid code with `INVALID_SECRET` when `minSecretBytes` was lowered below the default or a non-default `encoding` was set. The replay key derivation decoded the secret without those options; it now receives the same `encoding` and `minSecretBytes` as the verify itself.
 - 452df30: `password.generate` refuses an alphabet that repeats a character (the draw was skewed) and samples whole code points instead of splitting astral characters into lone surrogates. `backupCodes` refuses alphabets containing whitespace, `-` or lower-case letters, which normalisation rewrites, so such codes could never be redeemed.
