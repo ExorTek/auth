@@ -44,6 +44,8 @@ export function isStoreFull(err) {
  * @property {number} [maxKeys=10000]  Hard cap on entries.
  * @property {(entry: V, now: number) => boolean} isExpired  True when the entry may be dropped for free.
  * @property {(entry: V, now: number) => boolean} [isProtected]  True when the entry must never be evicted. Default: all entries.
+ * @property {(key: string, entry: V) => void} [onRemove]  Called for every entry that leaves through `delete`,
+ *   expiry, a sweep or eviction, so a caller can keep a secondary index. Not called by `clear` or an overwrite.
  * @property {string} [name='store']  Used in the error message.
  */
 
@@ -56,7 +58,7 @@ export function createBoundedMap(options, wrap) {
   const fail = wrap ?? defaultWrap;
   const maxKeys = options.maxKeys ?? 10_000;
   const name = options.name ?? 'store';
-  const { isExpired } = options;
+  const { isExpired, onRemove } = options;
   const isProtected = options.isProtected ?? (() => true);
 
   if (!isInteger(maxKeys) || maxKeys < 1) {
@@ -73,11 +75,20 @@ export function createBoundedMap(options, wrap) {
   const map = new Map();
   let lastFullSweep = 0;
 
+  /**
+   * @param {string} key
+   * @param {V} entry
+   */
+  function remove(key, entry) {
+    map.delete(key);
+    onRemove?.(key, entry);
+  }
+
   function sweep() {
     const now = Date.now();
     for (const [key, entry] of map) {
       if (isExpired(entry, now)) {
-        map.delete(key);
+        remove(key, entry);
       }
     }
   }
@@ -86,7 +97,7 @@ export function createBoundedMap(options, wrap) {
     const now = Date.now();
     for (const [key, entry] of map) {
       if (!isProtected(entry, now)) {
-        map.delete(key);
+        remove(key, entry);
         return true;
       }
     }
@@ -122,7 +133,7 @@ export function createBoundedMap(options, wrap) {
         return undefined;
       }
       if (isExpired(entry, Date.now())) {
-        map.delete(key);
+        remove(key, entry);
         return undefined;
       }
       return entry;
@@ -142,8 +153,16 @@ export function createBoundedMap(options, wrap) {
 
     /** @param {string} key */
     delete(key) {
-      return map.delete(key);
+      const entry = map.get(key);
+      if (entry === undefined) {
+        return false;
+      }
+      remove(key, entry);
+      return true;
     },
+
+    /** Every entry in insertion order, expired ones included until reclaimed. */
+    [Symbol.iterator]: () => map.entries(),
 
     sweep,
     clear: () => map.clear(),

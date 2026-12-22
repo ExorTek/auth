@@ -29,7 +29,7 @@ const store = createStore('memory', {
 | ---------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
 | `interval` | `setInterval` sweep (default 5 min). Timer is `unref()`'d so it never blocks process exit.        | Default. High-churn workloads, background workers.           |
 | `lazy`     | No timer. Expiry checked inside `has` / `get`.                                                    | Zero background CPU. Serverless / short-lived processes.    |
-| `lru`      | `interval` sweep + `maxSize` cap. Oldest insertion evicted when the cap is exceeded.              | Bounded memory for **refresh-token** stores. **Never for revocation blacklists** — eviction silently un-revokes tokens. |
+| `lru`      | `interval` sweep + `maxSize` cap. At the cap the oldest never-rotated refresh record is evicted.  | Bounded memory for **refresh-token** stores: the cap works as a ceiling on idle sessions.   |
 
 ### Options
 
@@ -38,17 +38,16 @@ createStore('memory', {
   gc: {
     strategy: 'lru',
     interval: '1m',        // string or seconds
-    maxSize: 10_000,       // with `lru`, caps evict oldest first
+    maxSize: 10_000,       // with `lru`, evicts the oldest unused refresh record
   },
 })
 ```
 
-<Callout type="warning">
-  Do **not** use `lru` for a **revocation blacklist**. LRU eviction drops
-  the oldest-inserted record regardless of its expiry, which for a
-  blacklist silently re-enables a revoked token as soon as the cap is
-  hit. `lru` is intended for refresh-token stores where the cap is a
-  ceiling on live sessions.
+<Callout type="info">
+  `lru` only evicts refresh records that were never rotated (that session has to
+  sign in again). Blacklist entries, family tombstones and used refresh records
+  are kept until they expire, because forgetting one would accept a revoked or
+  replayed token. When only those remain, `add()` throws `STORE_ERROR`.
 </Callout>
 
 <Callout type="warning">
@@ -157,4 +156,4 @@ try {
 }
 ```
 
-> **Memory store capacity.** Without `strategy: 'lru'` the memory store holds at most `maxSize` records (default `1_000_000`). Expired records are swept first; if it is still full, `add()` throws `STORE_ERROR` instead of evicting an older record. Revoking a refresh family (`deleteAll({ familyId })`) is indexed: it costs the size of the family, not of the store. The Redis store keeps a `<prefix>~fam~<familyId>` set per family for the same reason; families written before the index existed fall back to a keyspace scan once.
+> **Memory store capacity.** Without `strategy: 'lru'` the memory store holds at most `maxSize` records (default `1_000_000`). Expired records are swept first (at most once a second); if it is still full, `add()` throws `STORE_ERROR` instead of evicting an older record. Revoking a refresh family (`deleteAll({ familyId })`) is indexed: it costs the size of the family, not of the store. The Redis store keeps a `<prefix>~fam~<familyId>` set per family for the same reason; families written before the index existed fall back to a keyspace scan once.

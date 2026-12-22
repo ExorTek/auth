@@ -59,13 +59,27 @@ test('memory: deleteAll matches on metadata filter', async () => {
 
 test('memory: LRU eviction caps size', async () => {
   const store = createStore('memory', { gc: { strategy: 'lru', maxSize: 2 } });
-  await store.add('a', NOW() + 60);
-  await store.add('b', NOW() + 60);
-  await store.add('c', NOW() + 60);
+  // Refresh records that were never rotated are the only evictable entries.
+  const unused = familyId => ({ familyId, payload: {}, usedAt: null });
+  await store.add('a', NOW() + 60, unused('F1'));
+  await store.add('b', NOW() + 60, unused('F2'));
+  await store.add('c', NOW() + 60, unused('F3'));
   // 'a' should have been evicted (oldest insertion).
   assert.equal(await store.has('a'), false);
   assert.equal(await store.has('b'), true);
   assert.equal(await store.has('c'), true);
+  store._stop();
+});
+
+test('memory: a revoked token stays revoked under capacity pressure', async () => {
+  const store = createStore('memory', { gc: { strategy: 'lru', maxSize: 2 } });
+  await store.add('revoked-jti', NOW() + 60);
+  await store.add('other-jti', NOW() + 60);
+  await assert.rejects(
+    () => store.add('third-jti', NOW() + 60),
+    err => err instanceof JwtError && err.code === ErrorCode.STORE_ERROR,
+  );
+  assert.equal(await store.has('revoked-jti'), true);
   store._stop();
 });
 

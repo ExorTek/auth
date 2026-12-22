@@ -29,11 +29,12 @@ const store = createStore('memory', {
 | ---------- | ------------------------------------------------------------------------- | ------------------------------------- |
 | `interval` | `setInterval` sweep (default 5 min); the timer is `unref()`'d.             | Default. High-churn workloads.        |
 | `lazy`     | No sweep — expired entries drop when queried. Zero background CPU.         | Low volume, or you sweep externally.  |
-| `lru`      | `interval` plus a `maxSize` cap; oldest-inserted evicted at capacity.      | Bounded memory.                       |
+| `lru`      | `interval` plus a `maxSize` cap; evicts the oldest never-rotated refresh.  | Bounded memory for refresh tokens.    |
 
-<Callout type="warning">
-  Never use `lru` for a revocation registry — evicting a record silently
-  un-revokes the token it stood for.
+<Callout type="info">
+  `lru` only evicts refresh records that were never rotated. Revocation entries,
+  family tombstones and used refresh records are kept until they expire; when
+  only those remain, `add()` throws `STORE_ERROR`.
 </Callout>
 
 ## `redis` — ioredis or redis@4
@@ -78,4 +79,4 @@ never calls them, so a custom store may omit them.
 | `size()`                     | `number`                             | optional (built-in) |
 | `_stop()`                    | `void`                               | optional (built-in) |
 
-> **Memory store capacity.** Without `strategy: 'lru'` the memory store holds at most `maxSize` records (default `1_000_000`). Expired records are swept first; if it is still full, `add()` throws `STORE_ERROR` instead of evicting an older record. Revoking a refresh family (`deleteAll({ familyId })`) is indexed: it costs the size of the family, not of the store. The Redis store keeps a `<prefix>~fam~<familyId>` set per family for the same reason; families written before the index existed fall back to a keyspace scan once.
+> **Memory store capacity.** Without `strategy: 'lru'` the memory store holds at most `maxSize` records (default `1_000_000`). Expired records are swept first (at most once a second); if it is still full, `add()` throws `STORE_ERROR` instead of evicting an older record. Revoking a refresh family (`deleteAll({ familyId })`) is indexed: it costs the size of the family, not of the store. The Redis store keeps a `<prefix>~fam~<familyId>` set per family for the same reason; families written before the index existed fall back to a keyspace scan once.
