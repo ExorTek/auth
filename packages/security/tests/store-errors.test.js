@@ -49,3 +49,12 @@ test('a limiter passes the store error through', async () => {
   const limiter = rateLimit.fixed({ requests: 1, window: '1m', store });
   await assert.rejects(limiter.check({ key: 'k' }), isStoreError);
 });
+
+test('memory store: bad options are INVALID_ARGUMENT', () => {
+  for (const options of [{ maxKeys: 0 }, { maxKeys: 1.5 }, { sweepMs: 100 }]) {
+    assert.throws(
+      () => rateLimit.stores.memory(options),
+      err => err instanceof SecurityError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+  }
+});
