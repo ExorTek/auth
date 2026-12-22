@@ -114,12 +114,12 @@ const { payload } = await verify(token, resolver);
 |---|---|---|
 | `INVALID_ARGUMENT` | 400 | Bad options (wrong type, missing required field) |
 | `FETCH_FAILED` | 502 | Network/response error fetching the remote JWKS |
-| `KID_NOT_FOUND` | 401 | No key matching the requested `kid` |
+| `KEY_NOT_FOUND` | 401 | No key matching the requested `kid` |
 | `ALG_MISMATCH` | 401 | Key found, but its `alg` differs from the token's |
 
 ```js
 import { JwksError, ErrorCode } from '@exortek/jwks';
 
 // Branch on err.code, never on the message
-if (err.code === ErrorCode.KID_NOT_FOUND) { /* … */ }
+if (err.code === ErrorCode.KEY_NOT_FOUND) { /* … */ }
 ```

@@ -18,7 +18,7 @@ import { JwksError, ErrorCode } from '@exortek/jwks';
 |---|---|---|
 | `INVALID_ARGUMENT` | 400 | Bad options — wrong type, missing required field, unsupported algorithm |
 | `FETCH_FAILED` | 502 | Remote JWKS fetch failed — network error, non-ok response, invalid body, timeout |
-| `KID_NOT_FOUND` | 401 | No key with the requested `kid` in the JWKS, or the key is not a signature key |
+| `KEY_NOT_FOUND` | 401 | No key with the requested `kid` in the JWKS, or the key is not a signature key |
 | `ALG_MISMATCH` | 401 | A key with the requested `kid` exists but its `alg` differs from the token's |
 
 ## Usage
@@ -29,7 +29,7 @@ try {
 } catch (err) {
   if (err instanceof JwksError) {
     switch (err.code) {
-      case ErrorCode.KID_NOT_FOUND:
+      case ErrorCode.KEY_NOT_FOUND:
         // Token references a key we don't have
         break;
       case ErrorCode.FETCH_FAILED:
@@ -52,7 +52,7 @@ infrastructure problem that the caller must handle.
 ## Errors through `jwt.verify`
 
 `@exortek/jwt` `verify` does not wrap what a resolver throws. A `JwksError`
-raised while resolving the key (`KID_NOT_FOUND`, `ALG_MISMATCH`, `FETCH_FAILED`)
+raised while resolving the key (`KEY_NOT_FOUND`, `ALG_MISMATCH`, `FETCH_FAILED`)
 surfaces from `verify` as a `JwksError`; token failures stay `JwtError`. Check
 both classes and branch on `err.code`:
 
@@ -64,7 +64,7 @@ try {
   await verify(token, resolver, { alg: ['ES256'] });
 } catch (err) {
   if (err instanceof JwksError) {
-    // KID_NOT_FOUND, ALG_MISMATCH, FETCH_FAILED — key lookup failed
+    // KEY_NOT_FOUND, ALG_MISMATCH, FETCH_FAILED — key lookup failed
   } else if (err instanceof JwtError) {
     // INVALID_SIGNATURE, TOKEN_EXPIRED, … — the token itself was rejected
   } else {

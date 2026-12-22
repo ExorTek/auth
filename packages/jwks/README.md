@@ -144,7 +144,7 @@ The returned resolver has `async (header) => KeyObject` signature plus:
 
 #### Key selection
 
-A token with a `kid` selects the key carrying that `kid`; duplicate kids are disambiguated by `alg`. A token without `kid` must declare `alg` and is accepted only when exactly one key in the set is compatible — it is never tried against every key. Keys whose `use` is not `sig`, or whose `key_ops` lacks `verify`, never verify signatures. Ambiguity is refused with `KID_NOT_FOUND`; a `kid` whose key declares a different `alg` is `ALG_MISMATCH`.
+A token with a `kid` selects the key carrying that `kid`; duplicate kids are disambiguated by `alg`. A token without `kid` must declare `alg` and is accepted only when exactly one key in the set is compatible — it is never tried against every key. Keys whose `use` is not `sig`, or whose `key_ops` lacks `verify`, never verify signatures. Ambiguity is refused with `KEY_NOT_FOUND`; a `kid` whose key declares a different `alg` is `ALG_MISMATCH`.
 
 #### Caching and kid-miss refetch
 
@@ -187,14 +187,14 @@ import { JwksError, ErrorCode } from '@exortek/jwks';
 
 // ErrorCode.INVALID_ARGUMENT — bad options (status 400)
 // ErrorCode.FETCH_FAILED     — network/response error (status 502)
-// ErrorCode.KID_NOT_FOUND    — no matching key (status 401)
+// ErrorCode.KEY_NOT_FOUND    — no matching key (status 401)
 // ErrorCode.ALG_MISMATCH     — key found, alg differs (status 401)
 ```
 
 Branch on `err.code`, never on the message.
 
 `@exortek/jwt` `verify` does not wrap what a resolver throws. A `JwksError`
-raised while resolving the key (`KID_NOT_FOUND`, `ALG_MISMATCH`, `FETCH_FAILED`)
+raised while resolving the key (`KEY_NOT_FOUND`, `ALG_MISMATCH`, `FETCH_FAILED`)
 surfaces from `verify` as a `JwksError`; token failures stay `JwtError`. Check
 both classes and branch on `err.code`:
 
@@ -206,7 +206,7 @@ try {
   await verify(token, resolver, { alg: ['ES256'] });
 } catch (err) {
   if (err instanceof JwksError) {
-    // KID_NOT_FOUND, ALG_MISMATCH, FETCH_FAILED — key lookup failed
+    // KEY_NOT_FOUND, ALG_MISMATCH, FETCH_FAILED — key lookup failed
   } else if (err instanceof JwtError) {
     // INVALID_SIGNATURE, TOKEN_EXPIRED, … — the token itself was rejected
   } else {

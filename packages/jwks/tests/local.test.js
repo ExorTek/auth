@@ -136,6 +136,13 @@ describe('resolve', () => {
     assert.equal(err.code, ErrorCode.KID_NOT_FOUND);
   });
 
+  test('a missing key reports KEY_NOT_FOUND, like the jws / jwt / jwe packages', async () => {
+    const ks = await createLocalKeySet([{ alg: 'ES256', kid: 'r1' }]);
+    await assert.rejects(ks.resolve({ kid: 'unknown' }), { code: 'KEY_NOT_FOUND', status: 401 });
+    assert.equal(ErrorCode.KEY_NOT_FOUND, 'KEY_NOT_FOUND');
+    assert.equal(ErrorCode.KID_NOT_FOUND, 'KEY_NOT_FOUND');
+  });
+
   test('throws on alg mismatch', async () => {
     const ks = await createLocalKeySet([{ alg: 'ES256', kid: 'r1' }]);
     const err = await ks.resolve({ kid: 'r1', alg: 'RS256' }).catch(e => e);
