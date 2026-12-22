@@ -68,7 +68,8 @@ const SessionManagerConfigSchema = object({
  *                                                          only ever errs by at most this
  *                                                          much. Must be shorter than idleTtl.
  * @property {number} [concurrentLimit]
- * @property {ReadonlyArray<'ip' | 'ua'>} [bindTo]         Fingerprint binding.
+ * @property {ReadonlyArray<'ip' | 'ua'>} [bindTo]         Fingerprint binding. `'ua'` hashes the full
+ *   User-Agent string, so a browser update changes it and ends the session.
  * @property {'strict' | 'soft'} [bindStrictness='strict'] Behaviour on fingerprint mismatch.
  *                                                        `strict` (default) — hard revoke,
  *                                                        verify returns null.

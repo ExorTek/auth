@@ -31,6 +31,16 @@ travels with every request but is opaque to the client.
   (the array position doesn't matter — flipping `['ua', 'ip']`
   produces the same hash)
 
+<Callout type="warning">
+  `'ua'` binds to the full `User-Agent` string, version numbers included.
+  Browsers update themselves and change that string (Chrome and Firefox
+  every few weeks), so a long-lived session bound to `'ua'` ends at the
+  next browser update: a hard revoke under `'strict'`, an `onSuspicious`
+  event under `'soft'`. Pair `'ua'` with short `ttl` values or
+  `bindStrictness: 'soft'`, and do not rely on it for `rememberMe`
+  sessions.
+</Callout>
+
 ## `bindStrictness`
 
 The tradeoff: how strong an attack signal is a fingerprint mismatch,
