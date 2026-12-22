@@ -27,6 +27,7 @@ import {
 import { DEFAULT_PREFIX, assertPrefix, decode, newJti, sign } from './token.js';
 
 export { ChallengeError, ErrorCode } from './errors.js';
+export { DEFAULT_PREFIX } from './token.js';
 
 /**
  * @typedef {'totp' | 'hotp' | 'email_otp' | 'sms_otp' | 'backup_code'

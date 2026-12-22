@@ -33,6 +33,11 @@
       "import": "./dist/express.mjs",
       "require": "./dist/express.cjs"
     },
+    "./stores": {
+      "types": "./dist/stores/index.d.ts",
+      "import": "./dist/stores.mjs",
+      "require": "./dist/stores.cjs"
+    },
     "./package.json": "./package.json"
   },
   "files": [

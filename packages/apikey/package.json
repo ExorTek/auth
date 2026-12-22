@@ -28,6 +28,16 @@
       "import": "./dist/middleware/fastify.mjs",
       "require": "./dist/middleware/fastify.cjs"
     },
+    "./express": {
+      "types": "./dist/middleware/express.d.ts",
+      "import": "./dist/middleware/express.mjs",
+      "require": "./dist/middleware/express.cjs"
+    },
+    "./fastify": {
+      "types": "./dist/middleware/fastify.d.ts",
+      "import": "./dist/middleware/fastify.mjs",
+      "require": "./dist/middleware/fastify.cjs"
+    },
     "./package.json": "./package.json"
   },
   "files": [
