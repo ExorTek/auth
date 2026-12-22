@@ -33,11 +33,19 @@ function tenantConfig(tenant) {
  * @param {{ tenant?: string, allowedTenants?: string[], clientId: string, clientSecret?: string, scope?: string[], redirectUri?: string, id?: string }} options
  */
 export function createEntraProvider(id, options = {}) {
-  const { tenant = 'common', allowedTenants, ...appOptions } = options;
+  return defineProvider(appOptions => entraDefinition(id, appOptions))(options);
+}
+
+/**
+ * @param {string} id
+ * @param {{ tenant?: string, allowedTenants?: string[] }} options
+ * @returns {import('./_base.js').ProviderDefinition}
+ */
+function entraDefinition(id, { tenant = 'common', allowedTenants }) {
   const allowed = isArray(allowedTenants) ? allowedTenants.map(t => String(t).toLowerCase()) : undefined;
   const { base, issuer } = tenantConfig(tenant);
 
-  return defineProvider({
+  return {
     id,
     kind: 'oidc',
     authorizationEndpoint: `${base}/oauth2/v2.0/authorize`,
@@ -69,5 +77,5 @@ export function createEntraProvider(id, options = {}) {
         picture: raw.picture,
       };
     },
-  })(appOptions);
+  };
 }

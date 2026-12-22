@@ -18,23 +18,18 @@ import { defineProvider } from './_base.js';
 // can match whatever their Meta app is pinned to without waiting on us.
 const DEFAULT_VERSION = 'v26.0';
 
-/**
- * @param {{ clientId: string, clientSecret?: string, version?: string, scope?: string[], redirectUri?: string, id?: string }} options
- */
-export function facebook(options = {}) {
-  const { version = DEFAULT_VERSION, ...appOptions } = options;
-  return defineProvider({
-    id: 'facebook',
-    kind: 'oauth2',
-    authorizationEndpoint: `https://www.facebook.com/${version}/dialog/oauth`,
-    tokenEndpoint: `https://graph.facebook.com/${version}/oauth/access_token`,
-    userinfoEndpoint: `https://graph.facebook.com/${version}/me?fields=id,name,email,picture`,
-    defaultScopes: ['email', 'public_profile'],
-    mapUser: raw => ({
-      sub: String(raw.id),
-      email: raw.email,
-      name: raw.name,
-      picture: raw.picture?.data?.url,
-    }),
-  })(appOptions);
-}
+/** @type {(options: { clientId: string, clientSecret?: string, version?: string, scope?: string[], redirectUri?: string, id?: string }) => import('./_base.js').ResolvedProvider} */
+export const facebook = defineProvider(({ version = DEFAULT_VERSION }) => ({
+  id: 'facebook',
+  kind: 'oauth2',
+  authorizationEndpoint: `https://www.facebook.com/${version}/dialog/oauth`,
+  tokenEndpoint: `https://graph.facebook.com/${version}/oauth/access_token`,
+  userinfoEndpoint: `https://graph.facebook.com/${version}/me?fields=id,name,email,picture`,
+  defaultScopes: ['email', 'public_profile'],
+  mapUser: raw => ({
+    sub: String(raw.id),
+    email: raw.email,
+    name: raw.name,
+    picture: raw.picture?.data?.url,
+  }),
+}));
