@@ -4,7 +4,7 @@ import { assertBytes, assertBytesOrString, assertObject, assertString } from '..
 
 import { assertKeyObject } from '../internal/key-object.js';
 import { toBuffer } from '../internal/bytes.js';
-import { decodeStrict } from '../internal/token-encoding.js';
+import { decodeToken } from '../internal/strict-decode.js';
 import { SYMMETRIC, SYMMETRIC_ALGOS } from './algorithms.js';
 import { lookupOwn } from '@exortek/shared/lookup-own';
 
@@ -316,7 +316,7 @@ export function encryptToString(data, key, options) {
 export function decryptFromString(token, key, options) {
   assertString(token, 'token');
   const spec = _resolveSymmetric(options);
-  const packed = decodeStrict(token, ErrorCode.INVALID_CIPHERTEXT);
+  const packed = decodeToken(token, ErrorCode.INVALID_CIPHERTEXT);
   const minLen = spec.spec.ivLength + spec.spec.tagLength;
   if (packed.length < minLen) {
     throw new CryptoError(

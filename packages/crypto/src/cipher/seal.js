@@ -5,7 +5,7 @@ import { hkdf } from '../kdf/hkdf.js';
 import { toBuffer } from '../internal/bytes.js';
 import { parseDuration } from '@exortek/shared/duration';
 import { GCM_IV_BYTES, GCM_TAG_BYTES, gcmDecrypt, gcmEncrypt } from '../internal/aes-gcm.js';
-import { decodeStrict } from '../internal/token-encoding.js';
+import { decodeToken } from '../internal/strict-decode.js';
 import { isArray, isBoolean, isBuffer, isObject, isString, isUndefined } from '@exortek/shared/predicates';
 
 const VERSION = 0x01;
@@ -196,7 +196,7 @@ export function unseal(token, secret, options) {
   }
   assertOptionalObject(options, 'options');
   const context = _assertContext(options?.context);
-  const bytes = decodeStrict(token, ErrorCode.TOKEN_MALFORMED);
+  const bytes = decodeToken(token, ErrorCode.TOKEN_MALFORMED);
   if (bytes.length < HEADER_LEN + GCM_TAG_BYTES) {
     throw new CryptoError(
       ErrorCode.TOKEN_MALFORMED,

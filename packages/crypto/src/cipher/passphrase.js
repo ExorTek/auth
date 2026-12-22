@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
 import { assertBytesOrString, assertOptionalObject, assertString } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
-import { decodeStrict } from '../internal/token-encoding.js';
+import { decodeToken } from '../internal/strict-decode.js';
 import { GCM_IV_BYTES, GCM_TAG_BYTES, gcmDecrypt, gcmEncrypt } from '../internal/aes-gcm.js';
 import { pbkdf2 } from '../kdf/pbkdf2.js';
 import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
@@ -155,7 +155,7 @@ export async function decryptWithPassphrase(token, passphrase, options) {
     );
   }
 
-  const packed = decodeToken(token, encoding);
+  const packed = decodeForEncoding(token, encoding);
   if (packed.length < HEADER_LENGTH) {
     throw new CryptoError(
       ErrorCode.INVALID_CIPHERTEXT,
@@ -195,9 +195,9 @@ export async function decryptWithPassphrase(token, passphrase, options) {
  * @param {'hex' | 'base64url'} encoding
  * @returns {Buffer}
  */
-function decodeToken(token, encoding) {
+function decodeForEncoding(token, encoding) {
   if (encoding === 'base64url') {
-    return decodeStrict(token, ErrorCode.INVALID_CIPHERTEXT);
+    return decodeToken(token, ErrorCode.INVALID_CIPHERTEXT);
   }
   if (!HEX_RE.test(token)) {
     throw new CryptoError(ErrorCode.INVALID_CIPHERTEXT, 'token is not valid hex');

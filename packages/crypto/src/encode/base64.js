@@ -1,6 +1,7 @@
 import { CryptoError, ErrorCode } from '../errors.js';
 import { assertString } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
+import { encode as encodeBase64, decode as decodeBase64 } from '@exortek/shared/base64';
 
 /** Standard base64 alphabet (RFC 4648 §4), with optional `=` padding to a multiple of 4. */
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -22,13 +23,15 @@ const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
  * encode(Buffer.from([0xff, 0x00, 0xff]))      // '/wD/'
  */
 export function encode(input) {
-  return toBuffer(input, 'input').toString('base64');
+  return encodeBase64(toBuffer(input, 'input'), { pad: true });
 }
 
 /**
  * Decode a standard base64 string into a Buffer.
  *
- * Accepts padded and unpadded forms.
+ * Accepts padded and unpadded forms. Unlike `base64url.decode`, the unused low
+ * bits of the last character are not checked, so two spellings can decode to
+ * the same bytes. Do not use the input string as an identity key.
  *
  * @param {string} input
  * @returns {Buffer}
@@ -47,5 +50,5 @@ export function decode(input) {
       'input is not a valid base64 string — allowed chars: A-Z a-z 0-9 + / and trailing = padding. For URL contexts use base64url.decode (- and _ instead of + and /).',
     );
   }
-  return Buffer.from(input, 'base64');
+  return decodeBase64(input);
 }
