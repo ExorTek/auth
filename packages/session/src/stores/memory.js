@@ -1,7 +1,6 @@
 import { isFunction, isString, isUndefined } from '@exortek/shared/predicates';
 
 import { invalidArgument } from '../internal/guards.js';
-import { ErrorCode, SessionError } from '../errors.js';
 
 /**
  * @typedef {object} SessionRecord
@@ -99,22 +98,13 @@ export function memoryStore(options = {}) {
   const sweepMs = options.sweepMs ?? 60_000;
   const maxSessionsPerUser = options.maxSessionsPerUser ?? 50;
   if (!Number.isInteger(maxSessionsPerUser) || maxSessionsPerUser < 1) {
-    throw new SessionError(
-      ErrorCode.INVALID_ARGUMENT,
-      `memoryStore: maxSessionsPerUser must be a positive integer; got ${maxSessionsPerUser}`,
-    );
+    throw invalidArgument(`memoryStore: maxSessionsPerUser must be a positive integer; got ${maxSessionsPerUser}`);
   }
   if (!Number.isInteger(maxSessions) || maxSessions < 1) {
-    throw new SessionError(
-      ErrorCode.INVALID_ARGUMENT,
-      `memoryStore: maxSessions must be a positive integer; got ${maxSessions}`,
-    );
+    throw invalidArgument(`memoryStore: maxSessions must be a positive integer; got ${maxSessions}`);
   }
   if (!Number.isInteger(sweepMs) || sweepMs < 1000) {
-    throw new SessionError(
-      ErrorCode.INVALID_ARGUMENT,
-      `memoryStore: sweepMs must be an integer ≥ 1000 ms; got ${sweepMs}`,
-    );
+    throw invalidArgument(`memoryStore: sweepMs must be an integer ≥ 1000 ms; got ${sweepMs}`);
   }
 
   /** @type {Map<string, SessionRecord>} */

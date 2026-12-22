@@ -7,6 +7,9 @@ import { isFunction } from '@exortek/shared/predicates';
 
 import { parseCookies } from '../cookie.js';
 
+// Where `verify` caches its answer on the request object.
+export const SESSION_CACHE = '__exortekSession';
+
 /**
  * @param {any} req
  * @param {string} name    Lower-case header name.

@@ -124,6 +124,7 @@ createSessionManager({
   impersonation?:        boolean,                       // enable impersonate() API
   impersonationTtl?:     string | number,               // default '30m'
   deviceLabels?:         boolean,                       // auto-generated 'iPhone 14 · Chrome'
+  deviceLabel?:          (ua) => string,                // your own labeller, e.g. a full UA parser
   events?: {                                            // audit trail
     onIssue, onVerify, onRotate, onRevoke, onDeny, onSuspicious,
   },
@@ -209,6 +210,10 @@ if (!verifyCsrfToken(submitted, session.id, csrfSecret)) {
 alongside it so the server can recover the original. Skipping the mask is fine
 when responses are not compressed or the token never lands in the HTML body
 (SPA that reads it from a header, for example).
+
+`@exortek/security` has its own session-bound token (`csrfMiddleware({ mode: 'session' })`). Use these helpers when
+`@exortek/session` issues your sessions and you verify the token yourself; use security's for CSRF middleware (double
+submit or session mode). The two token formats are **not interchangeable**: verify a token with the package that made it.
 
 ### Trusted device cookie (subpath)
 

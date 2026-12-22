@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSessionManager, ErrorCode } from '../src/index.js';
+import { createSessionManager, memoryStore, ErrorCode } from '../src/index.js';
 
 const SECRET = 'thirty-two-byte-secret-for-session-tests';
 
@@ -274,4 +274,54 @@ test('cookie: rotate keeps a plain session non-persistent and a remembered one p
   assert.doesNotMatch(await rotateCookie({}), /Max-Age|Expires/i);
   assert.match(await rotateCookie({ rememberMe: true }), /Max-Age=\d+/);
   sessions.store._stop();
+});
+
+test('deviceLabel: a custom function labels the session, an explicit label wins', async () => {
+  const store = memoryStore();
+  const sessions = createSessionManager({
+    secret: 'thirty-two-byte-secret-for-session-tests',
+    ttl: '7d',
+    idleTtl: '30m',
+    store,
+    deviceLabel: ua => `custom:${ua}`,
+  });
+  const req = { headers: { 'user-agent': 'UA/1.0' } };
+  assert.equal((await sessions.issue({ userId: 'u', req })).session.deviceLabel, 'custom:UA/1.0');
+  assert.equal((await sessions.issue({ userId: 'u', req, deviceLabel: 'Mine' })).session.deviceLabel, 'Mine');
+  store._stop();
+});
+
+test('deviceLabel: a throwing or non-string result leaves the session unlabelled', async () => {
+  const store = memoryStore();
+  for (const deviceLabel of [
+    () => {
+      throw new Error('parser bug');
+    },
+    () => ({ name: 'x' }),
+    () => '',
+  ]) {
+    const sessions = createSessionManager({
+      secret: 'thirty-two-byte-secret-for-session-tests',
+      ttl: '7d',
+      idleTtl: '30m',
+      store,
+      deviceLabel,
+    });
+    const { session } = await sessions.issue({ userId: 'u', req: { headers: { 'user-agent': 'UA/1.0' } } });
+    assert.equal(session.deviceLabel, undefined);
+  }
+  store._stop();
+});
+
+test('deviceLabel: anything but a function is refused', () => {
+  assert.throws(
+    () =>
+      createSessionManager({
+        secret: 'thirty-two-byte-secret-for-session-tests',
+        ttl: '7d',
+        idleTtl: '30m',
+        deviceLabel: 'iPhone',
+      }),
+    err => err.code === 'INVALID_ARGUMENT',
+  );
 });
