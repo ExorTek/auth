@@ -58,3 +58,25 @@ export function assertWithinCeiling(requested, ceiling, errorOptions) {
     }
   }
 }
+
+/**
+ * A requested `scope` may narrow what was granted, never widen it
+ * (RFC 6749 §6, RFC 8693 §2.1); an absent request keeps the full grant.
+ *
+ * @param {string | undefined} requested
+ * @param {string[]} granted
+ * @param {string} grantedName  how the error names the granted scope
+ * @returns {string[]}
+ */
+export function narrowScope(requested, granted, grantedName) {
+  if (!isNonEmptyString(requested)) {
+    return granted;
+  }
+  const asked = parseScope(requested);
+  for (const s of asked) {
+    if (!granted.includes(s)) {
+      throw new ServerError(ProtocolError.INVALID_SCOPE, `scope ${JSON.stringify(s)} exceeds ${grantedName}`);
+    }
+  }
+  return asked;
+}

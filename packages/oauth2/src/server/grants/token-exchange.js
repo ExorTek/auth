@@ -18,7 +18,7 @@ import { isArray, isNonEmptyString, isObject } from '@exortek/shared/predicates'
 
 import { ProtocolError, ServerError } from '../errors.js';
 import { packResources, requestedResources } from '../security/resource.js';
-import { assertWithinCeiling, parseScope, scopeCeiling } from '../security/scope.js';
+import { assertWithinCeiling, narrowScope, parseScope, scopeCeiling } from '../security/scope.js';
 import { buildAccessResponse, isAccessRevoked } from './_issue.js';
 
 const ACCESS_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token';
@@ -61,7 +61,7 @@ export async function tokenExchangeGrant(req, ctx) {
   const ceiling = scopeCeiling(client, config);
   let scope;
   if (isNonEmptyString(req.form.scope)) {
-    scope = narrowScope(req.form.scope, grantedScope);
+    scope = narrowScope(req.form.scope, grantedScope, "the subject token's scope");
     assertWithinCeiling(scope, ceiling);
   } else {
     scope = isArray(ceiling) ? grantedScope.filter(s => ceiling.includes(s)) : grantedScope;
@@ -82,27 +82,6 @@ export async function tokenExchangeGrant(req, ctx) {
   // RFC 8693 §2.2.1 requires issued_token_type on the response.
   body.issued_token_type = ACCESS_TOKEN_TYPE;
   return body;
-}
-
-/**
- * @param {string | undefined} requested
- * @param {string[]} granted
- * @returns {string[]}
- */
-function narrowScope(requested, granted) {
-  if (!isNonEmptyString(requested)) {
-    return granted;
-  }
-  const asked = requested.split(/\s+/).filter(Boolean);
-  for (const s of asked) {
-    if (!granted.includes(s)) {
-      throw new ServerError(
-        ProtocolError.INVALID_SCOPE,
-        `scope ${JSON.stringify(s)} exceeds the subject token's scope`,
-      );
-    }
-  }
-  return asked;
 }
 
 /**
