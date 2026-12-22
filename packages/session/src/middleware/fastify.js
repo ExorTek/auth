@@ -4,7 +4,7 @@ import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
 import { bindCookieHelpers, resolveManager } from './core.js';
 
 /**
- * Fastify plugin factory. Registers preHandler + onSend hooks so that:
+ * Fastify plugin factory. Registers a preHandler hook so that:
  *
  *   1. `request.session` is populated on every request (or `null` if
  *      unauthenticated).
