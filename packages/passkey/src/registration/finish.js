@@ -14,7 +14,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../internal/base64url.js';
 import { decode } from '../cbor/decode.js';
 import { parseAuthData } from '../webauthn/auth-data.js';
 import { parseClientData } from '../webauthn/client-data.js';

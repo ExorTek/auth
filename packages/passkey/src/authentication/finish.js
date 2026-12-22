@@ -15,7 +15,7 @@
  */
 
 import { createHash, createPublicKey } from 'node:crypto';
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../internal/base64url.js';
 import { parseAuthData } from '../webauthn/auth-data.js';
 import { parseClientData } from '../webauthn/client-data.js';
 import { assertTopOrigin, matchesOrigin } from '../webauthn/origin-check.js';

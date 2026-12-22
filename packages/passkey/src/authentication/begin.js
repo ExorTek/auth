@@ -4,7 +4,7 @@
  * `navigator.credentials.get()`.
  */
 
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../internal/base64url.js';
 import { issuePasskeyChallenge } from '../internal/challenge.js';
 import { buildAuthenticationExtensions } from '../webauthn/extensions.js';
 import { PasskeyError, ErrorCode } from '../errors.js';

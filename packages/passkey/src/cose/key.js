@@ -12,7 +12,7 @@
  */
 
 import { createPublicKey, createVerify, verify as verifyRaw } from 'node:crypto';
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../internal/base64url.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { EC_COORD_BYTES } from '@exortek/shared/ecdsa';
 
@@ -151,7 +151,7 @@ export const DEFAULT_SUPPORTED_ALGORITHMS = Object.freeze([-8, -7, -257]);
 
 /**
  * Convert a Node `Buffer`/`Uint8Array` to a base64url string using
- * `@exortek/crypto`'s encoder.
+ * the shared base64url codec.
  *
  * @param {Uint8Array} bytes
  */

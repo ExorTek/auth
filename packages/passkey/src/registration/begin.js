@@ -11,7 +11,7 @@
  *                       + step='register')
  */
 
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../internal/base64url.js';
 import { issuePasskeyChallenge } from '../internal/challenge.js';
 import { buildRegistrationExtensions } from '../webauthn/extensions.js';
 import { ALGORITHMS, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';

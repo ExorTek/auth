@@ -568,7 +568,6 @@ __metadata:
   resolution: "@exortek/passkey@workspace:packages/passkey"
   dependencies:
     "@exortek/challenge": "workspace:^"
-    "@exortek/crypto": "workspace:^"
   languageName: unknown
   linkType: soft
 

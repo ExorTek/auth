@@ -12,7 +12,7 @@
  * from the challenge library.
  */
 
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from './base64url.js';
 import { createChallenge, verifyChallenge, ChallengeError } from '@exortek/challenge';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isString } from '@exortek/shared/predicates';

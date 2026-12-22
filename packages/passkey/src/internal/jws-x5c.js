@@ -5,7 +5,7 @@
  */
 
 import { createVerify, X509Certificate } from 'node:crypto';
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from './base64url.js';
 import { PasskeyError } from '../errors.js';
 import { isArray, isObject } from '@exortek/shared/predicates';
 
