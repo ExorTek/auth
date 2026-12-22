@@ -5,8 +5,6 @@ import { dts } from 'rollup-plugin-dts';
 // debug into stack traces with real names, and audit the tarball. Size
 // matters less than legibility here — jose, jsonwebtoken, zod, drizzle
 // all follow this convention.
-const resolveOnce = nodeResolve();
-
 /**
  * External-id predicate for a package build: `node:*`, every declared
  * dependency / peer / optional dependency, and any subpath of one
@@ -25,27 +23,24 @@ export function createExternal(pkg) {
 export function createConfig(pkg, options = {}) {
   const external = createExternal(pkg);
   const entries = options.entries || { index: 'src/index.js' };
-  const plugins = [resolveOnce];
 
-  return Object.entries(entries).flatMap(([name, input]) => [
-    {
-      input,
-      output: { file: `dist/${name}.mjs`, format: 'esm', sourcemap: false },
-      external,
-      plugins,
-    },
-    {
-      input,
-      output: {
-        file: `dist/${name}.cjs`,
-        format: 'cjs',
-        sourcemap: false,
-        exports: 'named',
-      },
-      external,
-      plugins,
-    },
-  ]);
+  // One build for all entries, so modules shared between subpaths land in a
+  // chunk both import. A build per entry would give each subpath its own copy of
+  // the error classes and module state, breaking `instanceof` across subpaths.
+  const output = (format, ext) => ({
+    dir: 'dist',
+    entryFileNames: `[name].${ext}`,
+    chunkFileNames: `chunks/[name]-[hash].${ext}`,
+    format,
+    sourcemap: false,
+  });
+
+  return {
+    input: entries,
+    output: [output('esm', 'mjs'), { ...output('cjs', 'cjs'), exports: 'named' }],
+    external,
+    plugins: [nodeResolve()],
+  };
 }
 
 /**

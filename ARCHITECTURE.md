@@ -183,8 +183,8 @@ packages/<name>/
 - **Tests live in `tests/`**, run through Node's native `node --test` runner.
   No Jest / Mocha / Vitest.
 
-Packages that ship subpath exports use one rollup input/output pair per
-subpath. Existing examples: `@exortek/jwk` (`./generate`, `./import`,
+Packages that ship subpath exports build every subpath in one rollup build,
+so shared modules are split into `dist/chunks/`. Existing examples: `@exortek/jwk` (`./generate`, `./import`,
 `./export`, `./thumbprint`, `./validate`), `@exortek/jws` (`./sign`,
 `./verify`, `./decode`, `./json`).
 
