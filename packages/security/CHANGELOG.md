@@ -1,5 +1,16 @@
 # @exortek/security
 
+## 3.1.0
+
+### Minor Changes
+
+- fe9b131: Add `createSafeRedirect(options)`. It validates and copies the redirect options once and returns `(target, overrides?) => result`, with the same checks and results as `safeRedirect`. An override replaces that option for one call; an `undefined` or `null` override keeps the configured value. `safeRedirect` behaves as before.
+
+### Patch Changes
+
+- fe9b131: `safeRedirect` and `createSafeRedirect` now refuse a `defaultTo` that can send the browser to another site, and throw `INVALID_ARGUMENT`: protocol-relative values (`//evil.com`, or `/..//evil.com` once dot segments resolve) and values containing backslashes, whitespace or control characters. Before, only the leading `/` was checked, so such a fallback turned every rejected input into an off-site redirect. Percent-encode spaces if your fallback path has any.
+- fe9b131: The published type declarations are now checked against the JavaScript sources. Several parameters that were typed `any` (the Express middleware factories, `memoryStore` options and methods, internal stores) now carry their real types, so TypeScript users may see errors where they passed a wrong shape. Runtime behaviour is unchanged.
+
 ## 3.0.0
 
 ### Major Changes

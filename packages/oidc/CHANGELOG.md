@@ -1,5 +1,18 @@
 # @exortek/oidc
 
+## 3.0.1
+
+### Patch Changes
+
+- 02f63c9: Fix the published type of `createClient`'s `jwksOptions`: it pointed at a type that `@exortek/jwks` does not export from its root, so it did not resolve. It now refers to `RemoteJWKSOptions` from `@exortek/jwks/remote`. No runtime change.
+- Updated dependencies [92f57c3]
+- Updated dependencies [92f57c3]
+- Updated dependencies [c96051d]
+- Updated dependencies [c96051d]
+- Updated dependencies [c96051d]
+  - @exortek/oauth2@3.1.0
+  - @exortek/jwt@3.1.0
+
 ## 3.0.0
 
 ### Major Changes

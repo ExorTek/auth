@@ -1,5 +1,17 @@
 # @exortek/passkey
 
+## 2.1.1
+
+### Patch Changes
+
+- d698af3: `registration.finish`: `attestationOptions[fmt].trustAnchors` no longer replaces the anchors from
+  `trustAnchors[fmt]` and the FIDO metadata roots. It is used only when neither supplies any.
+- d698af3: Type declarations are now generated from type-checked sources. Values that were typed `any` (credential
+  `publicKey` / `publicKeyJwk`, `attestation.certChain`, MDS `rootAnchors` and `certChain`) now carry
+  their Node `crypto` types. No runtime change.
+- Updated dependencies [b97957c]
+  - @exortek/challenge@2.2.0
+
 ## 2.1.0
 
 ### Minor Changes
