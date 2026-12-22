@@ -32,7 +32,7 @@ import { isArray, isBoolean } from '@exortek/shared/predicates';
  * @param {Map<unknown, unknown>} params.attStmt
  * @param {Uint8Array} params.authDataBytes  raw authData for signature-input reassembly
  * @param {Uint8Array} params.clientDataHash SHA-256(clientDataJSON)
- * @param {import('../webauthn/authData.js').AttestedCredentialData} params.attestedCredentialData
+ * @param {import('../webauthn/auth-data.js').AttestedCredentialData} params.attestedCredentialData
  * @param {Array<import('node:crypto').X509Certificate>} [params.trustAnchors]
  * @returns {{
  *   format: 'packed',

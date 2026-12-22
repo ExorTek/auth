@@ -221,7 +221,7 @@ function spkiDer(keyObject) {
  * @param {Map<unknown, unknown>} params.attStmt
  * @param {Uint8Array} params.authDataBytes
  * @param {Uint8Array} params.clientDataHash
- * @param {import('../webauthn/authData.js').AttestedCredentialData} params.attestedCredentialData
+ * @param {import('../webauthn/auth-data.js').AttestedCredentialData} params.attestedCredentialData
  * @param {Array<unknown>} [params.trustAnchors]
  * @returns {{
  *   format: 'android-key',

@@ -16,10 +16,10 @@
 
 import { createHash, createPublicKey } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
-import { parseAuthData } from '../webauthn/authData.js';
-import { parseClientData } from '../webauthn/clientData.js';
-import { assertTopOrigin, matchesOrigin } from '../webauthn/originCheck.js';
-import { matchRpId } from '../webauthn/rpIdMatch.js';
+import { parseAuthData } from '../webauthn/auth-data.js';
+import { parseClientData } from '../webauthn/client-data.js';
+import { assertTopOrigin, matchesOrigin } from '../webauthn/origin-check.js';
+import { matchRpId } from '../webauthn/rp-id-match.js';
 import { enforceFlags, deviceTypeFromFlags } from '../webauthn/flags.js';
 import { readClientExtensionResults, readAuthenticatorExtensions } from '../webauthn/extensions.js';
 import { importCoseKey, algorithmForId, assertKeyMatchesAlgorithm, verifyCoseSignature } from '../cose/key.js';

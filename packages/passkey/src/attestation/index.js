@@ -13,10 +13,10 @@
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { verifyNone } from './none.js';
 import { verifyPacked } from './packed.js';
-import { verifyFidoU2f } from './fidoU2f.js';
+import { verifyFidoU2f } from './fido-u2f.js';
 import { verifyApple } from './apple.js';
-import { verifyAndroidSafetynet } from './androidSafetynet.js';
-import { verifyAndroidKey } from './androidKey.js';
+import { verifyAndroidSafetynet } from './android-safetynet.js';
+import { verifyAndroidKey } from './android-key.js';
 import { verifyTpm } from './tpm.js';
 
 /**

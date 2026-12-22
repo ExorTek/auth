@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { matchRpId } from '../../src/webauthn/rpIdMatch.js';
+import { matchRpId } from '../../src/webauthn/rp-id-match.js';
 
 function sha256(text) {
   return new Uint8Array(createHash('sha256').update(text).digest());

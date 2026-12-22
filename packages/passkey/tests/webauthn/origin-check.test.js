@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { matchesOrigin } from '../../src/webauthn/originCheck.js';
+import { matchesOrigin } from '../../src/webauthn/origin-check.js';
 
 describe('originCheck — matchesOrigin', () => {
   test('string equality', () => {

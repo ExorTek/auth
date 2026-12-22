@@ -34,7 +34,7 @@ const ES256 = -7;
  * @param {Map<unknown, unknown>} params.attStmt
  * @param {Uint8Array} params.authDataBytes
  * @param {Uint8Array} params.clientDataHash
- * @param {import('../webauthn/authData.js').AttestedCredentialData} params.attestedCredentialData
+ * @param {import('../webauthn/auth-data.js').AttestedCredentialData} params.attestedCredentialData
  * @param {Array<unknown>} [params.trustAnchors]
  * @returns {{ format: 'fido-u2f', trustPath: 'trust-anchor' | 'no-anchor', certChain: import('node:crypto').X509Certificate[] }}
  */

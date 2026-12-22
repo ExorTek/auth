@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { base64url } from '@exortek/crypto/encode';
-import { parseClientData } from '../../src/webauthn/clientData.js';
+import { parseClientData } from '../../src/webauthn/client-data.js';
 
 function encodeJson(obj) {
   return new TextEncoder().encode(JSON.stringify(obj));

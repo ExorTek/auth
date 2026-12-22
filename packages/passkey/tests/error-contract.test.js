@@ -2,13 +2,13 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { base64url } from '@exortek/crypto/encode';
 import { decode } from '../src/cbor/decode.js';
-import { parseClientData } from '../src/webauthn/clientData.js';
+import { parseClientData } from '../src/webauthn/client-data.js';
 import { verifyPacked } from '../src/attestation/packed.js';
-import { verifyFidoU2f } from '../src/attestation/fidoU2f.js';
+import { verifyFidoU2f } from '../src/attestation/fido-u2f.js';
 import { verifyApple } from '../src/attestation/apple.js';
 import { verifyTpm } from '../src/attestation/tpm.js';
-import { verifyAndroidKey } from '../src/attestation/androidKey.js';
-import { verifyAndroidSafetynet } from '../src/attestation/androidSafetynet.js';
+import { verifyAndroidKey } from '../src/attestation/android-key.js';
+import { verifyAndroidSafetynet } from '../src/attestation/android-safetynet.js';
 import { PasskeyError, ErrorCode } from '../src/errors.js';
 
 const enc = new TextEncoder();

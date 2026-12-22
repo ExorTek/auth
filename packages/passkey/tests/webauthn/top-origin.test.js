@@ -2,7 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { begin as regBegin, finish as regFinish } from '../../src/registration/index.js';
 import { begin as authBegin, finish as authFinish } from '../../src/authentication/index.js';
-import { parseClientData } from '../../src/webauthn/clientData.js';
+import { parseClientData } from '../../src/webauthn/client-data.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 import { makeNoneResponse, makeAssertionResponse, makeClientDataJSON } from '../_helpers/webauthnFixture.js';
 
