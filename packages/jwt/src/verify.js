@@ -9,7 +9,7 @@
  * logic. Never gate authorisation on `peek`.
  */
 
-import { isArray, isObject, isString } from '@exortek/shared/predicates';
+import { isObject } from '@exortek/shared/predicates';
 import { DEFAULT_MAX_TOKEN_SIZE, assertTokenSize } from '@exortek/shared/token-size';
 
 import { JwtError, ErrorCode } from './internal/errors.js';
@@ -18,6 +18,7 @@ import { assertVerifySide as assertCritVerify } from './internal/crit.js';
 import { decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
 import { resolveKey } from './internal/resolver.js';
 import { splitCompact } from './internal/compact.js';
+import { requireAllowlist, assertHeaderShape, assertAlgAllowed } from './internal/allowlist.js';
 import { validateClaims } from './claims.js';
 
 /**
@@ -74,15 +75,15 @@ export async function peek(token, keyish, options) {
  * @returns {Promise<VerifyResult>}
  */
 async function _verifySignature(token, keyish, options) {
-  const allowlist = _requireAllowlist(options);
+  const allowlist = requireAllowlist(options, 'verify', ' (e.g. { alg: ["ES256"] })');
   assertTokenSize(token, options?.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE, tokenTooLarge);
 
   const { encHeader, encPayload, encSig } = splitCompact(token);
   const header = /** @type {Record<string, unknown>} */ (b64uDecodeJson(encHeader, 'header'));
-  _assertHeaderShape(header);
+  assertHeaderShape(header, 'verify');
 
   const alg = /** @type {string} */ (header.alg);
-  _assertAlgAllowed(alg, allowlist);
+  assertAlgAllowed(alg, allowlist);
 
   assertCritVerify(header.crit, header, options.knownCriticalHeaders);
 
@@ -105,60 +106,8 @@ async function _verifySignature(token, keyish, options) {
 }
 
 /**
- * @param {VerifyOptions | undefined} options
- * @returns {string[]}
- */
-function _requireAllowlist(options) {
-  if (options == null || typeof options !== 'object') {
-    throw new JwtError(
-      ErrorCode.MISSING_ALG_ALLOWLIST,
-      'verify: options.alg is required — pass an explicit allowlist array (e.g. { alg: ["ES256"] })',
-    );
-  }
-  const allow = options.alg;
-  if (!isArray(allow) || allow.length === 0 || allow.some(a => !isString(a))) {
-    throw new JwtError(
-      ErrorCode.MISSING_ALG_ALLOWLIST,
-      'verify: options.alg must be a non-empty array of algorithm identifier strings',
-    );
-  }
-  return /** @type {string[]} */ (allow);
-}
-
-/**
  * @param {number} bytes
  * @param {number} max
  */
 const tokenTooLarge = (bytes, max) =>
   new JwtError(ErrorCode.TOKEN_TOO_LARGE, `verify: token is ${bytes} bytes, exceeds maxTokenSize=${max}`);
-
-/**
- * @param {Record<string, unknown>} header
- */
-function _assertHeaderShape(header) {
-  if (!isObject(header)) {
-    throw new JwtError(ErrorCode.INVALID_HEADER, 'verify: protected header must be a JSON object');
-  }
-  if (typeof header.alg !== 'string') {
-    throw new JwtError(ErrorCode.INVALID_HEADER, 'verify: protected header must carry an `alg` string');
-  }
-}
-
-/**
- * @param {string} alg
- * @param {string[]} allowlist
- */
-function _assertAlgAllowed(alg, allowlist) {
-  if (alg === 'none') {
-    throw new JwtError(
-      ErrorCode.ALGORITHM_NONE_FORBIDDEN,
-      'verify: token uses alg "none" — refused unconditionally (RFC 8725 §3.1)',
-    );
-  }
-  if (!allowlist.includes(alg)) {
-    throw new JwtError(
-      ErrorCode.ALGORITHM_MISMATCH,
-      `verify: token alg ${JSON.stringify(alg)} is not in the caller's allowlist [${allowlist.map(a => JSON.stringify(a)).join(', ')}]`,
-    );
-  }
-}

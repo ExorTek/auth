@@ -12,8 +12,7 @@
  * raise {@link ErrorCode.CRIT_UNSUPPORTED}.
  */
 
-import * as sc from '@exortek/shared/crit';
-import { isObject } from '@exortek/shared/predicates';
+import { makeCritSignAssert, makeCritVerifyAssert } from '@exortek/shared/jose-sig';
 
 import { JwtError, ErrorCode } from './errors.js';
 
@@ -25,31 +24,6 @@ import { JwtError, ErrorCode } from './errors.js';
  */
 export const KNOWN_CRIT = Object.freeze(new Set([]));
 
-/**
- * @param {unknown} crit
- * @param {Record<string, unknown>} protectedHeader
- */
-export function assertSignSide(crit, protectedHeader) {
-  try {
-    sc.assertSignSide(crit, protectedHeader);
-  } catch (err) {
-    throw new JwtError(ErrorCode.INVALID_HEADER, err instanceof Error ? err.message : String(err));
-  }
-}
+export const assertSignSide = makeCritSignAssert(JwtError, ErrorCode);
 
-/**
- * @param {unknown} crit
- * @param {Record<string, unknown>} protectedHeader
- * @param {Iterable<string>} [extraKnown]
- */
-export function assertVerifySide(crit, protectedHeader, extraKnown) {
-  try {
-    sc.assertVerifySide(crit, protectedHeader, KNOWN_CRIT, extraKnown);
-  } catch (err) {
-    const unknownCrit = isObject(err) && 'critName' in err;
-    throw new JwtError(
-      unknownCrit ? ErrorCode.CRIT_UNSUPPORTED : ErrorCode.INVALID_HEADER,
-      err instanceof Error ? err.message : String(err),
-    );
-  }
-}
+export const assertVerifySide = makeCritVerifyAssert(JwtError, ErrorCode, KNOWN_CRIT);

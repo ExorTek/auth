@@ -5,6 +5,7 @@
  * authorisation on this.
  */
 
+import { makeDecodeProtectedHeader } from '@exortek/shared/jose-sig';
 import { JwtError, ErrorCode } from './internal/errors.js';
 import { splitCompact } from './internal/compact.js';
 import { decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
@@ -32,13 +33,4 @@ export function decode(token) {
  * @param {string} token
  * @returns {Record<string, unknown>}
  */
-export function decodeProtectedHeader(token) {
-  if (typeof token !== 'string') {
-    throw new JwtError(ErrorCode.INVALID_TOKEN, 'decodeProtectedHeader: expected a string token');
-  }
-  const dot = token.indexOf('.');
-  if (dot === -1) {
-    throw new JwtError(ErrorCode.INVALID_TOKEN, 'decodeProtectedHeader: token is not a compact JWS (no "." separator)');
-  }
-  return /** @type {Record<string, unknown>} */ (b64uDecodeJson(token.slice(0, dot), 'header'));
-}
+export const decodeProtectedHeader = makeDecodeProtectedHeader(JwtError, ErrorCode, b64uDecodeJson);
