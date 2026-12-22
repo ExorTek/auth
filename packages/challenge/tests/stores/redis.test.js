@@ -1,30 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { createFakeRedis } from '@exortek/shared/test-helpers/fake-redis';
 import { redisStore } from '../../src/stores/redis.js';
 import { ChallengeError, ErrorCode } from '../../src/index.js';
 
-// A minimal in-memory fake that mimics ioredis's `eval` contract: runs the
-// Lua-shape return `{ count, pttl }` for the INCR script. We don't parse Lua
-// — we just simulate its semantics against a Map. That gives us end-to-end
-// coverage of redisStore's client-boundary code without a live Redis.
+// The INCR script's contract, `[count, pttl]`, on top of the shared fake.
 function fakeClient() {
-  const map = new Map();
-  return {
-    async eval(_script, _numKeys, key, ttlStr) {
-      const ttl = Number(ttlStr);
-      const now = Date.now();
-      const existing = map.get(key);
-      if (!existing || existing.expiresAt <= now) {
-        map.set(key, { count: 1, expiresAt: now + ttl });
-        return [1, ttl];
+  return createFakeRedis({
+    eval({ keys: [key], args: [ttl], client }) {
+      const count = Number(client.kv.get(key) ?? 0) + 1;
+      if (count === 1 || client.expiry.get(key) <= Date.now()) {
+        client.kv.set(key, '1');
+        client.expiry.set(key, Date.now() + Number(ttl));
+        return [1, Number(ttl)];
       }
-      existing.count += 1;
-      const pttl = Math.max(1, existing.expiresAt - now);
-      return [existing.count, pttl];
+      client.kv.set(key, String(count));
+      return [count, Math.max(1, client.expiry.get(key) - Date.now())];
     },
-    _size: () => map.size,
-  };
+  });
 }
 
 test('rejects a client that lacks eval', () => {
