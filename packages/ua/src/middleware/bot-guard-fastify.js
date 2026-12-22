@@ -41,7 +41,7 @@ export const botGuardPlugin = fastifyPlugin(
       }
     });
   },
-  { name: '@exortek/ua/bot-guard' },
+  { name: '@exortek/ua/bot-guard', fastify: '>=4' },
 );
 
 export default botGuardPlugin;

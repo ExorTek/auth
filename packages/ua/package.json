@@ -38,6 +38,11 @@
       "import": "./dist/middleware/bot-guard-express.mjs",
       "require": "./dist/middleware/bot-guard-express.cjs"
     },
+    "./middleware/bot-guard/express": {
+      "types": "./dist/middleware/bot-guard-express.d.ts",
+      "import": "./dist/middleware/bot-guard-express.mjs",
+      "require": "./dist/middleware/bot-guard-express.cjs"
+    },
     "./middleware/bot-guard/fastify": {
       "types": "./dist/middleware/bot-guard-fastify.d.ts",
       "import": "./dist/middleware/bot-guard-fastify.mjs",

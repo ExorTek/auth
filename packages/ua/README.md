@@ -81,6 +81,7 @@ isAICrawler('GPTBot/1.2');    // true
 | [`@exortek/ua/middleware/express`](https://github.com/ExorTek/auth/blob/master/packages/ua/src/middleware/express.js) | `uaMiddleware` — Express middleware |
 | [`@exortek/ua/middleware/fastify`](https://github.com/ExorTek/auth/blob/master/packages/ua/src/middleware/fastify.js) | `uaPlugin` — Fastify plugin |
 | [`@exortek/ua/middleware/bot-guard`](https://github.com/ExorTek/auth/blob/master/packages/ua/src/middleware/bot-guard-express.js) | `botGuard` — Express bot filter |
+| [`@exortek/ua/middleware/bot-guard/express`](https://github.com/ExorTek/auth/blob/master/packages/ua/src/middleware/bot-guard-express.js) | `botGuard` — Express bot filter |
 | [`@exortek/ua/middleware/bot-guard/fastify`](https://github.com/ExorTek/auth/blob/master/packages/ua/src/middleware/bot-guard-fastify.js) | `botGuardPlugin` — Fastify bot filter |
 
 ## API
@@ -239,8 +240,9 @@ app.get('/health', (req, res) => {
 | --- | --- | --- |
 | `clientHints` | `true` | Parse Client Hints headers |
 | `sendAcceptCH` | `true` | Auto-set `Accept-CH` + `Vary` response headers |
+| `hints` | low-entropy | Client Hints to ask for, vary on and parse: a list of header names, or `'all'`. Default: `sec-ch-ua`, `sec-ch-ua-mobile`, `sec-ch-ua-platform` |
 | `detectBots` | `true` | Run bot detection and attach `.bot` to result |
-| `property` | `'ua'` | Property name on `req` / `request` |
+| `attach` | `'ua'` | Property name on `req` / `request` (`property` is an alias) |
 | `onUnknown(ua)` | — | Called when browser is unrecognized and not a bot |
 | `onBot(bot, req)` | — | Called when a bot is detected. Return `true` to block (sends 403) |
 | `onParsed(result, req)` | — | Called after parse + bot detection, before `next()` |
@@ -342,7 +344,7 @@ Chrome 107+ sends a reduced/frozen User-Agent — version is locked to `X.0.0.0`
 
 **If you use the middleware, this is handled for you.** Both `uaMiddleware()` (Express) and `uaPlugin` (Fastify) automatically:
 
-1. Set the `Accept-CH` response header so browsers send high-entropy hints on subsequent requests
+1. Set `Accept-CH` and `Vary` for the low-entropy hints (`sec-ch-ua`, `sec-ch-ua-mobile`, `sec-ch-ua-platform`). For versions, model or architecture pass `hints: 'all'` or list the headers; each one added to `Vary` lowers your cache hit rate
 2. Read `Sec-CH-UA-*` request headers and merge them into the parse result
 
 No extra configuration needed — `clientHints` and `sendAcceptCH` default to `true`.

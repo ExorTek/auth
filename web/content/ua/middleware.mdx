@@ -94,8 +94,9 @@ app.get('/health', async () => ({ ok: true }));
 | -------------- | --------- | ----- |
 | `clientHints`  | `true`    | Apply Client Hints overrides from request headers. |
 | `sendAcceptCH` | `true`    | Auto-set `Accept-CH` + `Vary` response headers. |
+| `hints`        | low-entropy | Header names to ask for, vary on and parse, or `'all'`. See [Client Hints](/ua/client-hints). |
 | `detectBots`   | `true`    | Run `detectBot()` and attach as `req.ua.bot`. |
-| `property`     | `'ua'`    | `req[property]` receives the result. |
+| `attach`       | `'ua'`    | `req[attach]` receives the result (`property` is an alias). |
 | `onBot`        | —         | `(bot, req) => boolean \| void` — return `true` to block with 403. |
 | `onParsed`     | —         | `(result, req) => void` — fire-and-forget notification after parse. |
 | `onUnknown`    | —         | `(ua: string) => void` — called when no browser is identified. |

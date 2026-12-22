@@ -1,13 +1,12 @@
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
 import { mergeVary } from '@exortek/shared/http';
-import { ACCEPT_CH, VARY_CH } from '../index.js';
 import { botDeniedBody, normalizeUaOptions, runUa } from './core.js';
 
 /** @typedef {import('./core.js').UAMiddlewareOptions} UAPluginOptions */
 
 /**
  * Fastify plugin that parses the User-Agent and attaches
- * the result to `request.ua` (configurable via `options.property`).
+ * the result to `request.ua` (configurable via `options.attach`).
  *
  *   import { uaPlugin } from '@exortek/ua/middleware/fastify';
  *
@@ -25,13 +24,13 @@ export const uaPlugin = fastifyPlugin(
   async function uaPluginFn(fastify, options) {
     const opts = normalizeUaOptions(options);
 
-    fastify.decorateRequest(opts.property, null);
+    fastify.decorateRequest(opts.attach, null);
 
     if (opts.sendAcceptCH && opts.clientHints) {
       fastify.addHook('onSend', async (_req, reply, payload) => {
         if (!reply.hasHeader('Accept-CH')) {
-          reply.header('Accept-CH', ACCEPT_CH);
-          reply.header('Vary', mergeVary(reply.getHeader('Vary'), VARY_CH));
+          reply.header('Accept-CH', opts.hintsValue);
+          reply.header('Vary', mergeVary(reply.getHeader('Vary'), opts.hintsValue));
         }
         return payload;
       });
@@ -44,10 +43,10 @@ export const uaPlugin = fastifyPlugin(
         return;
       }
 
-      request[opts.property] = result;
+      request[opts.attach] = result;
     });
   },
-  { name: '@exortek/ua' },
+  { name: '@exortek/ua', fastify: '>=4' },
 );
 
 export default uaPlugin;

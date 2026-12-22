@@ -1,12 +1,11 @@
 import { mergeVary } from '@exortek/shared/http';
-import { ACCEPT_CH, VARY_CH } from '../index.js';
 import { botDeniedBody, normalizeUaOptions, runUa } from './core.js';
 
 /** @typedef {import('./core.js').UAMiddlewareOptions} UAMiddlewareOptions */
 
 /**
  * Express middleware that parses the User-Agent and attaches
- * the result to `req.ua` (configurable via `options.property`).
+ * the result to `req.ua` (configurable via `options.attach`).
  *
  *   import { uaMiddleware } from '@exortek/ua/middleware/express';
  *
@@ -27,11 +26,11 @@ export function uaMiddleware(options) {
 
   return function uaParser(req, res, next) {
     if (opts.sendAcceptCH && opts.clientHints) {
-      res.setHeader('Accept-CH', ACCEPT_CH);
+      res.setHeader('Accept-CH', opts.hintsValue);
       if (res.appendHeader) {
-        res.appendHeader('Vary', VARY_CH);
+        res.appendHeader('Vary', opts.hintsValue);
       } else {
-        res.setHeader('Vary', mergeVary(res.getHeader?.('Vary'), VARY_CH));
+        res.setHeader('Vary', mergeVary(res.getHeader?.('Vary'), opts.hintsValue));
       }
     }
 
@@ -42,7 +41,7 @@ export function uaMiddleware(options) {
       return;
     }
 
-    req[opts.property] = result;
+    req[opts.attach] = result;
     next();
   };
 }
