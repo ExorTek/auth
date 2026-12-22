@@ -9,15 +9,16 @@
  *   });
  *
  * `fastify-plugin` is an OPTIONAL peer — pulled from `@exortek/shared`'s
- * bundled `fastifyPlugin` so the routes register at the app's top level.
+ * bundled `definePlugin` so the routes register at the app's top level.
  * A failed login goes to `onError({ request, reply, error })`; without it
  * the error reaches Fastify's error handler.
  *
  * API / SPA / mobile clients can call `client.authorize` /
  * `client.handleCallback` directly instead.
  */
-import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
+import { definePlugin } from '@exortek/shared/fastify-adapter';
 import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '@exortek/shared/cookie';
+import { appendSetCookieFastify } from '@exortek/shared/http';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 import { sealFlowSession, openFlowSession } from '@exortek/oauth2';
 
@@ -65,8 +66,8 @@ async function oidcLoginPluginFn(fastify, options) {
     handler: guard(async (request, reply) => {
       const authorizeOptions = isFunction(options.authorizeOptions) ? options.authorizeOptions(request) : {};
       const { url, session } = await client.authorize(authorizeOptions);
-      reply.header(
-        'set-cookie',
+      appendSetCookieFastify(
+        reply,
         serialiseCookie(cookieName, await sealFlowSession(session, { secret, seal }), cookieOptions),
       );
       return reply.redirect(url);
@@ -77,7 +78,8 @@ async function oidcLoginPluginFn(fastify, options) {
     method: 'GET',
     url: options.callbackPath ?? '/callback',
     handler: guard(async (request, reply) => {
-      const clear = () => reply.header('set-cookie', serialiseDeleteCookie(cookieName, { path: cookieOptions.path }));
+      const clear = () =>
+        appendSetCookieFastify(reply, serialiseDeleteCookie(cookieName, { path: cookieOptions.path }));
       let result;
       try {
         const carried = parseCookies(request.headers.cookie)[cookieName];
@@ -90,7 +92,7 @@ async function oidcLoginPluginFn(fastify, options) {
         clear();
         throw error;
       }
-      reply.header('set-cookie', serialiseDeleteCookie(cookieName, { path: cookieOptions.path }));
+      clear();
       if (isFunction(options.onSuccess)) {
         return options.onSuccess({ request, reply, ...result });
       }
@@ -99,7 +101,4 @@ async function oidcLoginPluginFn(fastify, options) {
   });
 }
 
-export const oidcLoginPlugin = fastifyPlugin(oidcLoginPluginFn, {
-  fastify: '>=4',
-  name: '@exortek/oidc-login',
-});
+export const oidcLoginPlugin = definePlugin(oidcLoginPluginFn, '@exortek/oidc-login');

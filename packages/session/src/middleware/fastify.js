@@ -1,5 +1,5 @@
 import { appendSetCookieFastify } from '@exortek/shared/http';
-import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
+import { definePlugin } from '@exortek/shared/fastify-adapter';
 
 import { bindCookieHelpers, resolveManager } from './core.js';
 
@@ -19,7 +19,7 @@ import { bindCookieHelpers, resolveManager } from './core.js';
 export function sessionPlugin(configOrManager) {
   const sessions = resolveManager(configOrManager);
 
-  const plugin = fastifyPlugin(
+  const plugin = definePlugin(
     async function sessionPluginFn(/** @type {any} */ fastify) {
       fastify.decorateRequest('session', null);
       fastify.decorateRequest('sessions', null);
@@ -45,7 +45,8 @@ export function sessionPlugin(configOrManager) {
         reply.clearSessionCookie = helpers.clearSessionCookie;
       });
     },
-    { name: '@exortek/session' },
+    '@exortek/session',
+    { fastify: null },
   );
 
   return {

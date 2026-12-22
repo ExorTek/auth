@@ -1,4 +1,4 @@
-import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
+import { definePlugin } from '@exortek/shared/fastify-adapter';
 import { mergeVary } from '@exortek/shared/http';
 import { botDeniedBody, normalizeUaOptions, runUa } from './core.js';
 
@@ -20,36 +20,36 @@ import { botDeniedBody, normalizeUaOptions, runUa } from './core.js';
  * @param {import('fastify').FastifyInstance} fastify
  * @param {UAPluginOptions} options
  */
-export const uaPlugin = fastifyPlugin(
-  async function uaPluginFn(/** @type {any} */ fastify, /** @type {UAPluginOptions} */ options) {
-    const opts = normalizeUaOptions(options);
+export const uaPlugin = definePlugin(async function uaPluginFn(
+  /** @type {any} */ fastify,
+  /** @type {UAPluginOptions} */ options,
+) {
+  const opts = normalizeUaOptions(options);
 
-    fastify.decorateRequest(opts.attach, null);
+  fastify.decorateRequest(opts.attach, null);
 
-    if (opts.sendAcceptCH && opts.clientHints) {
-      fastify.addHook(
-        'onSend',
-        async (/** @type {any} */ _req, /** @type {any} */ reply, /** @type {unknown} */ payload) => {
-          if (!reply.hasHeader('Accept-CH')) {
-            reply.header('Accept-CH', opts.hintsValue);
-            reply.header('Vary', mergeVary(reply.getHeader('Vary'), opts.hintsValue));
-          }
-          return payload;
-        },
-      );
+  if (opts.sendAcceptCH && opts.clientHints) {
+    fastify.addHook(
+      'onSend',
+      async (/** @type {any} */ _req, /** @type {any} */ reply, /** @type {unknown} */ payload) => {
+        if (!reply.hasHeader('Accept-CH')) {
+          reply.header('Accept-CH', opts.hintsValue);
+          reply.header('Vary', mergeVary(reply.getHeader('Vary'), opts.hintsValue));
+        }
+        return payload;
+      },
+    );
+  }
+
+  fastify.addHook('onRequest', async (/** @type {any} */ request, /** @type {any} */ reply) => {
+    const { result, bot, denied } = runUa(request.headers, opts, request);
+    if (denied) {
+      reply.code(403).send(botDeniedBody(/** @type {import('../bots.js').BotInfo} */ (bot)));
+      return;
     }
 
-    fastify.addHook('onRequest', async (/** @type {any} */ request, /** @type {any} */ reply) => {
-      const { result, bot, denied } = runUa(request.headers, opts, request);
-      if (denied) {
-        reply.code(403).send(botDeniedBody(/** @type {import('../bots.js').BotInfo} */ (bot)));
-        return;
-      }
-
-      request[opts.attach] = result;
-    });
-  },
-  { name: '@exortek/ua', fastify: '>=4' },
-);
+    request[opts.attach] = result;
+  });
+}, '@exortek/ua');
 
 export default uaPlugin;

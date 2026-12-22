@@ -1,10 +1,33 @@
 /**
- * Framework-agnostic HTTP helpers. The intent here is *primitives*,
- * not "adapter kit" — anything that reads or writes framework state
- * belongs in the framework file, not here.
+ * HTTP primitives shared by the framework adapters: header reads and writes,
+ * `Set-Cookie`, response writers. Request shaping and Fastify plugin metadata
+ * are in `./express-adapter.js` and `./fastify-adapter.js`.
  */
 
 import { isArray, isFunction, isObject, isString } from './predicates.js';
+
+/**
+ * @typedef {object} RawHttpRequest
+ * @property {string} method
+ * @property {string} url
+ * @property {Record<string, string | string[]>} headers
+ * @property {string | undefined} ip
+ * @property {any} query  as the framework parsed it
+ * @property {any} body   as the framework parsed it
+ */
+
+/**
+ * One request header by case-insensitive name. A repeated header that arrives
+ * as an array yields its first value.
+ *
+ * @param {Record<string, any>} headers  Node's lower-cased request headers
+ * @param {string} name
+ * @returns {string | undefined}
+ */
+export function readHeader(headers, name) {
+  const value = headers[name.toLowerCase()];
+  return isArray(value) ? value[0] : value;
+}
 
 /**
  * Append a `Set-Cookie` value to an existing header value, returning
