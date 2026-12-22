@@ -27,7 +27,7 @@ import { createMemoryIncrStore } from '@exortek/shared/incr-store';
 import { StoreFullError, STORE_FULL } from '@exortek/shared/bounded-map';
 import { isFunction } from '@exortek/shared/predicates';
 
-import { invalidArgument } from '../internal/guards.js';
+import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
 
 /**
  * Records are swept once they expire, and the store holds at most
@@ -40,6 +40,8 @@ import { invalidArgument } from '../internal/guards.js';
  */
 export function memoryStore(options = {}) {
   const { maxRecords = 100_000, sweepMs = 60_000, maxRateKeys = 10_000 } = options;
+  assertPositiveInt(maxRecords, 'memoryStore.options.maxRecords');
+  assertPositiveInt(sweepMs, 'memoryStore.options.sweepMs');
   const store = createMemoryRecordStore({
     idField: 'id',
     indexField: 'email',

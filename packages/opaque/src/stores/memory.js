@@ -16,7 +16,7 @@
 
 import { parseDuration } from '@exortek/shared/duration';
 import { createBoundedMap } from '@exortek/shared/bounded-map';
-import { invalidArgument } from '../internal/guards.js';
+import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
 
 /**
  * @typedef {object} MemoryStoreOptions
@@ -26,10 +26,12 @@ import { invalidArgument } from '../internal/guards.js';
 
 /**
  * @param {MemoryStoreOptions} [options]
- * @returns {import('../index.js').OpaqueStore & { _size: () => number, stop: () => void }}
+ * @returns {import('../index.js').OpaqueStore & { _size: () => number, _stop: () => void, stop: () => void }}
+ *   `_stop` clears the sweep timer; `stop` is the older name for the same function.
  */
 export function memoryStore(options = {}) {
   const { sweepMs = 60000, maxEntries = 100_000 } = options;
+  assertPositiveInt(sweepMs, 'memoryStore.options.sweepMs');
 
   const map = createBoundedMap(
     {
@@ -44,6 +46,8 @@ export function memoryStore(options = {}) {
   if (typeof timer.unref === 'function') {
     timer.unref();
   }
+
+  const stop = () => clearInterval(timer);
 
   return {
     async set(key, value, opts = {}) {
@@ -61,6 +65,7 @@ export function memoryStore(options = {}) {
     },
 
     _size: () => map.size,
-    stop: () => clearInterval(timer),
+    _stop: stop,
+    stop,
   };
 }

@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { memoryStore } from '../../src/stores/memory.js';
+import { OpaqueError } from '../../src/errors.js';
 
 describe('memoryStore', () => {
   test('set + get round-trip', async () => {
@@ -57,6 +58,26 @@ describe('memoryStore — bounded', () => {
     await store.set('b', {});
     await assert.rejects(store.set('c', {}), err => err.code === 'STORE_FULL');
     assert.ok(await store.get('a'));
+    store.stop();
+  });
+});
+
+describe('memoryStore — options', () => {
+  test('rejects a sweepMs that is not a positive integer', () => {
+    for (const sweepMs of [0, -1, 1.5, Number.NaN, '60000']) {
+      assert.throws(
+        () => memoryStore({ sweepMs }),
+        err => err instanceof OpaqueError && err.code === 'INVALID_ARGUMENT',
+        `sweepMs: ${sweepMs}`,
+      );
+    }
+  });
+
+  test('_stop is available like in the other packages, stop still works', () => {
+    const store = memoryStore();
+    assert.equal(typeof store._stop, 'function');
+    assert.equal(typeof store.stop, 'function');
+    store._stop();
     store.stop();
   });
 });

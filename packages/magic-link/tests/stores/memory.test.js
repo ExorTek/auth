@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { memoryStore } from '../../src/stores/memory.js';
+import { MagicLinkError } from '../../src/errors.js';
 
 function record(id, email, extras = {}) {
   return {
@@ -150,5 +151,15 @@ test('memoryStore reclaims consumed and expired links to make room', async () =>
     assert.equal((await store.getById('3')).id, '3');
   } finally {
     store._stop();
+  }
+});
+
+test('rejects maxRecords / sweepMs that are not positive integers', () => {
+  for (const options of [{ maxRecords: 0 }, { maxRecords: 1.5 }, { sweepMs: 0 }, { sweepMs: -5 }]) {
+    assert.throws(
+      () => memoryStore(options),
+      err => err instanceof MagicLinkError && err.code === 'INVALID_ARGUMENT',
+      JSON.stringify(options),
+    );
   }
 });
