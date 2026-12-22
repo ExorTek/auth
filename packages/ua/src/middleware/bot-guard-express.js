@@ -1,4 +1,4 @@
-import { botDeniedBody, normalizeBotGuardOptions, runBotGuard } from './core.js';
+import { botDeniedBody, normalizeBotGuardOptions, runBotGuard, verifyClaim } from './core.js';
 
 /** @typedef {import('./core.js').BotGuardOptions} BotGuardOptions */
 
@@ -34,18 +34,28 @@ export function botGuard(options) {
       return;
     }
 
-    if (blocked) {
-      if (opts.onBlocked) {
-        opts.onBlocked(bot, req);
+    const respond = (checked, deny) => {
+      if (deny) {
+        if (opts.onBlocked) {
+          opts.onBlocked(checked, req);
+        }
+        res.writeHead(opts.status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(botDeniedBody(checked)));
+        return;
       }
-      res.writeHead(opts.status, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(botDeniedBody(bot)));
+
+      if (opts.onAllowed) {
+        opts.onAllowed(checked, req);
+      }
+      next();
+    };
+
+    if (opts.verifier && !blocked) {
+      verifyClaim(bot, req, opts)
+        .then(verdict => respond(verdict.bot, verdict.blocked))
+        .catch(next);
       return;
     }
-
-    if (opts.onAllowed) {
-      opts.onAllowed(bot, req);
-    }
-    next();
+    respond(bot, blocked);
   };
 }
