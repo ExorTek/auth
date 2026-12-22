@@ -13,6 +13,7 @@ import { sign as edSign, verify as edVerify } from 'node:crypto';
 
 import { pae } from './pae.js';
 import * as b64 from './base64url.js';
+import { splitToken } from './token.js';
 import { ed25519PrivateKey, ed25519PublicKey } from './keys.js';
 import { PasetoError, ErrorCode } from './errors.js';
 
@@ -47,21 +48,12 @@ export function signRaw({ message, secretKey, footer = Buffer.alloc(0), implicit
 export function verifyRaw({ token, publicKey, implicit = Buffer.alloc(0) }) {
   const pk = ed25519PublicKey(publicKey);
 
-  // A compact PASETO token is exactly `version.purpose.payload[.footer]`;
-  // base64url never contains '.', so anything outside 3–4 segments is
-  // malformed.
-  const parts = token.split('.');
-  if (parts.length < 3 || parts.length > 4 || `${parts[0]}.${parts[1]}.` !== HEADER) {
+  const { header, body, footer } = splitToken(token, 'not a v4.public token');
+  if (header !== HEADER) {
     throw new PasetoError(ErrorCode.INVALID_TOKEN, 'not a v4.public token');
   }
-  // An empty fourth segment (`…payload.`) is not "no footer": accepting it
-  // would give one token two valid spellings.
-  if (parts.length === 4 && parts[3].length === 0) {
-    throw new PasetoError(ErrorCode.INVALID_TOKEN, 'token has an empty footer segment');
-  }
-  const footer = parts.length === 4 ? b64.decode(parts[3]) : Buffer.alloc(0);
 
-  const raw = b64.decode(parts[2]);
+  const raw = b64.decode(body);
   if (raw.length < SIG_LEN) {
     throw new PasetoError(ErrorCode.INVALID_TOKEN, 'v4.public body is too short');
   }

@@ -14,7 +14,7 @@
 
 import { isString } from '@exortek/shared/predicates';
 
-import * as b64 from './internal/base64url.js';
+import { splitToken } from './internal/token.js';
 import { assertTokenSize, DEFAULT_MAX_TOKEN_SIZE } from './internal/size.js';
 import { PasetoError, ErrorCode } from './internal/errors.js';
 
@@ -24,7 +24,9 @@ import { PasetoError, ErrorCode } from './internal/errors.js';
  * @property {string} purpose                         'local' | 'public'
  * @property {Record<string, unknown> | string | undefined} footer
  *   The decoded footer — a parsed object when it is JSON, the raw string
- *   otherwise, or `undefined` when the token carries no footer.
+ *   otherwise, or `undefined` when the token carries no footer. This differs
+ *   from `decrypt` / `verify` with `complete: true`, which always return the
+ *   footer as a string (`''` when there is none) and never parse it.
  */
 
 /**
@@ -40,18 +42,14 @@ export function decode(token, options = {}) {
   }
   assertTokenSize(token, options.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE);
 
-  const parts = token.split('.');
-  if (parts.length < 3 || parts.length > 4) {
-    throw new PasetoError(ErrorCode.INVALID_TOKEN, 'decode: not a compact PASETO token');
-  }
-  const [version, purpose] = parts;
+  const { version, purpose, footer: bytes } = splitToken(token, 'decode: not a compact PASETO token');
   if (version !== 'v4' || (purpose !== 'local' && purpose !== 'public')) {
     throw new PasetoError(ErrorCode.INVALID_TOKEN, `decode: unsupported version/purpose '${version}.${purpose}'`);
   }
 
   let footer;
-  if (parts.length === 4 && parts[3]) {
-    const text = b64.decode(parts[3]).toString('utf8');
+  if (bytes.length > 0) {
+    const text = bytes.toString('utf8');
     const trimmed = text.trimStart();
     if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
       try {

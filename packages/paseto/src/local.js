@@ -37,7 +37,7 @@ import { resolveKey } from './key.js';
  * @property {string} [audience]               required `aud`
  * @property {string | Uint8Array} [assertion]
  * @property {number} [maxTokenSize=8192]      reject larger tokens with `TOKEN_TOO_LARGE`
- * @property {boolean} [complete=false]        return `{ payload, footer, version, purpose }`
+ * @property {boolean} [complete=false]        return `{ payload, footer, version, purpose }`; `footer` is the raw string (`''` when absent), unlike `decode`
  */
 
 /**

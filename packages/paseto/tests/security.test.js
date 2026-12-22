@@ -11,6 +11,7 @@ import {
   decrypt,
   sign,
   verify,
+  decode,
   generateKey,
   generateKeyPair,
   keys,
@@ -152,6 +153,13 @@ test('a trailing "." (empty footer) is not a second spelling of the token', () =
   const { secretKey, publicKey } = generateKeyPair();
   assert.throws(() => decrypt(`${encrypt({ a: 1 }, key)}.`, key), { code: 'INVALID_TOKEN' });
   assert.throws(() => verify(`${sign({ a: 1 }, secretKey)}.`, publicKey), { code: 'INVALID_TOKEN' });
+});
+
+test('decode rejects the empty footer segment that decrypt and verify reject', () => {
+  const key = generateKey();
+  const { secretKey } = generateKeyPair();
+  assert.throws(() => decode(`${encrypt({ a: 1 }, key)}.`), { code: 'INVALID_TOKEN' });
+  assert.throws(() => decode(`${sign({ a: 1 }, secretKey)}.`), { code: 'INVALID_TOKEN' });
 });
 
 test('claim requirements reject a payload that is not a claims object', () => {
