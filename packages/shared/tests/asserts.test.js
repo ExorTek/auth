@@ -226,3 +226,14 @@ describe('assertEncoding', () => {
     assert.throws(() => g.assertEncoding(42, 'enc'));
   });
 });
+
+test('optional string guards accept undefined and name the failure', () => {
+  const wrap = message => new Error(message);
+  const optional = A.makeAssertOptionalString(wrap);
+  const optionalNonEmpty = A.makeAssertOptionalNonEmptyString(wrap);
+  optional(undefined, 'a');
+  optional('', 'a');
+  optionalNonEmpty(undefined, 'a');
+  assert.throws(() => optional(1, 'a'), { message: 'a must be a string when provided' });
+  assert.throws(() => optionalNonEmpty('', 'a'), { message: 'a must be a non-empty string when provided' });
+});

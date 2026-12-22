@@ -17,7 +17,12 @@ import { isStoreFull } from '@exortek/shared/bounded-map';
 import { parseDuration } from '@exortek/shared/duration';
 import { isFiniteNumber, isFunction, isNumber, isObject, isString, isUndefined } from '@exortek/shared/predicates';
 
-import { coerceSecret, invalidArgument } from './internal/guards.js';
+import {
+  coerceSecret,
+  invalidArgument,
+  assertOptionalString,
+  assertOptionalNonEmptyString,
+} from './internal/guards.js';
 import { DEFAULT_PREFIX, assertPrefix, decode, newJti, sign } from './token.js';
 
 export { ChallengeError, ErrorCode } from './errors.js';
@@ -152,11 +157,11 @@ export async function createChallenge(options) {
     : assertPrefix(options.prefix, 'createChallenge.options.prefix', invalidArgument);
   // Empty strings are refused: an omitted field and an empty one must not look
   // alike, or `expectedUserId: ''` could never match a token issued for ''.
-  _assertNonEmptyStringOrUndef(options.userId, 'createChallenge.options.userId');
-  _assertNonEmptyStringOrUndef(options.method, 'createChallenge.options.method');
-  _assertNonEmptyStringOrUndef(options.step, 'createChallenge.options.step');
-  _assertNonEmptyStringOrUndef(options.nextStep, 'createChallenge.options.nextStep');
-  _assertStringOrUndef(options.ua, 'createChallenge.options.ua');
+  assertOptionalNonEmptyString(options.userId, 'createChallenge.options.userId');
+  assertOptionalNonEmptyString(options.method, 'createChallenge.options.method');
+  assertOptionalNonEmptyString(options.step, 'createChallenge.options.step');
+  assertOptionalNonEmptyString(options.nextStep, 'createChallenge.options.nextStep');
+  assertOptionalString(options.ua, 'createChallenge.options.ua');
 
   const singleUse = options.singleUse === true;
   const ipBinding = options.ipBinding === true;
@@ -244,10 +249,10 @@ export async function verifyChallenge(token, options) {
     ? DEFAULT_PREFIX
     : assertPrefix(options.prefix, 'verifyChallenge.options.prefix', invalidArgument);
 
-  _assertNonEmptyStringOrUndef(options.expectedUserId, 'verifyChallenge.options.expectedUserId');
-  _assertNonEmptyStringOrUndef(options.expectedMethod, 'verifyChallenge.options.expectedMethod');
-  _assertNonEmptyStringOrUndef(options.expectedStep, 'verifyChallenge.options.expectedStep');
-  _assertNonEmptyStringOrUndef(options.expectedNextStep, 'verifyChallenge.options.expectedNextStep');
+  assertOptionalNonEmptyString(options.expectedUserId, 'verifyChallenge.options.expectedUserId');
+  assertOptionalNonEmptyString(options.expectedMethod, 'verifyChallenge.options.expectedMethod');
+  assertOptionalNonEmptyString(options.expectedStep, 'verifyChallenge.options.expectedStep');
+  assertOptionalNonEmptyString(options.expectedNextStep, 'verifyChallenge.options.expectedNextStep');
 
   const parsed = decode(token, secret, prefix);
   if ('reason' in parsed) {
@@ -310,18 +315,6 @@ export async function verifyChallenge(token, options) {
   // Strip internal fields so callers see only their own payload.
   const { su: _su, ...clean } = payload;
   return { valid: true, payload: clean };
-}
-
-function _assertStringOrUndef(v, name) {
-  if (!isUndefined(v) && !isString(v)) {
-    throw invalidArgument(`${name} must be a string when provided`);
-  }
-}
-
-function _assertNonEmptyStringOrUndef(v, name) {
-  if (!isUndefined(v) && !(isString(v) && v.length > 0)) {
-    throw invalidArgument(`${name} must be a non-empty string when provided`);
-  }
 }
 
 function _isStore(v) {

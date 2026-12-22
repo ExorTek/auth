@@ -18,7 +18,7 @@ import {
 } from '@exortek/shared/predicates';
 
 import { ApiKeyError, ErrorCode } from './errors.js';
-import { invalidArgument } from './internal/guards.js';
+import { invalidArgument, assertNonEmptyString, assertOptionalString } from './internal/guards.js';
 import { hasAll } from './scopes.js';
 import { assertPrefix, candidateHashesFor, hashesMatch, mask, mint, parseApiKey as parseKey } from './token.js';
 
@@ -128,11 +128,12 @@ export async function createApiKey(options) {
     throw invalidArgument('createApiKey.options must be an object');
   }
   const prefix = assertPrefix(options.prefix, 'createApiKey.options.prefix', invalidPrefix);
-  const userId = _requireString(options.userId, 'createApiKey.options.userId');
+  assertNonEmptyString(options.userId, 'createApiKey.options.userId');
+  const userId = options.userId;
   const scopes = _requireStringArray(options.scopes, 'createApiKey.options.scopes');
   _assertStore(options.store, 'createApiKey.options.store');
-  _assertStringOrUndef(options.name, 'createApiKey.options.name');
-  _assertStringOrUndef(options.environment, 'createApiKey.options.environment');
+  assertOptionalString(options.name, 'createApiKey.options.name');
+  assertOptionalString(options.environment, 'createApiKey.options.environment');
   if (!isUndefined(options.metadata) && !isObject(options.metadata)) {
     throw invalidArgument('createApiKey.options.metadata must be a plain object when provided');
   }
@@ -337,7 +338,7 @@ export async function revokeAllForUser(userId, options) {
     throw invalidArgument('revokeAllForUser.options must be an object');
   }
   _assertStore(options.store, 'revokeAllForUser.options.store');
-  _requireString(userId, 'revokeAllForUser.userId');
+  assertNonEmptyString(userId, 'revokeAllForUser.userId');
   return options.store.revokeAllForUser(userId, options.reason);
 }
 
@@ -356,7 +357,7 @@ export async function listApiKeys(userId, options) {
     throw invalidArgument('listApiKeys.options must be an object');
   }
   _assertStore(options.store, 'listApiKeys.options.store');
-  _requireString(userId, 'listApiKeys.userId');
+  assertNonEmptyString(userId, 'listApiKeys.userId');
   const rows = await options.store.listByUser(userId);
   if (!isArray(rows)) {
     return [];
@@ -419,19 +420,6 @@ function _asId(keyOrId) {
   // treat the string itself as an id.
   const parsed = parseKey(keyOrId);
   return parsed ? parsed.id : keyOrId;
-}
-
-function _requireString(v, name) {
-  if (!isString(v) || v.length === 0) {
-    throw invalidArgument(`${name} must be a non-empty string`);
-  }
-  return v;
-}
-
-function _assertStringOrUndef(v, name) {
-  if (!isUndefined(v) && !isString(v)) {
-    throw invalidArgument(`${name} must be a string when provided`);
-  }
 }
 
 function _isStringArray(v) {
