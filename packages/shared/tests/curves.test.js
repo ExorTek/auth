@@ -13,7 +13,10 @@ test('curves: EC tables agree', () => {
   assert.equal(EC_CURVES['P-256'], 'prime256v1');
   assert.equal(EC_CURVES_INVERSE.secp384r1, 'P-384');
   assert.deepEqual(Object.keys(EC_CURVES), Object.keys(EC_COORD_BYTES));
+  assert.equal(EC_COORD_BYTES['P-256'], 32);
+  assert.equal(EC_COORD_BYTES['P-384'], 48);
   assert.equal(EC_COORD_BYTES['P-521'], 66);
+  assert.equal(EC_COORD_BYTES.secp256k1, 32);
 });
 
 test('curves: OKP tables agree', () => {
