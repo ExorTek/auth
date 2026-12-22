@@ -4,7 +4,8 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 
 import { createOAuth, defineProvider } from '../src/index.js';
-import { buildAuthorization, handleCallback } from '../src/providers/_base.js';
+import { buildAuthorization } from '../src/flow/authorize.js';
+import { handleCallback } from '../src/flow/callback.js';
 import { google } from '../src/providers/google.js';
 import { github } from '../src/providers/github.js';
 import { microsoft } from '../src/providers/microsoft.js';

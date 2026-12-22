@@ -13,14 +13,10 @@ import { isArray, isFunction, isNonEmptyString, isNumber, isObject } from '@exor
 import { ErrorCode, OAuth2Error } from './internal/errors.js';
 import { resolveRedirectUri } from './internal/redirect-uri.js';
 import { serializeSession, deserializeSession } from './internal/session.js';
-import { postForm } from './internal/http.js';
-import {
-  buildAuthorization,
-  handleCallback,
-  resolveEndpoints,
-  applyClientAuth,
-  clientSecretOf,
-} from './providers/_base.js';
+import { resolveEndpoints } from './flow/endpoints.js';
+import { buildAuthorization } from './flow/authorize.js';
+import { handleCallback } from './flow/callback.js';
+import { tokenEndpointRequest } from './flow/client-auth.js';
 
 const DEFAULT_MAX_AUTH_AGE = '10m';
 
@@ -174,15 +170,12 @@ export function createOAuth(config) {
       }
       const provider = getProvider(name);
       const ep = await resolveEndpoints(provider);
-      const { params, headers } = applyClientAuth(
+      return tokenEndpointRequest(
         provider,
+        ep.tokenEndpoint,
         { grant_type: 'refresh_token', refresh_token: refreshToken },
-        await clientSecretOf(provider),
+        ErrorCode.TOKEN_EXCHANGE_FAILED,
       );
-      return postForm(ep.tokenEndpoint, params, {
-        headers: { ...provider.def.tokenHeaders, ...headers },
-        errorCode: ErrorCode.TOKEN_EXCHANGE_FAILED,
-      });
     },
 
     /**
@@ -207,11 +200,7 @@ export function createOAuth(config) {
       if (isNonEmptyString(tokenTypeHint)) {
         body.token_type_hint = tokenTypeHint;
       }
-      const { params, headers } = applyClientAuth(provider, body, await clientSecretOf(provider));
-      return postForm(ep.revocationEndpoint, params, {
-        headers: { ...provider.def.tokenHeaders, ...headers },
-        errorCode: ErrorCode.TOKEN_EXCHANGE_FAILED,
-      });
+      return tokenEndpointRequest(provider, ep.revocationEndpoint, body, ErrorCode.TOKEN_EXCHANGE_FAILED);
     },
 
     /** @returns {string[]} the registered provider ids */
