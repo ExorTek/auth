@@ -170,7 +170,8 @@ authenticateUser: async (req, { clientId, redirectUri, scope, resource, authoriz
 },
 ```
 
-A result with a `subject` but without `consent: true` is `access_denied`, unless
+A result with a `subject` but without `consent: true` is `access_denied`
+(`consent_required` when an `openid` request carries `prompt=none`), unless
 `skipConsent` is `true`. That is so only for a client defined with
 `skipConsent: true`, and never when the request carries `prompt=consent`. It
 defaults to `false`, and a dynamically registered client never gets it, whatever

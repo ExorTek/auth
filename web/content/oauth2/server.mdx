@@ -41,7 +41,7 @@ is only spent by the final allow or deny, so that return trip still works.
 </Callout>
 
 1. **Consent is enforced.** A hook that returns only `{ subject }` now gets
-   `access_denied`. Return `consent: true` once the user has approved, or mark
+   `access_denied` (`consent_required` under `prompt=none`). Return `consent: true` once the user has approved, or mark
    trusted first-party clients `skipConsent: true`. Records in a custom registry
    default to `skipConsent: false`.
 2. **Resources are allowlisted.** Earlier versions accepted any absolute URI as
@@ -53,7 +53,8 @@ is only spent by the final allow or deny, so that return trip still works.
 
 The consent screen is yours: the hook is where consent happens. The server issues
 a code only when the result carries `consent: true` (the boolean, nothing else);
-a `subject` without it is redirected back as `access_denied`. The second argument
+a `subject` without it is redirected back as `access_denied`, or as
+`consent_required` when an `openid` request carries `prompt=none`. The second argument
 says what is being asked for: `clientId`, `redirectUri`,
 `scope`, `resource` (an array, empty when none) and `authorizationDetails` (the
 parsed RFC 9396 array, when the request has one).
