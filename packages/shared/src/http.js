@@ -4,7 +4,7 @@
  * belongs in the framework file, not here.
  */
 
-import { isFunction } from './predicates.js';
+import { isFunction, isString } from './predicates.js';
 
 /**
  * Append a `Set-Cookie` value to an existing header value, returning
@@ -101,7 +101,7 @@ export function mergeVary(existing, value) {
  * @returns {string | null}
  */
 export function parseBearer(headerValue) {
-  if (typeof headerValue !== 'string') {
+  if (!isString(headerValue)) {
     return null;
   }
   const idx = headerValue.indexOf(' ');
