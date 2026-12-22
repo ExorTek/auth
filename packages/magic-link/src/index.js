@@ -15,7 +15,16 @@ import { isArray, isFunction, isInteger, isNumber, isObject, isString, isUndefin
 
 import { MagicLinkError, ErrorCode } from './errors.js';
 import { coerceSecret, invalidArgument } from './internal/guards.js';
-import { DEFAULT_PREFIX, assertPrefix, decode, hashEmailValue, newId, sign } from './token.js';
+import {
+  DEFAULT_PREFIX,
+  assertPrefix,
+  decodeVersioned,
+  deriveKeys,
+  emailDigest,
+  isDefaultPrefix,
+  newId,
+  sign,
+} from './token.js';
 
 export { MagicLinkError, ErrorCode } from './errors.js';
 export { DEFAULT_PREFIX, hashEmailValue } from './token.js';
@@ -57,6 +66,7 @@ const invalidPrefix = msg => new MagicLinkError(ErrorCode.INVALID_PREFIX, msg);
  * @typedef {object} CreateMagicLinkOptions
  * @property {string | Buffer | Uint8Array} secret
  *   HMAC-SHA256 secret. **≥ 32 bytes.** A string is interpreted as UTF-8.
+ *   Separate signing and email-hashing sub-keys are derived from it.
  * @property {string} email
  * @property {string} baseUrl
  *   The URL your `/auth/verify` route lives at. The returned `url`
@@ -84,13 +94,14 @@ const invalidPrefix = msg => new MagicLinkError(ErrorCode.INVALID_PREFIX, msg);
  * @property {Record<string, unknown>} [metadata]
  * @property {boolean} [hashEmail=true]
  *   When true (default), the token's payload carries
- *   `eh = HMAC-SHA256(secret, email)` so `verifyMagicLink` can
+ *   `eh = HMAC-SHA256(emailKey, email)` so `verifyMagicLink` can
  *   short-circuit a wrong-email reject before touching the store.
  *   Turn off only when you need a shorter payload and are OK with
  *   the extra store hit + slightly larger surface for token
  *   substitution attacks.
- * @property {string} [prefix='mlink_v1']
+ * @property {string} [prefix='mlink_v2']
  *   Wire-format prefix. Same value must be used at verify time.
+ *   `'mlink_v1'` is treated as the default: new tokens are `mlink_v2`.
  * @property {MagicLinkStore} store
  * @property {{ count: number, window: string | number }} [maxPerEmail]
  *   Opt-in per-email rate limit. `store.incrRate` is required when
@@ -127,6 +138,7 @@ const invalidPrefix = msg => new MagicLinkError(ErrorCode.INVALID_PREFIX, msg);
  *   caller already knows which account is pending (e.g. from a
  *   half-authenticated session).
  * @property {string} [prefix]                Must match create-time prefix.
+ *   The default also accepts unexpired `mlink_v1` tokens.
  * @property {number} [now]
  */
 
@@ -205,16 +217,17 @@ export async function createMagicLink(options) {
 
   const now = _now(options.now);
   const id = newId();
+  const keys = deriveKeys(secret);
   const payload = {
     id,
     iat: Math.floor(now / 1000),
     exp: Math.floor((now + ttlMs) / 1000),
   };
   if (hashEmail) {
-    payload.eh = hashEmailValue(secret, email);
+    payload.eh = emailDigest(keys.email, email);
   }
 
-  const token = sign(payload, secret, prefix);
+  const token = sign(payload, keys.sig, isDefaultPrefix(prefix) ? DEFAULT_PREFIX : prefix);
   const url = _appendTokenParam(baseUrl, token);
 
   /** @type {MagicLinkRecord} */
@@ -263,7 +276,7 @@ export async function verifyMagicLink(token, options) {
     : assertPrefix(options.prefix, 'verifyMagicLink.options.prefix', invalidPrefix);
   const consume = options.consume !== false; // default true
 
-  const parsed = decode(token, secret, prefix);
+  const parsed = decodeVersioned(token, secret, prefix);
   if ('reason' in parsed) {
     return { valid: false, reason: parsed.reason };
   }
@@ -287,7 +300,7 @@ export async function verifyMagicLink(token, options) {
       throw invalidArgument('verifyMagicLink.options.expectedEmail must be a string when provided');
     }
     if (isString(payload.eh)) {
-      const expected = hashEmailValue(secret, normalizeEmail(options.expectedEmail));
+      const expected = emailDigest(parsed.emailKey, normalizeEmail(options.expectedEmail));
       if (!_sameDigest(expected, payload.eh)) {
         return { valid: false, reason: 'email_mismatch' };
       }
@@ -308,7 +321,7 @@ export async function verifyMagicLink(token, options) {
   }
   // Cross-check the stored email against the payload's hash — protects
   // against a poisoned store row swapping the email under a valid id.
-  if (isString(payload.eh) && !_sameDigest(hashEmailValue(secret, record.email), payload.eh)) {
+  if (isString(payload.eh) && !_sameDigest(emailDigest(parsed.emailKey, record.email), payload.eh)) {
     return { valid: false, reason: 'email_binding_mismatch' };
   }
   if (!isUndefined(options.expectedEmail) && record.email !== normalizeEmail(options.expectedEmail)) {
