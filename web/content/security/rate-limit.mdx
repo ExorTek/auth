@@ -30,7 +30,7 @@ Four algorithms, three stores, and two combinators (`multi`, `withBan`). Every l
 | User-facing API — smooth, no boundary bursts              | [`sliding`](#sliding)                    |
 | Cheap counter, don't care about edge bursts               | [`fixed`](#fixed)                        |
 | Allow controlled bursts (idle → spend budget)             | [`tokenBucket`](#tokenbucket)            |
-| Hard throughput ceiling, no bursts (SMTP, upstream quota) | [`leakyBucket`](#leakybucket)            |
+| Same as `tokenBucket`, stored as a fill level             | [`leakyBucket`](#leakybucket)            |
 | Layered quotas (100/min AND 1k/hour)                      | [`multi`](#multi)                        |
 | Auto-ban after N denials                                  | [`withBan`](#withban)                    |
 | Slow down abusers without denying                         | [`slowDown`](/security/helpers#slowdown) |
@@ -110,15 +110,10 @@ const limiter = rateLimit.tokenBucket({
 });
 ```
 
-<Callout type="warning">
-  Bucket state is a compact string per key (`"<tokens*1000>|<updatedAt>"`),
-  read and written with a non-atomic `get` + `set` pair. Two concurrent
-  requests on the same key can therefore race — **including on the Redis
-  store**, whose bundled Lua script only makes `incr` / `read` atomic, not
-  the bucket read-modify-write. This is fine for typical single-key
-  workloads, but it is **not** a hard cluster-wide cap. If you need a
-  strict limit under concurrency, use `sliding` or `fixed` — they count
-  through the store's atomic `incr`.
+<Callout type="info">
+  Bucket state is a compact string per key (`"<amount*1000>|<updatedAt>"`). The bundled memory and Redis stores write it
+  with an atomic `compareAndSet`, so concurrent requests cannot spend the same token. A custom store without
+  `compareAndSet` falls back to `set`, which can race.
 </Callout>
 
 ## `leakyBucket`
@@ -127,12 +122,15 @@ const limiter = rateLimit.tokenBucket({
 rateLimit.leakyBucket({ capacity, leakRate, store }): Limiter
 ```
 
-Water leaks out at a constant `leakRate`. When full, incoming requests are rejected. Unlike token-bucket, **no burst
-tolerance**: outgoing rate is strictly bounded. Use for traffic shaping and protecting downstream services with a hard
-throughput ceiling.
+The `tokenBucket` policy, expressed as a fill level: each request adds one unit, the level drains at `leakRate` units
+per second, and a request that would overflow `capacity` is rejected.
+
+`leakyBucket` and `tokenBucket` have the same admission behaviour. An idle caller can send a burst of `capacity`
+requests, then drops to `leakRate` requests per second. Nothing is queued or delayed, so it does not shape traffic. For
+a smaller burst, lower `capacity`.
 
 ```js
-// Steady 10/sec, no bursts.
+// Burst of up to 10, then 10/sec.
 const limiter = rateLimit.leakyBucket({
   capacity: 10,
   leakRate: 10,

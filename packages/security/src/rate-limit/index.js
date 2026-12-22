@@ -104,7 +104,7 @@ import { withBan } from './with-ban.js';
  *   - `fixed({ requests, window, store })`         cheap, boundary bursts OK
  *   - `sliding({ requests, window, store })`       interpolated, recommended default
  *   - `tokenBucket({ capacity, refillRate, store })`   controlled burst
- *   - `leakyBucket({ capacity, leakRate, store })`     hard throughput cap
+ *   - `leakyBucket({ capacity, leakRate, store })`     same policy as tokenBucket, as a fill level
  *   - `multi({ limiters })`                        layered quotas (AND)
  *
  * Stores:

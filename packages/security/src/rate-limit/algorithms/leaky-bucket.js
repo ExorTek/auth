@@ -4,15 +4,14 @@ import { createBucketLimiter } from './bucket.js';
 /**
  * Leaky-bucket rate limiter.
  *
- * The bucket accumulates requests up to `capacity`. Water leaks out at a
- * constant `leakRate` requests/second — the effective steady-state rate.
- * When the bucket is full, incoming requests are rejected. Unlike
- * token-bucket, there is **no burst tolerance**: outgoing rate is
- * strictly bounded by `leakRate`.
+ * The `tokenBucket` policy, expressed as a fill level. Each request adds one
+ * unit to a bucket of `capacity`; the level drains at `leakRate` units per
+ * second; a request that would overflow is rejected.
  *
- * Use for traffic shaping and protecting downstream services with a hard
- * throughput ceiling (SMTP relays, upstream APIs with quota-per-second).
- * For user-facing endpoints, prefer `sliding` or `tokenBucket`.
+ * Admission is the same as `tokenBucket`: an idle caller can send a burst of
+ * `capacity` requests, then drops to `leakRate` requests per second. Nothing is
+ * queued or delayed, so this does not shape traffic. For a smaller burst,
+ * lower `capacity`.
  *
  * @param {import('../index.js').BucketLimiterConfig} config
  * @returns {import('../index.js').Limiter}
