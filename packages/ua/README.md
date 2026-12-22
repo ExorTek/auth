@@ -81,6 +81,7 @@ isAICrawler('GPTBot/1.2');    // true
 | [`@exortek/ua/middleware/express`](https://github.com/ExorTek/auth/blob/master/packages/ua/src/middleware/express.js) | `uaMiddleware` — Express middleware |
 | [`@exortek/ua/middleware/fastify`](https://github.com/ExorTek/auth/blob/master/packages/ua/src/middleware/fastify.js) | `uaPlugin` — Fastify plugin |
 | [`@exortek/ua/middleware/bot-guard`](https://github.com/ExorTek/auth/blob/master/packages/ua/src/middleware/bot-guard-express.js) | `botGuard` — Express bot filter |
+| [`@exortek/ua/middleware/bot-guard/express`](https://github.com/ExorTek/auth/blob/master/packages/ua/src/middleware/bot-guard-express.js) | `botGuard` — Express bot filter |
 | [`@exortek/ua/middleware/bot-guard/fastify`](https://github.com/ExorTek/auth/blob/master/packages/ua/src/middleware/bot-guard-fastify.js) | `botGuardPlugin` — Fastify bot filter |
 
 ## API
@@ -241,7 +242,7 @@ app.get('/health', (req, res) => {
 | `sendAcceptCH` | `true` | Auto-set `Accept-CH` + `Vary` response headers |
 | `hints` | low-entropy | Client Hints to ask for, vary on and parse: a list of header names, or `'all'`. Default: `sec-ch-ua`, `sec-ch-ua-mobile`, `sec-ch-ua-platform` |
 | `detectBots` | `true` | Run bot detection and attach `.bot` to result |
-| `property` | `'ua'` | Property name on `req` / `request` |
+| `attach` | `'ua'` | Property name on `req` / `request` (`property` is an alias) |
 | `onUnknown(ua)` | — | Called when browser is unrecognized and not a bot |
 | `onBot(bot, req)` | — | Called when a bot is detected. Return `true` to block (sends 403) |
 | `onParsed(result, req)` | — | Called after parse + bot detection, before `next()` |

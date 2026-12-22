@@ -6,7 +6,7 @@ import { botDeniedBody, normalizeUaOptions, runUa } from './core.js';
 
 /**
  * Fastify plugin that parses the User-Agent and attaches
- * the result to `request.ua` (configurable via `options.property`).
+ * the result to `request.ua` (configurable via `options.attach`).
  *
  *   import { uaPlugin } from '@exortek/ua/middleware/fastify';
  *
@@ -24,7 +24,7 @@ export const uaPlugin = fastifyPlugin(
   async function uaPluginFn(fastify, options) {
     const opts = normalizeUaOptions(options);
 
-    fastify.decorateRequest(opts.property, null);
+    fastify.decorateRequest(opts.attach, null);
 
     if (opts.sendAcceptCH && opts.clientHints) {
       fastify.addHook('onSend', async (_req, reply, payload) => {
@@ -43,10 +43,10 @@ export const uaPlugin = fastifyPlugin(
         return;
       }
 
-      request[opts.property] = result;
+      request[opts.attach] = result;
     });
   },
-  { name: '@exortek/ua' },
+  { name: '@exortek/ua', fastify: '>=4' },
 );
 
 export default uaPlugin;

@@ -18,7 +18,8 @@ const LOW_ENTROPY_HINTS = [CH_UA, CH_UA_MOBILE, CH_UA_PLATFORM];
  * @property {boolean} [clientHints=true]
  * @property {boolean} [sendAcceptCH=true]
  * @property {boolean} [detectBots=true]
- * @property {string} [property='ua']
+ * @property {string} [attach='ua'] — request property that receives the result
+ * @property {string} [property] — alias of `attach`, kept for compatibility
  * @property {'all' | string[]} [hints] — Client Hints to ask for, vary on and parse. Default: the
  *   low-entropy `sec-ch-ua`, `sec-ch-ua-mobile`, `sec-ch-ua-platform`
  * @property {(ua: string) => void} [onUnknown]
@@ -44,11 +45,11 @@ export function normalizeUaOptions(options) {
     clientHints: true,
     sendAcceptCH: true,
     detectBots: true,
-    property: 'ua',
     ...options,
   };
+  const attach = opts.attach ?? opts.property ?? 'ua';
   const hints = resolveHints(opts.hints);
-  return { ...opts, hints, hintsValue: hints.join(', ') };
+  return { ...opts, attach, hints, hintsValue: hints.join(', ') };
 }
 
 /**

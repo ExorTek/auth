@@ -388,6 +388,11 @@
       "import": "./dist/ua/middleware/bot-guard.mjs",
       "require": "./dist/ua/middleware/bot-guard.cjs"
     },
+    "./ua/middleware/bot-guard/express": {
+      "types": "./dist/ua/middleware/bot-guard/express.d.ts",
+      "import": "./dist/ua/middleware/bot-guard/express.mjs",
+      "require": "./dist/ua/middleware/bot-guard/express.cjs"
+    },
     "./ua/middleware/bot-guard/fastify": {
       "types": "./dist/ua/middleware/bot-guard/fastify.d.ts",
       "import": "./dist/ua/middleware/bot-guard/fastify.mjs",

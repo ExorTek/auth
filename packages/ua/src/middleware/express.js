@@ -5,7 +5,7 @@ import { botDeniedBody, normalizeUaOptions, runUa } from './core.js';
 
 /**
  * Express middleware that parses the User-Agent and attaches
- * the result to `req.ua` (configurable via `options.property`).
+ * the result to `req.ua` (configurable via `options.attach`).
  *
  *   import { uaMiddleware } from '@exortek/ua/middleware/express';
  *
@@ -41,7 +41,7 @@ export function uaMiddleware(options) {
       return;
     }
 
-    req[opts.property] = result;
+    req[opts.attach] = result;
     next();
   };
 }
