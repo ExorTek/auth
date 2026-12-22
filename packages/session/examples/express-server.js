@@ -54,12 +54,9 @@ app.use(middleware);
 app.post('/login', async (req, res) => {
   const { userId } = req.body ?? {};
   if (!userId) return res.status(400).json({ error: 'userId required' });
-  const result = await req.sessions.issue({
-    userId,
-    metadata: { via: 'demo' },
-  });
+  const result = await req.sessions.issue({ userId });
   res.setSessionCookie(result.cookie);
-  res.json({ ok: true, sid: result.session.sid, userId });
+  res.json({ ok: true, sessionId: result.session.id, userId });
 });
 
 app.get('/whoami', (req, res) => {
@@ -67,8 +64,8 @@ app.get('/whoami', (req, res) => {
   res.json({
     signedIn: true,
     userId: req.session.userId,
-    sid: req.session.sid,
-    createdAt: req.session.createdAt,
+    sessionId: req.session.id,
+    issuedAt: req.session.issuedAt,
     lastSeenAt: req.session.lastSeenAt,
   });
 });
