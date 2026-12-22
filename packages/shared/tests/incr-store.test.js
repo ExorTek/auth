@@ -80,10 +80,9 @@ describe('createMemoryIncrStore', () => {
   });
 
   test('custom wrap callback is used for validation errors', () => {
-    const wrap = msg => {
-      throw new RangeError(`CUSTOM: ${msg}`);
-    };
+    const wrap = msg => new RangeError(`CUSTOM: ${msg}`);
     assert.throws(() => createMemoryIncrStore({ maxKeys: 0 }, wrap), /CUSTOM:/);
+    assert.throws(() => createMemoryIncrStore({ sweepMs: 1 }, wrap), /CUSTOM:/);
   });
 
   test('_size tracks entries', async () => {
@@ -180,9 +179,8 @@ describe('createRedisIncrStore', () => {
   });
 
   test('custom wrap callback for client validation', () => {
-    const wrap = msg => {
-      throw new RangeError(`CUSTOM: ${msg}`);
-    };
+    const wrap = msg => new RangeError(`CUSTOM: ${msg}`);
     assert.throws(() => createRedisIncrStore({}, {}, wrap), /CUSTOM:/);
+    assert.throws(() => createRedisIncrStore(null, {}, wrap), /CUSTOM: client is required/);
   });
 });

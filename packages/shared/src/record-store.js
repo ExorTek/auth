@@ -148,7 +148,7 @@ export function createMemoryRecordStore(config) {
  * @property {(record: object, parsedTomb: object) => object} [applyTombstone]
  *   Required when `tombstones: true`. Receives the parsed record and
  *   the parsed tombstone — must mutate and return the record.
- * @property {(msg: string) => never} [wrap]
+ * @property {import('./asserts.js').WrapFn} [wrap]  Error factory for client validation.
  */
 
 /**
@@ -169,11 +169,7 @@ export function createMemoryRecordStore(config) {
  * }}
  */
 export function createRedisRecordStore(client, config) {
-  const wrap =
-    config.wrap ??
-    (msg => {
-      throw new TypeError(msg);
-    });
+  const wrap = config.wrap ?? (msg => new TypeError(msg));
   assertRedisClient(client, ['get', 'set', 'del'], wrap);
 
   const {

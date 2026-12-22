@@ -24,20 +24,16 @@ import { evalScript } from './redis-helpers.js';
 
 /**
  * @param {MemoryIncrStoreOptions} [options]
- * @param {(msg: string) => never} [wrap]  Error factory for validation.
+ * @param {import('./asserts.js').WrapFn} [wrap]  Error factory for validation.
  * @returns {{ incr: (key: string, ttlMs: number, hint?: { limit?: number }) => Promise<{ count: number, expiresAt: number }>, _size: () => number, _stop: () => void }}
  */
 export function createMemoryIncrStore(options = {}, wrap) {
-  const fail =
-    wrap ??
-    (msg => {
-      throw new TypeError(msg);
-    });
+  const fail = wrap ?? (msg => new TypeError(msg));
   const maxKeys = options.maxKeys ?? 10_000;
   const sweepMs = options.sweepMs ?? 60_000;
 
   if (!isInteger(sweepMs) || sweepMs < 1000) {
-    fail(`memoryIncrStore.sweepMs must be an integer >= 1000; got ${sweepMs}`);
+    throw fail(`memoryIncrStore.sweepMs must be an integer >= 1000; got ${sweepMs}`);
   }
 
   // A key without a limit hint is a single-use marker or an unbounded
@@ -117,18 +113,11 @@ return { count, pttl }
 /**
  * @param {object} client
  * @param {RedisIncrStoreOptions} [options]
- * @param {(msg: string) => never} [wrap]  Error factory for assertRedisClient.
+ * @param {import('./asserts.js').WrapFn} [wrap]  Error factory for assertRedisClient.
  * @returns {{ incr: (key: string, ttlMs: number) => Promise<{ count: number, expiresAt: number }> }}
  */
 export function createRedisIncrStore(client, options = {}, wrap) {
-  assertRedisClient(
-    client,
-    ['eval'],
-    wrap ??
-      (msg => {
-        throw new TypeError(msg);
-      }),
-  );
+  assertRedisClient(client, ['eval'], wrap ?? (msg => new TypeError(msg)));
   const keyPrefix = options.keyPrefix ?? '';
   const k = key => `${keyPrefix}${key}`;
 
@@ -144,7 +133,7 @@ export function createRedisIncrStore(client, options = {}, wrap) {
         // satisfies neither.
         const message = `incr-store.incr: EVAL failed — ${err instanceof Error ? err.message : String(err)}`;
         if (wrap) {
-          wrap(message, { cause: err });
+          throw wrap(message, { cause: err });
         }
         throw err;
       }
