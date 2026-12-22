@@ -147,7 +147,8 @@ export function createProvider(config) {
   const publicJwks = normalizeJwks(config.jwks);
 
   const idTokenSigner = createIdTokenSigner({
-    signingKey: signing.key,
+    // `createProvider` checked `key` is present; the signer validates its shape.
+    signingKey: /** @type {import('node:crypto').KeyObject | string | Uint8Array} */ (signing.key),
     alg: signing.alg,
     kid: signing.kid,
     expiresIn: signing.expiresIn,
