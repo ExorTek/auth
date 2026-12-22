@@ -3,7 +3,7 @@ import { CryptoError, ErrorCode } from '../errors.js';
 import { assertBytesOrString, assertEncoding, assertObject } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
 import { SIGN, SIGN_ALGOS } from './algorithms.js';
-import { assertKeyObject } from '../internal/validate.js';
+import { assertKeyObject } from '../internal/key-object.js';
 import { lookupOwn } from '@exortek/shared/lookup-own';
 
 const MIN_RSA_BITS = 2048;

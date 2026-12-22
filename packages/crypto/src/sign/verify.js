@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { assertBytesOrString, assertEncoding, assertObject } from '../internal/guards.js';
-import { assertKeyObject } from '../internal/validate.js';
+import { assertKeyObject } from '../internal/key-object.js';
 import { toBuffer } from '../internal/bytes.js';
 import { decodeStrict } from '../internal/strict-decode.js';
 import { _resolveSpec, _keyInput, assertKeyMatchesSpec } from './sign.js';

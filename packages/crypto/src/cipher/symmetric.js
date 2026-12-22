@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
 import { assertBytes, assertBytesOrString, assertObject, assertString } from '../internal/guards.js';
 
-import { assertKeyObject } from '../internal/validate.js';
+import { assertKeyObject } from '../internal/key-object.js';
 import { toBuffer } from '../internal/bytes.js';
 import { decodeStrict } from '../internal/token-encoding.js';
 import { SYMMETRIC, SYMMETRIC_ALGOS } from './algorithms.js';
