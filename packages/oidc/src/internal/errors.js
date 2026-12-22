@@ -43,16 +43,6 @@ export class OidcError extends BaseError {
 }
 
 /**
- * Guard helper — throw a configuration error with a consistent shape.
- *
- * @param {string} message
- * @returns {never}
- */
-export function invalidArgument(message) {
-  throw new OidcError(ErrorCode.INVALID_ARGUMENT, message);
-}
-
-/**
  * @param {string} message
  * @returns {never}
  */

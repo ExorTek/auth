@@ -19,7 +19,7 @@ import { createIdTokenSigner } from '@exortek/oauth2/server';
 import { parseBearer } from '@exortek/shared/http';
 import { isArray, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
-import { invalidArgument } from '../internal/errors.js';
+import { assertNonEmptyString, assertObject, assertOptionalObject, invalidArgument } from '../internal/guards.js';
 import { buildDiscoveryDocument } from '../internal/discovery-doc.js';
 import { buildUserInfo } from '../internal/userinfo.js';
 import { isRegisteredPostLogoutUri, verifyIdTokenHint } from '../internal/logout.js';
@@ -55,19 +55,17 @@ const DEFAULT_HINT_MAX_AGE = '1d';
  * @param {OidcProviderConfig} config
  */
 export function createProvider(config) {
-  if (!isObject(config)) {
-    invalidArgument('createProvider(config): config must be an object.');
-  }
+  assertObject(config, 'createProvider.config');
   const { issuer, signing } = config;
   if (
     config.server !== undefined &&
     (!isObject(config.server) || typeof config.server.metadataDocument !== 'function')
   ) {
-    invalidArgument('createProvider(config): `server` must be the result of createServer().');
+    throw invalidArgument('createProvider(config): `server` must be the result of createServer().');
   }
   const serverDoc = config.server ? config.server.metadataDocument() : undefined;
   if (serverDoc && serverDoc.issuer !== issuer) {
-    invalidArgument(
+    throw invalidArgument(
       `createProvider(config): server issuer ${JSON.stringify(serverDoc.issuer)} does not match the provider issuer ${JSON.stringify(issuer)}.`,
     );
   }
@@ -83,22 +81,18 @@ export function createProvider(config) {
     ...config.endpoints,
   };
 
-  if (!isNonEmptyString(issuer)) {
-    invalidArgument('createProvider(config): `issuer` must be a non-empty string.');
-  }
+  assertNonEmptyString(issuer, 'createProvider.config.issuer');
   if (!isObject(signing) || signing.key === undefined || signing.key === null || !isNonEmptyString(signing.alg)) {
-    invalidArgument('createProvider(config): `signing` must be { key, alg }.');
+    throw invalidArgument('createProvider(config): `signing` must be { key, alg }.');
   }
   if (!isObject(endpoints) || !isNonEmptyString(endpoints.authorization) || !isNonEmptyString(endpoints.token)) {
-    invalidArgument('createProvider(config): `endpoints` must include `authorization` and `token`.');
+    throw invalidArgument('createProvider(config): `endpoints` must include `authorization` and `token`.');
   }
-  if (config.claims !== undefined && !isObject(config.claims)) {
-    invalidArgument('createProvider(config): `claims` must be an object when provided.');
-  }
+  assertOptionalObject(config.claims, 'createProvider.config.claims');
 
   const corsOrigins = config.userinfo?.cors;
   if (corsOrigins !== undefined && !(isArray(corsOrigins) && corsOrigins.every(isNonEmptyString))) {
-    invalidArgument('createProvider(config): `userinfo.cors` must be an array of origin strings.');
+    throw invalidArgument('createProvider(config): `userinfo.cors` must be an array of origin strings.');
   }
 
   const claimsPolicy = config.claims ?? {};
@@ -190,7 +184,7 @@ export function createProvider(config) {
      */
     userinfoHandler() {
       if (!isObject(config.userinfo) || typeof config.userinfo.resolve !== 'function') {
-        invalidArgument('userinfoHandler(): config.userinfo.resolve must be a function.');
+        throw invalidArgument('userinfoHandler(): config.userinfo.resolve must be a function.');
       }
       const resolve = config.userinfo.resolve;
       const origins = isArray(corsOrigins) ? corsOrigins : [];
@@ -338,7 +332,7 @@ export function createProvider(config) {
         !isNonEmptyString(input.origin) ||
         !isNonEmptyString(input.opBrowserState)
       ) {
-        invalidArgument('sessionState(input): { clientId, origin, opBrowserState } are required.');
+        throw invalidArgument('sessionState(input): { clientId, origin, opBrowserState } are required.');
       }
       return computeSessionState(input);
     },
