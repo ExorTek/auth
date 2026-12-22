@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
 import { assertEncoding, assertOptionalObject } from '../internal/guards.js';
-import { assertKeyObject } from '../internal/validate.js';
 import { isObject } from '@exortek/shared/predicates';
 
 /**
@@ -70,7 +69,6 @@ export function thumbprint(key, options) {
   // Derive public form when a private key is supplied — the paired public
   // key is what identifies the key across systems.
   const publicKey = key.type === 'private' ? crypto.createPublicKey(key) : key;
-  assertKeyObject(publicKey, 'public', 'derived publicKey');
 
   const spki = publicKey.export({ type: 'spki', format: 'der' });
   const digest = crypto.createHash(hash).update(spki).digest();

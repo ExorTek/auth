@@ -43,14 +43,15 @@ const MIN_ITERATIONS = Object.freeze({ sha256: 600_000, sha384: 600_000, sha512:
  *   4. Return base64url(salt || iv || tag || ciphertext).
  *
  * The passphrase is NOT stored — you must supply it again for decryption.
- * The token is fully self-contained: {@link decryptWithPassphrase} needs
- * only the token + passphrase (plus matching KDF options if customised).
+ * The salt, IV and tag travel in the token; `kdf` and `iterations` do not,
+ * so {@link decryptWithPassphrase} needs the same values if you customised
+ * them.
  *
- * **Different from `@exortek/password.hashPassword`.** That's one-way
- * user authentication (Argon2/bcrypt). This is two-way data encryption
- * with a passphrase key. Use this for encrypting backup files, config
- * secrets, envelope-encrypted user data — anywhere a human-typed secret
- * unlocks data.
+ * **Different from `@exortek/password`.** That is one-way user
+ * authentication (password hashing). This is two-way data encryption with
+ * a passphrase key. Use this for encrypting backup files, config secrets,
+ * envelope-encrypted user data — anywhere a human-typed secret unlocks
+ * data.
  *
  * @param {string | Buffer | Uint8Array} data       Plaintext.
  * @param {string | Buffer | Uint8Array} passphrase Encryption passphrase.

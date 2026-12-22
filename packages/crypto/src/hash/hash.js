@@ -81,7 +81,7 @@ export function hash(data, options) {
 /**
  * @private
  * @param {HashOptions} [options]
- * @returns {{ algo: HashAlgorithm, encoding: 'hex' | 'base64' | 'base64url' }}
+ * @returns {{ algo: HashAlgorithm, encoding: 'hex' | 'base64' | 'base64url' | 'buffer' }}
  */
 export function _resolveOptions(options) {
   assertOptionalObject(options, 'options');
