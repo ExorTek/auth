@@ -13,15 +13,12 @@ import { isNonEmptyString } from '@exortek/shared/predicates';
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { defineProvider, mapStandardClaims, OIDC_DEFAULT_SCOPES } from './_base.js';
 
-/**
- * @param {{ clientId: string, clientSecret?: string, issuer: string, scope?: string[], redirectUri?: string, id?: string }} options
- */
-export function okta(options = {}) {
-  const { issuer, ...appOptions } = options;
+/** @type {(options: { clientId: string, clientSecret?: string, issuer: string, scope?: string[], redirectUri?: string, id?: string }) => import('./_base.js').ResolvedProvider} */
+export const okta = defineProvider(({ issuer } = {}) => {
   if (!isNonEmptyString(issuer)) {
     throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'okta requires an issuer (your Okta authorization-server URL)');
   }
-  return defineProvider({
+  return {
     id: 'okta',
     kind: 'oidc',
     discover: true,
@@ -29,5 +26,5 @@ export function okta(options = {}) {
     idTokenAlgs: ['RS256'],
     defaultScopes: OIDC_DEFAULT_SCOPES,
     mapUser: mapStandardClaims,
-  })(appOptions);
-}
+  };
+});

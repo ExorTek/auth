@@ -9,7 +9,7 @@
  * import { github } from '@exortek/oauth2/providers/github';
  * github({ clientId, clientSecret });
  */
-import { defineProvider } from './_base.js';
+import { defineProvider, USER_AGENT } from './_base.js';
 import { isArray, isString } from '@exortek/shared/predicates';
 
 export const github = defineProvider({
@@ -20,8 +20,8 @@ export const github = defineProvider({
   userinfoEndpoint: 'https://api.github.com/user',
   emailEndpoint: 'https://api.github.com/user/emails',
   defaultScopes: ['read:user', 'user:email'],
-  tokenHeaders: { 'user-agent': 'exortek-oauth2', accept: 'application/json' },
-  userinfoHeaders: { 'user-agent': 'exortek-oauth2', accept: 'application/vnd.github+json' },
+  tokenHeaders: { 'user-agent': USER_AGENT, accept: 'application/json' },
+  userinfoHeaders: { 'user-agent': USER_AGENT, accept: 'application/vnd.github+json' },
   mapUser: raw => {
     const emails = isArray(raw.emails) ? raw.emails : [];
     const primary = emails.find(e => e && e.primary) ?? emails.find(e => e && e.verified) ?? emails[0];

@@ -9,7 +9,7 @@
  * import { reddit } from '@exortek/oauth2/providers/reddit';
  * reddit({ clientId, clientSecret });
  */
-import { defineProvider } from './_base.js';
+import { defineProvider, USER_AGENT } from './_base.js';
 import { isString } from '@exortek/shared/predicates';
 
 export const reddit = defineProvider({
@@ -24,8 +24,8 @@ export const reddit = defineProvider({
   // A refresh token is only issued when the authorization is permanent.
   authorizationParams: { duration: 'permanent' },
   // Reddit rejects requests without a unique, descriptive User-Agent.
-  tokenHeaders: { 'user-agent': 'exortek-oauth2' },
-  userinfoHeaders: { 'user-agent': 'exortek-oauth2' },
+  tokenHeaders: { 'user-agent': USER_AGENT },
+  userinfoHeaders: { 'user-agent': USER_AGENT },
   mapUser: raw => ({
     sub: String(raw.id),
     name: raw.name,

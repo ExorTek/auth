@@ -1,0 +1,71 @@
+/**
+ * Where a provider's endpoints are: from the preset, or from discovery.
+ */
+import { isNonEmptyString } from '@exortek/shared/predicates';
+
+import { ErrorCode, OAuth2Error } from '../internal/errors.js';
+import { discover } from '../internal/discovery.js';
+
+/** @typedef {import('../providers/_base.js').ResolvedProvider} ResolvedProvider */
+
+/**
+ * @typedef {Object} ResolvedEndpoints
+ * @property {string} authorizationEndpoint
+ * @property {string} tokenEndpoint
+ * @property {string} [userinfoEndpoint]
+ * @property {string} [jwksUri]
+ * @property {string} [revocationEndpoint]
+ * @property {string} [issuer]
+ * @property {boolean} [issParameterSupported]   the AS returns the RFC 9207 `iss` on the authz response
+ */
+
+/**
+ * Resolve (and cache on the provider) the endpoint set — from discovery
+ * when `def.discover`, otherwise from the static preset. Explicit preset
+ * endpoints always win over discovered ones.
+ *
+ * @param {ResolvedProvider} provider
+ * @returns {Promise<ResolvedEndpoints>}
+ */
+export async function resolveEndpoints(provider) {
+  if (provider._endpoints) {
+    return provider._endpoints;
+  }
+  const { def } = provider;
+
+  /** @type {ResolvedEndpoints} */
+  let ep;
+  if (def.discover) {
+    if (!isNonEmptyString(def.issuer)) {
+      throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `provider ${provider.id} sets discover but has no issuer`);
+    }
+    const d = await discover(def.issuer);
+    ep = {
+      authorizationEndpoint: def.authorizationEndpoint ?? d.authorizationEndpoint,
+      tokenEndpoint: def.tokenEndpoint ?? d.tokenEndpoint,
+      userinfoEndpoint: def.userinfoEndpoint ?? d.userinfoEndpoint,
+      jwksUri: def.jwksUri ?? d.jwksUri,
+      revocationEndpoint: def.revocationEndpoint ?? d.revocationEndpoint,
+      issuer: def.issuer,
+      // The AS told us (via discovery) whether it returns the RFC 9207 `iss`.
+      issParameterSupported: def.requireIssParam === true || d.issParameterSupported === true,
+    };
+  } else {
+    if (!isNonEmptyString(def.authorizationEndpoint) || !isNonEmptyString(def.tokenEndpoint)) {
+      throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `provider ${provider.id} is missing its endpoints`);
+    }
+    ep = {
+      authorizationEndpoint: def.authorizationEndpoint,
+      tokenEndpoint: def.tokenEndpoint,
+      userinfoEndpoint: def.userinfoEndpoint,
+      jwksUri: def.jwksUri,
+      revocationEndpoint: def.revocationEndpoint,
+      issuer: def.issuer,
+      // A hardcoded preset opts in when it is known to return RFC 9207 `iss`.
+      issParameterSupported: def.requireIssParam === true,
+    };
+  }
+
+  provider._endpoints = ep;
+  return ep;
+}

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
 
 import { ErrorCode } from '../src/index.js';
-import { defineProvider, buildAuthorization, handleCallback, WarningCode } from '../src/providers/_base.js';
+import { defineProvider, WarningCode } from '../src/providers/_base.js';
+import { buildAuthorization } from '../src/flow/authorize.js';
+import { handleCallback } from '../src/flow/callback.js';
 import { makeSigner, startStubAS } from './helpers/oidc.js';
 
 const CLIENT_ID = 'client-abc';

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { applyClientAuth } from '../src/providers/_base.js';
+import { applyClientAuth } from '../src/flow/client-auth.js';
 import { parseBasicAuthorization } from '../src/server/request.js';
 
 test('basic client auth round-trips ids and secrets with reserved characters', () => {
