@@ -1,0 +1,134 @@
+/**
+ * Consent: what the `authenticateUser` hook is told about the request, and
+ * when a client may skip the consent step.
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { createClientRegistry } from '../src/server/index.js';
+import { buildServer, getAuthorizationCode, post, body } from './helpers/server.js';
+
+const API = 'https://api.example.com';
+const CB = 'https://app.example.com/cb';
+
+function build({ clientExtra, ...overrides } = {}) {
+  const seen = [];
+  const built = buildServer({
+    clients: [
+      {
+        clientId: 'app',
+        clientSecret: 's3cret-value-strong',
+        tokenEndpointAuthMethod: 'client_secret_post',
+        redirectUris: [CB],
+        scope: ['read', 'openid'],
+        ...clientExtra,
+      },
+    ],
+    resources: [API],
+    authorizationDetailsTypes: ['payment_initiation'],
+    authenticateUser: (req, ctx) => {
+      seen.push(ctx);
+      return { subject: 'u' };
+    },
+    ...overrides,
+  });
+  return { ...built, seen };
+}
+
+test('the hook receives redirectUri, resource and parsed authorizationDetails', async () => {
+  const { server, seen } = build();
+  const details = [{ type: 'payment_initiation', amount: '10' }];
+  await getAuthorizationCode(server, {
+    extra: { resource: API, authorization_details: JSON.stringify(details) },
+  });
+  assert.equal(seen[0].redirectUri, CB);
+  assert.deepEqual(seen[0].resource, [API]);
+  assert.deepEqual(seen[0].authorizationDetails, details);
+});
+
+test('without them the hook sees an empty resource list and no authorizationDetails', async () => {
+  const { server, seen } = build();
+  await getAuthorizationCode(server);
+  assert.deepEqual(seen[0].resource, []);
+  assert.equal(seen[0].authorizationDetails, undefined);
+});
+
+test('a hook that mutates the resource list does not change the grant', async () => {
+  const { server } = build({
+    authenticateUser: (req, ctx) => {
+      ctx.resource.push('https://evil.example.com');
+      return { subject: 'u' };
+    },
+  });
+  const { code, pkce } = await getAuthorizationCode(server, { extra: { resource: API } });
+  const res = await server.token(
+    post({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: CB,
+      code_verifier: pkce.codeVerifier,
+      client_id: 'app',
+      client_secret: 's3cret-value-strong',
+      resource: 'https://evil.example.com',
+    }),
+  );
+  assert.equal(body(res).error, 'invalid_target');
+});
+
+test('skipConsent is false unless the client sets it', async () => {
+  const { server, seen } = build();
+  await getAuthorizationCode(server);
+  assert.equal(seen[0].skipConsent, false);
+});
+
+test('skipConsent: true reaches the hook, except with prompt=consent', async () => {
+  const { server, seen } = build({ clientExtra: { skipConsent: true } });
+  await getAuthorizationCode(server, { scope: 'openid' });
+  await getAuthorizationCode(server, { scope: 'openid', extra: { prompt: 'consent' } });
+  await getAuthorizationCode(server, { scope: 'read', extra: { prompt: 'login consent' } });
+  assert.deepEqual(
+    seen.map(ctx => ctx.skipConsent),
+    [true, false, false],
+  );
+});
+
+test('skipConsent must be a boolean', () => {
+  assert.throws(() => build({ clientExtra: { skipConsent: 'false' } }), { code: 'INVALID_ARGUMENT' });
+});
+
+test('a dynamically registered client never skips consent', async () => {
+  const { server, seen } = build({
+    clients: createClientRegistry([]),
+    registration: { open: true, defaults: { skipConsent: true } },
+  });
+  const res = await server.register({
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ redirect_uris: [CB], skip_consent: true, skipConsent: true, resources: ['https://x.test'] }),
+  });
+  assert.equal(res.status, 201);
+  const { client_id: clientId } = body(res);
+  const stored = await server._config.registry.getClient(clientId);
+  assert.equal(stored.skipConsent, false);
+  assert.equal(stored.resources, undefined);
+  await getAuthorizationCode(server, { clientId });
+  assert.equal(seen[0].skipConsent, false);
+});
+
+test('registration.defaults.resources narrows dynamically registered clients', async () => {
+  const { server } = build({
+    clients: createClientRegistry([]),
+    registration: { open: true, defaults: { resources: [] } },
+  });
+  const res = await server.register({
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ redirect_uris: [CB] }),
+  });
+  const { code, res: redirected } = await getAuthorizationCode(server, {
+    clientId: body(res).client_id,
+    extra: { resource: API },
+  });
+  assert.ok(!code);
+  assert.equal(new URL(redirected.headers.location).searchParams.get('error'), 'invalid_target');
+});

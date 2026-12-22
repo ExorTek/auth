@@ -172,6 +172,9 @@ function buildClientConfig(meta, reg, config) {
     redirectUris: isArray(redirectUris) ? redirectUris : [],
     tokenEndpointAuthMethod: authMethod,
     grantTypes,
+    // A registrant chooses its own metadata, so it is never trusted to go
+    // without consent; `defaults` cannot turn this on either.
+    skipConsent: false,
   };
   if (isArray(defaults.resources)) {
     cfg.resources = defaults.resources;

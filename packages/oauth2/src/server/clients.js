@@ -45,6 +45,7 @@ export const AUTH_METHODS = Object.freeze([
  * @property {string} [tokenEndpointAuthMethod]             one of {@link AUTH_METHODS}
  * @property {string[]} [scope]                             scopes the client may request (omit = server default)
  * @property {string[]} [resources]                         RFC 8707 resources this client may request, narrowing the server's `resources` (omit = the server list; `[]` = none)
+ * @property {boolean} [skipConsent=false]                  the host may skip its consent screen for this client (trusted, first-party); always false for dynamically registered clients
  * @property {string} [jwksUri]                             for `private_key_jwt` / signed request objects
  * @property {object} [jwks]                                inline JWKS alternative to `jwksUri`
  * @property {boolean} [dpopBoundAccessTokens]              require DPoP for this client (RFC 9449 §5.2)
@@ -56,7 +57,7 @@ export const AUTH_METHODS = Object.freeze([
 
 /**
  * @typedef {Readonly<ClientConfig & {
- *   grantTypes: string[], responseTypes: string[], tokenEndpointAuthMethod: string, isPublic: boolean
+ *   grantTypes: string[], responseTypes: string[], tokenEndpointAuthMethod: string, isPublic: boolean, skipConsent: boolean
  * }>} Client
  */
 
@@ -91,6 +92,9 @@ export function defineClient(config) {
     );
   }
 
+  if (config.skipConsent !== undefined && !isBoolean(config.skipConsent)) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `client ${config.clientId}: skipConsent must be a boolean`);
+  }
   if (config.resources !== undefined) {
     assertResourceList(config.resources, `client ${config.clientId}: resources`);
   }
@@ -143,6 +147,7 @@ export function defineClient(config) {
     responseTypes: config.responseTypes ?? ['code'],
     tokenEndpointAuthMethod: authMethod,
     isPublic,
+    skipConsent: config.skipConsent === true,
   });
 }
 

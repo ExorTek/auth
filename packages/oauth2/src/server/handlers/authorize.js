@@ -9,7 +9,9 @@
  * The resource owner's identity comes from the caller's `authenticateUser`
  * hook: the host application owns login + consent UI and routes to this
  * handler only once the user has authenticated and approved the request.
- * A `null` result is treated as the user declining (`access_denied`).
+ * A `null` result is treated as the user declining (`access_denied`). The
+ * server has no consent step of its own: the hook is told what is being asked
+ * for, and `skipConsent` when this client may go without a consent screen.
  */
 import { isArray, isInteger, isNonEmptyString, isNumber, isObject, isString } from '@exortek/shared/predicates';
 
@@ -99,7 +101,13 @@ export function createAuthorizeHandler(config) {
       const oidc = scope.includes('openid') ? parseOidcParams(params, state) : undefined;
       const authn = await config.authenticateUser(req, {
         clientId: client.clientId,
+        redirectUri,
         scope,
+        // Copies: what the hook does with them must not change the grant.
+        resource: [...resources],
+        authorizationDetails: structuredClone(authorizationDetails),
+        // `prompt=consent` asks for the consent screen even from such a client.
+        skipConsent: client.skipConsent === true && !splitList(params.prompt).includes('consent'),
         prompt: oidc?.prompt ?? [],
         maxAge: oidc?.maxAge,
         acrValues: oidc?.acrValues ?? [],
