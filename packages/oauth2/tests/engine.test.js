@@ -265,3 +265,19 @@ test('session binding mismatch throws SESSION_MISMATCH', async () => {
     },
   );
 });
+
+test('handleCallback returns the verified id_token claims and the UserInfo response apart', async () => {
+  const provider = oidcProvider();
+  grantedScope = 'openid email profile';
+  const { session } = await startFlow(provider);
+  const { idTokenClaims, userinfo, user } = await handleCallback(provider, {
+    redirectUri: REDIRECT,
+    query: { code: 'code-1', state: session.state },
+    session,
+  });
+  assert.equal(idTokenClaims.aud, CLIENT_ID);
+  assert.equal(idTokenClaims.nonce, session.nonce);
+  assert.equal(userinfo.sub, 'user-1');
+  assert.equal(userinfo.nonce, undefined);
+  assert.equal(user.raw.nonce, session.nonce);
+});

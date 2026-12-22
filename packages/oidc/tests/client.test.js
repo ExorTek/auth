@@ -110,6 +110,9 @@ describe('createClient.handleCallback', () => {
     assert.equal(result.claims.sub, 'user-123');
     assert.equal(result.claims.aud, CLIENT_ID);
     assert.equal(result.userinfo.email, 'user@example.com');
+    // The UserInfo response itself, not id_token claims merged with it.
+    assert.deepEqual(result.userinfo, { sub: 'user-123', email: 'user@example.com', name: 'Test User' });
+    assert.equal(result.user.raw.aud, CLIENT_ID);
     assert.equal(typeof result.idToken, 'string');
     assert.equal(result.tokens.access_token, 'access-token-value');
   });
