@@ -17,6 +17,9 @@ export const ErrorCode = Object.freeze({
   // Too many failed user_code attempts from one caller (RFC 8628 §5.1).
   RATE_LIMITED: 'RATE_LIMITED',
 
+  // A Redis store command failed at run time.
+  STORE_ERROR: 'STORE_ERROR',
+
   // Callback validation (OAuth 2.0 Security BCP, RFC 9700). Each is thrown by
   // the flow step that detects the corresponding attack.
   MISSING_STATE: 'MISSING_STATE',
@@ -53,6 +56,7 @@ export class OAuth2Error extends BaseError {
   static statuses = {
     [ErrorCode.INVALID_ARGUMENT]: 400,
     [ErrorCode.RATE_LIMITED]: 429,
+    [ErrorCode.STORE_ERROR]: 500,
     [ErrorCode.MISSING_STATE]: 400,
     [ErrorCode.STATE_MISMATCH]: 400,
     [ErrorCode.ISSUER_MISMATCH]: 400,

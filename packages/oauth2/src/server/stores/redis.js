@@ -28,6 +28,9 @@ import { createRedisIncrStore } from '@exortek/shared/incr-store';
 import { isFunction } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
+import { invalidArgument } from '../../internal/guards.js';
+
+const storeError = (message, extra) => new OAuth2Error(ErrorCode.STORE_ERROR, message, extra);
 
 const DEFAULT_PREFIX = 'oauth2:';
 // Claim-key lifetime for a family that carries no expiry (legacy records).
@@ -146,6 +149,8 @@ export function createRedisRefreshStore(client, options = {}) {
     keyPrefix: `${options.keyPrefix ?? DEFAULT_PREFIX}refresh:`,
     ttl: true,
     tombstones: true,
+    wrap: invalidArgument,
+    wrapRuntime: storeError,
     applyTombstone(record, tomb) {
       record.used = record.used || tomb.used === true;
       record.revoked = record.revoked || tomb.revoked === true;
@@ -312,5 +317,6 @@ export function createRedisRevocationStore(client, options = {}) {
  * @returns {import('../security/replay.js').ReplayStore}
  */
 export function createRedisReplayStore(client, options = {}) {
-  return createRedisIncrStore(client, { keyPrefix: `${options.keyPrefix ?? DEFAULT_PREFIX}replay:` });
+  const keyPrefix = `${options.keyPrefix ?? DEFAULT_PREFIX}replay:`;
+  return createRedisIncrStore(client, { keyPrefix, wrapRuntime: storeError }, invalidArgument);
 }
