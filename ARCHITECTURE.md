@@ -296,6 +296,26 @@ stack exists — preserve them when extending.
 5. **Granular `ErrorCode` per package.** Branch on `err.code`, never on
    `err.message`.
 
+## Known cross-package inconsistencies
+
+Sibling packages should name the same concept the same way. Canonical
+choices: results read `{ header, payload, kid }`, top-level options win over
+`options.header`, a missing key is `KEY_NOT_FOUND`, and token failures use
+`@exortek/jwt`'s error-code names.
+
+| Concept | State | Note |
+| --- | --- | --- |
+| Verify / decrypt result shape | Unified | `jwe` also returns `protectedHeader`, which in JSON serialization differs from `header`. |
+| `options.header` vs top-level `kid` / `typ` | Unified | Top-level wins in `jws`, `jwt`, `jwe`. |
+| Missing key | Unified | `KEY_NOT_FOUND`. `jwks` keeps `KID_NOT_FOUND` as a deprecated enum alias. |
+| Signature, `nbf`, `iss` / `aud` / `sub` codes | Unified | `paseto` keeps `SIGNATURE_INVALID` / `NOT_YET_VALID` as deprecated enum aliases. |
+| Missing claim, `maxAge` | Open | `jwt`: `MISSING_CLAIM`, `TOKEN_TOO_OLD`. `paseto`: `CLAIM_MISMATCH`. |
+| JSON serialization of one signer / recipient | Open | `signJson` returns the flattened form; `encryptJson` always returns the general form. Changing either changes the wire output. |
+| `footer` shape (`paseto`) | Intentional | `decode` parses a JSON footer; `decrypt` / `verify` return the raw string. |
+| Store module layout | Open | `jwt` / `paseto` use `src/stores.js` + `src/internal/*-store.js`; `apikey`, `challenge`, `magic-link`, `opaque`, `session` use `src/stores/`. Internal only. |
+
+Resolve an open row only at a major of every package it touches.
+
 ## Post-quantum roadmap
 
 **ML-DSA** (FIPS 204, signatures) and **ML-KEM** (FIPS 203, key
