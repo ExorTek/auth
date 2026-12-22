@@ -26,9 +26,10 @@ export const reddit = defineProvider({
   // Reddit rejects requests without a unique, descriptive User-Agent.
   tokenHeaders: { 'user-agent': USER_AGENT },
   userinfoHeaders: { 'user-agent': USER_AGENT },
-  mapUser: raw => ({
-    sub: String(raw.id),
-    name: raw.name,
-    picture: (isString(raw.icon_img) ? raw.icon_img.split('?')[0] : undefined) ?? raw.snoovatar_img,
-  }),
+  mapUser: raw =>
+    /** @type {import('./_base.js').NormalizedUserFields} */ ({
+      sub: String(raw.id),
+      name: raw.name,
+      picture: (isString(raw.icon_img) ? raw.icon_img.split('?')[0] : undefined) ?? raw.snoovatar_img,
+    }),
 });

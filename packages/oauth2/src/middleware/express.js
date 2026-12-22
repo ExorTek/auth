@@ -43,8 +43,9 @@ export function oauthLogin(config) {
   const flow = createLoginFlow(config);
   const cfg = flow.config;
   return {
-    start: async (req, res, next) => send(cfg, await flow.start({ provider: req.params.provider }), req, res, next),
-    callback: async (req, res, next) => {
+    start: async (/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) =>
+      send(cfg, await flow.start({ provider: req.params.provider }), req, res, next),
+    callback: async (/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) => {
       const outcome = await flow.callback({
         provider: req.params.provider,
         method: req.method,

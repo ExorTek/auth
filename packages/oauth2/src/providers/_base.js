@@ -74,7 +74,7 @@ export function mapStandardClaims(raw) {
  * @property {string[]} [idTokenAlgs]
  * @property {boolean} [requireAtHash]          refuse an id_token without `at_hash` when an access token was issued (default false)
  * @property {string|number} [idTokenMaxAge]    refuse an id_token whose `iat` is older than this (default unbounded)
- * @property {import('@exortek/jwks').RemoteJWKSOptions} [jwksOptions]  forwarded to the JWKS resolver
+ * @property {NonNullable<Parameters<typeof import('@exortek/jwks').createRemoteJWKS>[1]>} [jwksOptions]  forwarded to the JWKS resolver
  * @property {'post'|'basic'} [clientAuth]                   client authentication at the token endpoint (default `post`)
  * @property {Record<string,string>} [authorizationParams]  extra static auth-request params
  * @property {Record<string,string>} [tokenHeaders]         extra headers on the token/refresh/revoke calls
@@ -102,7 +102,7 @@ export function mapStandardClaims(raw) {
 export function defineProvider(def) {
   const fixed = isFunction(def) ? undefined : checkDefinition(def);
 
-  return function createProvider(appOptions = {}) {
+  return function createProvider(appOptions = /** @type {ProviderAppOptions & Record<string, any>} */ ({})) {
     const resolved = fixed ?? checkDefinition(/** @type {Function} */ (def)(appOptions));
     if (!isNonEmptyString(appOptions.clientId)) {
       throw invalidArgument(`provider ${resolved.id} requires a clientId`);
@@ -152,5 +152,17 @@ function checkDefinition(def) {
  * @property {string} message
  *
  * @typedef {NormalizedUserFields & { provider: string, raw: Record<string, unknown> }} NormalizedUser
- * @typedef {ReturnType<ReturnType<typeof defineProvider>>} ResolvedProvider
+ *
+ * @typedef {Object} ResolvedProvider
+ * @property {true} __oauth2Provider
+ * @property {string} id
+ * @property {ProviderDefinition['kind']} kind
+ * @property {ProviderDefinition & { mapUser: NonNullable<ProviderDefinition['mapUser']> }} def
+ * @property {string} clientId
+ * @property {string} [clientSecret]
+ * @property {(() => Promise<string>) | null} clientSecretProvider  set by presets that mint the secret (Apple)
+ * @property {string[]} [scope]
+ * @property {string} [redirectUriOverride]
+ * @property {import('../flow/endpoints.js').ResolvedEndpoints | null} _endpoints
+ * @property {ReturnType<typeof import('../internal/id-token.js').createJwksResolver> | null} _jwks
  */

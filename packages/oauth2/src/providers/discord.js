@@ -15,11 +15,12 @@ export const discord = defineProvider({
   revocationEndpoint: 'https://discord.com/api/oauth2/token/revoke',
   userinfoEndpoint: 'https://discord.com/api/users/@me',
   defaultScopes: ['identify', 'email'],
-  mapUser: raw => ({
-    sub: String(raw.id),
-    email: raw.email,
-    emailVerified: raw.verified,
-    name: raw.global_name ?? raw.username,
-    picture: raw.avatar ? `https://cdn.discordapp.com/avatars/${raw.id}/${raw.avatar}.png` : undefined,
-  }),
+  mapUser: raw =>
+    /** @type {import('./_base.js').NormalizedUserFields} */ ({
+      sub: String(raw.id),
+      email: raw.email,
+      emailVerified: raw.verified,
+      name: raw.global_name ?? raw.username,
+      picture: raw.avatar ? `https://cdn.discordapp.com/avatars/${raw.id}/${raw.avatar}.png` : undefined,
+    }),
 });

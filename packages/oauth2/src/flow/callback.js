@@ -214,7 +214,7 @@ async function verifyIdentity(provider, ep, tokens, { query, session, clockToler
   provider._jwks ??= createJwksResolver(ep.jwksUri, provider.def.jwksOptions);
   const verified = await verifyIdToken(tokens.id_token, {
     jwks: provider._jwks,
-    issuer: ep.issuer,
+    issuer: /** @type {string} */ (ep.issuer),
     clientId: provider.clientId,
     nonce: session.nonce,
     clockTolerance,
@@ -243,7 +243,7 @@ async function fetchProfile(provider, ep, tokens, idClaims) {
   if (!isNonEmptyString(ep.userinfoEndpoint) || !isNonEmptyString(tokens.access_token)) {
     return { raw, userinfo: undefined };
   }
-  const get = url =>
+  const get = (/** @type {string} */ url) =>
     getJson(
       url,
       { token: /** @type {string} */ (tokens.access_token) },

@@ -18,9 +18,10 @@ export const amazon = defineProvider({
   tokenEndpoint: 'https://api.amazon.com/auth/o2/token',
   userinfoEndpoint: 'https://api.amazon.com/user/profile',
   defaultScopes: ['profile'],
-  mapUser: raw => ({
-    sub: raw.user_id,
-    email: raw.email,
-    name: raw.name,
-  }),
+  mapUser: raw =>
+    /** @type {import('./_base.js').NormalizedUserFields} */ ({
+      sub: raw.user_id,
+      email: raw.email,
+      name: raw.name,
+    }),
 });

@@ -25,12 +25,12 @@ export const github = defineProvider({
   mapUser: raw => {
     const emails = isArray(raw.emails) ? raw.emails : [];
     const primary = emails.find(e => e && e.primary) ?? emails.find(e => e && e.verified) ?? emails[0];
-    return {
+    return /** @type {import('./_base.js').NormalizedUserFields} */ ({
       sub: String(raw.id),
       email: primary?.email ?? (isString(raw.email) ? raw.email : undefined),
       emailVerified: primary ? primary.verified === true : undefined,
       name: raw.name ?? raw.login,
       picture: raw.avatar_url,
-    };
+    });
   },
 });

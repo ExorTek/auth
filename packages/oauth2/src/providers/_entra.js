@@ -24,7 +24,9 @@ const TENANT_ISSUER = /^https:\/\/login\.microsoftonline\.com\/[0-9a-f-]{36}\/v2
  */
 function tenantConfig(tenant) {
   const base = `https://login.microsoftonline.com/${encodeURIComponent(tenant)}`;
-  const issuer = MULTI_TENANT.has(tenant) ? claimed => TENANT_ISSUER.test(claimed) : `${base}/v2.0`;
+  const issuer = MULTI_TENANT.has(tenant)
+    ? (/** @type {string} */ claimed) => TENANT_ISSUER.test(claimed)
+    : `${base}/v2.0`;
   return { base, issuer };
 }
 
@@ -32,7 +34,7 @@ function tenantConfig(tenant) {
  * @param {string} id
  * @param {{ tenant?: string, allowedTenants?: string[], clientId: string, clientSecret?: string, scope?: string[], redirectUri?: string, id?: string }} options
  */
-export function createEntraProvider(id, options = {}) {
+export function createEntraProvider(id, options = /** @type {any} */ ({})) {
   return defineProvider(appOptions => entraDefinition(id, appOptions))(options);
 }
 
@@ -68,14 +70,14 @@ function entraDefinition(id, { tenant = 'common', allowedTenants }) {
       // Entra's `email` is tenant-admin controlled; only `xms_edov` says the
       // domain owner verified it. Never trust a provider-less flag.
       const edov = claims?.xms_edov;
-      return {
+      return /** @type {import('./_base.js').NormalizedUserFields} */ ({
         sub: raw.sub,
         email: raw.email,
         emailVerified: edov === true || edov === 1 || edov === '1' || edov === 'true',
         tenantId: tid,
         name: raw.name,
         picture: raw.picture,
-      };
+      });
     },
   };
 }

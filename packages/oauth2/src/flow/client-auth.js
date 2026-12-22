@@ -49,6 +49,7 @@ export async function clientSecretOf(provider) {
  * @returns {{ params: Record<string,string>, headers: Record<string,string> }}
  */
 export function applyClientAuth(provider, params, clientSecret = provider.clientSecret) {
+  /** @type {Record<string, string>} */
   const out = { ...params, client_id: provider.clientId };
   /** @type {Record<string,string>} */
   const headers = {};

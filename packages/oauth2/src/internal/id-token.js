@@ -43,7 +43,7 @@ const JWT_CODE_MAP = {
  * (TTL cache + kid-miss refetch survive key rotation).
  *
  * @param {string} jwksUri
- * @param {import('@exortek/jwks').RemoteJWKSOptions} [options]
+ * @param {NonNullable<Parameters<typeof createRemoteJWKS>[1]>} [options]
  * @returns {(header: { kid: string, alg?: string }) => Promise<import('node:crypto').KeyObject>}
  */
 export function createJwksResolver(jwksUri, options) {
@@ -88,7 +88,7 @@ export async function verifyIdToken(idToken, options) {
   /** @type {{ header: Record<string, unknown>, payload: Record<string, unknown> }} */
   let result;
   try {
-    result = await jwtVerify(idToken, jwks, {
+    result = await jwtVerify(idToken, /** @type {Parameters<typeof jwtVerify>[1]} */ (/** @type {unknown} */ (jwks)), {
       alg: algs,
       issuer,
       audience: clientId,
@@ -97,7 +97,8 @@ export async function verifyIdToken(idToken, options) {
       maxAge,
     });
   } catch (err) {
-    const mapped = isObject(err) && 'code' in err ? JWT_CODE_MAP[err.code] : undefined;
+    const mapped =
+      isObject(err) && 'code' in err ? JWT_CODE_MAP[/** @type {keyof typeof JWT_CODE_MAP} */ (err.code)] : undefined;
     throw new OAuth2Error(
       mapped ?? ErrorCode.ID_TOKEN_INVALID,
       `id_token verification failed: ${err instanceof Error ? err.message : String(err)}`,

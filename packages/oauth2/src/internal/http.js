@@ -81,7 +81,7 @@ async function requestJson(url, init, options = {}) {
 
   // Preserve arrays as well as objects — some endpoints (e.g. GitHub's
   // /user/emails) return a JSON array. Primitives collapse to `{}`.
-  return isObject(body) || isArray(body) ? body : {};
+  return /** @type {Record<string, unknown>} */ (isObject(body) || isArray(body) ? body : {});
 }
 
 /**
@@ -120,6 +120,7 @@ export function postForm(url, params, options = {}) {
  * @returns {Promise<Record<string, unknown>>}
  */
 export function getJson(url, auth = {}, options = {}) {
+  /** @type {Record<string, string>} */
   const headers = { accept: 'application/json', ...options.headers };
   if (auth.token) {
     headers.authorization = `Bearer ${auth.token}`;
