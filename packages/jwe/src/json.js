@@ -114,7 +114,7 @@ export async function encryptJson(payload, recipients, options) {
     const alg = lookupAlg(recipient.alg);
     const result = wrapCek(alg, enc, recipient.key, { apu: recipient.apu, apv: recipient.apv }, sharedCek);
     cek = result.cek;
-    const header = { ...(recipient.header ?? {}), alg: recipient.alg };
+    const header = /** @type {Record<string, unknown>} */ ({ ...(recipient.header ?? {}), alg: recipient.alg });
     if (recipient.kid !== undefined) {
       header.kid = recipient.kid;
     }
@@ -206,7 +206,9 @@ export async function decryptJson(jwe, key, options) {
   /** @type {unknown} */
   let lastError;
 
-  const sharedUnprotected = isObject(jwe.unprotected) ? /** @type {Record<string, unknown>} */ (jwe.unprotected) : {};
+  const sharedUnprotected = isObject(/** @type {any} */ (jwe).unprotected)
+    ? /** @type {Record<string, unknown>} */ (/** @type {any} */ (jwe).unprotected)
+    : {};
   assertDisjoint(protectedHeader, sharedUnprotected, 'unprotected');
   // RFC 7516 §4.1.13: `crit` must be integrity protected.
   if ('crit' in sharedUnprotected) {

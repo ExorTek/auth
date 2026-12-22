@@ -21,10 +21,12 @@ import { runStoreOp } from '@exortek/shared/store-error';
 import { ErrorCode, OpaqueError } from '../errors.js';
 import { invalidArgument } from '../internal/guards.js';
 
+/** @type {import('@exortek/shared/asserts').WrapFn} */
 const storeError = (message, extra) => new OpaqueError(ErrorCode.STORE_ERROR, message, extra);
 
 // Every command goes through this, so no driver error leaves the store raw.
-const guard = (label, operation) => runStoreOp(label, storeError, operation);
+const guard = (/** @type {string} */ label, /** @type {() => Promise<any>} */ operation) =>
+  runStoreOp(label, storeError, operation);
 
 /**
  * @typedef {object} RedisStoreOptions
@@ -40,7 +42,7 @@ export function redisStore(client, options = {}) {
   assertRedisClient(client, ['get', 'set', 'del'], invalidArgument);
   const keyPrefix = options.keyPrefix ?? 'opaque:';
   const helpers = createRedisHelpers(client);
-  const rk = key => `${keyPrefix}${key}`;
+  const rk = (/** @type {string} */ key) => `${keyPrefix}${key}`;
 
   return {
     async set(key, value, opts = {}) {

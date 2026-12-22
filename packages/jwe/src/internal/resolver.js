@@ -17,7 +17,7 @@ import { JweError, ErrorCode } from './errors.js';
  * @typedef {KeyInput | KeyInput[] | Array<{ kid: string, key: KeyInput }> | KeyResolverFn} DecryptKey
  */
 
-const _resolveKey = createKeyResolver(/** @type {any} */ (key => key));
+const _resolveKey = createKeyResolver(/** @type {any} */ ((/** @type {unknown} */ key) => key));
 
 /**
  * @param {DecryptKey} keyish

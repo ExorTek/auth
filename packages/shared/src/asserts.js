@@ -59,7 +59,7 @@ import { isObject, isBytes } from './predicates.js';
  *
  * @typedef {{ safeParse: (input: unknown, path?: string) => { ok: true, value: unknown } | { ok: false, errors: string[] } }} ParseableSchema
  *
- * @typedef {(wrap: WrapFn) => Function} GuardFactory
+ * @typedef {(wrap: WrapFn) => (value: unknown, name: string, opts?: any) => void} GuardFactory
  */
 
 /**

@@ -149,7 +149,7 @@ async function _generateOKP(opts) {
       `generate(OKP): unsupported curve ${JSON.stringify(curve)} — expected one of ${Object.keys(OKP_CURVES).join(', ')}`,
     );
   }
-  const { publicKey, privateKey } = await generateKeyPair(nodeType);
+  const { publicKey, privateKey } = await generateKeyPair(/** @type {'ed25519'} */ (nodeType));
   return _keyPairToJwk(publicKey, privateKey, opts);
 }
 

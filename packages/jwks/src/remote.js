@@ -251,7 +251,7 @@ export function createRemoteJWKS(uri, options = {}) {
   function selectionError(header, message, code = ErrorCode.KEY_NOT_FOUND) {
     const err = new JwksError(code, message);
     if (onInvalidKey) {
-      onInvalidKey(header, err);
+      onInvalidKey(/** @type {any} */ (header), err);
     }
     return err;
   }

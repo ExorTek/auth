@@ -9,16 +9,18 @@ import { assertObject, assertNonEmptyString, assertPositiveInt, invalidArgument 
 
 // No prototype: `'toString' in GENERATORS` must be false, or a configured
 // format of `'toString'` would mint the constant string "[object Object]".
-/** @type {Record<string, (n: number) => string>} */
 const GENERATORS = Object.freeze(
-  Object.assign(Object.create(null), {
-    hex: bytes => random.hex(bytes),
-    base64url: bytes => random.base64url(bytes),
-    base58: bytes => random.base58(bytes),
-    crockford: bytes => random.crockford(bytes),
-    uuid4: () => random.uuid4(),
-    alphanumeric: length => random.alphanumeric(length),
-  }),
+  Object.assign(
+    Object.create(null),
+    /** @type {Record<string, (n: number) => string>} */ ({
+      hex: bytes => random.hex(bytes),
+      base64url: bytes => random.base64url(bytes),
+      base58: bytes => random.base58(bytes),
+      crockford: bytes => random.crockford(bytes),
+      uuid4: () => random.uuid4(),
+      alphanumeric: length => random.alphanumeric(length),
+    }),
+  ),
 );
 
 // An opaque token IS the credential, so its unpredictable part must carry
@@ -40,7 +42,7 @@ const DEFAULT_GENERATOR = 'hex';
  * @property {OpaqueTokenFormat} format
  * @property {number}  [bytes=32]      Entropy size for byte-based generators (`hex`, `base64url`, `base58`, `crockford`); at least 16.
  * @property {number}  [length]        Output length for `alphanumeric` — defaults to `bytes` if omitted; at least 22.
- * @property {keyof typeof GENERATORS} [generator='hex']  Which generator produces the entropy segment of a `prefixed` / `structured` token.
+ * @property {string} [generator='hex']  Which generator produces the entropy segment of a `prefixed` / `structured` token.
  * @property {string}  [prefix]        Required for `format: 'prefixed'` — e.g. `'usr'`.
  * @property {string}  [version]      Required for `format: 'structured'` — e.g. `'v1'`.
  * @property {string}  [type]         Required for `format: 'structured'` — a literal label embedded in the token, e.g. `'ref'`.
