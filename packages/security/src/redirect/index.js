@@ -13,8 +13,10 @@ import { SecurityError, ErrorCode } from '../internal/errors.js';
  *   `app.example.com` and `sub.app.example.com` but NOT `example.com`
  *   itself. Absolute URLs whose hostname doesn't match any entry are
  *   rejected. Omit to disallow all absolute URLs.
- * @property {Array<string>} [allowedSchemes=['http','https']]
- *   Schemes permitted on absolute URLs. `javascript:` / `data:` / `vbscript:`
+ * @property {Array<string>} [allowedSchemes=['https']]
+ *   Schemes permitted on absolute URLs. `http` is off by default so an
+ *   allowlisted host cannot be reached over cleartext; pass
+ *   `['http', 'https']` to accept both. `javascript:` / `data:` / `vbscript:`
  *   are ALWAYS rejected regardless of this option — a bug in your allowlist
  *   shouldn't turn into XSS.
  * @property {boolean} [allowRelative=true]
@@ -38,7 +40,7 @@ import { SecurityError, ErrorCode } from '../internal/errors.js';
 // silently swapping an XSS vector into the fallback URL is safer than
 // respecting the option verbatim.
 const HARD_BAN_SCHEMES = new Set(['javascript', 'data', 'vbscript', 'file', 'blob']);
-const DEFAULT_ALLOWED_SCHEMES = ['http', 'https'];
+const DEFAULT_ALLOWED_SCHEMES = ['https'];
 
 function normalizeHosts(hosts) {
   if (hosts === undefined || hosts === null) {

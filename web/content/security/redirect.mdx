@@ -74,7 +74,7 @@ res.redirect(url);
 safeRedirect(input, {
   defaultTo?:    string,               // fallback URL (must be a same-origin path)
   allowedHosts?: string | string[],    // trusted external targets
-  allowedSchemes?: string[],           // default ['http', 'https']
+  allowedSchemes?: string[],           // default ['https']
   allowRelative?: boolean,             // default true
 })
 ```
@@ -83,6 +83,8 @@ safeRedirect(input, {
   can't accidentally fall back to an attacker-friendly URL.
 - `allowedHosts` supports subdomain wildcards: `*.example.com` matches `sub.example.com` but not the apex `example.com`
   itself. Include both entries if you need the apex.
+- `allowedSchemes` defaults to `['https']`, so an allowlisted host is never reached over cleartext. Pass
+  `['http', 'https']` to accept both, for example on a local development host.
 - **Hard-banned schemes** (`javascript`, `data`, `vbscript`, `file`, `blob`) are refused even if you list them in
   `allowedSchemes` — a bug in your allowlist shouldn't turn into XSS.
 

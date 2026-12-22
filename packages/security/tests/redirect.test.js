@@ -157,6 +157,22 @@ test('safeRedirect: malformed URL falls back safely', () => {
   assert.equal(r.reason, 'malformed');
 });
 
+// hardening: scheme default, host labels, relative path normalisation
+
+test('safeRedirect: http is not allowed by default', () => {
+  const r = safeRedirect('http://app.example.com/x', { allowedHosts: ['app.example.com'] });
+  assert.equal(r.safe, false);
+  assert.equal(r.reason, 'scheme');
+});
+
+test('safeRedirect: http can be opted back in', () => {
+  const r = safeRedirect('http://app.example.com/x', {
+    allowedHosts: ['app.example.com'],
+    allowedSchemes: ['http', 'https'],
+  });
+  assert.equal(r.safe, true);
+});
+
 // extractReturnUrl
 
 test('extractReturnUrl: picks the first present query param in priority order', () => {
