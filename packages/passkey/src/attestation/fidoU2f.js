@@ -22,10 +22,12 @@
  * Format); FIDO U2F Raw Messages §4.3.
  */
 
-import { createVerify } from 'node:crypto';
 import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
+import { algorithmForId, verifyCoseSignature, COSE_EC2, COSE_KTY, COSE_LABEL, EC_CURVE } from '../cose/key.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isArray } from '@exortek/shared/predicates';
+
+const ES256 = -7;
 
 /**
  * @param {object} params
@@ -64,12 +66,12 @@ export function verifyFidoU2f({
   // Credential key must be ES256 / P-256 — the format has no alg
   // field and the RP MUST verify with SHA-256 (§8.6 step 2).
   const coseKey = attestedCredentialData.credentialPublicKey;
-  const kty = coseKey.get(1);
-  const alg = coseKey.get(3);
-  const crv = coseKey.get(-1);
-  const x = coseKey.get(-2);
-  const y = coseKey.get(-3);
-  if (kty !== 2 || alg !== -7 || crv !== 1) {
+  const kty = coseKey.get(COSE_LABEL.KTY);
+  const alg = coseKey.get(COSE_LABEL.ALG);
+  const crv = coseKey.get(COSE_EC2.CRV);
+  const x = coseKey.get(COSE_EC2.X);
+  const y = coseKey.get(COSE_EC2.Y);
+  if (kty !== COSE_KTY.EC2 || alg !== ES256 || EC_CURVE[crv] !== 'P-256') {
     throw new PasskeyError(
       ErrorCode.ATTESTATION_INVALID,
       `fido-u2f attestation: credential public key must be EC2 / ES256 / P-256 (got kty=${kty}, alg=${alg}, crv=${crv})`,
@@ -118,10 +120,7 @@ export function verifyFidoU2f({
     );
   }
 
-  const v = createVerify('SHA256');
-  v.update(signed);
-  const ok = v.verify({ key: leaf.publicKey, dsaEncoding: 'der' }, sig);
-  if (!ok) {
+  if (!verifyCoseSignature(leaf.publicKey, algorithmForId(ES256), signed, sig)) {
     throw new PasskeyError(
       ErrorCode.SIGNATURE_INVALID,
       'fido-u2f attestation: signature does not verify against leaf certificate',

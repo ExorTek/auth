@@ -36,48 +36,16 @@
  *      root in prod).
  */
 
-import { createHash, createVerify, X509Certificate } from 'node:crypto';
-import { base64url } from '@exortek/crypto/encode';
+import { createHash } from 'node:crypto';
 import { chainFailure, verifyChain, toCertificates } from '../x509/chain.js';
 import { concat } from '../internal/bytes.js';
+import { parseCompactJwsWithX5c, verifyJwsSignature } from '../internal/jws-x5c.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { hasSubjectAttribute } from '../x509/subject.js';
-import { isString, isArray, isObject } from '@exortek/shared/predicates';
+import { isString } from '@exortek/shared/predicates';
 
 const LEAF_CN = 'attest.android.com';
 const DEFAULT_TIMESTAMP_WINDOW_MS = 5 * 60_000; // 5 minutes either side
-
-function decodeBase64UrlToUint8(str, label) {
-  try {
-    return new Uint8Array(base64url.decode(str));
-  } catch (err) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `android-safetynet: ${label} is not valid base64url (${err.message})`,
-    );
-  }
-}
-
-function decodeJsonSegment(str, label) {
-  const bytes = decodeBase64UrlToUint8(str, label);
-  let text;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch (err) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `android-safetynet: ${label} is not valid UTF-8 (${err.message})`,
-    );
-  }
-  try {
-    return JSON.parse(text);
-  } catch (err) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `android-safetynet: ${label} is not valid JSON (${err.message})`,
-    );
-  }
-}
 
 /**
  * @param {object} params
@@ -134,52 +102,14 @@ export function verifyAndroidSafetynet(params) {
       cause: err,
     });
   }
-  const segments = responseStr.split('.');
-  if (segments.length !== 3) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'android-safetynet: response must be a compact JWS with three segments',
-    );
-  }
-  const [headerB64, payloadB64, signatureB64] = segments;
-  const header = decodeJsonSegment(headerB64, 'JWS header');
-  const payload = decodeJsonSegment(payloadB64, 'JWS payload');
-  if (!isObject(header) || !isObject(payload)) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'android-safetynet: JWS header and payload must be objects');
-  }
-  const signature = decodeBase64UrlToUint8(signatureB64, 'JWS signature');
-
-  if (header.alg !== 'RS256') {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `android-safetynet: header.alg must be "RS256" (got "${header.alg}")`,
-    );
-  }
-  if (!isArray(header.x5c) || header.x5c.length === 0) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'android-safetynet: header.x5c must be a non-empty cert array',
-    );
-  }
-
-  // Chain — header.x5c is an array of base64-encoded DER certs (RFC 7515 §4.1.6).
-  const chain = header.x5c.map((b64, i) => {
-    try {
-      return new X509Certificate(Buffer.from(b64, 'base64'));
-    } catch (err) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
-        `android-safetynet: header.x5c[${i}] not a valid certificate (${err.message})`,
-      );
-    }
+  const { payload, signature, signingInput, chain } = parseCompactJwsWithX5c(responseStr, {
+    code: ErrorCode.ATTESTATION_INVALID,
+    label: 'android-safetynet',
+    algs: ['RS256'],
   });
   const leaf = chain[0];
 
-  // Signature verify.
-  const signingInput = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
-  const v = createVerify('RSA-SHA256');
-  v.update(signingInput);
-  if (!v.verify(leaf.publicKey, signature)) {
+  if (!verifyJwsSignature('RS256', leaf.publicKey, signingInput, signature)) {
     throw new PasskeyError(
       ErrorCode.SIGNATURE_INVALID,
       'android-safetynet: JWS signature does not verify against leaf certificate',

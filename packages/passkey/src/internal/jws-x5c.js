@@ -1,0 +1,99 @@
+/**
+ * Compact JWS carrying an `x5c` header — the shape shared by the FIDO MDS3
+ * blob and the android-safetynet response. Kept internal: `@exortek/jws`
+ * is not a sanctioned dependency of this package.
+ */
+
+import { createVerify, X509Certificate } from 'node:crypto';
+import { base64url } from '@exortek/crypto/encode';
+import { PasskeyError } from '../errors.js';
+import { isArray, isObject } from '@exortek/shared/predicates';
+
+/**
+ * Split and decode a compact JWS. Does NOT verify the signature or the
+ * chain — call {@link verifyJwsSignature} and `verifyChain` for that.
+ *
+ * @param {string} compact
+ * @param {object} options
+ * @param {string} options.code    `ErrorCode` thrown on any parse failure
+ * @param {string} options.label   error message prefix
+ * @param {string[]} options.algs  accepted `header.alg` values
+ * @returns {{
+ *   header: Record<string, any>,
+ *   payload: Record<string, any>,
+ *   signature: Uint8Array,
+ *   signingInput: Uint8Array,
+ *   chain: X509Certificate[],
+ * }}
+ */
+export function parseCompactJwsWithX5c(compact, { code, label, algs }) {
+  const fail = message => new PasskeyError(code, `${label}: ${message}`);
+
+  const decodeBytes = (str, segment) => {
+    try {
+      return new Uint8Array(base64url.decode(str));
+    } catch (err) {
+      throw fail(`JWS ${segment} is not valid base64url (${err.message})`);
+    }
+  };
+  const decodeJsonSegment = (str, segment) => {
+    const bytes = decodeBytes(str, segment);
+    let text;
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch (err) {
+      throw fail(`JWS ${segment} is not valid UTF-8 (${err.message})`);
+    }
+    try {
+      return JSON.parse(text);
+    } catch (err) {
+      throw fail(`JWS ${segment} is not valid JSON (${err.message})`);
+    }
+  };
+
+  const parts = compact.split('.');
+  if (parts.length !== 3) {
+    throw fail('compact JWS must have three segments');
+  }
+  const [headerB64, payloadB64, signatureB64] = parts;
+  const header = decodeJsonSegment(headerB64, 'header');
+  const payload = decodeJsonSegment(payloadB64, 'payload');
+  if (!isObject(header) || !isObject(payload)) {
+    throw fail('JWS header and payload must be objects');
+  }
+  const signature = decodeBytes(signatureB64, 'signature');
+
+  if (!algs.includes(header.alg)) {
+    const expected = algs.length === 1 ? `"${algs[0]}"` : algs.join(' or ');
+    throw fail(`header.alg must be ${expected} (got "${header.alg}")`);
+  }
+  if (!isArray(header.x5c) || header.x5c.length === 0) {
+    throw fail('header.x5c must be a non-empty array');
+  }
+  // header.x5c is an array of base64-encoded DER certs (RFC 7515 §4.1.6).
+  const chain = header.x5c.map((b64, i) => {
+    try {
+      return new X509Certificate(Buffer.from(b64, 'base64'));
+    } catch (err) {
+      throw fail(`header.x5c[${i}] not a valid certificate (${err.message})`);
+    }
+  });
+
+  // The signature covers the ASCII bytes of `<header>.<payload>`.
+  const signingInput = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
+
+  return { header, payload, signature, signingInput, chain };
+}
+
+/**
+ * @param {'RS256' | 'ES256'} alg
+ * @param {import('node:crypto').KeyObject} publicKey  leaf certificate key
+ * @param {Uint8Array} signingInput
+ * @param {Uint8Array} signature
+ * @returns {boolean}
+ */
+export function verifyJwsSignature(alg, publicKey, signingInput, signature) {
+  const v = createVerify(alg === 'RS256' ? 'RSA-SHA256' : 'SHA256');
+  v.update(signingInput);
+  return v.verify(alg === 'ES256' ? { key: publicKey, dsaEncoding: 'der' } : publicKey, signature);
+}

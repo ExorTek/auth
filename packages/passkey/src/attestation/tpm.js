@@ -29,7 +29,6 @@
  *   5. sig verifies against x5c[0].publicKey over certInfo bytes
  *      with the COSE-named algorithm.
  *   6. AIK cert profile:
- *        - Version 3
  *        - Subject empty
  *        - basicConstraints CA:FALSE
  *        - extendedKeyUsage includes 2.23.133.8.3 (TCG-KP-AIK)
@@ -43,8 +42,17 @@
  *   - TCG EK Credential Profile / AIK Certificate Profile v1.03 §3.2
  */
 
-import { createHash, createVerify, verify as verifyRaw } from 'node:crypto';
-import { algorithmForId } from '../cose/key.js';
+import { createHash } from 'node:crypto';
+import {
+  algorithmForId,
+  verifyCoseSignature,
+  COSE_EC2,
+  COSE_KTY,
+  COSE_LABEL,
+  COSE_RSA,
+  EC_CURVE,
+  MIN_RSA_MODULUS_BYTES,
+} from '../cose/key.js';
 import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, decodeOid, TAG } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
@@ -157,11 +165,10 @@ function parsePubArea(bytes) {
         `tpm: pubArea RSA keyBits (${keyBits}) does not match modulus length (${modulus.byteLength * 8})`,
       );
     }
-    if (modulus.byteLength < 256) {
-      // 2048-bit floor — matches @exortek/passkey COSE key import.
+    if (modulus.byteLength < MIN_RSA_MODULUS_BYTES) {
       throw new PasskeyError(
         ErrorCode.ATTESTATION_INVALID,
-        `tpm: pubArea RSA modulus is ${modulus.byteLength * 8} bits, minimum 2048`,
+        `tpm: pubArea RSA modulus is ${modulus.byteLength * 8} bits, minimum ${MIN_RSA_MODULUS_BYTES * 8}`,
       );
     }
     key = { kind: 'rsa', modulus, exponent };
@@ -251,16 +258,16 @@ function computeName(pubAreaBytes, nameAlg, nameAlgTpm) {
  * Both should describe the same underlying key material.
  */
 function comparePubAreaToCose(pubKey, coseKey) {
-  const kty = coseKey.get(1);
+  const kty = coseKey.get(COSE_LABEL.KTY);
   if (pubKey.kind === 'rsa') {
-    if (kty !== 3) {
+    if (kty !== COSE_KTY.RSA) {
       throw new PasskeyError(
         ErrorCode.ATTESTATION_INVALID,
         'tpm: pubArea is RSA but credentialPublicKey is not (COSE kty != 3)',
       );
     }
-    const n = coseKey.get(-1);
-    const e = coseKey.get(-2);
+    const n = coseKey.get(COSE_RSA.N);
+    const e = coseKey.get(COSE_RSA.E);
     if (!(n instanceof Uint8Array) || !(e instanceof Uint8Array)) {
       throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: credentialPublicKey RSA n/e must be byte strings');
     }
@@ -296,22 +303,21 @@ function comparePubAreaToCose(pubKey, coseKey) {
     }
   } else {
     // EC
-    if (kty !== 2) {
+    if (kty !== COSE_KTY.EC2) {
       throw new PasskeyError(
         ErrorCode.ATTESTATION_INVALID,
         'tpm: pubArea is ECC but credentialPublicKey is not (COSE kty != 2)',
       );
     }
-    const crvId = coseKey.get(-1);
-    const crv = { 1: 'P-256', 2: 'P-384', 3: 'P-521' }[crvId];
+    const crv = EC_CURVE[coseKey.get(COSE_EC2.CRV)];
     if (crv !== pubKey.curve) {
       throw new PasskeyError(
         ErrorCode.ATTESTATION_INVALID,
         `tpm: pubArea ECC curve ${pubKey.curve} does not match credentialPublicKey (${crv})`,
       );
     }
-    const x = coseKey.get(-2);
-    const y = coseKey.get(-3);
+    const x = coseKey.get(COSE_EC2.X);
+    const y = coseKey.get(COSE_EC2.Y);
     if (!bytesEqual(x, pubKey.x) || !bytesEqual(y, pubKey.y)) {
       throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: pubArea ECC x/y do not match credentialPublicKey');
     }
@@ -323,10 +329,7 @@ function comparePubAreaToCose(pubKey, coseKey) {
  * §3.2 as adopted by WebAuthn L3 §8.3 step 5).
  */
 function assertAikProfile(leaf, leafDer) {
-  // Version 3 — X509Certificate exposes this as an integer (1-based).
-  // A "v3" cert reports 3 on the .validFrom side... actually Node's
-  // X509Certificate does not expose the version. Skip that check
-  // and rely on basicConstraints + EKU + subject.
+  // Node's X509Certificate does not expose the version; not checked.
   //
   // basicConstraints CA:FALSE — Node exposes this via
   // `.ca` (boolean) since Node 20+.
@@ -375,16 +378,6 @@ function assertAikProfile(leaf, leafDer) {
   }
   // Deep parse of the SAN's directoryName TCG attributes (manufacturer,
   // model, firmwareVersion) is a follow-up — we accept presence for now.
-}
-
-function verifySignature(publicKey, algParams, data, signature) {
-  if (algParams.nodeAlgorithm === null) {
-    return verifyRaw(null, data, publicKey, signature);
-  }
-  const opts = { key: publicKey, ...algParams.verifyOptions };
-  const v = createVerify(algParams.nodeAlgorithm);
-  v.update(data);
-  return v.verify(opts, signature);
 }
 
 /**
@@ -454,9 +447,9 @@ export function verifyTpm({
 
   // 3. extraData check.
   // attToBeSigned = authData || clientDataHash; extraData = hash of it.
-  // The hash algorithm is determined by algParams.nodeAlgorithm.
+  // The hash algorithm is determined by the signature algorithm.
   const attToBeSigned = concat(authDataBytes, clientDataHash);
-  const digestAlg = (algParams.nodeAlgorithm ?? '').replace(/^RSA-/, '').toLowerCase();
+  const digestAlg = algParams.hash;
   if (!digestAlg) {
     throw new PasskeyError(
       ErrorCode.ATTESTATION_INVALID,
@@ -483,7 +476,7 @@ export function verifyTpm({
   // 5. Signature verifies with AIK leaf public key over certInfo bytes.
   const chain = x5cRaw.map(der => parseCert(der, 'tpm'));
   const leaf = chain[0];
-  if (!verifySignature(leaf.publicKey, algParams, certInfo, sig)) {
+  if (!verifyCoseSignature(leaf.publicKey, algParams, certInfo, sig)) {
     throw new PasskeyError(ErrorCode.SIGNATURE_INVALID, 'tpm: signature does not verify against AIK leaf certificate');
   }
 

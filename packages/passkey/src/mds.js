@@ -19,34 +19,10 @@
  * (https://fidoalliance.org/specs/mds/fido-metadata-service-v3.0-ps-20210518.html).
  */
 
-import { createVerify, X509Certificate } from 'node:crypto';
-import { base64url } from '@exortek/crypto/encode';
 import { chainFailure, verifyChain, toCertificates } from './x509/chain.js';
 import { PasskeyError, ErrorCode } from './errors.js';
+import { parseCompactJwsWithX5c, verifyJwsSignature } from './internal/jws-x5c.js';
 import { isString, isArray, isObject, isInteger } from '@exortek/shared/predicates';
-
-function decodeBase64UrlBytes(str, label) {
-  try {
-    return new Uint8Array(base64url.decode(str));
-  } catch (err) {
-    throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, `mds: ${label} is not valid base64url (${err.message})`);
-  }
-}
-
-function decodeJsonSegment(str, label) {
-  const bytes = decodeBase64UrlBytes(str, label);
-  let text;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch (err) {
-    throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, `mds: ${label} is not valid UTF-8 (${err.message})`);
-  }
-  try {
-    return JSON.parse(text);
-  } catch (err) {
-    throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, `mds: ${label} is not valid JSON (${err.message})`);
-  }
-}
 
 /**
  * Verify an MDS3 blob and return the parsed payload plus a chain
@@ -86,40 +62,12 @@ export function verifyMdsBlob(jwsCompact, options) {
   if (options.minNo !== undefined && !isInteger(options.minNo)) {
     throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'mds: minNo must be an integer');
   }
-  const parts = jwsCompact.split('.');
-  if (parts.length !== 3) {
-    throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, 'mds: JWS must have three segments');
-  }
-  const [headerB64, payloadB64, sigB64] = parts;
-  const header = decodeJsonSegment(headerB64, 'header');
-  const payload = decodeJsonSegment(payloadB64, 'payload');
-  const sig = decodeBase64UrlBytes(sigB64, 'signature');
-  if (!isObject(header) || !isObject(payload)) {
-    throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, 'mds: JWS header and payload must be objects');
-  }
-
-  if (header.alg !== 'RS256' && header.alg !== 'ES256') {
-    throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, `mds: header.alg must be RS256 or ES256 (got "${header.alg}")`);
-  }
-  if (!isArray(header.x5c) || header.x5c.length === 0) {
-    throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, 'mds: header.x5c must be a non-empty array');
-  }
-  const chain = header.x5c.map((b64, i) => {
-    try {
-      return new X509Certificate(Buffer.from(b64, 'base64'));
-    } catch (err) {
-      throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, `mds: x5c[${i}] not a valid certificate (${err.message})`);
-    }
+  const { header, payload, signature, signingInput, chain } = parseCompactJwsWithX5c(jwsCompact, {
+    code: ErrorCode.MDS_BLOB_INVALID,
+    label: 'mds',
+    algs: ['RS256', 'ES256'],
   });
-  const leaf = chain[0];
-
-  // Signature verifies over ASCII bytes of `<header>.<payload>`.
-  const signingInput = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
-  const digest = header.alg === 'RS256' ? 'RSA-SHA256' : 'SHA256';
-  const v = createVerify(digest);
-  v.update(signingInput);
-  const opts = header.alg === 'ES256' ? { key: leaf.publicKey, dsaEncoding: 'der' } : leaf.publicKey;
-  if (!v.verify(opts, sig)) {
+  if (!verifyJwsSignature(/** @type {'RS256' | 'ES256'} */ (header.alg), chain[0].publicKey, signingInput, signature)) {
     throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, 'mds: JWS signature does not verify against leaf certificate');
   }
 

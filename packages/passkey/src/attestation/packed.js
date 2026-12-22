@@ -16,8 +16,7 @@
  * Signed data: `authData || clientDataHash`.
  */
 
-import { createVerify, verify as verifyRaw } from 'node:crypto';
-import { importCoseKey, algorithmForId } from '../cose/key.js';
+import { importCoseKey, algorithmForId, verifyCoseSignature, COSE_LABEL } from '../cose/key.js';
 import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
@@ -72,7 +71,7 @@ export function verifyPacked({
   if (x5cRaw === undefined) {
     // Self attestation.
     // alg MUST match credentialPublicKey.alg (WebAuthn L3 §8.2 step 3.1).
-    const credAlg = attestedCredentialData.credentialPublicKey.get(3);
+    const credAlg = attestedCredentialData.credentialPublicKey.get(COSE_LABEL.ALG);
     if (credAlg !== alg) {
       throw new PasskeyError(
         ErrorCode.ATTESTATION_INVALID,
@@ -80,7 +79,7 @@ export function verifyPacked({
       );
     }
     const { publicKey } = importCoseKey(attestedCredentialData.credentialPublicKey);
-    if (!verifySignature(publicKey, algParams, signed, sig)) {
+    if (!verifyCoseSignature(publicKey, algParams, signed, sig)) {
       throw new PasskeyError(
         ErrorCode.SIGNATURE_INVALID,
         'packed self-attestation: signature does not verify against credential public key',
@@ -102,7 +101,7 @@ export function verifyPacked({
   const leaf = chain[0];
 
   // Signature verifies with the leaf certificate's public key.
-  if (!verifySignature(leaf.publicKey, algParams, signed, sig)) {
+  if (!verifyCoseSignature(leaf.publicKey, algParams, signed, sig)) {
     throw new PasskeyError(
       ErrorCode.SIGNATURE_INVALID,
       'packed attestation: signature does not verify against leaf certificate',
@@ -192,15 +191,4 @@ export function verifyPacked({
   }
 
   return { format: 'packed', trustPath, certChain: chain, aaguidExtensionOk };
-}
-
-function verifySignature(publicKey, algParams, data, signature) {
-  if (algParams.nodeAlgorithm === null) {
-    // Ed25519 / Ed448 — no digest string, verify directly.
-    return verifyRaw(null, data, publicKey, signature);
-  }
-  const opts = { key: publicKey, ...algParams.verifyOptions };
-  const v = createVerify(algParams.nodeAlgorithm);
-  v.update(data);
-  return v.verify(opts, signature);
 }

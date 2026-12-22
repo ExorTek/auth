@@ -22,7 +22,7 @@ import { assertTopOrigin, matchesOrigin } from '../webauthn/originCheck.js';
 import { matchRpId } from '../webauthn/rpIdMatch.js';
 import { enforceFlags, deviceTypeFromFlags } from '../webauthn/flags.js';
 import { readClientExtensionResults, readAuthenticatorExtensions } from '../webauthn/extensions.js';
-import { importCoseKey, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
+import { importCoseKey, COSE_LABEL, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
 import { consumePasskeyChallenge } from '../internal/challenge.js';
 import { getVerifier } from '../attestation/index.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
@@ -400,7 +400,7 @@ export async function finish(params) {
   enforceFlags(authData.flags, { requireUserVerification, requireBackupEligible, requireBackedUp });
 
   // Algorithm allowlist
-  const credAlg = authData.attestedCredentialData.credentialPublicKey.get(3);
+  const credAlg = authData.attestedCredentialData.credentialPublicKey.get(COSE_LABEL.ALG);
   if (!supportedAlgorithms.includes(credAlg)) {
     throw new PasskeyError(
       ErrorCode.UNSUPPORTED_ALGORITHM,
