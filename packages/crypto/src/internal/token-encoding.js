@@ -1,4 +1,4 @@
-import { decode } from '../encode/base64url.js';
+import { decode } from '@exortek/shared/base64url';
 import { CryptoError } from '../errors.js';
 
 /**
@@ -14,9 +14,6 @@ import { CryptoError } from '../errors.js';
  * @returns {Buffer}
  */
 export function decodeStrict(token, code) {
-  if (token.includes('=')) {
-    throw new CryptoError(code, 'token is not canonical unpadded base64url');
-  }
   try {
     return decode(token);
   } catch (err) {

@@ -1,8 +1,8 @@
 import { toBuffer } from './bytes.js';
+import { decode as decodeBase64url } from '../encode/base64url.js';
 
 const HEX_RE = /^(?:[0-9a-fA-F]{2})*$/;
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
-const BASE64URL_RE = /^[A-Za-z0-9_-]*={0,2}$/;
 
 /**
  * Decode a MAC / signature that arrived as a string, strictly. `Buffer.from`
@@ -27,11 +27,17 @@ export function decodeStrict(value, name, encoding) {
   if (encoding === 'hex') {
     return HEX_RE.test(value) ? Buffer.from(value, 'hex') : null;
   }
-  const re = encoding === 'base64' ? BASE64_RE : BASE64URL_RE;
-  if (!re.test(value)) {
+  if (encoding === 'base64url') {
+    try {
+      return decodeBase64url(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!BASE64_RE.test(value)) {
     return null;
   }
-  const bytes = Buffer.from(value, encoding);
+  const bytes = Buffer.from(value, 'base64');
   // Canonical only: re-encoding must give back the input (padding optional).
-  return bytes.toString(encoding).replace(/=+$/, '') === value.replace(/=+$/, '') ? bytes : null;
+  return bytes.toString('base64').replace(/=+$/, '') === value.replace(/=+$/, '') ? bytes : null;
 }

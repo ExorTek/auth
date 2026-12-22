@@ -130,3 +130,22 @@ describe('encryptWithPassphrase — iteration floor', () => {
     );
   });
 });
+
+describe('decryptWithPassphrase — one spelling per token', () => {
+  for (const [encoding, variants] of [
+    ['base64url', t => [`${t}=`, `${t}\n`, ` ${t}`, `${t}!`]],
+    ['hex', t => [`${t}zz`, `${t}\n`, `${t}0`]],
+  ]) {
+    it(`refuses non-canonical ${encoding} tokens`, async () => {
+      const options = { ...FAST, encoding };
+      const token = await encryptWithPassphrase('x', 'pw', options);
+      for (const variant of variants(token)) {
+        await assert.rejects(
+          () => decryptWithPassphrase(variant, 'pw', options),
+          err => err instanceof CryptoError && err.code === ErrorCode.INVALID_CIPHERTEXT,
+          JSON.stringify(variant.slice(-4)),
+        );
+      }
+    });
+  }
+});

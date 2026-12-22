@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
 import { assertBytesOrString, assertOptionalObject, assertString } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
+import { decodeStrict } from '../internal/token-encoding.js';
+import { GCM_IV_BYTES, GCM_TAG_BYTES, gcmDecrypt, gcmEncrypt } from '../internal/aes-gcm.js';
 import { pbkdf2 } from '../kdf/pbkdf2.js';
 import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
 
@@ -11,9 +13,8 @@ import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
 //   [28..43] tag    (16 bytes — AES-GCM auth tag)
 //   [44..]   ciphertext
 const SALT_LENGTH = 16;
-const IV_LENGTH = 12;
-const TAG_LENGTH = 16;
-const HEADER_LENGTH = SALT_LENGTH + IV_LENGTH + TAG_LENGTH;
+const HEADER_LENGTH = SALT_LENGTH + GCM_IV_BYTES + GCM_TAG_BYTES;
+const HEX_RE = /^(?:[0-9a-fA-F]{2})*$/;
 
 // KDF defaults — OWASP 2023 for PBKDF2-SHA512.
 const DEFAULT_KDF_DIGEST = 'sha512';
@@ -102,10 +103,8 @@ export async function encryptWithPassphrase(data, passphrase, options) {
     encoding: 'buffer',
   });
 
-  const iv = crypto.randomBytes(IV_LENGTH);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const ciphertext = Buffer.concat([cipher.update(toBuffer(data, 'data')), cipher.final()]);
-  const tag = cipher.getAuthTag();
+  const iv = crypto.randomBytes(GCM_IV_BYTES);
+  const { ciphertext, tag } = gcmEncrypt(key, iv, toBuffer(data, 'data'));
 
   return Buffer.concat([salt, iv, tag, ciphertext]).toString(encoding);
 }
@@ -156,17 +155,17 @@ export async function decryptWithPassphrase(token, passphrase, options) {
     );
   }
 
-  const packed = Buffer.from(token, encoding);
+  const packed = decodeToken(token, encoding);
   if (packed.length < HEADER_LENGTH) {
     throw new CryptoError(
       ErrorCode.INVALID_CIPHERTEXT,
-      `token is too short to be a valid PBE ciphertext — need at least ${HEADER_LENGTH} bytes for salt (${SALT_LENGTH}) + iv (${IV_LENGTH}) + tag (${TAG_LENGTH}), got ${packed.length} after ${encoding} decode`,
+      `token is too short to be a valid PBE ciphertext — need at least ${HEADER_LENGTH} bytes for salt (${SALT_LENGTH}) + iv (${GCM_IV_BYTES}) + tag (${GCM_TAG_BYTES}), got ${packed.length} after ${encoding} decode`,
     );
   }
 
   const salt = packed.subarray(0, SALT_LENGTH);
-  const iv = packed.subarray(SALT_LENGTH, SALT_LENGTH + IV_LENGTH);
-  const tag = packed.subarray(SALT_LENGTH + IV_LENGTH, HEADER_LENGTH);
+  const iv = packed.subarray(SALT_LENGTH, SALT_LENGTH + GCM_IV_BYTES);
+  const tag = packed.subarray(SALT_LENGTH + GCM_IV_BYTES, HEADER_LENGTH);
   const ciphertext = packed.subarray(HEADER_LENGTH);
 
   const key = await pbkdf2(passphrase, {
@@ -178,9 +177,7 @@ export async function decryptWithPassphrase(token, passphrase, options) {
   });
 
   try {
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_LENGTH });
-    decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    return gcmDecrypt(key, iv, ciphertext, tag);
   } catch (err) {
     throw new CryptoError(
       ErrorCode.DECRYPT_FAILED,
@@ -188,4 +185,22 @@ export async function decryptWithPassphrase(token, passphrase, options) {
       { cause: err },
     );
   }
+}
+
+/**
+ * `Buffer.from` skips what it cannot read, which would give one token many
+ * spellings.
+ *
+ * @param {string} token
+ * @param {'hex' | 'base64url'} encoding
+ * @returns {Buffer}
+ */
+function decodeToken(token, encoding) {
+  if (encoding === 'base64url') {
+    return decodeStrict(token, ErrorCode.INVALID_CIPHERTEXT);
+  }
+  if (!HEX_RE.test(token)) {
+    throw new CryptoError(ErrorCode.INVALID_CIPHERTEXT, 'token is not valid hex');
+  }
+  return Buffer.from(token, 'hex');
 }

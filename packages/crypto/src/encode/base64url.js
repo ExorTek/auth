@@ -1,9 +1,7 @@
 import { CryptoError, ErrorCode } from '../errors.js';
 import { assertString } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
-
-/** Canonical base64url alphabet (RFC 4648 §5), with or without `=` padding. */
-const BASE64URL_RE = /^[A-Za-z0-9_-]*={0,2}$/;
+import { decode as decodeUnpadded } from '@exortek/shared/base64url';
 
 /**
  * Encode `input` as base64url (RFC 4648 §5): URL-safe alphabet, no `=` padding.
@@ -26,13 +24,15 @@ export function encode(input) {
 /**
  * Decode a base64url string into a Buffer.
  *
- * Accepts both padded (`=`) and unpadded forms; `+` / `/` are not allowed
- * (use {@link base64.decode} for standard base64).
+ * Only canonical spellings are accepted: unpadded, or padded with exactly the
+ * `=` count its length calls for. `+` / `/` are not allowed (use
+ * {@link base64.decode} for standard base64).
  *
  * @param {string} input
  * @returns {Buffer}
  * @throws {CryptoError}   With code `INVALID_ARGUMENT` if `input` is not a string,
- *                         or `INVALID_ENCODING` if it contains non-base64url chars.
+ *                         or `INVALID_ENCODING` for non-base64url chars, wrong padding or a non-canonical
+ *                         final character.
  *
  * @example
  * decode('aGVsbG8')     // Buffer('hello')
@@ -40,23 +40,23 @@ export function encode(input) {
  */
 export function decode(input) {
   assertString(input, 'input');
-  if (!BASE64URL_RE.test(input)) {
+  // At most two `=` are padding; a third stays and fails the alphabet check.
+  let end = input.length;
+  while (end > 0 && input.length - end < 2 && input[end - 1] === '=') {
+    end--;
+  }
+  if (end < input.length && input.length % 4 !== 0) {
+    throw new CryptoError(ErrorCode.INVALID_ENCODING, 'input has the wrong number of = padding characters');
+  }
+  try {
+    // Canonical check matters: Node ignores the unused low bits of the final
+    // character, so 'aGVsbG8' and 'aGVsbG9' would otherwise both be "hello".
+    return decodeUnpadded(input.slice(0, end));
+  } catch (cause) {
     throw new CryptoError(
       ErrorCode.INVALID_ENCODING,
-      'input is not a valid base64url string — allowed chars: A-Z a-z 0-9 - _ and optional trailing = padding. No + or / (that is standard base64; use base64.decode instead).',
+      'input is not a canonical base64url string — allowed chars: A-Z a-z 0-9 - _ and optional trailing = padding. No + or / (that is standard base64; use base64.decode instead).',
+      { cause },
     );
   }
-  const bytes = Buffer.from(input, 'base64url');
-  // Node ignores the unused low bits of a final base64url character, so
-  // several distinct strings decode to identical bytes ('aGVsbG8', 'aGVsbG9',
-  // 'aGVsbG-' and 'aGVsbG_' are all "hello"). Anything keyed on the encoded
-  // form — a deny list, a dedupe set, a replay cache — would then treat one
-  // value as several. Accept only the canonical spelling.
-  if (bytes.toString('base64url') !== input.replace(/=+$/, '')) {
-    throw new CryptoError(
-      ErrorCode.INVALID_ENCODING,
-      'input is not a canonical base64url encoding — the final character sets bits that decode to nothing. Re-encode the value from its bytes.',
-    );
-  }
-  return bytes;
 }
