@@ -93,7 +93,12 @@ export function parseCompactJwsWithX5c(compact, { code, label, algs }) {
  * @returns {boolean}
  */
 export function verifyJwsSignature(alg, publicKey, signingInput, signature) {
+  // JWS ES256 is raw R||S, 32 bytes each (RFC 7518 §3.4). Node throws on any
+  // other length instead of returning false.
+  if (alg === 'ES256' && signature.length !== 64) {
+    return false;
+  }
   const v = createVerify(alg === 'RS256' ? 'RSA-SHA256' : 'SHA256');
   v.update(signingInput);
-  return v.verify(alg === 'ES256' ? { key: publicKey, dsaEncoding: 'der' } : publicKey, signature);
+  return v.verify(alg === 'ES256' ? { key: publicKey, dsaEncoding: 'ieee-p1363' } : publicKey, signature);
 }

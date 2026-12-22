@@ -4,7 +4,7 @@ import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createPrivateKey, createSign, X509Certificate } from 'node:crypto';
+import { createPrivateKey, createSign, sign, X509Certificate } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
 import { verifyMdsBlob, buildAaguidIndex } from '../../src/mds.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
@@ -38,6 +38,26 @@ function mintMdsSigner() {
   );
   const cert = new X509Certificate(readFileSync(certPath, 'utf8'));
   return { pem: readFileSync(certPath, 'utf8'), der: cert.raw, keyPem: readFileSync(keyPath, 'utf8') };
+}
+
+/** Self-signed P-256 counterpart of `mintMdsSigner`, for ES256 blobs. */
+function mintEcMdsSigner() {
+  const keyPath = join(WORK, 'mds-ec.key');
+  const certPath = join(WORK, 'mds-ec.pem');
+  execSync(`${OPENSSL} ecparam -name prime256v1 -genkey -noout -out ${keyPath}`, { stdio: 'ignore' });
+  execSync(
+    `${OPENSSL} req -x509 -new -key ${keyPath} -sha256 -days 3650 -out ${certPath} -subj "/CN=FIDO MDS EC Signer Test"`,
+    { stdio: 'ignore' },
+  );
+  const cert = new X509Certificate(readFileSync(certPath, 'utf8'));
+  return { pem: readFileSync(certPath, 'utf8'), der: cert.raw, keyPem: readFileSync(keyPath, 'utf8') };
+}
+
+function signEs256Blob(signer, payload, dsaEncoding) {
+  const header = { alg: 'ES256', typ: 'JWT', x5c: [Buffer.from(signer.der).toString('base64')] };
+  const signed = `${encodeJsonB64u(header)}.${encodeJsonB64u(payload)}`;
+  const sig = sign('sha256', Buffer.from(signed), { key: createPrivateKey(signer.keyPem), dsaEncoding });
+  return { jws: `${signed}.${base64url.encode(new Uint8Array(sig))}`, sig };
 }
 
 function encodeJsonB64u(obj) {
@@ -76,6 +96,24 @@ describe('mds — verifyMdsBlob', { skip: !HAS_OPENSSL ? 'openssl not installed'
     assert.equal(out.payload.no, 42);
     assert.equal(out.payload.entries.length, 1);
     assert.equal(out.certChain.length, 1);
+  });
+
+  test('verifies an ES256 blob signed as raw R||S (RFC 7518 §3.4)', () => {
+    const signer = mintEcMdsSigner();
+    const { jws, sig } = signEs256Blob(signer, { no: 7, nextUpdate: '2126-01-01', entries: [] }, 'ieee-p1363');
+    assert.equal(sig.length, 64);
+
+    const out = verifyMdsBlob(jws, { rootAnchors: [signer.pem] });
+    assert.equal(out.payload.no, 7);
+  });
+
+  test('rejects an ES256 blob with a DER-encoded signature', () => {
+    const signer = mintEcMdsSigner();
+    const { jws } = signEs256Blob(signer, { no: 7, nextUpdate: '2126-01-01', entries: [] }, 'der');
+    assert.throws(
+      () => verifyMdsBlob(jws, { rootAnchors: [signer.pem] }),
+      err => err instanceof PasskeyError && err.code === ErrorCode.MDS_BLOB_INVALID,
+    );
   });
 
   test('rejects a tampered signature', () => {
