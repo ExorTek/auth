@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
 import { assertBytesOrString, assertOptionalObject, assertString } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
+import { decodeStrict } from '../internal/token-encoding.js';
 import { GCM_IV_BYTES, GCM_TAG_BYTES, gcmDecrypt, gcmEncrypt } from '../internal/aes-gcm.js';
 import { pbkdf2 } from '../kdf/pbkdf2.js';
 import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
@@ -13,6 +14,7 @@ import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
 //   [44..]   ciphertext
 const SALT_LENGTH = 16;
 const HEADER_LENGTH = SALT_LENGTH + GCM_IV_BYTES + GCM_TAG_BYTES;
+const HEX_RE = /^(?:[0-9a-fA-F]{2})*$/;
 
 // KDF defaults — OWASP 2023 for PBKDF2-SHA512.
 const DEFAULT_KDF_DIGEST = 'sha512';
@@ -153,7 +155,7 @@ export async function decryptWithPassphrase(token, passphrase, options) {
     );
   }
 
-  const packed = Buffer.from(token, encoding);
+  const packed = decodeToken(token, encoding);
   if (packed.length < HEADER_LENGTH) {
     throw new CryptoError(
       ErrorCode.INVALID_CIPHERTEXT,
@@ -183,4 +185,22 @@ export async function decryptWithPassphrase(token, passphrase, options) {
       { cause: err },
     );
   }
+}
+
+/**
+ * `Buffer.from` skips what it cannot read, which would give one token many
+ * spellings.
+ *
+ * @param {string} token
+ * @param {'hex' | 'base64url'} encoding
+ * @returns {Buffer}
+ */
+function decodeToken(token, encoding) {
+  if (encoding === 'base64url') {
+    return decodeStrict(token, ErrorCode.INVALID_CIPHERTEXT);
+  }
+  if (!HEX_RE.test(token)) {
+    throw new CryptoError(ErrorCode.INVALID_CIPHERTEXT, 'token is not valid hex');
+  }
+  return Buffer.from(token, 'hex');
 }
