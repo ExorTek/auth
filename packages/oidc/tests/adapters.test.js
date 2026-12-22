@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 
+import express from 'express';
 import Fastify from 'fastify';
 
 import { createClient, createProvider } from '../src/index.js';
 import { mountOidcProvider } from '../src/provider/express.js';
 import { oidcProviderPlugin } from '../src/provider/fastify.js';
 import { oidcLoginPlugin } from '../src/client/fastify.js';
-import { oidcLogin } from '../src/client/express.js';
+import { mountOidcLogin, oidcLogin } from '../src/client/express.js';
 import { makeSigner, startStubAS } from './helpers/oidc.js';
 
 const ISSUER = 'https://auth.example.com';
@@ -193,6 +194,9 @@ function mockRes() {
       this.statusCode = code;
       return this;
     },
+    getHeader(name) {
+      return this.headers[name];
+    },
     setHeader(name, value) {
       this.headers[name] = value;
     },
@@ -251,5 +255,37 @@ describe('oidc flow cookie hardening', () => {
     await callback({ headers: { cookie: '__Host-oidc_flow=eyJzdGF0ZSI6InMifQ' }, query: {} }, res, e => (failure = e));
     assert.match(failure.message, /tampered/);
     assert.match(String(res.headers['Set-Cookie']), /^__Host-oidc_flow=;.*Max-Age=0/i);
+  });
+});
+
+describe('client express login cookies', () => {
+  it('keeps cookies set earlier in the chain', async () => {
+    const app = express();
+    app.use((_req, res, next) => {
+      res.setHeader('Set-Cookie', 'a=1');
+      next();
+    });
+    const client = {
+      authorize: async () => ({ url: 'https://op.example/auth', session: '{"state":"s","createdAt":1}' }),
+      handleCallback: async () => ({}),
+    };
+    mountOidcLogin(app, { client, cookie: { secret: 'oidc-flow-secret-0123456789abcdef-xyz' } });
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise(resolve => server.once('listening', resolve));
+    cleanups.push(() => new Promise(resolve => server.close(resolve)));
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    const start = await fetch(`${base}/login`, { redirect: 'manual' });
+    const [first, flow, ...rest] = start.headers.getSetCookie();
+    assert.equal(first, 'a=1');
+    assert.ok(flow.startsWith('__Host-oidc_flow='), flow);
+    assert.equal(rest.length, 0);
+
+    const cb = await fetch(`${base}/callback`, { headers: { cookie: flow.split(';')[0] } });
+    const cookies = cb.headers.getSetCookie();
+    assert.equal(cb.status, 204);
+    assert.equal(cookies[0], 'a=1');
+    assert.ok(cookies[1].startsWith('__Host-oidc_flow=;'), cookies[1]);
+    assert.equal(cookies.length, 2);
   });
 });

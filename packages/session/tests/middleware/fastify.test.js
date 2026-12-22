@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import Fastify from 'fastify';
 import { sessionPlugin } from '../../src/middleware/fastify.js';
 
 const SECRET = 'thirty-two-byte-secret-for-session-tests';
@@ -72,8 +73,10 @@ test('fastify plugin: setSessionCookie appends to existing Set-Cookie values', a
 
   const replyHeaders = {};
   const reply = {
+    // Like Fastify: `set-cookie` appends, every other header replaces.
     header(name, value) {
-      replyHeaders[name.toLowerCase()] = value;
+      const key = name.toLowerCase();
+      replyHeaders[key] = key === 'set-cookie' && replyHeaders[key] ? [replyHeaders[key], value].flat() : value;
     },
     getHeader(name) {
       return replyHeaders[name.toLowerCase()];
@@ -91,5 +94,23 @@ test('fastify plugin: setSessionCookie appends to existing Set-Cookie values', a
 test('fastify plugin: skip-override symbol set', async () => {
   const { plugin, manager } = sessionPlugin({ secret: SECRET, ttl: '7d', idleTtl: '30m' });
   assert.equal(plugin[Symbol.for('skip-override')], true);
+  manager.store._stop();
+});
+
+test('fastify plugin: real app gets each Set-Cookie exactly once', async () => {
+  const { manager, plugin } = sessionPlugin({ secret: SECRET, ttl: '7d', idleTtl: '30m' });
+  const app = Fastify();
+  app.addHook('onRequest', async (_request, reply) => {
+    reply.header('set-cookie', 'a=1');
+  });
+  await app.register(plugin);
+  app.get('/', async (_request, reply) => {
+    reply.setSessionCookie('b=2');
+    await reply.clearSessionCookie();
+    return 'ok';
+  });
+  const res = await app.inject({ method: 'GET', url: '/' });
+  assert.deepEqual(res.headers['set-cookie'], ['a=1', 'b=2', manager.deleteCookie()]);
+  await app.close();
   manager.store._stop();
 });

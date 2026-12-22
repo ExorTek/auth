@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import express from 'express';
+
 import {
   normalizeLoginConfig,
   startLogin,
@@ -189,6 +191,7 @@ test('express web callback runs end-to-end over mock req/res', async () => {
   // Start → capture the Set-Cookie the browser would send back.
   let cookieHeader;
   const startRes = {
+    getHeader: () => undefined,
     setHeader: (n, v) => (cookieHeader = v),
     redirect: () => {},
   };
@@ -197,7 +200,7 @@ test('express web callback runs end-to-end over mock req/res', async () => {
   const cookieValue = String(cookieHeader).split(';')[0].split('=').slice(1).join('=');
 
   // Callback → the signed cookie comes back, onSuccess receives the user.
-  const cbRes = { setHeader: () => {}, redirect: () => {} };
+  const cbRes = { getHeader: () => undefined, setHeader: () => {}, redirect: () => {} };
   await routes['/auth/:provider/callback'](
     {
       params: { provider: 'google' },
@@ -242,7 +245,7 @@ test('express web callback expires the flow cookie when the callback fails', asy
       headers: { cookie: '__Host-oauth_flow=forged.value' },
       query: { state: 'st', code: 'C' },
     },
-    { setHeader: (n, v) => headers.push(String(v)) },
+    { getHeader: () => undefined, setHeader: (n, v) => headers.push(String(v)) },
     err => (failure = err),
   );
   assert.ok(failure, 'the failure reached next()');
@@ -250,4 +253,31 @@ test('express web callback expires the flow cookie when the callback fails', asy
     headers.some(h => h.startsWith('__Host-oauth_flow=;') && /Max-Age=0/i.test(h)),
     `cookie expired: ${headers}`,
   );
+});
+
+test('express web login keeps cookies set earlier in the chain', async t => {
+  const app = express();
+  app.use((_req, res, next) => {
+    res.setHeader('Set-Cookie', 'a=1');
+    next();
+  });
+  mountOAuthLogin(app, { oauth: fakeOauth(), cookie: { secret: SECRET }, onSuccess: ({ res }) => res.end() });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const start = await fetch(`${base}/auth/google`, { redirect: 'manual' });
+  const [first, flow, ...rest] = start.headers.getSetCookie();
+  assert.equal(first, 'a=1');
+  assert.ok(flow.startsWith('__Host-oauth_flow='), flow);
+  assert.equal(rest.length, 0);
+
+  for (const cookie of [flow.split(';')[0], '__Host-oauth_flow=forged.value']) {
+    const cb = await fetch(`${base}/auth/google/callback?state=st&code=C`, { headers: { cookie } });
+    const cookies = cb.headers.getSetCookie();
+    assert.equal(cookies[0], 'a=1');
+    assert.ok(cookies[1].startsWith('__Host-oauth_flow=;'), cookies[1]);
+    assert.equal(cookies.length, 2);
+  }
 });
