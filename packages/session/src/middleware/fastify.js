@@ -1,8 +1,7 @@
-import { appendSetCookieHeader } from '@exortek/shared/http';
-import { isObject, isFunction } from '@exortek/shared/predicates';
+import { isFunction } from '@exortek/shared/predicates';
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
 
-import { createSessionManager } from '../manager.js';
+import { bindCookieHelpers, resolveManager } from './core.js';
 
 /**
  * Fastify plugin factory. Registers preHandler + onSend hooks so that:
@@ -15,13 +14,10 @@ import { createSessionManager } from '../manager.js';
  *   3. `request.sessions` exposes the manager for handlers that need
  *      the full API (rotate, requireFreshAuth, impersonate, …).
  *
- * @param {import('../manager.js').SessionManagerConfig | ReturnType<typeof createSessionManager>} configOrManager
+ * @param {import('../manager.js').SessionManagerConfig | ReturnType<typeof import('../manager.js').createSessionManager>} configOrManager
  */
 export function sessionPlugin(configOrManager) {
-  const sessions =
-    isObject(configOrManager) && isFunction(configOrManager.issue)
-      ? configOrManager
-      : createSessionManager(configOrManager);
+  const sessions = resolveManager(configOrManager);
 
   const plugin = fastifyPlugin(
     async function sessionPluginFn(fastify) {
@@ -33,26 +29,20 @@ export function sessionPlugin(configOrManager) {
       fastify.addHook('preHandler', async (request, reply) => {
         request.sessions = sessions;
         request.session = await sessions.verify(request);
-        // `reply.header('Set-Cookie', v)` REPLACES the current value on
-        // Fastify — there's no implicit append. Read whatever the
-        // response already has, then let the shared helper stack the new
-        // value onto it. Multiple Set-Cookie values on one response are
-        // legal.
-        reply.setSessionCookie = value => {
-          const existing = isFunction(reply.getHeader) ? reply.getHeader('set-cookie') : undefined;
-          reply.header('Set-Cookie', appendSetCookieHeader(existing, value));
-        };
+        const helpers = bindCookieHelpers(
+          {
+            getHeader: () => (isFunction(reply.getHeader) ? reply.getHeader('set-cookie') : undefined),
+            // `reply.header('Set-Cookie', v)` REPLACES the current value on
+            // Fastify — there's no implicit append, hence the read above.
+            setHeader: value => reply.header('Set-Cookie', value),
+          },
+          sessions,
+          request,
+        );
+        reply.setSessionCookie = helpers.setSessionCookie;
         // Returns the revoke promise so callers can `await reply.clearSessionCookie()`
         // and see a store failure.
-        reply.clearSessionCookie = () => {
-          // Header first (it needs no store), revoke after: same ordering as
-          // the Express adapter, so a missing await cannot lose the cookie.
-          const existing = isFunction(reply.getHeader) ? reply.getHeader('set-cookie') : undefined;
-          reply.header('Set-Cookie', appendSetCookieHeader(existing, sessions.deleteCookie()));
-          const revoked = sessions.revoke(request);
-          revoked.catch(() => {});
-          return revoked;
-        };
+        reply.clearSessionCookie = helpers.clearSessionCookie;
       });
     },
     { name: '@exortek/session' },
