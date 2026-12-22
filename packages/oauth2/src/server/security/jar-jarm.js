@@ -11,11 +11,12 @@
  * match the outer one, and the parameters inside the JWT win over any
  * duplicated query parameters (RFC 9101 §5).
  */
-import { sign as jwtSign, verify as jwtVerify, decode as jwtDecode, JwtError } from '@exortek/jwt';
-import { isNonEmptyString, isNumber, isObject, isString } from '@exortek/shared/predicates';
+import { sign as jwtSign, verify as jwtVerify, JwtError } from '@exortek/jwt';
+import { isNonEmptyString, isObject, isString } from '@exortek/shared/predicates';
 
 import { CLIENT_JWS_ALGS } from '../../internal/algs.js';
 import { ProtocolError, ServerError } from '../errors.js';
+import { assertShortLived, decodeClientJwt, MAX_CLIENT_JWT_LIFETIME_MS } from './client-jwt.js';
 import { clientJtiKey } from './replay.js';
 
 // A JAR request object is short-lived; bound its accepted lifetime so a
@@ -23,7 +24,6 @@ import { clientJtiKey } from './replay.js';
 // (required at PAR and under FAPI) for that window — through the server's replay guard,
 // shareable across nodes via `stores.replay` — so a single-use request
 // object cannot be replayed at all.
-const MAX_REQUEST_OBJECT_LIFETIME_MS = 300_000; // 5 minutes
 
 // RFC 9101 §10.8: a request object is explicitly typed, so it cannot be
 // confused with another JWT signed by the same client key.
@@ -79,12 +79,7 @@ export async function verifyRequestObject(requestJwt, outerClientId, config, opt
  * @returns {Promise<{ params: Record<string, unknown>, claimJti: () => Promise<void> }>}
  */
 export async function parseRequestObject(requestJwt, outerClientId, config, { pushed = false } = {}) {
-  let unverified;
-  try {
-    unverified = jwtDecode(requestJwt);
-  } catch {
-    throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object is not a well-formed JWT');
-  }
+  const unverified = decodeClientJwt(requestJwt, ProtocolError.INVALID_REQUEST, 'request object');
 
   const clientId = unverified?.payload?.client_id ?? unverified?.payload?.iss;
   if (!isNonEmptyString(clientId) || (isNonEmptyString(outerClientId) && outerClientId !== clientId)) {
@@ -141,12 +136,7 @@ export async function parseRequestObject(requestJwt, outerClientId, config, { pu
   // RFC 9101 §6.1: the request object must carry `exp`. Bound its lifetime
   // and (when it names a `jti`) reject a reuse — otherwise a front-channel
   // request object with a far-future / absent exp replays forever.
-  if (!isNumber(payload.exp)) {
-    throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object must set exp');
-  }
-  if (payload.exp * 1000 - Date.now() > MAX_REQUEST_OBJECT_LIFETIME_MS) {
-    throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object lifetime exceeds the accepted maximum');
-  }
+  assertShortLived(payload, ProtocolError.INVALID_REQUEST, 'request object');
   const jti = payload.jti;
   if ((pushed || config.fapi) && !isNonEmptyString(jti)) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object must set jti');
@@ -156,7 +146,7 @@ export async function parseRequestObject(requestJwt, outerClientId, config, { pu
   const claimJti = async () => {
     if (
       isNonEmptyString(jti) &&
-      (await config.replay.seen('assertion', clientJtiKey(clientId, jti), MAX_REQUEST_OBJECT_LIFETIME_MS))
+      (await config.replay.seen('assertion', clientJtiKey(clientId, jti), MAX_CLIENT_JWT_LIFETIME_MS))
     ) {
       throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object jti has already been used (replay)');
     }
