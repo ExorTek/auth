@@ -1,7 +1,7 @@
-import { describe, test } from 'node:test';
+import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { verifyChain } from '../../src/x509/chain.js';
@@ -16,10 +16,14 @@ const HAS_OPENSSL = (() => {
     return false;
   }
 })();
-const WORK = join(tmpdir(), 'passkey-x509-hardening');
-if (HAS_OPENSSL && !existsSync(WORK)) {
-  mkdirSync(WORK, { recursive: true });
-}
+// A fresh directory per run: a fixed path collides when two runs (or two
+// worktrees) mint the same file names at once.
+const WORK = HAS_OPENSSL ? mkdtempSync(join(tmpdir(), 'passkey-x509-hardening-')) : '';
+after(() => {
+  if (WORK) {
+    rmSync(WORK, { recursive: true, force: true });
+  }
+});
 const sh = cmd => execSync(cmd, { stdio: 'ignore' });
 const DAY = 86_400_000;
 
