@@ -9,7 +9,7 @@
  */
 
 // OIDC Core §5.4 — the claims each standard scope releases.
-export const SCOPE_CLAIMS = Object.freeze({
+const SCOPE_CLAIMS = Object.freeze({
   profile: [
     'name',
     'family_name',
@@ -38,7 +38,7 @@ export const SCOPE_CLAIMS = Object.freeze({
  * @param {string[]} [allowList]  optional `claims.userinfo` policy narrowing
  * @returns {Set<string>}
  */
-export function releasableClaims(grantedScopes, allowList) {
+function releasableClaims(grantedScopes, allowList) {
   const names = new Set();
   for (const scope of grantedScopes) {
     const claims = SCOPE_CLAIMS[scope];
