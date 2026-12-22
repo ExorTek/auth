@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
 import { expandIpv6Groups, normalizeIp, readRequestIp } from '@exortek/shared/ip';
 import { parse } from './index.js';
+import {
+  assertBoolean,
+  assertObject,
+  assertOptionalNonEmptyString,
+  assertOptionalObject,
+  invalidArgument,
+} from './internal/guards.js';
 
 /**
  * @typedef {Object} FingerprintOptions
@@ -16,6 +23,33 @@ import { parse } from './index.js';
  * @property {Record<string, string>} [headers]
  * @property {string} [ip]
  */
+
+/**
+ * @param {FingerprintOptions | undefined} options
+ * @returns {FingerprintOptions}
+ */
+function normalizeOptions(options) {
+  assertOptionalObject(options, 'createFingerprint.options');
+  const opts = options || {};
+  for (const name of /** @type {const} */ (['includeIP', 'subnet', 'strict'])) {
+    if (opts[name] !== undefined) {
+      assertBoolean(opts[name], `createFingerprint.options.${name}`);
+    }
+  }
+  assertOptionalNonEmptyString(opts.algorithm, 'createFingerprint.options.algorithm');
+  return opts;
+}
+
+/**
+ * @param {string} algorithm
+ */
+function createHasher(algorithm) {
+  try {
+    return createHash(algorithm);
+  } catch (err) {
+    throw invalidArgument('createFingerprint.options.algorithm must be a hash node:crypto supports', { cause: err });
+  }
+}
 
 /**
  * Create a deterministic fingerprint from request signals.
@@ -37,10 +71,14 @@ import { parse } from './index.js';
  * @param {FingerprintInput} input
  * @param {FingerprintOptions} [options]
  * @returns {string}
+ * @throws {import('./errors.js').UaError} `INVALID_ARGUMENT` for a wrongly shaped input or options.
  */
 export function createFingerprint(input, options) {
-  const opts = options || {};
+  assertObject(input, 'createFingerprint.input');
+  assertOptionalObject(input.headers, 'createFingerprint.input.headers');
+  const opts = normalizeOptions(options);
   const algo = opts.algorithm || 'sha256';
+  const hasher = createHasher(algo);
 
   const ua = input.ua || '';
   const headers = input.headers || {};
@@ -82,7 +120,7 @@ export function createFingerprint(input, options) {
   }
 
   const raw = parts.join('|');
-  const hash = createHash(algo).update(raw).digest('hex').substring(0, 32);
+  const hash = hasher.update(raw).digest('hex').substring(0, 32);
 
   return 'fp_' + hash;
 }
@@ -100,10 +138,13 @@ export function createFingerprint(input, options) {
  * @param {Object} req
  * @param {FingerprintOptions} [options]
  * @returns {string}
+ * @throws {import('./errors.js').UaError} `INVALID_ARGUMENT` for a missing request or wrongly shaped options.
  */
 export function fingerprintRequest(req, options) {
-  const ua = req.headers?.['user-agent'] || '';
+  assertObject(req, 'fingerprintRequest.req');
+  const headers = /** @type {{ headers?: Record<string, string> }} */ (req).headers;
+  const ua = headers?.['user-agent'] || '';
   const ip = readRequestIp(req) ?? '';
 
-  return createFingerprint({ ua, headers: req.headers || {}, ip }, options);
+  return createFingerprint({ ua, headers: headers || {}, ip }, options);
 }

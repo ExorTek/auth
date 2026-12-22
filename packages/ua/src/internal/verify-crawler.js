@@ -34,14 +34,14 @@ const YANDEX = ['yandex.ru', 'yandex.net', 'yandex.com'];
 
 // An address from these ranges is a proxy or a test client, never a crawler.
 const notPublic = new BlockList();
-for (const [network, prefix] of [
+for (const [network, prefix] of /** @type {Array<[string, number]>} */ ([
   ['10.0.0.0', 8],
   ['100.64.0.0', 10],
   ['127.0.0.0', 8],
   ['169.254.0.0', 16],
   ['172.16.0.0', 12],
   ['192.168.0.0', 16],
-]) {
+])) {
   notPublic.addSubnet(network, prefix, 'ipv4');
 }
 notPublic.addAddress('::1', 'ipv6');
@@ -55,12 +55,12 @@ const MAX_PTR_NAMES = 5;
 
 /**
  * @typedef {Object} VerifyOptions
- * @property {'allow' | 'block'} [onError='allow'] — what to do when the lookup fails or times out, or the
+ * @property {'allow' | 'block'} [onError='allow'] - what to do when the lookup fails or times out, or the
  *   address is not public
- * @property {number} [timeout=2000] — milliseconds for the whole check
- * @property {number} [cacheTtl=3600000] — milliseconds a verdict is kept
- * @property {number} [cacheMax=1000] — most addresses cached
- * @property {(req: any) => string | undefined} [getIp] — client address; default `req.ip`, then the socket peer
+ * @property {number} [timeout=2000] - milliseconds for the whole check
+ * @property {number} [cacheTtl=3600000] - milliseconds a verdict is kept
+ * @property {number} [cacheMax=1000] - most addresses cached
+ * @property {(req: any) => string | undefined} [getIp] - client address; default `req.ip`, then the socket peer
  * @property {{ reverse: Function, resolve4: Function, resolve6: Function, cancel?: Function }} [resolver]
  *   — default: a `node:dns` resolver
  */
@@ -103,19 +103,30 @@ export function createCrawlerVerifier(options) {
   if (getIp !== undefined && !isFunction(getIp)) {
     throw invalidArgument('botGuard.options.verify.getIp must be a function');
   }
+  if (
+    resolver !== undefined &&
+    !(isObject(resolver) && [resolver.reverse, resolver.resolve4, resolver.resolve6].every(isFunction))
+  ) {
+    throw invalidArgument('botGuard.options.verify.resolver must have reverse, resolve4 and resolve6 methods');
+  }
 
   const cache = new LRUCache(cacheMax);
 
-  /** @returns {Promise<Verification>} */
+  /**
+   * @param {NonNullable<VerifyOptions['resolver']>} dnsResolver
+   * @param {string} ip
+   * @param {string[]} domains
+   * @returns {Promise<Verification>}
+   */
   async function resolve(dnsResolver, ip, domains) {
     const family = isIP(ip) === 6 ? 'ipv6' : 'ipv4';
     let names;
     try {
       names = await dnsResolver.reverse(ip);
     } catch (err) {
-      return NO_RECORD.has(err?.code) ? 'spoofed' : 'unverified';
+      return NO_RECORD.has(/** @type {NodeJS.ErrnoException} */ (err)?.code ?? '') ? 'spoofed' : 'unverified';
     }
-    const hosts = names
+    const hosts = /** @type {string[]} */ (names)
       .map(host => host.toLowerCase().replace(/\.$/, ''))
       .filter(host => domains.some(domain => host.endsWith(`.${domain}`)))
       .slice(0, MAX_PTR_NAMES);
@@ -133,14 +144,18 @@ export function createCrawlerVerifier(options) {
           return 'verified';
         }
       } catch (err) {
-        failed ||= !NO_RECORD.has(err?.code);
+        failed ||= !NO_RECORD.has(/** @type {NodeJS.ErrnoException} */ (err)?.code ?? '');
       }
     }
     return failed ? 'unverified' : 'spoofed';
   }
 
   // Never rejects: a DNS problem must not fail the request.
-  /** @returns {Promise<Verification>} */
+  /**
+   * @param {string} ip
+   * @param {string[]} domains
+   * @returns {Promise<Verification>}
+   */
   async function lookup(ip, domains) {
     let timer;
     try {

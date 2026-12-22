@@ -28,14 +28,14 @@ import { botDeniedBody, normalizeBotGuardOptions, runBotGuard, verifyClaim } fro
 export function botGuard(options) {
   const opts = normalizeBotGuardOptions(options);
 
-  return function botGuardMiddleware(req, res, next) {
+  return function botGuardMiddleware(/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) {
     const { bot, blocked } = runBotGuard(req.headers['user-agent'], opts);
     if (!bot) {
       next();
       return;
     }
 
-    const respond = (checked, deny) => {
+    const respond = (/** @type {import('../bots.js').BotInfo} */ checked, /** @type {boolean} */ deny) => {
       if (deny) {
         if (opts.onBlocked) {
           opts.onBlocked(checked, req);

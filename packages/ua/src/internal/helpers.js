@@ -90,5 +90,5 @@ export function mapStr(str, map) {
       return key === '?' ? undefined : key;
     }
   }
-  return map['*'] !== undefined ? map['*'] : str;
+  return map['*'] !== undefined ? /** @type {string} */ (map['*']) : str;
 }

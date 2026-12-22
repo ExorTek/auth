@@ -19,10 +19,10 @@ import { botDeniedBody, normalizeBotGuardOptions, runBotGuard, verifyClaim } fro
  * @param {BotGuardPluginOptions} options
  */
 export const botGuardPlugin = fastifyPlugin(
-  async function botGuardPluginFn(fastify, options) {
+  async function botGuardPluginFn(/** @type {any} */ fastify, /** @type {BotGuardPluginOptions} */ options) {
     const opts = normalizeBotGuardOptions(options);
 
-    fastify.addHook('onRequest', async (request, reply) => {
+    fastify.addHook('onRequest', async (/** @type {any} */ request, /** @type {any} */ reply) => {
       const decision = runBotGuard(request.headers['user-agent'], opts);
       let { bot, blocked } = decision;
       if (!bot) {

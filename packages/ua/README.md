@@ -366,6 +366,21 @@ app.use(botGuard({ verify: { onError: 'block', timeout: 1000 } }));
   address can make it not answer; use `onError: 'block'` if that matters more than losing a crawl during a DNS outage.
 - `onBlocked` / `onAllowed` receive `bot.verification`: `'verified'`, `'spoofed'` or `'unverified'`.
 
+## Errors
+
+```js
+import { UaError, ErrorCode } from '@exortek/ua';
+```
+
+| Code               | HTTP | Raised when |
+| ------------------ | ---- | ----------- |
+| `INVALID_ARGUMENT` | 400  | An argument or option has the wrong shape, or `createFingerprint` got a hash `node:crypto` does not support. |
+
+Every error is a `UaError` with a `code` and a `status`. Functions throw when called; `uaMiddleware`, `botGuard` and
+`createBotDetector` throw at setup, and the Fastify plugins reject at registration.
+
+The User-Agent string and request headers are untrusted input and never throw: a missing or odd `ua` parses as `''`.
+
 ## Client Hints
 
 Chrome 107+ sends a reduced/frozen User-Agent — version is locked to `X.0.0.0` and platform info is generalized. Client Hints headers carry the real data.

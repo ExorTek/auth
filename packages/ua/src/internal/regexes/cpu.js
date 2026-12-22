@@ -25,7 +25,7 @@ export const cpuRules = [
     /((ppc|powerpc)(64)?)( mac|;|\))/i,
     /(?:osf1|[freopnt]{3,4}bsd) (alpha)/i,
   ],
-  [[ARCHITECTURE, v => lower(v.replace(/ower/, ''))]],
+  [[ARCHITECTURE, (/** @type {string} */ v) => lower(v.replace(/ower/, ''))]],
 
   [/mc680.0/i],
   [[ARCHITECTURE, '68k']],

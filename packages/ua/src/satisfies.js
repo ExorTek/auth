@@ -1,4 +1,6 @@
-import { isObject } from '@exortek/shared/predicates';
+import { isObject, isString } from '@exortek/shared/predicates';
+
+import { assertObject, invalidArgument } from './internal/guards.js';
 
 const BROWSER_ALIASES = {
   chrome: ['chrome', 'mobile chrome', 'chrome webview', 'chrome headless'],
@@ -22,14 +24,17 @@ const BROWSER_ALIASES = {
  * @param {import('./index.js').UAResult} result
  * @param {Record<string, string|Record<string, string>>} conditions
  * @returns {boolean}
+ * @throws {import('./errors.js').UaError} `INVALID_ARGUMENT` for a wrongly shaped result or conditions.
  */
 export function satisfies(result, conditions) {
+  assertObject(result, 'satisfies.result');
+  assertConditions(conditions);
   const browser = result.browser;
   if (!browser?.name) {
     return false;
   }
   const bName = browser.name.toLowerCase();
-  const bMajor = parseInt(browser.major, 10);
+  const bMajor = parseInt(/** @type {string} */ (browser.major), 10);
   if (isNaN(bMajor)) {
     return false;
   }
@@ -55,15 +60,38 @@ export function satisfies(result, conditions) {
   return false;
 }
 
-function matchBrowserName(actual, target) {
+/**
+ * Every condition is checked before the first comparison, so a bad one fails
+ * for every User-Agent and not only for the browser it names.
+ *
+ * @param {Record<string, string|Record<string, string>>} conditions
+ */
+function assertConditions(conditions) {
+  assertObject(conditions, 'satisfies.conditions');
+  for (const [key, val] of Object.entries(conditions)) {
+    if (isString(val)) {
+      continue;
+    }
+    if (!isObject(val)) {
+      throw invalidArgument(`satisfies.conditions.${key} must be a string or an object`);
+    }
+    for (const [browser, condition] of Object.entries(val)) {
+      if (!isString(condition)) {
+        throw invalidArgument(`satisfies.conditions.${key}.${browser} must be a string`);
+      }
+    }
+  }
+}
+
+function matchBrowserName(/** @type {string} */ actual, /** @type {string} */ target) {
   const t = target.toLowerCase();
   if (actual === t) {
     return true;
   }
-  return BROWSER_ALIASES[t]?.includes(actual) || false;
+  return BROWSER_ALIASES[/** @type {keyof typeof BROWSER_ALIASES} */ (t)]?.includes(actual) || false;
 }
 
-function evalCondition(major, condition) {
+function evalCondition(/** @type {number} */ major, /** @type {string} */ condition) {
   const m = condition.match(/^([><=!]+)\s*(\d+)$/);
   if (!m) {
     return false;

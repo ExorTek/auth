@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 
+import { UaError } from '../src/index.js';
 import { uaMiddleware } from '../src/middleware/express.js';
 import { uaPlugin } from '../src/middleware/fastify.js';
 
@@ -59,7 +60,7 @@ describe('uaMiddleware — hints option', () => {
 
   it('rejects a malformed hints option', () => {
     for (const hints of ['high', 1, [1], null]) {
-      assert.throws(() => uaMiddleware({ hints }), TypeError);
+      assert.throws(() => uaMiddleware({ hints }), UaError);
     }
   });
 
