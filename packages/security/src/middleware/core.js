@@ -10,6 +10,7 @@ import { isSameOrigin } from '../redirect/index.js';
 import { generate as csrfGenerate, verify as csrfVerify } from '../csrf/index.js';
 import { SecurityError, ErrorCode } from '../internal/errors.js';
 import { invalidArgument } from '../internal/guards.js';
+import { assertLimiter } from '../rate-limit/options.js';
 
 /**
  * @typedef {object} CsrfMiddlewareOptions
@@ -109,12 +110,7 @@ export function normalizeCsrf(options) {
  * Normalize the rate-limit options. `limiter` is required.
  */
 export function normalizeRateLimit(options) {
-  if (!options.limiter || typeof options.limiter.check !== 'function') {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
-      'rateLimit.limiter must be a compiled limiter (e.g. rateLimit.sliding({...})).',
-    );
-  }
+  assertLimiter(options.limiter, 'rateLimit.limiter');
   if (options.trustProxy !== undefined) {
     // Never read: the client IP comes from the framework, which owns proxy
     // trust. Failing loudly beats letting callers believe it does something.

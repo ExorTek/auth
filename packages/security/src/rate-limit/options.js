@@ -1,6 +1,6 @@
 import { any, duration, number, object } from '@exortek/shared/validate';
 
-import { isString } from '@exortek/shared/predicates';
+import { isFunction, isString } from '@exortek/shared/predicates';
 
 import { invalidArgument, parse } from '../internal/guards.js';
 
@@ -36,27 +36,31 @@ export function assertBucketOptions(config, name) {
   assertStore(config.store, `rateLimit.${name}`);
 }
 
-export function assertStore(store, ctx) {
+export function assertStore(store, ctx, methods = ['get', 'incr', 'set', 'delete']) {
   if (!store || typeof store !== 'object') {
-    throw invalidArgument(`${ctx}: config.store is required — use rateLimit.stores.memory() or an adapter`);
+    throw invalidArgument(`${ctx}: store is required — use rateLimit.stores.memory() or an adapter`);
   }
-  for (const name of ['get', 'incr', 'set', 'delete']) {
+  for (const name of methods) {
     if (typeof store[name] !== 'function') {
       throw invalidArgument(
-        `${ctx}: config.store is missing '${name}()' — did you pass a raw client instead of an adapter (redisStore(client))?`,
+        `${ctx}: store is missing '${name}()' — did you pass a raw client instead of an adapter (redisStore(client))?`,
       );
     }
   }
 }
 
-export function assertKey(input) {
+export function assertLimiter(limiter, ctx) {
+  if (!limiter || !isFunction(limiter.check)) {
+    throw invalidArgument(`${ctx} must be a limiter with a check() method (e.g. rateLimit.sliding({...}))`);
+  }
+}
+
+export function assertKey(input, ctx = 'limiter.check') {
   if (!input || typeof input !== 'object') {
-    throw invalidArgument('limiter.check({ key }): argument must be an object with a "key" field');
+    throw invalidArgument(`${ctx}({ key }): argument must be an object with a "key" field`);
   }
   if (typeof input.key !== 'string' || input.key.length === 0) {
-    throw invalidArgument(
-      'limiter.check({ key }): key must be a non-empty string (e.g. req.ip, "user:123", "apikey:sk_...")',
-    );
+    throw invalidArgument(`${ctx}({ key }): key must be a non-empty string (e.g. req.ip, "user:123", "apikey:sk_...")`);
   }
 }
 

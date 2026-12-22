@@ -1,6 +1,7 @@
-import { isArray, isFunction } from '@exortek/shared/predicates';
+import { isArray } from '@exortek/shared/predicates';
 
 import { SecurityError, ErrorCode } from '../internal/errors.js';
+import { assertLimiter } from './options.js';
 
 /**
  * Combine multiple limiters into one. A request is allowed only if **every**
@@ -22,12 +23,7 @@ export function multi(config) {
     );
   }
   for (const [i, limiter] of config.limiters.entries()) {
-    if (!limiter || !isFunction(limiter.check)) {
-      throw new SecurityError(
-        ErrorCode.INVALID_ARGUMENT,
-        `rateLimit.multi: limiters[${i}] is missing a check() method`,
-      );
-    }
+    assertLimiter(limiter, `rateLimit.multi: limiters[${i}]`);
   }
   const limiters = config.limiters;
 
