@@ -17,6 +17,7 @@
     "./http": "./src/http.js",
     "./random": "./src/random.js",
     "./timing-safe": "./src/timing-safe.js",
+    "./secret": "./src/secret.js",
     "./mutex": "./src/mutex.js",
     "./token-pair": "./src/token-pair.js",
     "./key-resolver": "./src/key-resolver.js",
