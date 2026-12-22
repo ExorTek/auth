@@ -1,15 +1,22 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { CryptoError, ErrorCode } from '../errors.js';
-import { assertBytesOrString, assertEncoding, assertOptionalObject, assertPositiveInt } from '../internal/guards.js';
+import {
+  assertBytesOrString,
+  assertEncoding,
+  assertOptionalObject,
+  assertPositiveInt,
+  requireSalt,
+  unsupportedAlgorithm,
+} from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
 import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
+import { encodeOutput } from '../internal/output.js';
+import { SHA2_DIGESTS, isSha2Digest } from '../internal/digests.js';
 
 const pbkdf2Async = promisify(crypto.pbkdf2);
 
 /** Supported PBKDF2 underlying hash functions. */
-export const SUPPORTED_PBKDF2_HASHES = /** @type {const} */ (['sha256', 'sha384', 'sha512']);
-const _SUPPORTED = new Set(SUPPORTED_PBKDF2_HASHES);
+export const SUPPORTED_PBKDF2_HASHES = SHA2_DIGESTS;
 
 /**
  * @typedef {object} Pbkdf2Options
@@ -70,17 +77,11 @@ const _SUPPORTED = new Set(SUPPORTED_PBKDF2_HASHES);
 export async function pbkdf2(password, options) {
   assertBytesOrString(password, 'password');
   assertOptionalObject(options, 'options');
-  if (options === undefined || options.salt === undefined) {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
-      "options.salt is required — pass at least 16 random bytes unique per password. Example: pbkdf2('pw', { salt: random.bytes(16) })",
-    );
-  }
+  requireSalt(options, "pbkdf2('pw', { salt: random.bytes(16) })");
   assertBytesOrString(options.salt, 'options.salt');
   const digest = options.digest ?? 'sha512';
-  if (!_SUPPORTED.has(digest)) {
-    throw new CryptoError(
-      ErrorCode.UNSUPPORTED_ALGORITHM,
+  if (!isSha2Digest(digest)) {
+    throw unsupportedAlgorithm(
       `options.digest ${JSON.stringify(digest)} is not supported for PBKDF2. Expected one of: ${SUPPORTED_PBKDF2_HASHES.join(', ')}. sha512 is the default.`,
     );
   }
@@ -99,5 +100,5 @@ export async function pbkdf2(password, options) {
     keyLength,
     digest,
   );
-  return encoding === 'buffer' ? derived : derived.toString(encoding);
+  return encodeOutput(derived, encoding);
 }

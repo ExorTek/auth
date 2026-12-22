@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
-import { assertBytesOrString, assertOptionalObject, assertString } from '../internal/guards.js';
+import { assertBytesOrString, assertOptionalObject, assertString, invalidArgument } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
 import { decodeToken } from '../internal/strict-decode.js';
 import { GCM_IV_BYTES, GCM_TAG_BYTES, gcmDecrypt, gcmEncrypt } from '../internal/aes-gcm.js';
@@ -81,17 +81,13 @@ export async function encryptWithPassphrase(data, passphrase, options) {
   const floor = MIN_ITERATIONS[/** @type {keyof typeof MIN_ITERATIONS} */ (kdf)] ?? MIN_ITERATIONS.sha256;
   const iterations = options?.iterations ?? floor;
   if (!Number.isSafeInteger(iterations) || iterations < floor) {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       `options.iterations must be an integer ≥ ${floor} for PBKDF2-${kdf.toUpperCase()}; got ${iterations}`,
     );
   }
   const encoding = options?.encoding ?? 'base64url';
   if (encoding !== 'hex' && encoding !== 'base64url') {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
-      `options.encoding must be 'hex' or 'base64url' (URL-safe); got ${JSON.stringify(encoding)}`,
-    );
+    throw invalidArgument(`options.encoding must be 'hex' or 'base64url' (URL-safe); got ${JSON.stringify(encoding)}`);
   }
 
   const salt = crypto.randomBytes(SALT_LENGTH);
@@ -149,10 +145,7 @@ export async function decryptWithPassphrase(token, passphrase, options) {
     options?.iterations ?? MIN_ITERATIONS[/** @type {keyof typeof MIN_ITERATIONS} */ (kdf)] ?? MIN_ITERATIONS.sha256;
   const encoding = options?.encoding ?? 'base64url';
   if (encoding !== 'hex' && encoding !== 'base64url') {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
-      `options.encoding must be 'hex' or 'base64url' (URL-safe); got ${JSON.stringify(encoding)}`,
-    );
+    throw invalidArgument(`options.encoding must be 'hex' or 'base64url' (URL-safe); got ${JSON.stringify(encoding)}`);
   }
 
   const packed = decodeForEncoding(token, encoding);

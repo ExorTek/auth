@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { CryptoError, ErrorCode } from '../errors.js';
 import { SIGN, SIGN_ALGOS } from './algorithms.js';
 import { lookupOwn } from '@exortek/shared/lookup-own';
+import { unsupportedAlgorithm } from '../internal/guards.js';
 
 const generateKeyPairAsync = promisify(crypto.generateKeyPair);
 
@@ -35,8 +35,7 @@ const generateKeyPairAsync = promisify(crypto.generateKeyPair);
 export async function generateSignKeyPair(algo) {
   const spec = lookupOwn(SIGN, algo);
   if (!spec) {
-    throw new CryptoError(
-      ErrorCode.UNSUPPORTED_ALGORITHM,
+    throw unsupportedAlgorithm(
       `generateSignKeyPair algo ${JSON.stringify(algo)} is not supported. Expected one of: ${SIGN_ALGOS.join(', ')}. Recommended defaults: 'es256' (ECDSA P-256) or 'eddsa' (Ed25519).`,
     );
   }

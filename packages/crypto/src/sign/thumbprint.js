@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
-import { assertEncoding, assertOptionalObject } from '../internal/guards.js';
+import { assertEncoding, assertOptionalObject, unsupportedAlgorithm } from '../internal/guards.js';
 import { isObject } from '@exortek/shared/predicates';
+import { encodeOutput } from '../internal/output.js';
+import { isSha2Digest } from '../internal/digests.js';
 
 /**
  * @typedef {object} ThumbprintOptions
@@ -52,11 +54,8 @@ export function thumbprint(key, options) {
   }
   assertOptionalObject(options, 'options');
   const hash = options?.hash ?? 'sha256';
-  if (hash !== 'sha256' && hash !== 'sha384' && hash !== 'sha512') {
-    throw new CryptoError(
-      ErrorCode.UNSUPPORTED_ALGORITHM,
-      `options.hash must be 'sha256', 'sha384', or 'sha512'; got ${JSON.stringify(hash)}`,
-    );
+  if (!isSha2Digest(hash)) {
+    throw unsupportedAlgorithm(`options.hash must be 'sha256', 'sha384', or 'sha512'; got ${JSON.stringify(hash)}`);
   }
   const encoding = options?.encoding ?? 'base64url';
   assertEncoding(encoding, 'options.encoding');
@@ -67,5 +66,5 @@ export function thumbprint(key, options) {
 
   const spki = publicKey.export({ type: 'spki', format: 'der' });
   const digest = crypto.createHash(hash).update(spki).digest();
-  return encoding === 'buffer' ? digest : digest.toString(encoding);
+  return encodeOutput(digest, encoding);
 }

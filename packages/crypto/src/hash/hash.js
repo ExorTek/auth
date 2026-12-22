@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import { CryptoError, ErrorCode } from '../errors.js';
-import { assertBytesOrString, assertEncoding, assertOptionalObject } from '../internal/guards.js';
+import { assertBytesOrString, assertEncoding, assertOptionalObject, unsupportedAlgorithm } from '../internal/guards.js';
+import { encodeOutput } from '../internal/output.js';
 
 /**
  * @typedef {'sha256' | 'sha384' | 'sha512'
@@ -74,8 +74,7 @@ const _SUPPORTED = new Set(SUPPORTED_HASHES);
 export function hash(data, options) {
   assertBytesOrString(data, 'data');
   const { algo, encoding } = _resolveOptions(options);
-  const digest = crypto.createHash(algo).update(data);
-  return encoding === 'buffer' ? digest.digest() : digest.digest(encoding);
+  return encodeOutput(crypto.createHash(algo).update(data).digest(), encoding);
 }
 
 /**
@@ -87,8 +86,7 @@ export function _resolveOptions(options) {
   assertOptionalObject(options, 'options');
   const algo = options?.algo ?? 'sha256';
   if (!_SUPPORTED.has(algo)) {
-    throw new CryptoError(
-      ErrorCode.UNSUPPORTED_ALGORITHM,
+    throw unsupportedAlgorithm(
       `options.algo ${JSON.stringify(algo)} is not a supported hash. Expected one of: ${SUPPORTED_HASHES.join(', ')}. Prefer sha256 unless you have a reason to use another.`,
     );
   }

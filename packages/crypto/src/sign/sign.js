@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
-import { assertBytesOrString, assertEncoding, assertObject } from '../internal/guards.js';
+import { assertBytesOrString, assertEncoding, assertObject, unsupportedAlgorithm } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
 import { SIGN, SIGN_ALGOS } from './algorithms.js';
 import { assertKeyObject } from '../internal/key-object.js';
 import { lookupOwn } from '@exortek/shared/lookup-own';
+import { encodeOutput } from '../internal/output.js';
 
 const MIN_RSA_BITS = 2048;
 
@@ -79,7 +80,7 @@ export function sign(data, privateKey, options) {
       { cause: err },
     );
   }
-  return encoding === 'buffer' ? signature : signature.toString(encoding);
+  return encodeOutput(signature, encoding);
 }
 
 /**
@@ -142,8 +143,7 @@ export function _keyInput(key, spec) {
 function _resolveSpec(options) {
   const spec = lookupOwn(SIGN, options.algo);
   if (!spec) {
-    throw new CryptoError(
-      ErrorCode.UNSUPPORTED_ALGORITHM,
+    throw unsupportedAlgorithm(
       `options.algo ${JSON.stringify(options.algo)} is not a supported signing algorithm. Expected one of: ${SIGN_ALGOS.join(', ')}. For symmetric MAC use hmac(); for signing use one of these JOSE algorithms.`,
     );
   }

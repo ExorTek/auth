@@ -1,5 +1,4 @@
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
-import { OtpError, ErrorCode } from './internal/errors.js';
 import { invalidArgument } from './internal/guards.js';
 import { decodeSecret } from './secret.js';
 import { hotpFromKey, verifyHotpForward } from './internal/hotp-core.js';
@@ -139,10 +138,7 @@ export function verifyHotp(code, secret, counter, options = {}) {
  */
 export function resynchronize(secret, codes, options = {}) {
   if (!isArray(codes) || codes.length !== 2) {
-    throw new OtpError(
-      ErrorCode.INVALID_ARGUMENT,
-      'resynchronize: codes must be an array of exactly two consecutive OTPs',
-    );
+    throw invalidArgument('resynchronize: codes must be an array of exactly two consecutive OTPs');
   }
   const [code1, code2] = codes;
   if (!isString(code1) || !isString(code2)) {
@@ -156,10 +152,7 @@ export function resynchronize(secret, codes, options = {}) {
   assertAlgorithm(algorithm);
   assertCounter(startCounter);
   if (!Number.isInteger(maxLookAhead) || maxLookAhead < 1 || maxLookAhead > 10_000) {
-    throw new OtpError(
-      ErrorCode.INVALID_ARGUMENT,
-      `resynchronize: maxLookAhead must be an integer in [1, 10000]; got ${maxLookAhead}`,
-    );
+    throw invalidArgument(`resynchronize: maxLookAhead must be an integer in [1, 10000]; got ${maxLookAhead}`);
   }
 
   // Scan forward looking for a counter N where hotp(N) === code1 AND

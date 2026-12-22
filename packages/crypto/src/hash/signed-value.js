@@ -1,7 +1,13 @@
 import crypto from 'node:crypto';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
-import { CryptoError, ErrorCode } from '../errors.js';
-import { assertBytesOrString, assertOptionalObject, assertString } from '../internal/guards.js';
+import {
+  assertBytesOrString,
+  assertOptionalObject,
+  assertString,
+  invalidArgument,
+  unsupportedAlgorithm,
+} from '../internal/guards.js';
+import { isSha2Digest } from '../internal/digests.js';
 
 /**
  * @typedef {object} SignedValueOptions
@@ -10,7 +16,6 @@ import { assertBytesOrString, assertOptionalObject, assertString } from '../inte
  *   at negligible speed cost on 64-bit CPUs.
  */
 
-const _SUPPORTED = new Set(['sha256', 'sha384', 'sha512']);
 const SEPARATOR = '.';
 
 /**
@@ -55,15 +60,13 @@ export function signValue(value, secret, options) {
   assertBytesOrString(secret, 'secret');
   assertOptionalObject(options, 'options');
   if (value.includes(SEPARATOR)) {
-    throw new CryptoError(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       "value must not contain '.' (used as the value/mac separator). If value is arbitrary binary or contains dots, encode as base64url first: signValue(base64url.encode(v), secret).",
     );
   }
   const algo = options?.algo ?? 'sha256';
-  if (!_SUPPORTED.has(algo)) {
-    throw new CryptoError(
-      ErrorCode.UNSUPPORTED_ALGORITHM,
+  if (!isSha2Digest(algo)) {
+    throw unsupportedAlgorithm(
       `signValue algo must be 'sha256', 'sha384', or 'sha512'; got ${JSON.stringify(algo)}. sha256 is the sensible default.`,
     );
   }
@@ -95,7 +98,7 @@ export function unsignValue(signed, secret, options) {
   assertBytesOrString(secret, 'secret');
   assertOptionalObject(options, 'options');
   const algo = options?.algo ?? 'sha256';
-  if (!_SUPPORTED.has(algo)) {
+  if (!isSha2Digest(algo)) {
     return null;
   }
   const i = signed.lastIndexOf(SEPARATOR);

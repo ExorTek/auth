@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { assertBytesOrString } from '../internal/guards.js';
 import { _resolveOptions } from './hash.js';
+import { encodeOutput } from '../internal/output.js';
 
 /**
  * Compute a keyed HMAC (RFC 2104) over `data`.
@@ -33,5 +34,5 @@ export function hmac(data, secret, options) {
   assertBytesOrString(secret, 'secret');
   const { algo, encoding } = _resolveOptions(options);
   const mac = crypto.createHmac(algo, secret).update(data);
-  return encoding === 'buffer' ? mac.digest() : mac.digest(encoding);
+  return encodeOutput(mac.digest(), encoding);
 }
