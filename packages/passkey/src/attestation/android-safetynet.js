@@ -49,37 +49,12 @@ const LEAF_CN = 'attest.android.com';
 const DEFAULT_TIMESTAMP_WINDOW_MS = 5 * 60_000; // 5 minutes either side
 
 /**
- * @param {Omit<import('./_common.js').AttestationInput, 'attestedCredentialData'> & {
- *   enforceCtsCheck?: boolean,
- *   timestampWindowMs?: number,
- *   now?: number,
- * }} params
- *   `enforceCtsCheck` (default `true`) matches `attestationSafetyNetEnforceCTSCheck`
- *   from `@simplewebauthn/server` v13.2; `timestampWindowMs` is the tolerance
- *   either side of `now` (epoch ms, defaults to `Date.now()`).
- * @returns {{
- *   format: 'android-safetynet',
- *   trustPath: 'trust-anchor' | 'no-anchor',
- *   certChain: import('node:crypto').X509Certificate[],
- *   ctsProfileMatch: boolean,
- *   basicIntegrity: boolean,
- *   timestampMs: number,
- * }}
+ * `attStmt.response` as text, once `ver` and `response` are well formed.
+ *
+ * @param {Map<unknown, unknown>} attStmt
+ * @returns {string} the compact JWS
  */
-export function verifyAndroidSafetynet(params) {
-  const {
-    attStmt,
-    authDataBytes,
-    clientDataHash,
-    trustAnchors,
-    enforceCtsCheck = true,
-    timestampWindowMs = DEFAULT_TIMESTAMP_WINDOW_MS,
-    now = Date.now(),
-    allowCriticalExtensions,
-    allowWeakCertAlgorithms,
-  } = params;
-
-  assertAttStmtMap(attStmt, 'android-safetynet');
+function readResponse(attStmt) {
   const ver = attStmt.get('ver');
   const response = attStmt.get('response');
   if (!isString(ver) || ver.length === 0) {
@@ -89,28 +64,29 @@ export function verifyAndroidSafetynet(params) {
     throw attestationInvalid('android-safetynet: attStmt.response missing or not a byte string');
   }
 
-  let responseStr;
   try {
-    responseStr = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(response);
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(response);
   } catch (err) {
     throw attestationInvalid('android-safetynet: response is not valid UTF-8', {
       cause: err,
     });
   }
-  const { payload, signature, signingInput, chain } = parseCompactJwsWithX5c(responseStr, {
-    code: ErrorCode.ATTESTATION_INVALID,
-    label: 'android-safetynet',
-    algs: ['RS256'],
-  });
-  const leaf = chain[0];
+}
 
-  if (!verifyJwsSignature('RS256', leaf.publicKey, signingInput, signature)) {
-    throw new PasskeyError(
-      ErrorCode.SIGNATURE_INVALID,
-      'android-safetynet: JWS signature does not verify against leaf certificate',
-    );
-  }
-
+/**
+ * The claims of the verified JWS: nonce, leaf name, integrity flags, timestamp.
+ *
+ * @param {Record<string, any>} payload
+ * @param {object} expected
+ * @param {import('node:crypto').X509Certificate} expected.leaf
+ * @param {Uint8Array} expected.authDataBytes
+ * @param {Uint8Array} expected.clientDataHash
+ * @param {boolean} expected.enforceCtsCheck
+ * @param {number} expected.timestampWindowMs
+ * @param {number} expected.now
+ * @returns {number} `payload.timestampMs`
+ */
+function assertPayload(payload, { leaf, authDataBytes, clientDataHash, enforceCtsCheck, timestampWindowMs, now }) {
   // Nonce check.
   const expectedNonceB64 = createHash('sha256').update(concat(authDataBytes, clientDataHash)).digest('base64');
   if (payload.nonce !== expectedNonceB64) {
@@ -148,6 +124,64 @@ export function verifyAndroidSafetynet(params) {
       `android-safetynet: payload.timestampMs (${payload.timestampMs}) is outside the ±${timestampWindowMs}ms window from now (${now})`,
     );
   }
+  return payload.timestampMs;
+}
+
+/**
+ * @param {Omit<import('./_common.js').AttestationInput, 'attestedCredentialData'> & {
+ *   enforceCtsCheck?: boolean,
+ *   timestampWindowMs?: number,
+ *   now?: number,
+ * }} params
+ *   `enforceCtsCheck` (default `true`) matches `attestationSafetyNetEnforceCTSCheck`
+ *   from `@simplewebauthn/server` v13.2; `timestampWindowMs` is the tolerance
+ *   either side of `now` (epoch ms, defaults to `Date.now()`).
+ * @returns {{
+ *   format: 'android-safetynet',
+ *   trustPath: 'trust-anchor' | 'no-anchor',
+ *   certChain: import('node:crypto').X509Certificate[],
+ *   ctsProfileMatch: boolean,
+ *   basicIntegrity: boolean,
+ *   timestampMs: number,
+ * }}
+ */
+export function verifyAndroidSafetynet(params) {
+  const {
+    attStmt,
+    authDataBytes,
+    clientDataHash,
+    trustAnchors,
+    enforceCtsCheck = true,
+    timestampWindowMs = DEFAULT_TIMESTAMP_WINDOW_MS,
+    now = Date.now(),
+    allowCriticalExtensions,
+    allowWeakCertAlgorithms,
+  } = params;
+
+  assertAttStmtMap(attStmt, 'android-safetynet');
+  const responseStr = readResponse(attStmt);
+  const { payload, signature, signingInput, chain } = parseCompactJwsWithX5c(responseStr, {
+    code: ErrorCode.ATTESTATION_INVALID,
+    label: 'android-safetynet',
+    algs: ['RS256'],
+  });
+  const leaf = chain[0];
+
+  if (!verifyJwsSignature('RS256', leaf.publicKey, signingInput, signature)) {
+    throw new PasskeyError(
+      ErrorCode.SIGNATURE_INVALID,
+      'android-safetynet: JWS signature does not verify against leaf certificate',
+    );
+  }
+
+  const timestampMs = assertPayload(payload, {
+    leaf,
+    authDataBytes,
+    clientDataHash,
+    enforceCtsCheck,
+    timestampWindowMs,
+    now,
+  });
 
   // Trust anchor chain verify.
   const trustPath = resolveTrustPath(
@@ -161,6 +195,6 @@ export function verifyAndroidSafetynet(params) {
     certChain: chain,
     ctsProfileMatch: payload.ctsProfileMatch === true,
     basicIntegrity: true,
-    timestampMs: payload.timestampMs,
+    timestampMs,
   };
 }

@@ -272,6 +272,86 @@ function readPathLen(der) {
 }
 
 /**
+ * Reject a call `verifyChain` cannot judge.
+ *
+ * @param {object} params
+ * @param {X509Certificate[]} params.chain
+ * @param {X509Certificate[]} params.anchors
+ * @param {Date} params.now
+ * @param {string[] | undefined} params.allowCriticalExtensions
+ * @param {boolean} params.allowWeakCertAlgorithms
+ */
+function assertChainOptions({ chain, anchors, now, allowCriticalExtensions, allowWeakCertAlgorithms }) {
+  if (chain.length === 0) {
+    throw attestationInvalid('x509.verifyChain: x5c is empty');
+  }
+  if (anchors.length === 0) {
+    throw new PasskeyError(
+      ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING,
+      'x509.verifyChain: trustAnchors is empty — no chain would ever terminate',
+    );
+  }
+  if (!(now instanceof Date) || Number.isNaN(now.getTime())) {
+    throw invalidArgument('x509.verifyChain: `now` must be a valid Date');
+  }
+
+  if (
+    allowCriticalExtensions !== undefined &&
+    (!isArray(allowCriticalExtensions) || allowCriticalExtensions.some(o => !isString(o)))
+  ) {
+    throw invalidArgument('x509.verifyChain: allowCriticalExtensions must be an array of OID strings');
+  }
+  if (!isBoolean(allowWeakCertAlgorithms)) {
+    throw invalidArgument('x509.verifyChain: allowWeakCertAlgorithms must be a boolean');
+  }
+}
+
+/**
+ * The certificate that must have signed `chain[i]`. Preference: the next
+ * certificate in the supplied chain. Falling back to an anchor whose subject DN
+ * matches the current certificate's issuer DN is what makes termination
+ * possible when the RP pinned a root/intermediate that the authenticator did
+ * not embed in x5c.
+ *
+ * @param {X509Certificate[]} chain
+ * @param {number} i
+ * @param {X509Certificate[]} anchors
+ * @param {Date} now
+ * @returns {X509Certificate}
+ */
+function locateSigner(chain, i, anchors, now) {
+  const current = chain[i];
+  if (i + 1 < chain.length) {
+    const next = chain[i + 1];
+    if (!current.checkIssued(next)) {
+      throw attestationInvalid(`x509.verifyChain: certificate ${i} not issued by certificate ${i + 1} (DN mismatch)`);
+    }
+    assertIssuerIsCa(next, i);
+    return next;
+  }
+  const anchor = findIssuerAnchor(current, anchors);
+  if (!anchor) {
+    // This is the branch that stops a self-signed x5c leaf/root
+    // from bypassing the anchor set — the CVE fix. If the
+    // certificate is self-signed and not itself in `anchors`,
+    // `findIssuerAnchor` cannot find any candidate (its issuer
+    // DN only ever matches its own subject), and we throw here.
+    throw attestationInvalid(
+      `x509.verifyChain: no trust anchor terminates chain (leaf-most orphan subject: ${current.subject.replace(/\n/g, ' ')})`,
+    );
+  }
+  assertIssuerIsCa(anchor, i);
+  // An anchor located by issuer lookup is not in x5c, so the loop never
+  // sees it: its own validity window has to be checked here.
+  if (now < anchor.validFromDate || now > anchor.validToDate) {
+    throw attestationInvalid(
+      `x509.verifyChain: trust anchor outside validity window at ${now.toISOString()} (${anchor.validFrom} – ${anchor.validTo})`,
+    );
+  }
+  return anchor;
+}
+
+/**
  * Verify a leaf-first certificate chain against a trust anchor set.
  *
  * Throws on any failure with a message that names the offending
@@ -314,28 +394,7 @@ export function verifyChain({
   const chain = toCertificates(x5c);
   const anchors = toCertificates(trustAnchors);
 
-  if (chain.length === 0) {
-    throw attestationInvalid('x509.verifyChain: x5c is empty');
-  }
-  if (anchors.length === 0) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING,
-      'x509.verifyChain: trustAnchors is empty — no chain would ever terminate',
-    );
-  }
-  if (!(now instanceof Date) || Number.isNaN(now.getTime())) {
-    throw invalidArgument('x509.verifyChain: `now` must be a valid Date');
-  }
-
-  if (
-    allowCriticalExtensions !== undefined &&
-    (!isArray(allowCriticalExtensions) || allowCriticalExtensions.some(o => !isString(o)))
-  ) {
-    throw invalidArgument('x509.verifyChain: allowCriticalExtensions must be an array of OID strings');
-  }
-  if (!isBoolean(allowWeakCertAlgorithms)) {
-    throw invalidArgument('x509.verifyChain: allowWeakCertAlgorithms must be a boolean');
-  }
+  assertChainOptions({ chain, anchors, now, allowCriticalExtensions, allowWeakCertAlgorithms });
   const allowedCritical = new Set(allowCriticalExtensions ?? []);
 
   const anchorFingerprints = new Set(anchors.map(c => c.fingerprint256));
@@ -365,39 +424,7 @@ export function verifyChain({
       assertStrongAlgorithms(current, i);
     }
 
-    // Locate the signer. Preference: the next certificate in the
-    // supplied chain. Falling back to an anchor whose subject DN
-    // matches the current certificate's issuer DN is what makes
-    // termination possible when the RP pinned a root/intermediate
-    // that the authenticator did not embed in x5c.
-    let signer;
-    if (i + 1 < chain.length) {
-      signer = chain[i + 1];
-      if (!current.checkIssued(signer)) {
-        throw attestationInvalid(`x509.verifyChain: certificate ${i} not issued by certificate ${i + 1} (DN mismatch)`);
-      }
-      assertIssuerIsCa(signer, i);
-    } else {
-      signer = findIssuerAnchor(current, anchors);
-      if (!signer) {
-        // This is the branch that stops a self-signed x5c leaf/root
-        // from bypassing the anchor set — the CVE fix. If the
-        // certificate is self-signed and not itself in `anchors`,
-        // `findIssuerAnchor` cannot find any candidate (its issuer
-        // DN only ever matches its own subject), and we throw here.
-        throw attestationInvalid(
-          `x509.verifyChain: no trust anchor terminates chain (leaf-most orphan subject: ${current.subject.replace(/\n/g, ' ')})`,
-        );
-      }
-      assertIssuerIsCa(signer, i);
-      // An anchor located by issuer lookup is not in x5c, so the loop never
-      // sees it: its own validity window has to be checked here.
-      if (now < signer.validFromDate || now > signer.validToDate) {
-        throw attestationInvalid(
-          `x509.verifyChain: trust anchor outside validity window at ${now.toISOString()} (${signer.validFrom} – ${signer.validTo})`,
-        );
-      }
-    }
+    const signer = locateSigner(chain, i, anchors, now);
 
     if (!current.verify(signer.publicKey)) {
       throw attestationInvalid(`x509.verifyChain: certificate ${i} signature does not verify against its issuer`);

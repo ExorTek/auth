@@ -66,6 +66,78 @@ export function contextTag(n) {
  */
 
 /**
+ * High-tag-number form: the real number is a base-128 big-endian run,
+ * continuation bit set on every byte but the last.
+ *
+ * @param {Uint8Array} bytes
+ * @param {number} start  offset of the first number byte
+ * @returns {{ tagNumber: number, pos: number }}
+ */
+function readHighTagNumber(bytes, start) {
+  let pos = start;
+  if (pos >= bytes.byteLength) {
+    throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: truncated in high-tag-number form');
+  }
+  if ((bytes[pos] & 0x7f) === 0) {
+    // A leading byte of 0x80 encodes a redundant zero — forbidden
+    // (X.690 §8.1.2.4.2c), and 0x1f 0x00 would mean "use low form".
+    throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: non-minimal high-tag-number encoding');
+  }
+  let tagNumber = 0;
+  let count = 0;
+  let b;
+  do {
+    if (pos >= bytes.byteLength) {
+      throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: truncated in high-tag-number form');
+    }
+    b = bytes[pos++];
+    tagNumber = tagNumber * 128 + (b & 0x7f);
+    count += 1;
+    if (count > 4) {
+      throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: high-tag-number too large');
+    }
+  } while ((b & 0x80) !== 0);
+  return { tagNumber, pos };
+}
+
+/**
+ * Length: short form if MSB clear (0..127), long form otherwise
+ * (X.690 §8.1.3).
+ *
+ * @param {Uint8Array} bytes
+ * @param {number} start  offset of the first length byte
+ * @returns {{ length: number, pos: number }}
+ */
+function readLength(bytes, start) {
+  let pos = start;
+  const firstLen = bytes[pos++];
+  if (firstLen === 0x80) {
+    throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: indefinite length is not permitted');
+  }
+  if (firstLen < 0x80) {
+    return { length: firstLen, pos };
+  }
+  const nBytes = firstLen & 0x7f;
+  if (nBytes === 0 || nBytes > 4) {
+    // Zero-length long form is reserved for future use; more than
+    // 4 bytes wouldn't fit a sensible payload.
+    throw new PasskeyError(ErrorCode.DECODE_ERROR, `der: unsupported long-form length count ${nBytes}`);
+  }
+  if (pos + nBytes > bytes.byteLength) {
+    throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: truncated inside long-form length');
+  }
+  // Accumulate with multiplication, not a signed `<<` shift: a
+  // 4-byte length with the top bit set would overflow int32 and go
+  // negative, defeating the bounds check below and silently
+  // mis-parsing a hostile certificate.
+  let length = 0;
+  for (let i = 0; i < nBytes; i += 1) {
+    length = length * 256 + bytes[pos++];
+  }
+  return { length, pos };
+}
+
+/**
  * Read one TLV starting at `offset` in `bytes`.
  *
  * @param {Uint8Array} bytes
@@ -87,62 +159,15 @@ export function readTlv(bytes, offset = 0) {
   let tagNumber = tag & 0x1f;
 
   if (tagNumber === 0x1f) {
-    // High-tag-number form: the real number is a base-128 big-endian
-    // run, continuation bit set on every byte but the last.
-    if (pos >= bytes.byteLength) {
-      throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: truncated in high-tag-number form');
-    }
-    if ((bytes[pos] & 0x7f) === 0) {
-      // A leading byte of 0x80 encodes a redundant zero — forbidden
-      // (X.690 §8.1.2.4.2c), and 0x1f 0x00 would mean "use low form".
-      throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: non-minimal high-tag-number encoding');
-    }
-    tagNumber = 0;
-    let count = 0;
-    let b;
-    do {
-      if (pos >= bytes.byteLength) {
-        throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: truncated in high-tag-number form');
-      }
-      b = bytes[pos++];
-      tagNumber = tagNumber * 128 + (b & 0x7f);
-      count += 1;
-      if (count > 4) {
-        throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: high-tag-number too large');
-      }
-    } while ((b & 0x80) !== 0);
+    ({ tagNumber, pos } = readHighTagNumber(bytes, pos));
   }
   if (pos >= bytes.byteLength) {
     throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: truncated after tag');
   }
 
-  // Length: short form if MSB clear (0..127), long form otherwise
-  // (X.690 §8.1.3).
-  const firstLen = bytes[pos++];
-  let length;
-  if (firstLen === 0x80) {
-    throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: indefinite length is not permitted');
-  } else if (firstLen < 0x80) {
-    length = firstLen;
-  } else {
-    const nBytes = firstLen & 0x7f;
-    if (nBytes === 0 || nBytes > 4) {
-      // Zero-length long form is reserved for future use; more than
-      // 4 bytes wouldn't fit a sensible payload.
-      throw new PasskeyError(ErrorCode.DECODE_ERROR, `der: unsupported long-form length count ${nBytes}`);
-    }
-    if (pos + nBytes > bytes.byteLength) {
-      throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: truncated inside long-form length');
-    }
-    // Accumulate with multiplication, not a signed `<<` shift: a
-    // 4-byte length with the top bit set would overflow int32 and go
-    // negative, defeating the bounds check below and silently
-    // mis-parsing a hostile certificate.
-    length = 0;
-    for (let i = 0; i < nBytes; i += 1) {
-      length = length * 256 + bytes[pos++];
-    }
-  }
+  const lengthField = readLength(bytes, pos);
+  const { length } = lengthField;
+  pos = lengthField.pos;
 
   if (pos + length > bytes.byteLength) {
     throw new PasskeyError(
