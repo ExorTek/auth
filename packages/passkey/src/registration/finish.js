@@ -13,82 +13,29 @@
  *   8. compile the credential record for storage
  */
 
-import { parseAuthData } from '../webauthn/auth-data.js';
-import { COSE_LABEL, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
+import { DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
 import { consumePasskeyChallenge } from '../internal/challenge.js';
-import { PasskeyError, ErrorCode } from '../errors.js';
 import {
   assertCeremonyConfig,
   assertCredentialEnvelope,
   ceremonyResult,
-  decodeB64uField,
   sha256,
   verifyClientData,
   verifyRpAndFlags,
 } from '../internal/ceremony.js';
-import { invalidArgument, attestationInvalid } from '../internal/guards.js';
+import { invalidArgument } from '../internal/guards.js';
 import { assertMetadataOptions } from './metadata.js';
 import { decodeAttestationObject, assertAttestationAllowed } from './attestation-object.js';
 import { verifyAttestation } from './attestation-verify.js';
 import { toCredentialRecord, toRegistrationResult } from './credential-record.js';
+import { CALLER, decodeResponseFields, parseAttestedAuthData, assertSupportedAlgorithm } from './response.js';
 import { isObject } from '@exortek/shared/predicates';
 
 export { resolveAttestationOptions } from './attestation-verify.js';
 
-const CALLER = 'registration.finish';
 const DEFAULT_MAX_ATTESTATION_OBJECT_BYTES = 64 * 1024;
 const DEFAULT_MAX_X5C = 5;
 const DEFAULT_MAX_X5C_CERT_BYTES = 4096;
-
-/**
- * base64url-decode the two signed blobs of the response.
- *
- * @param {Record<string, unknown>} fields  `response.response`
- * @param {number} maxAttestationObjectBytes
- */
-function decodeResponseFields(fields, maxAttestationObjectBytes) {
-  const clientDataJSON = decodeB64uField(fields.clientDataJSON, 'clientDataJSON', CALLER);
-  const attestationObjectBytes = decodeB64uField(fields.attestationObject, 'attestationObject', CALLER);
-  if (attestationObjectBytes.byteLength > maxAttestationObjectBytes) {
-    throw attestationInvalid(
-      `registration.finish: attestationObject is ${attestationObjectBytes.byteLength} bytes, over the ${maxAttestationObjectBytes}-byte limit`,
-    );
-  }
-  return { clientDataJSON, attestationObjectBytes };
-}
-
-/**
- * Registration authenticator data must carry the new credential.
- *
- * @param {Uint8Array} authDataBytes
- */
-function parseAttestedAuthData(authDataBytes) {
-  const authData = parseAuthData(authDataBytes);
-  const { attestedCredentialData } = authData;
-  if (!attestedCredentialData) {
-    throw new PasskeyError(
-      ErrorCode.AUTH_DATA_INVALID,
-      'registration.finish: authenticator data has no attested credential data (AT flag not set)',
-    );
-  }
-  return { ...authData, attestedCredentialData };
-}
-
-/**
- * @param {import('../webauthn/auth-data.js').AttestedCredentialData} attestedCredentialData
- * @param {number[] | readonly number[]} supportedAlgorithms
- * @returns {number} the credential key's COSE algorithm
- */
-function assertSupportedAlgorithm(attestedCredentialData, supportedAlgorithms) {
-  const credAlg = /** @type {number} */ (attestedCredentialData.credentialPublicKey.get(COSE_LABEL.ALG));
-  if (!supportedAlgorithms.includes(credAlg)) {
-    throw new PasskeyError(
-      ErrorCode.UNSUPPORTED_ALGORITHM,
-      `registration.finish: credential algorithm ${credAlg} is not in supportedAlgorithms [${supportedAlgorithms.join(', ')}]`,
-    );
-  }
-  return credAlg;
-}
 
 /**
  * @param {object} params
