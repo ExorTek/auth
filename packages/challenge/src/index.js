@@ -55,6 +55,7 @@ export { DEFAULT_PREFIX } from './token.js';
  * @property {string} [ip]                      Only set when `ipBinding: true`.
  * @property {string} [ua]                      Only set when `ua` supplied.
  * @property {Record<string, unknown>} [meta]
+ * @property {1} [su]                          Set when the token is single-use.
  */
 
 /**
@@ -148,7 +149,7 @@ export async function createChallenge(options) {
   const ttlMs = parseDuration(options.expiresIn, 'createChallenge.options.expiresIn');
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
-    : assertPrefix(options.prefix, 'createChallenge.options.prefix', invalidArgument);
+    : assertPrefix(/** @type {string} */ (options.prefix), 'createChallenge.options.prefix', invalidArgument);
   // Empty strings are refused: an omitted field and an empty one must not look
   // alike, or `expectedUserId: ''` could never match a token issued for ''.
   assertOptionalNonEmptyString(options.userId, 'createChallenge.options.userId');
@@ -241,7 +242,7 @@ export async function verifyChallenge(token, options) {
   }
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
-    : assertPrefix(options.prefix, 'verifyChallenge.options.prefix', invalidArgument);
+    : assertPrefix(/** @type {string} */ (options.prefix), 'verifyChallenge.options.prefix', invalidArgument);
 
   assertOptionalNonEmptyString(options.expectedUserId, 'verifyChallenge.options.expectedUserId');
   assertOptionalNonEmptyString(options.expectedMethod, 'verifyChallenge.options.expectedMethod');
@@ -295,7 +296,7 @@ export async function verifyChallenge(token, options) {
       // Namespace lives in the store's own keyPrefix (redisStore defaults
       // to 'chall:'). verifyChallenge passes the raw jti so a store shared
       // with other purposes can prefix once — no double 'chall:chall:'.
-      const res = await options.store.incr(payload.jti, ttlMs);
+      const res = await /** @type {NonNullable<typeof options.store>} */ (options.store).incr(payload.jti, ttlMs);
       count = res?.count;
     } catch (err) {
       // A full memory store refuses only the new marker; everything it
@@ -311,6 +312,7 @@ export async function verifyChallenge(token, options) {
   return { valid: true, payload: clean };
 }
 
+/** @param {number} [override] */
 function _now(override) {
   return isNumber(override) ? override : Date.now();
 }

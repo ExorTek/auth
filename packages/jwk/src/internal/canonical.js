@@ -38,7 +38,8 @@ export const REQUIRED_MEMBERS = Object.freeze({
  */
 export function canonicalise(jwk) {
   assertObject(jwk, 'canonicalise.jwk');
-  const kty = /** @type {string} */ (jwk.kty);
+  const record = /** @type {Record<string, unknown>} */ (jwk);
+  const kty = /** @type {string} */ (record.kty);
   const members = Object.hasOwn(REQUIRED_MEMBERS, kty)
     ? REQUIRED_MEMBERS[/** @type {keyof typeof REQUIRED_MEMBERS} */ (kty)]
     : undefined;
@@ -51,7 +52,7 @@ export function canonicalise(jwk) {
   /** @type {Record<string, string>} */
   const projection = {};
   for (const name of members) {
-    const value = jwk[name];
+    const value = record[name];
     if (value === undefined || value === null || typeof value !== 'string') {
       throw new JwkError(
         ErrorCode.MISSING_REQUIRED_MEMBER,

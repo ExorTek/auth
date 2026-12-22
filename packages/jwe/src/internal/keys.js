@@ -72,10 +72,11 @@ export function normalizePublicKey(key) {
   }
   try {
     if (isObject(key)) {
+      const jwk = /** @type {import('node:crypto').JsonWebKey} */ (key);
       // A JWK carrying `d` is private; reduce it to the public key.
-      return isString(key.d)
-        ? createPublicKey(createPrivateKey({ key, format: 'jwk' }))
-        : createPublicKey({ key, format: 'jwk' });
+      return isString(jwk.d)
+        ? createPublicKey(createPrivateKey({ key: jwk, format: 'jwk' }))
+        : createPublicKey({ key: jwk, format: 'jwk' });
     }
     if (isString(key)) {
       // PEM — public directly, or a private PEM reduced to its public half.
@@ -113,10 +114,11 @@ export function normalizePrivateKey(key) {
   }
   try {
     if (isObject(key)) {
-      if (!isString(key.d)) {
+      const jwk = /** @type {import('node:crypto').JsonWebKey} */ (key);
+      if (!isString(jwk.d)) {
         throw new JweError(ErrorCode.INVALID_KEY, 'decryption needs a private JWK (missing "d").');
       }
-      return createPrivateKey({ key, format: 'jwk' });
+      return createPrivateKey({ key: jwk, format: 'jwk' });
     }
     if (isString(key)) {
       return createPrivateKey(key);

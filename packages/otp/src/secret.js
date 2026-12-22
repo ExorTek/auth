@@ -119,7 +119,7 @@ export function decodeSecret(secret, options = {}) {
   return key;
 }
 
-function _decode(secret, options) {
+function _decode(/** @type {any} */ secret, /** @type {any} */ options) {
   if (isBuffer(secret)) {
     return secret;
   }

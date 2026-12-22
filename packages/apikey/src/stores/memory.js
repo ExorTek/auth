@@ -23,7 +23,7 @@ export function memoryStore() {
     copyStrategy: 'deep',
   });
 
-  function markRevoked(record, at, reason) {
+  function markRevoked(/** @type {any} */ record, /** @type {number} */ at, /** @type {string | undefined} */ reason) {
     if (record.revokedAt) {
       return false;
     }
@@ -36,9 +36,9 @@ export function memoryStore() {
 
   return {
     put: record => store.put(record),
-    getById: id => store.getById(id),
-    update: (id, patch) => store.update(id, patch),
-    listByUser: userId => store.listByIndex(userId),
+    getById: id => /** @type {Promise<import('../index.js').ApiKeyRecord | null>} */ (store.getById(id)),
+    update: (id, patch) => /** @type {Promise<import('../index.js').ApiKeyRecord | null>} */ (store.update(id, patch)),
+    listByUser: userId => /** @type {Promise<import('../index.js').ApiKeyRecord[]>} */ (store.listByIndex(userId)),
     revoke: (id, reason) => store.mutate(id, record => markRevoked(record, Date.now(), reason)),
 
     async revokeAllForUser(userId, reason) {

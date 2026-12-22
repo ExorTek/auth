@@ -75,7 +75,9 @@ const pair = createTokenPair({
   graceLabel: 'exortek-jwt-grace-successor',
   assertFormatOptions: _assertCreateOptions,
   async mintAccess(payload, secret, access) {
-    const signed = await sign(payload, secret, { ...access, returnMetadata: true });
+    const signed = /** @type {{ token: string, expiresAt?: Date }} */ (
+      await sign(payload, secret, { ...access, returnMetadata: true })
+    );
     return { token: signed.token, expiresAt: /** @type {Date} */ (signed.expiresAt) };
   },
   async mintSignedRefresh(payload, secret, refresh, expiresInSec) {
@@ -188,7 +190,12 @@ async function _assertCreateOptions(options) {
   // token to any verifier holding that key — the two must not share one.
   if (
     options.refresh.opaque === false &&
-    (await sameKey(options.secret.access, options.access.alg, options.secret.refresh, options.refresh.alg))
+    (await sameKey(
+      options.secret.access,
+      /** @type {string} */ (options.access.alg),
+      options.secret.refresh,
+      /** @type {string} */ (options.refresh.alg),
+    ))
   ) {
     throw invalidArgument(
       'tokenPair.options.secret.refresh must differ from secret.access when refresh.opaque is false',

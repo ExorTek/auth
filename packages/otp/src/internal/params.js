@@ -12,7 +12,7 @@ import { invalidArgument } from './guards.js';
 // variants Just Work.
 export const SUPPORTED_ALGORITHMS = Object.freeze(new Set(['SHA1', 'SHA224', 'SHA256', 'SHA384', 'SHA512']));
 
-export function assertCounter(counter) {
+export function assertCounter(/** @type {any} */ counter) {
   if (!Number.isInteger(counter) || counter < 0) {
     throw invalidArgument(`hotp.counter must be a non-negative integer; got ${counter}`);
   }
@@ -24,7 +24,7 @@ export function assertCounter(counter) {
   }
 }
 
-export function assertAlgorithm(algorithm) {
+export function assertAlgorithm(/** @type {any} */ algorithm) {
   if (!SUPPORTED_ALGORITHMS.has(algorithm)) {
     throw new OtpError(
       ErrorCode.UNSUPPORTED_ALGORITHM,
@@ -33,15 +33,15 @@ export function assertAlgorithm(algorithm) {
   }
 }
 
-export function isDigits(digits) {
+export function isDigits(/** @type {any} */ digits) {
   return Number.isInteger(digits) && digits >= 6 && digits <= 10;
 }
 
-export function isPeriod(period) {
+export function isPeriod(/** @type {any} */ period) {
   return Number.isInteger(period) && period >= 1 && period <= 3600;
 }
 
-export function assertDigits(digits) {
+export function assertDigits(/** @type {any} */ digits) {
   // RFC 4226 mandates a minimum of 6; the upper bound is dictated by the
   // 31-bit dynamic-truncation output (2^31 = 2,147,483,648). Codes with
   // 10 digits are the widest useful width — Bitwarden / 1Password accept
@@ -52,13 +52,13 @@ export function assertDigits(digits) {
   }
 }
 
-export function assertPeriod(period) {
+export function assertPeriod(/** @type {any} */ period) {
   if (!isPeriod(period)) {
     throw invalidArgument(`totp.options.period must be an integer in [1, 3600] seconds; got ${period}`);
   }
 }
 
-export function assertT0(t0) {
+export function assertT0(/** @type {any} */ t0) {
   if (!Number.isFinite(t0)) {
     throw invalidArgument(`totp.options.t0 must be a finite number of seconds; got ${t0}`);
   }

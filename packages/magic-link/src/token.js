@@ -49,7 +49,8 @@ const HMAC_ALG = 'sha256';
 const SIG_LABEL = 'exortek/magic-link/v2/sig';
 const EMAIL_LABEL = 'exortek/magic-link/v2/email';
 
-const hmac = (key, data) => createHmac(HMAC_ALG, key).update(data).digest();
+const hmac = (/** @type {Buffer | string} */ key, /** @type {Buffer | string} */ data) =>
+  createHmac(HMAC_ALG, key).update(data).digest();
 
 // Printable ASCII, no `.` (delimiter), no whitespace. Length capped so
 // a misused prefix can't grow the token unboundedly.

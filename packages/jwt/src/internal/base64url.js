@@ -8,6 +8,10 @@ import { bindBase64url } from '@exortek/shared/base64url';
 import { JwtError, ErrorCode } from './errors.js';
 import { invalidArgument } from './guards.js';
 
+/**
+ * @param {Error} err
+ * @param {string} [part]
+ */
 const partError = (err, part) =>
   new JwtError(part === 'payload' ? ErrorCode.INVALID_PAYLOAD : ErrorCode.INVALID_HEADER, `${part}: ${err.message}`, {
     cause: err,

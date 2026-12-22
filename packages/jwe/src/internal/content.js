@@ -73,7 +73,9 @@ export function contentDecrypt(enc, cek, iv, ciphertext, tag, aad) {
  */
 function gcmEncrypt(enc, cek, plaintext, aad) {
   const iv = randomBytes(enc.ivBytes);
-  const cipher = createCipheriv(enc.cipher, cek, iv, { authTagLength: enc.tagBytes });
+  const cipher = createCipheriv(/** @type {import('node:crypto').CipherGCMTypes} */ (enc.cipher), cek, iv, {
+    authTagLength: enc.tagBytes,
+  });
   cipher.setAAD(aad);
   const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   return { iv, ciphertext, tag: cipher.getAuthTag() };
@@ -89,7 +91,9 @@ function gcmEncrypt(enc, cek, plaintext, aad) {
  * @returns {Buffer}
  */
 function gcmDecrypt(enc, cek, iv, ciphertext, tag, aad) {
-  const decipher = createDecipheriv(enc.cipher, cek, iv, { authTagLength: enc.tagBytes });
+  const decipher = createDecipheriv(/** @type {import('node:crypto').CipherGCMTypes} */ (enc.cipher), cek, iv, {
+    authTagLength: enc.tagBytes,
+  });
   decipher.setAAD(aad);
   decipher.setAuthTag(tag);
   try {

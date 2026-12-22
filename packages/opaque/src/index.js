@@ -23,12 +23,14 @@ export { generate } from './token.js';
  * @property {(key: string) => Promise<boolean>} delete
  */
 
+/** @typedef {NonNullable<NonNullable<Parameters<typeof hash>[1]>['hash']>} HashAlgorithm */
+
 /**
  * @typedef {import('./token.js').GenerateOptions & {
  *   store: OpaqueStore,
  *   expiresIn: string | number | null,   // REQUIRED — a duration, or null for a deliberately non-expiring token
  *   metadata?: Record<string, unknown>,
- *   hashAlgo?: import('@exortek/crypto').HashAlgorithm,
+ *   hashAlgo?: HashAlgorithm,
  *   now?: number,
  * }} CreateOptions
  */
@@ -36,6 +38,10 @@ export { generate } from './token.js';
 // Reserved record field holding the absolute expiry (ms since epoch).
 const EXP_FIELD = '_exp';
 
+/**
+ * @param {string} token
+ * @param {HashAlgorithm} hashAlgo
+ */
 function hashToken(token, hashAlgo) {
   return /** @type {string} */ (hash(token, { hash: hashAlgo }));
 }
@@ -84,7 +90,7 @@ export async function create(options) {
 /**
  * @typedef {object} VerifyOptions
  * @property {OpaqueStore} store
- * @property {import('@exortek/crypto').HashAlgorithm} [hashAlgo='sha256']
+ * @property {HashAlgorithm} [hashAlgo='sha256']
  * @property {number} [now]   Override `Date.now()` for testing.
  */
 
@@ -110,6 +116,11 @@ export async function verify(token, options) {
 
 // `verify` without the outage-to-reason mapping, so the introspection handler
 // can still hand the error to `onError`.
+/**
+ * @param {string} token
+ * @param {VerifyOptions} options
+ * @returns {ReturnType<typeof verify>}
+ */
 async function lookup(token, options) {
   assertNonEmptyString(token, 'verify.token');
   assertObject(options, 'verify.options');
@@ -184,7 +195,7 @@ const JSON_HEADERS = Object.freeze({
 /**
  * @typedef {object} HandlerOptions
  * @property {OpaqueStore} store
- * @property {import('@exortek/crypto').HashAlgorithm} [hashAlgo='sha256']
+ * @property {HashAlgorithm} [hashAlgo='sha256']
  * @property {string} [tokenField='token']  Field read from the parsed request body.
  * @property {(err: unknown) => void} [onError]  Called with the `OpaqueError` if
  *   `store.get`/`store.delete` fails. The handler still returns the no-oracle default so the endpoint

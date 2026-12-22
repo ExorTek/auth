@@ -30,6 +30,7 @@ import { createRedisRecordStore } from '@exortek/shared/record-store';
 import { ApiKeyError, ErrorCode } from '../errors.js';
 import { invalidArgument } from '../internal/guards.js';
 
+/** @type {import('@exortek/shared/asserts').WrapFn} */
 const storeError = (message, extra) => new ApiKeyError(ErrorCode.STORE_ERROR, message, extra);
 
 /**
@@ -65,7 +66,7 @@ export function redisStore(client, options = {}) {
     wrapRuntime: storeError,
   });
 
-  function revokeRecord(record, at, reason) {
+  function revokeRecord(/** @type {any} */ record, /** @type {number} */ at, /** @type {string | undefined} */ reason) {
     return store.revokeRecord(record, { reason: reason ?? null, at }, target => {
       target.revokedAt = at;
       if (isString(reason)) {
@@ -76,9 +77,9 @@ export function redisStore(client, options = {}) {
 
   return {
     put: record => store.put(record),
-    getById: id => store.getById(id),
-    update: (id, patch) => store.update(id, patch),
-    listByUser: userId => store.listByIndex(userId),
+    getById: id => /** @type {Promise<import('../index.js').ApiKeyRecord | null>} */ (store.getById(id)),
+    update: (id, patch) => /** @type {Promise<import('../index.js').ApiKeyRecord | null>} */ (store.update(id, patch)),
+    listByUser: userId => /** @type {Promise<import('../index.js').ApiKeyRecord[]>} */ (store.listByIndex(userId)),
 
     async revoke(id, reason) {
       const existing = await store.readRecord(id);

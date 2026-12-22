@@ -102,7 +102,9 @@ const ALG_TO_CURVE = {
  * @returns {Promise<{ kid: string, publicJwk: Record<string, unknown>, privateJwk: Record<string, unknown> }>}
  */
 async function generateWithKid(kty, genOptions) {
-  const { publicJwk, privateJwk } = await generate(kty, genOptions);
+  const pair = await generate(/** @type {any} */ (kty), genOptions);
+  const publicJwk = /** @type {Record<string, unknown>} */ (pair.publicJwk);
+  const privateJwk = /** @type {Record<string, unknown>} */ (pair.privateJwk);
   const kid = isString(genOptions.kid) && genOptions.kid !== '' ? genOptions.kid : await thumbprint(publicJwk);
   publicJwk.kid = kid;
   privateJwk.kid = kid;
@@ -196,7 +198,8 @@ export async function createLocalKeySet(specs, options = {}) {
   function sweepRetired() {
     const now = Date.now();
     for (let i = keys.length - 1; i >= 0; i--) {
-      if (keys[i].retiredAt && now - keys[i].retiredAt > gracePeriod) {
+      const { retiredAt } = keys[i];
+      if (retiredAt && now - retiredAt > gracePeriod) {
         keys.splice(i, 1);
       }
     }
@@ -316,7 +319,7 @@ export async function createLocalKeySet(specs, options = {}) {
         kid: /** @type {string} */ (kid),
         alg: /** @type {string} */ (alg),
         privateJwk: { ...privateJwk },
-        publicJwk,
+        publicJwk: /** @type {Record<string, unknown>} */ (publicJwk),
         createdAt: Date.now(),
       });
     },
@@ -331,7 +334,7 @@ export async function createLocalKeySet(specs, options = {}) {
      */
     handler(handlerOptions = {}) {
       const cacheControl = handlerOptions.cacheControl ?? 'public, max-age=300';
-      return function jwksHandler(_req, res) {
+      return function jwksHandler(_req, /** @type {any} */ res) {
         const json = JSON.stringify(buildPublicJwks());
 
         // Fastify's reply wraps the raw Node response under `.raw`; Express/raw Node pass it directly.

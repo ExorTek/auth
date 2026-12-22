@@ -28,7 +28,7 @@ export { parseApiKey, mask } from './token.js';
  *  not the generic `INVALID_ARGUMENT`. Callers can `catch (err)` and
  *  branch on `err.code === ErrorCode.INVALID_PREFIX` — a specific
  *  code beats a generic one for pinpointing config drift. */
-const invalidPrefix = msg => new ApiKeyError(ErrorCode.INVALID_PREFIX, msg);
+const invalidPrefix = (/** @type {string} */ msg) => new ApiKeyError(ErrorCode.INVALID_PREFIX, msg);
 
 const MIN_PEPPER_BYTES = 16;
 const STORE_METHODS = ['put', 'getById', 'update', 'revoke', 'revokeAllForUser', 'listByUser'];
@@ -202,7 +202,7 @@ export async function verifyApiKey(rawKey, options) {
     throw invalidArgument('verifyApiKey.options.requiredScopes must be a string[] when provided');
   }
   if (!isUndefined(options.expectedPrefix)) {
-    assertPrefix(options.expectedPrefix, 'verifyApiKey.options.expectedPrefix', invalidPrefix);
+    assertPrefix(/** @type {string} */ (options.expectedPrefix), 'verifyApiKey.options.expectedPrefix', invalidPrefix);
   }
 
   const parsed = parseKey(rawKey);
@@ -265,12 +265,12 @@ export async function verifyApiKey(rawKey, options) {
     }
   }
 
-  /** @type {VerifyApiKeyResult} */
+  /** @type {Extract<VerifyApiKeyResult, { valid: true }>} */
   const result = {
     valid: true,
     id: record.id,
     userId: record.userId,
-    scopes: Object.freeze([...record.scopes]),
+    scopes: /** @type {string[]} */ (Object.freeze([...record.scopes])),
     prefix: record.prefix,
   };
   if (record.name) {
@@ -399,11 +399,11 @@ export async function rehashApiKey(rawKey, options) {
 // ---------------------------------------------------------------------
 // internals
 
-function _now(override) {
+function _now(/** @type {number | undefined} */ override) {
   return isNumber(override) ? override : Date.now();
 }
 
-function _asId(keyOrId) {
+function _asId(/** @type {any} */ keyOrId) {
   if (!isString(keyOrId)) {
     return null;
   }
@@ -413,7 +413,7 @@ function _asId(keyOrId) {
   return parsed ? parsed.id : keyOrId;
 }
 
-function _isStringArray(v) {
+function _isStringArray(/** @type {unknown} */ v) {
   if (!isArray(v)) {
     return false;
   }
@@ -425,7 +425,7 @@ function _isStringArray(v) {
   return true;
 }
 
-function _normalizePeppers(input, name) {
+function _normalizePeppers(/** @type {unknown} */ input, /** @type {string} */ name) {
   if (isUndefined(input)) {
     return null;
   }

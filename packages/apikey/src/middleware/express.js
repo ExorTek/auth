@@ -24,9 +24,13 @@ import { normalizeOptions, runApiKey } from './core.js';
  */
 export function apiKeyMiddleware(options) {
   const config = normalizeOptions(options);
-  return async function apikeyExpressMiddleware(req, res, next) {
+  return async function apikeyExpressMiddleware(
+    /** @type {any} */ req,
+    /** @type {any} */ res,
+    /** @type {any} */ next,
+  ) {
     const ctx = {
-      getHeader: name => req.headers?.[name],
+      getHeader: (/** @type {string} */ name) => req.headers?.[name],
       method: req.method,
       ip: req.ip,
       query: req.query,

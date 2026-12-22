@@ -78,7 +78,7 @@ const DEFAULT_PERIOD = 30;
  *   `delta` is its offset from the current step, in periods.
  */
 
-function counterForTimestamp(timestampMs, period, t0 = 0) {
+function counterForTimestamp(/** @type {number} */ timestampMs, /** @type {number} */ period, t0 = 0) {
   return Math.floor((timestampMs / 1000 - t0) / period);
 }
 
@@ -239,7 +239,12 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
 // Namespace the store key by a *hashed* secret so we never write the
 // raw secret to a shared store. The counter alone would collide across
 // users; the caller's `key` disambiguates them.
-function replayKey(callerKey, secret, counter, options) {
+function replayKey(
+  /** @type {string} */ callerKey,
+  /** @type {string | Buffer | Uint8Array} */ secret,
+  /** @type {number} */ counter,
+  /** @type {any} */ options,
+) {
   // Hash the decoded key bytes, not the spelling: lowercase, spaced and
   // padded forms of one base32 secret must land on the same marker.
   const key = decodeSecret(secret, {

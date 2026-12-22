@@ -66,7 +66,7 @@ export async function normalizeKey(key, alg, direction) {
  * behaviour `jsonwebtoken` ships).
  *
  * @param {string} key
- * @param {import('@exortek/shared/normalize-key').AlgDescriptor} meta
+ * @param {import('@exortek/shared/normalize-key').KeyAlgDescriptor} meta
  * @param {'sign' | 'verify'} direction
  * @param {string} alg
  */

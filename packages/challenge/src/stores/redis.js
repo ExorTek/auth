@@ -19,6 +19,7 @@ import { createRedisIncrStore } from '@exortek/shared/incr-store';
 import { ChallengeError, ErrorCode } from '../errors.js';
 import { invalidArgument } from '../internal/guards.js';
 
+/** @type {import('@exortek/shared/asserts').WrapFn} */
 const storeError = (message, extra) => new ChallengeError(ErrorCode.STORE_ERROR, message, extra);
 
 /**

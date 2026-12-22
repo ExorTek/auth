@@ -64,7 +64,7 @@ export function provisioningUri(options) {
   }
   if (!isUndefined(options.issuer)) {
     assertNonEmptyString(options.issuer, 'provisioningUri.options.issuer');
-    if (options.issuer.includes(':')) {
+    if (/** @type {string} */ (options.issuer).includes(':')) {
       throw invalidArgument("provisioningUri.options.issuer must not contain ':'");
     }
   }
@@ -125,7 +125,7 @@ export function provisioningUri(options) {
 
 // `parseInt` would read '6abc' as 6 and '30.5' as 30. Anything that is not a
 // plain run of digits comes back as NaN, which every range check refuses.
-function parseInteger(raw) {
+function parseInteger(/** @type {string | null} */ raw) {
   if (!raw) {
     return undefined;
   }
@@ -238,7 +238,7 @@ export function parseProvisioningUri(input) {
     label,
     secret,
     issuer,
-    algorithm,
+    algorithm: /** @type {ParsedProvisioning['algorithm']} */ (algorithm),
     digits: /** @type {ParsedProvisioning['digits']} */ (digits),
     period,
     counter,
