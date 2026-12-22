@@ -422,16 +422,29 @@ export async function finish(params) {
       requireMetadata: requireMetadata === true,
     }));
   }
-  const attestationReport = verifier({
-    attStmt,
-    authDataBytes,
-    clientDataHash,
-    attestedCredentialData: authData.attestedCredentialData,
-    trustAnchors: anchorsForFormat,
-    allowCriticalExtensions,
-    allowWeakCertAlgorithms,
-    ...resolveAttestationOptions(fmt, attestationOptions),
-  });
+  let attestationReport;
+  try {
+    attestationReport = verifier({
+      attStmt,
+      authDataBytes,
+      clientDataHash,
+      attestedCredentialData: authData.attestedCredentialData,
+      trustAnchors: anchorsForFormat,
+      allowCriticalExtensions,
+      allowWeakCertAlgorithms,
+      ...resolveAttestationOptions(fmt, attestationOptions),
+    });
+  } catch (err) {
+    if (err instanceof PasskeyError) {
+      throw err;
+    }
+    // Attacker-shaped input can make OpenSSL throw its own errors.
+    throw new PasskeyError(
+      ErrorCode.ATTESTATION_INVALID,
+      `registration.finish: attestation format "${fmt}" could not be verified (${err.message})`,
+      { cause: err },
+    );
+  }
 
   // Trust-anchor policy. Only a certificate chain verified to a caller-
   // supplied root proves anything about the authenticator's make; every

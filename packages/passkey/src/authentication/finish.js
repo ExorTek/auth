@@ -299,9 +299,18 @@ export async function finish(params) {
   // stored with the credential.
   let userHandleVerified = false;
   if (userHandle && credential.userHandle !== undefined) {
-    const stored = isString(credential.userHandle)
-      ? base64url.decode(credential.userHandle)
-      : Buffer.from(credential.userHandle);
+    let stored;
+    try {
+      stored = isString(credential.userHandle)
+        ? base64url.decode(credential.userHandle)
+        : Buffer.from(credential.userHandle);
+    } catch (err) {
+      throw new PasskeyError(
+        ErrorCode.INVALID_ARGUMENT,
+        `authentication.finish: credential.userHandle must be a base64url string or bytes (${err.message})`,
+        { cause: err },
+      );
+    }
     if (!Buffer.from(userHandle).equals(stored)) {
       throw new PasskeyError(
         ErrorCode.CREDENTIAL_MISMATCH,
