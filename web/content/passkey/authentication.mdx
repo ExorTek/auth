@@ -94,3 +94,43 @@ By default `finish` raises `COUNTER_ROLLBACK`. Pass
 `onCounterRollback: 'report'` to accept the assertion with
 `cloneWarning: true` and decide yourself; `newCounter` then keeps the stored
 value.
+
+## Discoverable (usernameless) login
+
+Let the library do the lookup and the owner binding:
+
+```js
+const { credential } = await authentication.finish({
+  response: req.body,
+  challengeToken,
+  expectedRpId,
+  expectedOrigin,
+  challengeSecret,
+  challengeStore,
+  resolveCredential: async (credentialId, userHandle) => db.passkeys.findById(credentialId),
+});
+req.session.userId = credential.userId;
+```
+
+Without `expectedUserId`, the assertion must carry a `userHandle` that matches
+the stored one.
+
+## Discoverable (usernameless) login
+
+Let the library do the lookup and the owner binding:
+
+```js
+const { credential } = await authentication.finish({
+  response: req.body,
+  challengeToken,
+  expectedRpId,
+  expectedOrigin,
+  challengeSecret,
+  challengeStore,
+  resolveCredential: async credentialId => db.passkeys.findById(credentialId),
+});
+req.session.userId = credential.userId;
+```
+
+Without `expectedUserId`, the assertion must carry a `userHandle` that matches
+the stored one.
