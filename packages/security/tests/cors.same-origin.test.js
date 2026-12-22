@@ -14,11 +14,12 @@ async function expressRequest({ headers, method = 'POST', trustProxy = false, mi
   app.set('trust proxy', trustProxy);
   app.use(middleware);
   app.all('/x', (_req, res) => res.json({ ok: true }));
-  const server = app.listen(0);
+  // Loopback, not the wildcard: see the helper in middleware.express.test.js.
+  const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   try {
     return await new Promise((resolve, reject) => {
-      const req = http.request({ port: server.address().port, path: '/x', method, headers }, res => {
+      const req = http.request({ host: '127.0.0.1', port: server.address().port, path: '/x', method, headers }, res => {
         res.resume();
         res.on('end', () => resolve({ status: res.statusCode, headers: res.headers }));
       });
