@@ -54,7 +54,7 @@ src/
   redis-guard.js     duck-type check for Redis-compatible clients
   redis-helpers.js   Redis client-shape compatibility (ioredis, node-redis, Upstash)
   registry-store.js  token blacklist / refresh registry (jwt, paseto)
-  resolve.js         resolveOrCall / resolveHashFn / resolveEncoding
+  polymorphic.js     resolveOrCall / resolveHashFn / resolveEncoding
   sample.js          bias-free rejection sampling (alphabet + uint16)
   secret.js          HMAC shared-secret input handling
   store-error.js     wraps shared-store call failures

@@ -14,7 +14,7 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:cr
 import { createKeyMutex } from './mutex.js';
 import { isFunction, isInteger, isNumber, isString, isNullish } from './predicates.js';
 import { parseDurationSeconds } from './duration.js';
-import { resolveHashFn, resolveEncoding, randomBuffer } from './resolve.js';
+import { resolveHashFn, resolveEncoding, randomBuffer } from './polymorphic.js';
 
 // The grace window re-accepts a spent refresh token, so it stays a network-race
 // allowance, not a replay window.
