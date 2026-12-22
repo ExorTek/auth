@@ -51,6 +51,7 @@ jobs:
               - 'rollup.config*.js'
               - '.prettierrc*'
               - 'eslint.config*'
+              - '.jscpd.json'
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
