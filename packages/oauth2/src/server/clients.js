@@ -51,6 +51,7 @@ export const AUTH_METHODS = Object.freeze([
  * @property {boolean} [requirePushedAuthorizationRequests] require PAR (RFC 9126 §2)
  * @property {boolean} [requireSignedRequestObject]         require a signed request object (RFC 9101 §10.5); `false` does not relax a server-wide requirement
  * @property {string} [tlsClientAuthSubjectDn]              expected cert subject DN for `tls_client_auth` (RFC 8705 §2.1)
+ * @property {string} [clientName]                          human-readable name, echoed by dynamic registration
  * @property {string} [certificateThumbprint]              base64url `x5t#S256` for `self_signed_tls_client_auth` (RFC 8705 §2.2)
  */
 
@@ -146,7 +147,8 @@ const DENIED_SCHEME_ROOTS = new Set(['javascript', 'data', 'vbscript', 'file', '
  * @param {string} clientId
  */
 function assertRedirectUri(uri, clientId) {
-  const invalid = reason => invalidArgument(`client ${clientId} has an invalid redirectUri: ${reason}`);
+  const invalid = (/** @type {string} */ reason) =>
+    invalidArgument(`client ${clientId} has an invalid redirectUri: ${reason}`);
   if (!isNonEmptyString(uri)) {
     throw invalid('must be a non-empty string');
   }
@@ -256,7 +258,7 @@ export function resolveRegistry(clientsOrRegistry) {
 function validatingRegistry(inner) {
   return Object.create(inner, {
     getClient: {
-      value: async clientId => {
+      value: async (/** @type {string} */ clientId) => {
         const record = await inner.getClient(clientId);
         if (!isObject(record)) {
           return undefined;

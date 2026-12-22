@@ -38,6 +38,7 @@ const inflight = new Map();
  * @property {string} [userinfoEndpoint]
  * @property {string} [jwksUri]
  * @property {string} [revocationEndpoint]
+ * @property {boolean} issParameterSupported  RFC 9207: the AS says it returns `iss`
  * @property {Record<string, unknown>} raw
  */
 
@@ -54,7 +55,7 @@ export async function discover(issuer, options = {}) {
     throw invalidArgument('issuer must be a non-empty string');
   }
 
-  const ttl = !isUndefined(options.ttl) ? parseDuration(options.ttl) : DEFAULT_TTL_MS;
+  const ttl = !isUndefined(options.ttl) ? parseDuration(/** @type {string | number} */ (options.ttl)) : DEFAULT_TTL_MS;
   const hit = cache.get(issuer);
   if (hit && Date.now() - hit.at < ttl) {
     return hit.doc;
@@ -128,7 +129,7 @@ async function fetchDocument(issuer, options) {
 
   cache.delete(issuer);
   if (cache.size >= MAX_CACHED_ISSUERS) {
-    cache.delete(cache.keys().next().value);
+    cache.delete(/** @type {string} */ (cache.keys().next().value));
   }
   cache.set(issuer, { at: Date.now(), doc });
   return doc;

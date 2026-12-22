@@ -25,11 +25,12 @@ export const twitch = defineProvider({
   idTokenAlgs: ['RS256'],
   defaultScopes: ['openid', 'user:read:email'],
   authorizationParams: { claims: CLAIMS },
-  mapUser: raw => ({
-    sub: raw.sub,
-    email: raw.email,
-    emailVerified: raw.email_verified,
-    name: raw.preferred_username,
-    picture: raw.picture,
-  }),
+  mapUser: raw =>
+    /** @type {import('./_base.js').NormalizedUserFields} */ ({
+      sub: raw.sub,
+      email: raw.email,
+      emailVerified: raw.email_verified,
+      name: raw.preferred_username,
+      picture: raw.picture,
+    }),
 });

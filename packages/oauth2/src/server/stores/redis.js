@@ -32,10 +32,17 @@ import { runStoreOp } from '@exortek/shared/store-error';
 import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
 import { invalidArgument } from '../../internal/guards.js';
 
+/** @type {import('@exortek/shared/store-error').WrapRuntimeFn} */
 const storeError = (message, extra) => new OAuth2Error(ErrorCode.STORE_ERROR, message, extra);
 
 // Every direct command goes through this, so no driver error leaves a store raw.
-const guard = (label, operation) => runStoreOp(label, storeError, operation);
+/**
+ * @template T
+ * @param {string} label
+ * @param {() => T | Promise<T>} operation
+ * @returns {Promise<T>}
+ */
+const guard = (label, operation) => runStoreOp(label, storeError, /** @type {() => Promise<T>} */ (operation));
 
 const DEFAULT_PREFIX = 'oauth2:';
 // Claim-key lifetime for a family that carries no expiry (legacy records).
@@ -62,7 +69,12 @@ function requireGetDel(client) {
  *
  * @param {any} client
  * @param {string} prefix
- * @returns {{ save: Function, consume: Function, peek: Function }}
+ * @returns {{
+ *   save: (key: string, record: unknown, ttlMs: number) => Promise<void>,
+ *   consume: (key: string) => Promise<any>,
+ *   peek: (key: string) => Promise<any>,
+ *   redeem: (key: string) => Promise<{ record: any, replayed: boolean } | undefined>,
+ * }}
  */
 function singleUseStore(client, prefix) {
   assertRedisClient(client, ['get', 'set'], invalidArgument);
@@ -99,7 +111,7 @@ function singleUseStore(client, prefix) {
 
 // Remaining lifetime of `key` in ms; a short fallback when the client cannot
 // report one (the marker only needs to outlive the record).
-async function remainingTtlMs(client, key) {
+async function remainingTtlMs(/** @type {any} */ client, /** @type {string} */ key) {
   const pttl = isFunction(client.pttl) ? client.pttl.bind(client) : client.pTTL?.bind(client);
   const ms = pttl ? await guard('single-use.redeem: PTTL', () => pttl(key)) : -1;
   return Number.isFinite(ms) && ms > 0 ? ms : REDEEM_FALLBACK_TTL_MS;
@@ -152,7 +164,7 @@ export function createRedisRefreshStore(client, options = {}) {
   /** @param {{ expiresAt?: number }} record */
   const ttlOf = record =>
     typeof record.expiresAt === 'number' ? Math.max(1, record.expiresAt - Date.now()) : undefined;
-  const claimKey = token => `${options.keyPrefix ?? DEFAULT_PREFIX}refresh:claim:${token}`;
+  const claimKey = (/** @type {string} */ token) => `${options.keyPrefix ?? DEFAULT_PREFIX}refresh:claim:${token}`;
 
   return {
     async save(record) {
@@ -203,14 +215,16 @@ export function createRedisRefreshStore(client, options = {}) {
 export function createRedisDeviceStore(client, options = {}) {
   assertRedisClient(client, ['get', 'set', 'del'], invalidArgument);
   const prefix = `${options.keyPrefix ?? DEFAULT_PREFIX}device:`;
-  const dk = deviceCode => `${prefix}d:${deviceCode}`;
-  const uk = userCode => `${prefix}u:${userCode}`;
-  const pk = deviceCode => `${prefix}d:${deviceCode}:polled`;
+  const dk = (/** @type {string} */ deviceCode) => `${prefix}d:${deviceCode}`;
+  const uk = (/** @type {string} */ userCode) => `${prefix}u:${userCode}`;
+  const pk = (/** @type {string} */ deviceCode) => `${prefix}d:${deviceCode}:polled`;
   const helpers = createRedisHelpers(client);
-  const get = key => guard('device: GET', () => client.get(key));
-  const del = key => guard('device: DEL', () => client.del(key));
-  const setWithTTL = (key, value, ttlMs) => guard('device: SET', () => helpers.setWithTTL(key, value, ttlMs));
+  const get = (/** @type {string} */ key) => guard('device: GET', () => client.get(key));
+  const del = (/** @type {string} */ key) => guard('device: DEL', () => client.del(key));
+  const setWithTTL = (/** @type {string} */ key, /** @type {string} */ value, /** @type {number} */ ttlMs) =>
+    guard('device: SET', () => helpers.setWithTTL(key, value, ttlMs));
 
+  /** @type {Required<import('../stores.js').DeviceStore>} */
   const self = {
     async save(record, ttlMs) {
       const expiresAt = Date.now() + ttlMs;
@@ -218,7 +232,9 @@ export function createRedisDeviceStore(client, options = {}) {
       await setWithTTL(uk(record.userCode), record.deviceCode, ttlMs);
     },
     async getByDeviceCode(deviceCode) {
-      const record = helpers.parseRecord(await get(dk(deviceCode))) ?? undefined;
+      const record = /** @type {import('../stores.js').DeviceRecord | undefined} */ (
+        helpers.parseRecord(await get(dk(deviceCode))) ?? undefined
+      );
       if (!record) {
         return undefined;
       }

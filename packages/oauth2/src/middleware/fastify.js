@@ -30,12 +30,16 @@ async function oauthLoginPluginFn(fastify, options) {
   fastify[method](callbackPath, callback);
   if (needsPostCallback(options)) {
     // A child scope, so the parser swap never touches the app's own routes.
-    await fastify.register(async child => {
+    await fastify.register(async (/** @type {any} */ child) => {
       child.removeAllContentTypeParsers();
       child.addContentTypeParser(
         'application/x-www-form-urlencoded',
         { parseAs: 'string', bodyLimit: MAX_FORM_BODY_BYTES },
-        (_request, body, done) => done(null, body),
+        (
+          /** @type {any} */ _request,
+          /** @type {any} */ body,
+          /** @type {(err: null, body: unknown) => void} */ done,
+        ) => done(null, body),
       );
       child.post(callbackPath, callback);
     });
@@ -59,8 +63,9 @@ export function oauthLogin(config) {
   const flow = createLoginFlow(config);
   const cfg = flow.config;
   return {
-    start: async (request, reply) => send(cfg, await flow.start({ provider: request.params.provider }), request, reply),
-    callback: async (request, reply) => {
+    start: async (/** @type {any} */ request, /** @type {any} */ reply) =>
+      send(cfg, await flow.start({ provider: request.params.provider }), request, reply),
+    callback: async (/** @type {any} */ request, /** @type {any} */ reply) => {
       const outcome = await flow.callback({
         provider: request.params.provider,
         method: request.method,

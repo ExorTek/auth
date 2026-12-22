@@ -44,7 +44,10 @@ export function digestAuthCodeStore(store) {
  * @returns {import('./stores.js').RefreshStore}
  */
 export function digestRefreshStore(store) {
-  const keyed = record => ({ ...record, token: secretDigest(record.token) });
+  const keyed = (/** @type {import('./stores.js').RefreshRecord} */ record) => ({
+    ...record,
+    token: secretDigest(record.token),
+  });
   return {
     save: record => store.save(keyed(record)),
     get: token => store.get(secretDigest(token)),

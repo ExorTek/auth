@@ -46,11 +46,12 @@ const preset = defineProvider({
   autoOpenidScope: false,
   defaultScopes: ['name', 'email'],
   authorizationParams: { response_mode: 'form_post' },
-  mapUser: (_raw, claims = {}) => ({
-    sub: claims.sub,
-    email: claims.email,
-    emailVerified: claims.email_verified === true || claims.email_verified === 'true',
-  }),
+  mapUser: (_raw, claims = {}) =>
+    /** @type {import('./_base.js').NormalizedUserFields} */ ({
+      sub: claims.sub,
+      email: claims.email,
+      emailVerified: claims.email_verified === true || claims.email_verified === 'true',
+    }),
   mapCallbackParams: query => nameFromUserField(query.user),
 });
 

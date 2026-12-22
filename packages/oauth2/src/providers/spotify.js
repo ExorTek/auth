@@ -16,10 +16,11 @@ export const spotify = defineProvider({
   tokenEndpoint: 'https://accounts.spotify.com/api/token',
   userinfoEndpoint: 'https://api.spotify.com/v1/me',
   defaultScopes: ['user-read-email', 'user-read-private'],
-  mapUser: raw => ({
-    sub: raw.id,
-    email: raw.email,
-    name: raw.display_name,
-    picture: isArray(raw.images) && raw.images[0] ? raw.images[0].url : undefined,
-  }),
+  mapUser: raw =>
+    /** @type {import('./_base.js').NormalizedUserFields} */ ({
+      sub: raw.id,
+      email: raw.email,
+      name: raw.display_name,
+      picture: isArray(raw.images) && raw.images[0] ? raw.images[0].url : undefined,
+    }),
 });

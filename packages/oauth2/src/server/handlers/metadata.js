@@ -54,7 +54,9 @@ export function buildMetadata(config) {
   }
   if (config.oidcEnabled) {
     doc.subject_types_supported = isArray(config.oidc?.subjectTypes) ? config.oidc.subjectTypes : ['public'];
-    doc.id_token_signing_alg_values_supported = [config.idTokenSigner.alg];
+    doc.id_token_signing_alg_values_supported = [
+      /** @type {NonNullable<typeof config.idTokenSigner>} */ (config.idTokenSigner).alg,
+    ];
     if (isNonEmptyString(config.oidc?.userinfoEndpoint)) {
       doc.userinfo_endpoint = config.oidc.userinfoEndpoint;
     }

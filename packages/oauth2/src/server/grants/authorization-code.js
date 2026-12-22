@@ -21,7 +21,7 @@ import {
 
 /**
  * @param {import('../request.js').ServerRequest} req
- * @param {{ config: import('../config.js').ResolvedServerConfig, client: import('../clients.js').Client, dpopJkt?: string }} ctx
+ * @param {{ config: import('../config.js').ResolvedServerConfig, client: import('../clients.js').Client, dpopJkt?: string, confirmation?: Record<string, string> }} ctx
  * @returns {Promise<Record<string, unknown>>}
  */
 export async function authorizationCodeGrant(req, ctx) {
@@ -63,7 +63,7 @@ export async function authorizationCodeGrant(req, ctx) {
   let record;
   let replayed = false;
   if (atomic) {
-    const claimed = await config.stores.authCode.redeem(code);
+    const claimed = await /** @type {Required<typeof config.stores.authCode>} */ (config.stores.authCode).redeem(code);
     record = claimed?.record;
     replayed = claimed?.replayed === true;
   } else {
@@ -106,7 +106,7 @@ export async function authorizationCodeGrant(req, ctx) {
   const audience = resolveTokenAudience(req.form.resource, record.resource, config, client);
 
   const body = await buildAccessResponse(config, {
-    subject: record.subject,
+    subject: /** @type {string} */ (record.subject),
     clientId: client.clientId,
     scope: record.scope,
     audience,
@@ -119,7 +119,7 @@ export async function authorizationCodeGrant(req, ctx) {
   // bound to the access token (`at_hash`), the request `nonce`, and the
   // authentication time captured at the authorize step.
   await maybeIssueIdToken(config, body, {
-    subject: record.subject,
+    subject: /** @type {string} */ (record.subject),
     clientId: client.clientId,
     scope: record.scope,
     nonce: record.nonce,
@@ -131,8 +131,8 @@ export async function authorizationCodeGrant(req, ctx) {
 
   if (refreshAllowed(config, client)) {
     body.refresh_token = await mintRefreshToken(config, {
-      familyId: record.familyId,
-      subject: record.subject,
+      familyId: /** @type {string} */ (record.familyId),
+      subject: /** @type {string} */ (record.subject),
       clientId: client.clientId,
       scope: record.scope,
       resource: record.resource,
@@ -143,7 +143,7 @@ export async function authorizationCodeGrant(req, ctx) {
   if (!atomic) {
     await config.stores.authCode.save(
       code,
-      { redeemed: true, familyId: record.familyId },
+      /** @type {import('../stores.js').AuthCodeRecord} */ ({ redeemed: true, familyId: record.familyId }),
       config.authorizationCodeTtlMs,
     );
   }

@@ -129,12 +129,12 @@ export {
  * @property {string} [registration]
  *
  * @typedef {Object} ServerStores
- * @property {ReturnType<typeof createAuthCodeStore>} authCode
- * @property {ReturnType<typeof createRefreshStore>} refresh
- * @property {ReturnType<typeof createParStore>} par
- * @property {ReturnType<typeof createDeviceStore>} device
- * @property {ReturnType<typeof createAttemptStore>} [attempts]  failed user_code lookups per caller key
- * @property {ReturnType<typeof createRevocationStore>} revocation  access-token deny-list (`jti:` / `fid:` keys)
+ * @property {import('./stores.js').AuthCodeStore} authCode
+ * @property {import('./stores.js').RefreshStore} refresh
+ * @property {import('./stores.js').ParStore} par
+ * @property {import('./stores.js').DeviceStore} device
+ * @property {import('./stores.js').AttemptStore} [attempts]  failed user_code lookups per caller key
+ * @property {import('./stores.js').RevocationStore} revocation  access-token deny-list (`jti:` / `fid:` keys)
  * @property {import('./security/replay.js').ReplayStore} [replay]  IncrStore-shaped (`incr(key, ttlMs)`) — shares DPoP / client-assertion / request-object jti replay checks across nodes
 
  *
@@ -159,7 +159,10 @@ export function createServer(config) {
   if (rateLimit !== undefined && !isFunction(rateLimit)) {
     throw invalidArgument('security.rateLimit must be a function');
   }
-  const guard = (endpoint, handler) => {
+  const guard = (
+    /** @type {string} */ endpoint,
+    /** @type {(raw: import('./request.js').RawRequest) => Promise<import('./response.js').ServerResponse>} */ handler,
+  ) => {
     const limited = rateLimit === undefined ? handler : createRateLimited(rateLimit, endpoint, handler);
     return onError === undefined ? limited : createObserved(onError, endpoint, limited);
   };
@@ -199,6 +202,18 @@ export function createServer(config) {
      */
     device: createDeviceApproval(resolved),
 
+    /**
+     * Stop the sweep timers of the in-memory stores this server built itself.
+     * Stores passed in `stores` are the caller's to close. Safe to call more
+     * than once; do not serve requests afterwards, expired records are no
+     * longer collected.
+     */
+    async close() {
+      for (const sweeper of resolved.sweepers) {
+        sweeper.stop();
+      }
+    },
+
     /** @internal exposed for tests and the framework adapters */
     _config: resolved,
   };
@@ -217,7 +232,7 @@ export function createServer(config) {
  * @param {(raw: import('./request.js').RawRequest) => Promise<import('./response.js').ServerResponse>} handler
  */
 function createRateLimited(rateLimit, endpoint, handler) {
-  return async function rateLimitedHandler(raw) {
+  return async function rateLimitedHandler(/** @type {import('./request.js').RawRequest} */ raw) {
     const verdict = await rateLimit(raw, endpoint);
     const allowed = isObject(verdict) ? verdict.allowed !== false : verdict !== false;
     if (allowed) {
@@ -243,7 +258,7 @@ function createRateLimited(rateLimit, endpoint, handler) {
  * @param {(raw: import('./request.js').RawRequest) => Promise<import('./response.js').ServerResponse>} handler
  */
 function createObserved(onError, endpoint, handler) {
-  const report = err => {
+  const report = (/** @type {unknown} */ err) => {
     try {
       const result = /** @type {any} */ (onError(err, { endpoint }));
       // An async hook that rejects must not become an unhandled rejection.
@@ -254,7 +269,7 @@ function createObserved(onError, endpoint, handler) {
       // The hook observes; it never decides the outcome.
     }
   };
-  return async function observedHandler(raw) {
+  return async function observedHandler(/** @type {import('./request.js').RawRequest} */ raw) {
     let response;
     try {
       response = await handler(raw);

@@ -24,12 +24,12 @@ export const bitbucket = defineProvider({
   mapUser: raw => {
     const values = isObject(raw.emails) && isArray(raw.emails.values) ? raw.emails.values : [];
     const primary = values.find(e => e && e.is_primary) ?? values.find(e => e && e.is_confirmed) ?? values[0];
-    return {
+    return /** @type {import('./_base.js').NormalizedUserFields} */ ({
       sub: raw.uuid ?? raw.account_id,
       email: primary?.email,
       emailVerified: primary ? primary.is_confirmed === true : undefined,
       name: raw.display_name ?? raw.nickname,
-      picture: raw.links?.avatar?.href,
-    };
+      picture: /** @type {any} */ (raw.links)?.avatar?.href,
+    });
   },
 });

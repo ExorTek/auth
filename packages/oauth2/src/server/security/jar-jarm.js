@@ -100,6 +100,7 @@ export async function parseRequestObject(requestJwt, outerClientId, config, { pu
 
   // From here to a verified signature every failure answers the same, so an
   // unknown client_id cannot be told apart from a registered one.
+  /** @type {(detail: string, cause?: unknown) => ServerError} */
   const unverifiable = (detail, cause) =>
     new ServerError(ProtocolError.INVALID_REQUEST, 'request object signature is invalid', { detail, cause });
 
@@ -171,10 +172,12 @@ export async function signJarmResponse(responseParams, audience, config) {
   if (!isObject(config.jarm) || config.jarm.signingKey === undefined) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, 'this server is not configured to issue JARM responses');
   }
-  return jwtSign({ ...responseParams }, config.jarm.signingKey, {
-    alg: config.jarm.alg,
-    issuer: config.issuer,
-    audience,
-    expiresIn: 120,
-  });
+  return /** @type {Promise<string>} */ (
+    jwtSign({ ...responseParams }, /** @type {Parameters<typeof jwtSign>[1]} */ (config.jarm.signingKey), {
+      alg: /** @type {string} */ (config.jarm.alg),
+      issuer: config.issuer,
+      audience,
+      expiresIn: 120,
+    })
+  );
 }

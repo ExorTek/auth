@@ -60,6 +60,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {import('./clients.js').ClientRegistry} registry
  * @property {ServerConfig['tokens']} tokens
  * @property {import('./index.js').ServerStores} stores
+ * @property {import('./stores.js').Sweeper[]} sweepers  timers of the default stores built here; an injected store adds none
  * @property {ReturnType<typeof createReplayGuard>} replay
  * @property {ServerConfig['authenticateUser']} authenticateUser
  * @property {number} authorizationCodeTtlMs
@@ -98,7 +99,7 @@ export function resolveServerConfig(config) {
   const registry = resolveRegistry(config.clients);
   const security = isObject(config.security) ? config.security : {};
   // At the top level it would be ignored, leaving the requirement silently off.
-  if (config.requireSignedRequestObject !== undefined) {
+  if (/** @type {any} */ (config).requireSignedRequestObject !== undefined) {
     throw invalidArgument('requireSignedRequestObject belongs under security');
   }
   if (security.requireSignedRequestObject !== undefined && !isBoolean(security.requireSignedRequestObject)) {
@@ -123,23 +124,35 @@ export function resolveServerConfig(config) {
   }
   const endpoints = resolveEndpoints(issuer, config.endpoints);
 
+  /** @type {import('./stores.js').Sweeper[]} */
+  const sweepers = [];
+  /** @type {<T>(create: (options: { sweepers: import('./stores.js').Sweeper[] }) => T) => () => T} */
+  const owned = create => () => create({ sweepers });
   const stores = {
     // Codes and refresh tokens are stored under their digests (stores-digest.js).
     authCode: digestAuthCodeStore(
-      resolveStore(config.stores?.authCode, createAuthCodeStore, 'authCode', ['save', 'consume']),
+      resolveStore(config.stores?.authCode, owned(createAuthCodeStore), 'authCode', ['save', 'consume']),
     ),
     refresh: digestRefreshStore(
-      resolveStore(config.stores?.refresh, createRefreshStore, 'refresh', ['save', 'get', 'rotate', 'revokeFamily']),
+      resolveStore(config.stores?.refresh, owned(createRefreshStore), 'refresh', [
+        'save',
+        'get',
+        'rotate',
+        'revokeFamily',
+      ]),
     ),
-    par: resolveStore(config.stores?.par, createParStore, 'par', ['save', 'consume']),
-    device: resolveStore(config.stores?.device, createDeviceStore, 'device', [
+    par: resolveStore(config.stores?.par, owned(createParStore), 'par', ['save', 'consume']),
+    device: resolveStore(config.stores?.device, owned(createDeviceStore), 'device', [
       'save',
       'getByDeviceCode',
       'getByUserCode',
       'update',
     ]),
-    attempts: resolveStore(config.stores?.attempts, createAttemptStore, 'attempts', ['incr', 'peek']),
-    revocation: resolveStore(config.stores?.revocation, createRevocationStore, 'revocation', ['revoke', 'isRevoked']),
+    attempts: resolveStore(config.stores?.attempts, owned(createAttemptStore), 'attempts', ['incr', 'peek']),
+    revocation: resolveStore(config.stores?.revocation, owned(createRevocationStore), 'revocation', [
+      'revoke',
+      'isRevoked',
+    ]),
   };
 
   const replayStore = config.stores?.replay;
@@ -188,6 +201,7 @@ export function resolveServerConfig(config) {
     tokens: config.tokens,
     idTokenSigner,
     stores,
+    sweepers,
     dpopRequired,
     dpopNonceRequired: security.dpop?.nonce === true,
     dpopNonces: createDpopNonces(security.dpop?.nonceSecret),

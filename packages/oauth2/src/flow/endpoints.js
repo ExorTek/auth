@@ -15,7 +15,7 @@ import { invalidArgument } from '../internal/guards.js';
  * @property {string} [userinfoEndpoint]
  * @property {string} [jwksUri]
  * @property {string} [revocationEndpoint]
- * @property {string} [issuer]
+ * @property {string | ((claimed: string) => boolean)} [issuer]   exact string, or a validator (multi-tenant)
  * @property {boolean} [issParameterSupported]   the AS returns the RFC 9207 `iss` on the authz response
  */
 

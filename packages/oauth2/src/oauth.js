@@ -24,8 +24,8 @@ const DEFAULT_MAX_AUTH_AGE = '10m';
 
 /**
  * @typedef {Object} OAuthConfig
- * @property {string} baseUrl                       app origin, e.g. `https://app.com`
- * @property {string} callback                      callback template, e.g. `/auth/{provider}/callback`
+ * @property {string} [baseUrl]                     app origin, e.g. `https://app.com`; required unless every provider sets `redirectUri`
+ * @property {string} [callback]                    callback template, e.g. `/auth/{provider}/callback`; required unless every provider sets `redirectUri`
  * @property {SessionStore} [store]                 optional server-side session store (keyed by `state`)
  * @property {{ maxAuthAge?: string|number, clockTolerance?: string|number, allowUnboundStore?: boolean, unverifiedEmail?: 'omit'|'warn'|'reject' }} [security]
  *   `unverifiedEmail` decides what a callback does with an email the provider

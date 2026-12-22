@@ -362,6 +362,14 @@ both covered by the integration suite. They are peer dependencies, so install
 whichever you already use. Any object matching the store interface works too,
 if you would rather not use Redis.
 
+#### Shutting down
+
+The in-memory stores sweep expired records on a timer. `await server.close()`
+stops the timers the server started, for example on shutdown or when a server is
+rebuilt on a config reload. The timers never keep the process alive on their own.
+Stores you passed in are left alone: close them and your Redis client yourself.
+`close()` is safe to call twice; do not serve requests with a closed server.
+
 ### OpenID Connect (opt-in)
 
 Pass an `oidc` config and the server becomes an OpenID Provider: it issues a

@@ -159,7 +159,12 @@ function sessionMaxAgeSec(oauth) {
  * @param {ReturnType<typeof normalizeLoginConfig>} config
  * @param {string} provider
  * @param {{ scope?: string[] }} [options]
- * @returns {Promise<{ authorizeUrl: string, session: string, warnings: unknown, setCookie: object | null }>}
+ * @returns {Promise<{
+ *   authorizeUrl: string,
+ *   session: string,
+ *   warnings: unknown,
+ *   setCookie: { name: string, value: string, options: import('@exortek/shared/cookie').CookieOptions } | null,
+ * }>}
  */
 export async function startLogin(config, provider, options = {}) {
   const binding = config.bindBrowser ? base64urlEncode(randomBytes(BINDING_BYTES)) : undefined;
@@ -208,6 +213,7 @@ export async function completeLogin(config, provider, query, carrier = {}) {
     throw new OAuth2Error(ErrorCode.MISSING_STATE, 'no flow session supplied on the callback');
   }
 
+  /** @type {{ session?: string, sessionBinding?: string }} */
   const options = session ? { session } : {};
   if (config.bindBrowser && isNonEmptyString(carrier.bindingValue)) {
     options.sessionBinding = carrier.bindingValue;
@@ -323,7 +329,7 @@ function flowCookieOptions(config, provider) {
  * @param {string} value @param {string} secret @returns {string}
  */
 export function signValue(value, secret) {
-  return `${value}.${base64urlEncode(hmac('sha256', secret, value))}`;
+  return `${value}.${base64urlEncode(/** @type {Buffer} */ (hmac('sha256', secret, value)))}`;
 }
 
 /**
@@ -341,7 +347,7 @@ export function unsignValue(signed, secret) {
     return undefined;
   }
   const value = signed.slice(0, dot);
-  const expected = base64urlEncode(hmac('sha256', secret, value));
+  const expected = base64urlEncode(/** @type {Buffer} */ (hmac('sha256', secret, value)));
   return timingSafeEqualString(signed.slice(dot + 1), expected) ? value : undefined;
 }
 
@@ -382,13 +388,13 @@ function sealKey(secret) {
 /**
  * Protect the flow session for transport per the configured strategy.
  *
- * @param {ReturnType<typeof normalizeLoginConfig>} config @param {string} value @returns {Promise<string>}
+ * @param {{ secret?: string, seal?: string, signed?: boolean }} config @param {string} value @returns {Promise<string>}
  */
 async function protectSession(config, value) {
   if (config.seal === 'jwe') {
-    return sealValue(value, config.secret);
+    return sealValue(value, /** @type {string} */ (config.secret));
   }
-  return config.signed ? signValue(value, config.secret) : value;
+  return config.signed ? signValue(value, /** @type {string} */ (config.secret)) : value;
 }
 
 /**
@@ -430,13 +436,13 @@ function flowProtection(options) {
 /**
  * Recover a protected flow session; `undefined` when it fails to verify.
  *
- * @param {ReturnType<typeof normalizeLoginConfig>} config @param {string} raw @returns {Promise<string | undefined>}
+ * @param {{ secret?: string, seal?: string, signed?: boolean }} config @param {string | undefined} raw @returns {Promise<string | undefined>}
  */
 async function unprotectSession(config, raw) {
   if (config.seal === 'jwe') {
-    return unsealValue(raw, config.secret);
+    return unsealValue(raw, /** @type {string} */ (config.secret));
   }
-  return config.signed ? unsignValue(raw, config.secret) : raw;
+  return config.signed ? unsignValue(raw, /** @type {string} */ (config.secret)) : raw;
 }
 
 /**
@@ -458,7 +464,7 @@ async function unprotectSession(config, raw) {
 export function createLoginFlow(config) {
   const cfg = normalizeLoginConfig(config);
   const api = cfg.mode === 'api';
-  const expire = name => serialiseDeleteCookie(name, { path: cfg.cookieOptions.path });
+  const expire = (/** @type {string} */ name) => serialiseDeleteCookie(name, { path: cfg.cookieOptions.path });
 
   /**
    * @param {{ provider: string }} request
@@ -496,7 +502,7 @@ export function createLoginFlow(config) {
       } else {
         const cookies = parseCookies(cookieHeader);
         const fields = method === 'POST' ? await readFormBody(form) : query;
-        done = await completeLogin(cfg, provider, fields, {
+        done = await completeLogin(cfg, provider, /** @type {Record<string, unknown>} */ (fields), {
           cookieValue: cookies[cfg.cookieName],
           bindingValue: cookies[cfg.bindingCookieName],
           method,

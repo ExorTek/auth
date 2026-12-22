@@ -26,10 +26,11 @@ export const facebook = defineProvider(({ version = DEFAULT_VERSION }) => ({
   tokenEndpoint: `https://graph.facebook.com/${version}/oauth/access_token`,
   userinfoEndpoint: `https://graph.facebook.com/${version}/me?fields=id,name,email,picture`,
   defaultScopes: ['email', 'public_profile'],
-  mapUser: raw => ({
-    sub: String(raw.id),
-    email: raw.email,
-    name: raw.name,
-    picture: raw.picture?.data?.url,
-  }),
+  mapUser: raw =>
+    /** @type {import('./_base.js').NormalizedUserFields} */ ({
+      sub: String(raw.id),
+      email: raw.email,
+      name: raw.name,
+      picture: /** @type {any} */ (raw.picture)?.data?.url,
+    }),
 }));

@@ -66,7 +66,7 @@ export function createClientKeyResolver(options = {}) {
         );
       }
       if (remote.size >= MAX_REMOTE_RESOLVERS) {
-        remote.delete(remote.keys().next().value);
+        remote.delete(/** @type {string} */ (remote.keys().next().value));
       }
       remote.set(client.jwksUri, resolver);
       return resolver;
@@ -86,16 +86,22 @@ export function createClientKeyResolver(options = {}) {
 }
 
 /**
- * @param {object[]} keys
+ * @param {Array<Record<string, unknown>>} keys
  * @returns {Promise<Function>}
  */
 async function inlineResolver(keys) {
   const entries = await Promise.all(
-    keys.map(async jwk => [isNonEmptyString(jwk.kid) ? jwk.kid : undefined, await importJWK(jwk)]),
+    keys.map(
+      async jwk =>
+        /** @type {[string | undefined, import('node:crypto').KeyObject]} */ ([
+          isNonEmptyString(jwk.kid) ? jwk.kid : undefined,
+          await importJWK(jwk),
+        ]),
+    ),
   );
   const byKid = new Map(entries.filter(([kid]) => kid !== undefined));
   const all = entries.map(([, key]) => key);
-  return header => {
+  return (/** @type {{ kid?: unknown } | undefined} */ header) => {
     const kid = header?.kid;
     if (isNonEmptyString(kid)) {
       const match = byKid.get(kid);
@@ -169,7 +175,7 @@ function isPublicIPv4([a, b, c]) {
  * @returns {boolean}
  */
 function isPublicIPv6(b) {
-  const zeros = n => b.slice(0, n).every(x => x === 0);
+  const zeros = (/** @type {number} */ n) => b.slice(0, n).every(x => x === 0);
   if (zeros(15) && (b[15] === 0 || b[15] === 1)) {
     return false; // :: and ::1
   }
@@ -202,7 +208,7 @@ function ipv6Bytes(host) {
   let text = host;
   const tail = text.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
   if (tail) {
-    const hex = n => Number(n).toString(16).padStart(2, '0');
+    const hex = (/** @type {string} */ n) => Number(n).toString(16).padStart(2, '0');
     text = `${text.slice(0, tail.index)}${hex(tail[1])}${hex(tail[2])}:${hex(tail[3])}${hex(tail[4])}`;
   }
   const [head, rest] = text.split('::');

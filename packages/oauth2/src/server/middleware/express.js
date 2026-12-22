@@ -23,7 +23,7 @@ import { errorResponse } from '../response.js';
 /**
  * Wrap a single server handler as an Express `(req, res)` handler.
  *
- * @param {(raw: import('../request.js').RawRequest) => Promise<import('../response.js').ServerResponse>} handler
+ * @param {(raw: import('../request.js').RawRequest) => import('../response.js').ServerResponse | Promise<import('../response.js').ServerResponse>} handler
  * @returns {(req: any, res: any) => Promise<void>}
  */
 export function expressHandler(handler) {
@@ -152,7 +152,7 @@ function toRawRequest(req) {
     // `express.json()`; the core also handles a raw string body.
     query: req.query,
     body: req.body,
-    clientCertificate: readPeerCertificate(req),
+    clientCertificate: /** @type {Record<string, unknown> | undefined} */ (readPeerCertificate(req)),
     clientCertificateAuthorized: peerCertificateAuthorized(req),
   };
 }

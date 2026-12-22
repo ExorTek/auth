@@ -95,15 +95,24 @@ export function createDeviceApproval(config) {
   // per caller. An unknown code has no record to count against. A success
   // never resets the count: otherwise an attacker alternates guesses with
   // lookups of their own valid code.
+  /** @param {{ key?: string }} [options] */
   const enabled = options => limit !== undefined && isNonEmptyString(options?.key);
-  const assertNotLocked = async options => {
-    if (enabled(options) && (await attempts.peek(options.key)) >= limit.max) {
+  const assertNotLocked = async (/** @type {{ key?: string } | undefined} */ options) => {
+    if (
+      enabled(options) &&
+      (await /** @type {NonNullable<typeof attempts>} */ (attempts).peek(
+        /** @type {{ key: string }} */ (options).key,
+      )) >= /** @type {NonNullable<typeof limit>} */ (limit).max
+    ) {
       throw new OAuth2Error(ErrorCode.RATE_LIMITED, 'too many failed user_code attempts');
     }
   };
-  const recordFailure = async options => {
+  const recordFailure = async (/** @type {{ key?: string } | undefined} */ options) => {
     if (enabled(options)) {
-      await attempts.incr(options.key, limit.windowMs);
+      await /** @type {NonNullable<typeof attempts>} */ (attempts).incr(
+        /** @type {{ key: string }} */ (options).key,
+        /** @type {NonNullable<typeof limit>} */ (limit).windowMs,
+      );
     }
   };
 

@@ -22,7 +22,7 @@ export const twitter = defineProvider({
   clientAuth: 'basic',
   defaultScopes: ['users.read', 'tweet.read', 'offline.access'],
   mapUser: raw => {
-    const data = raw?.data ?? {};
+    const data = /** @type {Record<string, any>} */ (raw?.data ?? {});
     return {
       sub: String(data.id),
       name: data.name,

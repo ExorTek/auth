@@ -54,7 +54,11 @@ async function oauth2ServerPluginFn(fastify, options) {
   // metadata and the DPoP `htu` the core validates against.
   const p = endpointPaths(server);
 
-  const route = (method, path, handler) => {
+  const route = (
+    /** @type {string} */ method,
+    /** @type {string} */ path,
+    /** @type {Parameters<typeof adapt>[0]} */ handler,
+  ) => {
     fastify.route({
       method,
       url: `${base}${path}`,
@@ -126,10 +130,10 @@ function endpointPaths(server) {
 }
 
 /**
- * @param {(raw: import('../request.js').RawRequest) => Promise<import('../response.js').ServerResponse>} handler
+ * @param {(raw: import('../request.js').RawRequest) => import('../response.js').ServerResponse | Promise<import('../response.js').ServerResponse>} handler
  */
 function adapt(handler) {
-  return async function oauth2FastifyRoute(request, reply) {
+  return async function oauth2FastifyRoute(/** @type {any} */ request, /** @type {any} */ reply) {
     // An unexpected throw is masked as `server_error` at the boundary
     // rather than surfaced to Fastify's default error serializer.
     let out;
@@ -141,7 +145,7 @@ function adapt(handler) {
         ip: request.ip,
         query: request.query,
         body: request.body,
-        clientCertificate: readPeerCertificate(request),
+        clientCertificate: /** @type {Record<string, unknown> | undefined} */ (readPeerCertificate(request)),
         clientCertificateAuthorized: peerCertificateAuthorized(request),
       });
     } catch (err) {

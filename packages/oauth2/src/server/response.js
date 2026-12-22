@@ -80,6 +80,7 @@ export function redirect(location, params = {}, headers = {}) {
  * @returns {ServerResponse}
  */
 export function jsonError(err) {
+  /** @type {Record<string, string>} */
   const payload = { error: err.code };
   if (isNonEmptyString(err.message)) {
     payload.error_description = err.message;

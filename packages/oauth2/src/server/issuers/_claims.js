@@ -10,8 +10,8 @@ export const DEFAULT_ACCESS_TOKEN_TTL = '10m';
 /**
  * @typedef {Object} AccessGrant
  * @property {string} subject                   resource owner (or client id for client_credentials) → `sub`
- * @property {string} clientId                  → `client_id`
- * @property {string[]} [scope]                 → space-delimited `scope`
+ * @property {string} clientId                  - → `client_id`
+ * @property {string[]} [scope]                 - → space-delimited `scope`
  * @property {string | string[]} [audience]     resource indicator(s) (RFC 8707) → `aud`; falls back to `clientId`
  * @property {string} [dpopJkt]                 DPoP key thumbprint → `cnf.jkt` (RFC 9449)
  * @property {Record<string, unknown>} [confirmation]  `cnf` claim when not DPoP-bound (mTLS `x5t#S256`, RFC 8705)

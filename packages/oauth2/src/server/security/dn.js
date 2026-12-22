@@ -126,7 +126,7 @@ export function sameDn(a, b) {
   if (a.length === 0 || a.length !== b.length) {
     return false;
   }
-  const key = attrs =>
+  const key = (/** @type {{ type: string, value: string }[]} */ attrs) =>
     attrs
       .map(({ type, value }) => JSON.stringify([type, value]))
       .sort()
