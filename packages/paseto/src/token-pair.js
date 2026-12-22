@@ -70,7 +70,14 @@ import { PasetoKey } from './key.js';
  * @property {Record<string, unknown>} [payload]      override stored payload
  */
 
-/** Mint a token in the requested purpose. */
+/**
+ * Mint a token in the requested purpose.
+ *
+ * @param {Record<string, unknown>} payload
+ * @param {PasetoKey} secret
+ * @param {AccessOptions} access
+ * @returns {string}
+ */
 function mintToken(payload, secret, access) {
   const { purpose = 'local', ...opts } = access;
   if (purpose === 'public') {

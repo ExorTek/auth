@@ -13,6 +13,9 @@ import { isBytes } from '@exortek/shared/predicates';
 
 import { PasetoError, ErrorCode } from './errors.js';
 
+/**
+ * @param {Uint8Array} bytes
+ */
 const b64url = bytes => Buffer.from(bytes).toString('base64url');
 
 // PKCS#8 prefix for an Ed25519 private key wrapping a bare 32-byte seed.
@@ -63,9 +66,13 @@ export function ed25519PrivateKey(key) {
     const der = Buffer.concat([ED25519_PKCS8_PREFIX, seed]);
     return createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
   } catch (err) {
-    throw new PasetoError(ErrorCode.INVALID_KEY, `v4.public secret key is not a valid Ed25519 key: ${err.message}`, {
-      cause: err,
-    });
+    throw new PasetoError(
+      ErrorCode.INVALID_KEY,
+      `v4.public secret key is not a valid Ed25519 key: ${/** @type {Error} */ (err).message}`,
+      {
+        cause: err,
+      },
+    );
   }
 }
 
@@ -88,15 +95,24 @@ export function ed25519PublicKey(key) {
   try {
     return createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: b64url(key) }, format: 'jwk' });
   } catch (err) {
-    throw new PasetoError(ErrorCode.INVALID_KEY, `v4.public public key is not a valid Ed25519 key: ${err.message}`, {
-      cause: err,
-    });
+    throw new PasetoError(
+      ErrorCode.INVALID_KEY,
+      `v4.public public key is not a valid Ed25519 key: ${/** @type {Error} */ (err).message}`,
+      {
+        cause: err,
+      },
+    );
   }
 }
 
-/** Export an Ed25519 `KeyObject` back to its raw 32-byte form. */
+/**
+ * Export an Ed25519 `KeyObject` back to its raw 32-byte form.
+ *
+ * @param {KeyObject} keyObject
+ * @returns {Buffer}
+ */
 export function rawFromKeyObject(keyObject) {
   const jwk = keyObject.export({ format: 'jwk' });
   const field = keyObject.type === 'private' ? jwk.d : jwk.x;
-  return Buffer.from(field, 'base64url');
+  return Buffer.from(/** @type {string} */ (field), 'base64url');
 }

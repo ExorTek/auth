@@ -11,6 +11,11 @@ import { isString, isObject, isArray } from '@exortek/shared/predicates';
 import { PasetoError, ErrorCode } from './errors.js';
 import { invalidArgument } from './guards.js';
 
+/**
+ * @param {unknown} value
+ * @param {string} name
+ * @returns {number}
+ */
 const asMs = (value, name) => {
   if (value === undefined) {
     return 0;
@@ -21,9 +26,9 @@ const asMs = (value, name) => {
     );
   }
   try {
-    return parseDuration(value);
+    return parseDuration(/** @type {string | number} */ (value));
   } catch (err) {
-    throw invalidArgument(`${name}: ${err.message}`, { cause: err });
+    throw invalidArgument(`${name}: ${/** @type {Error} */ (err).message}`, { cause: err });
   }
 };
 
@@ -39,10 +44,10 @@ const asMs = (value, name) => {
  * @param {string | number} [options.expiresIn]   duration → `exp`
  * @param {string | number} [options.notBefore]   duration → `nbf`
  * @param {boolean} [options.iat=true]            stamp `iat` = now
- * @param {string} [options.issuer]               → `iss`
- * @param {string} [options.subject]              → `sub`
- * @param {string} [options.audience]             → `aud`
- * @param {string} [options.jti]                  → `jti`
+ * @param {string} [options.issuer]               sets `iss`
+ * @param {string} [options.subject]              sets `sub`
+ * @param {string} [options.audience]             sets `aud`
+ * @param {string} [options.jti]                  sets `jti`
  * @param {Date} [now=new Date()]
  * @returns {Record<string, unknown>}
  */
@@ -59,12 +64,12 @@ export function applyClaims(payload, options = {}, now = new Date()) {
   if (options.notBefore !== undefined) {
     out.nbf = new Date(nowMs + asMs(options.notBefore, 'notBefore')).toISOString();
   }
-  for (const [opt, claim] of [
+  for (const [opt, claim] of /** @type {const} */ ([
     ['issuer', 'iss'],
     ['subject', 'sub'],
     ['audience', 'aud'],
     ['jti', 'jti'],
-  ]) {
+  ])) {
     if (options[opt] !== undefined) {
       out[claim] = options[opt];
     }
@@ -75,7 +80,13 @@ export function applyClaims(payload, options = {}, now = new Date()) {
 // RFC 3339 date-time with a mandatory zone, as PASETO requires.
 const RFC3339_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
 
-/** Parse an RFC 3339 claim into epoch ms, or throw INVALID_TOKEN. */
+/**
+ * Parse an RFC 3339 claim into epoch ms, or throw INVALID_TOKEN.
+ *
+ * @param {unknown} value
+ * @param {string} claim
+ * @returns {number}
+ */
 function claimTime(value, claim) {
   const ms = isString(value) && RFC3339_RE.test(value) ? Date.parse(value) : NaN;
   if (Number.isNaN(ms)) {

@@ -11,7 +11,13 @@ import { invalidArgument } from './guards.js';
 import { PasetoError, ErrorCode } from './errors.js';
 import { parseMaybeJson } from './token.js';
 
-/** Coerce `undefined | string | bytes` to a Buffer. */
+/**
+ * Coerce `undefined | string | bytes` to a Buffer.
+ *
+ * @param {unknown} value
+ * @param {string} name
+ * @returns {Buffer}
+ */
 export function toBuffer(value, name) {
   if (value === undefined || value === null) {
     return Buffer.alloc(0);
@@ -31,7 +37,7 @@ export function toBuffer(value, name) {
  * through untouched (no claims).
  *
  * @param {Record<string, unknown> | string | Uint8Array} payload
- * @param {object} options   claim options (expiresIn, issuer, …)
+ * @param {import('../local.js').EncryptOptions} options   claim options (expiresIn, issuer, …)
  * @returns {Buffer}
  */
 export function serializePayload(payload, options) {
@@ -47,7 +53,12 @@ export function serializePayload(payload, options) {
   throw invalidArgument('payload must be an object, string, or byte buffer');
 }
 
-/** Serialise the footer (object → JSON, string/bytes pass through). */
+/**
+ * Serialise the footer (object → JSON, string/bytes pass through).
+ *
+ * @param {unknown} footer
+ * @returns {Buffer}
+ */
 export function serializeFooter(footer) {
   if (!isBytes(footer) && isObject(footer)) {
     return Buffer.from(JSON.stringify(footer), 'utf8');
@@ -62,7 +73,7 @@ export function serializeFooter(footer) {
  *
  * @param {Buffer} message
  * @param {Buffer} footer
- * @param {object} options
+ * @param {import('../local.js').DecryptOptions} options
  * @param {string} purpose   'local' | 'public'
  */
 export function finalize(message, footer, options, purpose) {

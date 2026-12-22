@@ -21,6 +21,11 @@ const C1 = 0x3320646e;
 const C2 = 0x79622d32;
 const C3 = 0x6b206574;
 
+/**
+ * @param {number} x
+ * @param {number} n
+ * @returns {number}
+ */
 const rotl = (x, n) => (x << n) | (x >>> (32 - n));
 
 /**
@@ -49,7 +54,7 @@ export function hchacha20(key, nonce) {
     s[12 + i] = n.getUint32(i * 4, true) | 0;
   }
 
-  const qr = (a, b, c, d) => {
+  const qr = (/** @type {number} */ a, /** @type {number} */ b, /** @type {number} */ c, /** @type {number} */ d) => {
     s[a] += s[b];
     s[d] = rotl(s[d] ^ s[a], 16);
     s[c] += s[d];
