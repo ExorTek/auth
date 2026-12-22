@@ -1,11 +1,19 @@
-import { toBuffer } from '@exortek/shared/bytes';
-import { timingSafeEqual } from '@exortek/shared/timing-safe';
-import { createHmac } from 'node:crypto';
 import { UNAMBIGUOUS } from '@exortek/shared/crockford';
 import { sampleAlphabet } from '@exortek/shared/sample';
 import { number, object, optional, string } from '@exortek/shared/validate';
-import { invalidArgument, parse, assertObject, assertNonEmptyString } from './internal/guards.js';
-import { isArray, isString } from '@exortek/shared/predicates';
+import { invalidArgument, parse } from './internal/guards.js';
+
+export { normalizeBackupCode, compareBackupCode, verifyBackupCode } from './internal/backup-compare.js';
+export { hashBackupCode, hashBackupCodes, verifyHashedBackupCode, consumeBackupCode } from './internal/backup-hash.js';
+
+/**
+ * @typedef {object} BackupCodeStore
+ * @property {(key: string, hash: string) => Promise<boolean>} remove
+ *   Atomically delete `hash` from the set stored under `key` and report
+ *   whether it was there. Must be a single atomic operation, such as
+ *   `DELETE … WHERE user_id = $1 AND hash = $2 RETURNING 1` or Redis
+ *   `SREM`. A read followed by a write double-spends under concurrency.
+ */
 
 const NSchema = number().refine(
   (/** @type {any} */ v) => Number.isInteger(v) && v >= 1 && v <= 100,
@@ -150,197 +158,4 @@ export function backupCodes(n = 10, options = {}) {
     out.push(parts.join('-'));
   }
   return out;
-}
-
-/**
- * Normalize a user-supplied code to the format `backupCodes` returns
- * so timing-safe compare works. Strips whitespace, uppercases, and
- * removes dashes. With the default Crockford reading it also maps the
- * look-alikes a user types by hand: `O` to `0`, `I` and `L` to `1`.
- *
- * @param {string} input
- * @param {{ crockford?: boolean }} [options]
- *   `crockford` (default `true`) enables the look-alike mapping. Pass
- *   `false` for a custom alphabet that uses `O`, `I` or `L` as real
- *   characters.
- * @returns {string}
- */
-export function normalizeBackupCode(input, options = {}) {
-  if (!isString(input) || input.length === 0) {
-    return '';
-  }
-  const clean = input.replace(/[\s-]+/g, '').toUpperCase();
-  return options.crockford === false ? clean : clean.replace(/O/g, '0').replace(/[IL]/g, '1');
-}
-
-/**
- * Timing-safe compare between a user-supplied code and a candidate.
- * Both sides are normalized first (whitespace / dashes / case).
- *
- * Use this to check the user's input against every unused stored code
- * *without* short-circuiting on mismatch length, so an attacker can't
- * distinguish "wrong format" from "wrong value" from timing.
- *
- * @param {string} candidate  What the user submitted.
- * @param {string} stored     One of the codes you saved at enrollment.
- * @param {{ crockford?: boolean }} [options]  See {@link normalizeBackupCode}.
- * @returns {boolean}
- */
-export function compareBackupCode(candidate, stored, options) {
-  const a = normalizeBackupCode(candidate, options);
-  const b = normalizeBackupCode(stored, options);
-  if (a.length === 0 || b.length === 0) {
-    return false;
-  }
-  // The shared compare is length-safe: a mismatch burns a comparison
-  // instead of short-circuiting, so "wrong length" is not
-  // distinguishable from "wrong value" via timing.
-  return timingSafeEqual(toBuffer(a, 'a'), toBuffer(b, 'b'));
-}
-
-// HASHED CODES
-
-const MIN_SECRET_BYTES = 32;
-const HASH_LABEL = 'exortek-otp-backup-v1\0';
-
-function backupKey(/** @type {string | Buffer | Uint8Array} */ secret) {
-  const bytes = isString(secret) ? Buffer.from(secret, 'utf8') : secret;
-  if (!(bytes instanceof Uint8Array) || bytes.length < MIN_SECRET_BYTES) {
-    throw invalidArgument(`backup code secret must be a string or Buffer of at least ${MIN_SECRET_BYTES} bytes`);
-  }
-  return bytes;
-}
-
-/**
- * Hash one backup code for storage: HMAC-SHA256 keyed with a server
- * secret, over the normalised code, base64url. Store this, never the
- * plaintext. Deterministic, so a candidate can be hashed and looked up.
- *
- * Keep the secret outside the database that holds the hashes, and note
- * the codes themselves are short: pair verification with a rate limit
- * (see {@link backupPresets}).
- *
- * @param {string} code
- * @param {string | Buffer | Uint8Array} secret  Server secret, at least 32 bytes.
- * @returns {string}
- * @throws {OtpError} `INVALID_ARGUMENT` for an empty code or short secret.
- */
-export function hashBackupCode(code, secret) {
-  const key = backupKey(secret);
-  const normalized = normalizeBackupCode(code);
-  if (normalized.length === 0) {
-    throw invalidArgument('hashBackupCode.code must be a non-empty string');
-  }
-  return createHmac('sha256', key)
-    .update(HASH_LABEL + normalized)
-    .digest('base64url');
-}
-
-/**
- * Hash a list of backup codes with {@link hashBackupCode}.
- *
- * @param {string[]} codes
- * @param {string | Buffer | Uint8Array} secret
- * @returns {string[]}
- */
-export function hashBackupCodes(codes, secret) {
-  if (!isArray(codes)) {
-    throw invalidArgument('hashBackupCodes.codes must be an array');
-  }
-  return codes.map(code => hashBackupCode(code, secret));
-}
-
-/**
- * Timing-safe scan of a candidate against a list of hashed codes
- * ({@link hashBackupCodes}). Every entry is compared even after a match.
- * Returns the index of the match or `null`. This only finds the code;
- * single use still needs an atomic delete, see {@link consumeBackupCode}.
- *
- * @param {string} candidate
- * @param {string[]} hashedList
- * @param {string | Buffer | Uint8Array} secret
- * @returns {number | null}
- */
-export function verifyHashedBackupCode(candidate, hashedList, secret) {
-  const key = backupKey(secret);
-  if (!isArray(hashedList) || hashedList.length === 0 || normalizeBackupCode(candidate).length === 0) {
-    return null;
-  }
-  const hashed = hashBackupCode(candidate, key);
-  let matchIndex = null;
-  for (let i = 0; i < hashedList.length; i++) {
-    const stored = hashedList[i];
-    const eq = isString(stored) && timingSafeEqual(toBuffer(hashed, 'a'), toBuffer(stored, 'b'));
-    if (eq && matchIndex === null) {
-      matchIndex = i;
-    }
-  }
-  return matchIndex;
-}
-
-/**
- * @typedef {object} BackupCodeStore
- * @property {(key: string, hash: string) => Promise<boolean>} remove
- *   Atomically delete `hash` from the set stored under `key` and report
- *   whether it was there. Must be a single atomic operation, such as
- *   `DELETE … WHERE user_id = $1 AND hash = $2 RETURNING 1` or Redis
- *   `SREM`. A read followed by a write double-spends under concurrency.
- */
-
-/**
- * Verify and spend a backup code in one step. Resolves `true` only for the
- * single caller whose `store.remove` actually deleted the hash, so
- * concurrent submissions of one code cannot all succeed.
- *
- * @param {string} candidate
- * @param {{ store: BackupCodeStore, key: string, secret: string | Buffer | Uint8Array }} options
- * @returns {Promise<boolean>}
- */
-export async function consumeBackupCode(candidate, options) {
-  assertObject(options, 'consumeBackupCode.options');
-  assertNonEmptyString(options.key, 'consumeBackupCode.options.key');
-  if (typeof options.store?.remove !== 'function') {
-    throw invalidArgument('consumeBackupCode.options.store must provide a remove(key, hash) function');
-  }
-  const key = backupKey(options.secret);
-  if (normalizeBackupCode(candidate).length === 0) {
-    return false;
-  }
-  return (await options.store.remove(options.key, hashBackupCode(candidate, key))) === true;
-}
-
-/**
- * Timing-safe scan across a list of stored codes. Returns the index of
- * the first matching entry, or `null` when nothing matches. **Every**
- * entry is compared even after a match, so an attacker can't distinguish
- * "wrong code" from "wrong slot" through timing.
- *
- *   const idx = verifyBackupCode(userInput, user.backupCodes)
- *   if (idx === null) return res.status(401).end()
- *   await db.markBackupCodeUsed(userId, idx)   // single-use
- *
- * Store the codes **hashed** — bcrypt / argon2 / a strong keyed HMAC.
- * This helper hands off the compare to {@link compareBackupCode}, so
- * if your `storedList` is a list of plain strings the raw input is
- * matched against them directly; wire it into your hash routine
- * yourself when you're storing digests.
- *
- * @param {string} candidate       User-supplied code (any case / spacing).
- * @param {string[]} storedList    Your saved codes (in the order you
- *                                 want indices reported).
- * @param {{ crockford?: boolean }} [options]  See {@link normalizeBackupCode}.
- * @returns {number | null}        Zero-based index of the match, or null.
- */
-export function verifyBackupCode(candidate, storedList, options) {
-  if (!isArray(storedList) || storedList.length === 0) {
-    return null;
-  }
-  let matchIndex = null;
-  for (let i = 0; i < storedList.length; i++) {
-    const eq = compareBackupCode(candidate, storedList[i], options);
-    if (eq && matchIndex === null) {
-      matchIndex = i;
-    }
-  }
-  return matchIndex;
 }
