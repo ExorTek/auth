@@ -17,6 +17,8 @@
  * own package error through `fail`.
  */
 
+import { errorMessage } from './errors.js';
+
 /**
  * @typedef {'timeout' | 'network' | 'redirect' | 'too_large'} FetchFailure
  *
@@ -66,7 +68,7 @@ export async function fetchCapped(url, init, options) {
     } catch (err) {
       throw deadline.signal.aborted
         ? fail('timeout', `request to ${shown} timed out after ${timeoutMs}ms`, err)
-        : fail('network', `request to ${shown} failed: ${err instanceof Error ? err.message : String(err)}`, err);
+        : fail('network', `request to ${shown} failed: ${errorMessage(err)}`, err);
     }
 
     if (response.status >= 300 && response.status < 400) {

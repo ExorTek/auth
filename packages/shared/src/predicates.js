@@ -39,7 +39,7 @@
  * not prototype-restricted.
  *
  * @param {unknown} value
- * @returns {boolean}
+ * @returns {value is Record<string, any>}
  */
 export function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -52,7 +52,7 @@ export function isObject(value) {
  * primitive access.
  *
  * @param {unknown} value
- * @returns {boolean}
+ * @returns {value is string}
  */
 export function isString(value) {
   return typeof value === 'string';
@@ -64,7 +64,7 @@ export function isString(value) {
  * pattern at branch sites.
  *
  * @param {unknown} value
- * @returns {boolean}
+ * @returns {value is string}
  */
 export function isNonEmptyString(value) {
   return typeof value === 'string' && value.length > 0;
@@ -76,7 +76,7 @@ export function isNonEmptyString(value) {
  * callable is `'function'`.
  *
  * @param {unknown} value
- * @returns {boolean}
+ * @returns {value is (...args: any[]) => any}
  */
 export function isFunction(value) {
   return typeof value === 'function';
@@ -89,7 +89,7 @@ export function isFunction(value) {
  * means "already-encoded bytes" (decode it) or "wrong type" (branch).
  *
  * @param {unknown} value
- * @returns {boolean}
+ * @returns {value is Uint8Array}
  */
 export function isBytes(value) {
   return Buffer.isBuffer(value) || value instanceof Uint8Array;
@@ -100,7 +100,7 @@ export function isBytes(value) {
  * technically a number but almost never what the caller intends.
  *
  * @param {unknown} value
- * @returns {boolean}
+ * @returns {value is number}
  */
 export function isNumber(value) {
   return typeof value === 'number' && !Number.isNaN(value);
@@ -177,7 +177,7 @@ export function isNullish(value) {
  * live under one import; identical behaviour.
  *
  * @param {unknown} value
- * @returns {boolean}
+ * @returns {value is any[]}
  */
 export function isArray(value) {
   return Array.isArray(value);
@@ -188,7 +188,7 @@ export function isArray(value) {
  * refused — use {@link isBytes} when either satisfies the contract.
  *
  * @param {unknown} value
- * @returns {boolean}
+ * @returns {value is Buffer}
  */
 export function isBuffer(value) {
   return Buffer.isBuffer(value);
@@ -235,7 +235,7 @@ export function isFalse(value) {
  * mirrors `Number.isFinite` semantics under a predicate-style name.
  *
  * @param {unknown} value
- * @returns {boolean}
+ * @returns {value is number}
  */
 export function isFiniteNumber(value) {
   return typeof value === 'number' && Number.isFinite(value);
@@ -246,7 +246,7 @@ export function isFiniteNumber(value) {
  * MAX_SAFE_INTEGER]` with no fractional part. Mirrors `Number.isSafeInteger`.
  *
  * @param {unknown} value
- * @returns {boolean}
+ * @returns {value is number}
  */
 export function isInteger(value) {
   return Number.isSafeInteger(value);

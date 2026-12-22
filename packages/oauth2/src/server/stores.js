@@ -19,7 +19,7 @@
  *     (RFC 8628), approved or denied out of band.
  */
 import { createMemoryRecordStore } from '@exortek/shared/record-store';
-import { createSweeper } from '@exortek/shared/bounded-map';
+import { createSweeper } from '@exortek/shared/sweeper';
 import { isFunction, isNumber, isObject } from '@exortek/shared/predicates';
 import { createBoundedMap } from '@exortek/shared/bounded-map';
 
@@ -247,7 +247,7 @@ export function createRefreshStore({ sweepIntervalMs = 60_000 } = {}) {
   createSweeper(
     () => store.sweep((record, now) => isNumber(record.expiresAt) && record.expiresAt <= now),
     sweepIntervalMs,
-  );
+  ).start();
 
   return {
     async save(record) {

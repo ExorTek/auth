@@ -40,15 +40,29 @@
 
 import { isObject, isNonEmptyString, isFiniteNumber } from './predicates.js';
 import { createRedisHelpers, detectDialect, evalScript } from './redis-helpers.js';
+import { createSweeper } from './sweeper.js';
+import { errorMessage } from './errors.js';
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 const DEFAULT_MEMORY_MAX_SIZE = 1_000_000;
 
-const familyOf = record => {
+const familyOf = (/** @type {{ metadata?: Record<string, unknown> | null }} */ record) => {
   const id = record.metadata?.familyId;
   return isNonEmptyString(id) ? id : undefined;
 };
+
+/**
+ * Whether a record's metadata matches every `filter` entry: the one filter
+ * rule of `deleteAll`, for both stores.
+ *
+ * @param {Record<string, unknown> | null | undefined} meta
+ * @param {Record<string, unknown>} filter
+ * @returns {boolean}
+ */
+function metadataMatches(meta, filter) {
+  return !!meta && Object.entries(filter).every(([k, v]) => meta[k] === v);
+}
 
 /**
  * @param {new (code: any, message: string, extra?: object) => Error} StoreError
@@ -100,10 +114,8 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
   // familyId → keys of its records, so a family revoke is O(family size).
   /** @type {Map<string, Set<string>>} */
   const families = new Map();
-  /** @type {NodeJS.Timeout | null} */
-  let timer = null;
 
-  const unindex = (key, record) => {
+  const unindex = (/** @type {string} */ key, /** @type {StoreRecord} */ record) => {
     const fam = record && familyOf(record);
     if (fam === undefined) {
       return;
@@ -117,7 +129,7 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
     }
   };
 
-  const put = (key, record) => {
+  const put = (/** @type {string} */ key, /** @type {StoreRecord} */ record) => {
     const prev = map.get(key);
     if (prev) {
       unindex(key, prev);
@@ -134,7 +146,7 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
     }
   };
 
-  const drop = key => {
+  const drop = (/** @type {string} */ key) => {
     const prev = map.get(key);
     if (prev) {
       unindex(key, prev);
@@ -166,28 +178,13 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
     }
   };
 
+  const sweeper = createSweeper(() => {
+    expiredSweep();
+    enforceCap();
+  }, intervalMs);
   if (intervalMs > 0) {
-    timer = setInterval(() => {
-      expiredSweep();
-      enforceCap();
-    }, intervalMs);
-    if (typeof timer.unref === 'function') {
-      timer.unref();
-    }
+    sweeper.start();
   }
-
-  const matches = (record, filter) => {
-    const meta = record.metadata;
-    if (!meta) {
-      return false;
-    }
-    for (const [k, v] of Object.entries(filter)) {
-      if (meta[k] !== v) {
-        return false;
-      }
-    }
-    return true;
-  };
 
   return {
     async add(key, expiresAt, metadata) {
@@ -243,7 +240,7 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
         // Indexed path: only the family's own records are visited.
         for (const k of [...(families.get(fam) ?? [])]) {
           const record = map.get(k);
-          if (record && matches(record, filter)) {
+          if (record && metadataMatches(record.metadata, filter)) {
             drop(k);
             count++;
           }
@@ -251,7 +248,7 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
         return count;
       }
       for (const [k, record] of map) {
-        if (matches(record, filter)) {
+        if (metadataMatches(record.metadata, filter)) {
           drop(k);
           count++;
         }
@@ -278,12 +275,7 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       return map.size;
     },
     maxSize,
-    _stop() {
-      if (timer) {
-        clearInterval(timer);
-        timer = null;
-      }
-    },
+    _stop: sweeper.stop,
   };
 }
 
@@ -348,15 +340,7 @@ function matchesFilter(raw, filter) {
   } catch {
     return false;
   }
-  if (!meta) {
-    return false;
-  }
-  for (const [k, v] of Object.entries(filter)) {
-    if (meta[k] !== v) {
-      return false;
-    }
-  }
-  return true;
+  return metadataMatches(meta, filter);
 }
 
 /**
@@ -381,15 +365,15 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
   const keyPrefix = options.keyPrefix || defaultKeyPrefix;
   const dialect = options.dialect ?? detectDialect(client);
 
-  const build = key => `${keyPrefix}${key}`;
+  const build = (/** @type {string} */ key) => `${keyPrefix}${key}`;
   const helpers = createRedisHelpers(client);
   // Set of the full record keys of one family. The `~fam~` marker keeps it
   // apart from record keys, which are opaque token ids / hashes.
-  const familyKey = id => `${keyPrefix}~fam~${id}`;
+  const familyKey = (/** @type {string} */ id) => `${keyPrefix}~fam~${id}`;
 
   // The pre-index path: walk every key under the prefix. Still used for
   // filters without a `familyId` and for families written before the index.
-  const scanDelete = async filter => {
+  const scanDelete = async (/** @type {Record<string, unknown>} */ filter) => {
     // Glob-escape the prefix: a `*`, `?` or `[` in it would otherwise
     // widen the match to keys outside this store.
     const pattern = `${keyPrefix.replace(/[*?[\]\\]/g, '\\$&')}*`;
@@ -407,7 +391,9 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
       cursor = nextCursor;
       // One MGET and one DEL per SCAN page instead of a round trip per key.
       const values = await helpers.mget(keys);
-      const doomed = keys.filter((_fullKey, i) => matchesFilter(values[i], filter));
+      const doomed = keys.filter((/** @type {string} */ _fullKey, /** @type {number} */ i) =>
+        matchesFilter(values[i], filter),
+      );
       if (doomed.length > 0) {
         count += Number(await client.del(doomed));
       }
@@ -417,7 +403,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
 
   // Indexed delete for a `familyId` filter. Returns null when the family has
   // no index (records written before it existed), so the caller can scan.
-  const indexedDelete = async (id, filter) => {
+  const indexedDelete = async (/** @type {string} */ id, /** @type {Record<string, unknown>} */ filter) => {
     const fKey = familyKey(id);
     const members = await helpers.smembers(fKey);
     if (!members || members.length === 0) {
@@ -472,7 +458,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
           await client.set(fullKey, payload, { EX: ttl });
         }
       } catch (err) {
-        throw fail(`redis-store.add: SET failed — ${err instanceof Error ? err.message : String(err)}`, err);
+        throw fail(`redis-store.add: SET failed — ${errorMessage(err)}`, err);
       }
     },
     async has(key) {
@@ -480,7 +466,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
         const n = await client.exists(build(key));
         return Number(n) > 0;
       } catch (err) {
-        throw fail(`redis-store.has: EXISTS failed — ${err instanceof Error ? err.message : String(err)}`, err);
+        throw fail(`redis-store.has: EXISTS failed — ${errorMessage(err)}`, err);
       }
     },
     async get(key) {
@@ -494,14 +480,14 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
         if (isOwn(err)) {
           throw err;
         }
-        throw fail(`redis-store.get: failed — ${err instanceof Error ? err.message : String(err)}`, err);
+        throw fail(`redis-store.get: failed — ${errorMessage(err)}`, err);
       }
     },
     async delete(key) {
       try {
         await client.del(build(key));
       } catch (err) {
-        throw fail(`redis-store.delete: DEL failed — ${err instanceof Error ? err.message : String(err)}`, err);
+        throw fail(`redis-store.delete: DEL failed — ${errorMessage(err)}`, err);
       }
     },
     async deleteAll(filter) {
@@ -521,7 +507,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
         if (isOwn(err)) {
           throw err;
         }
-        throw fail(`redis-store.deleteAll: SCAN/DEL failed — ${err instanceof Error ? err.message : String(err)}`, err);
+        throw fail(`redis-store.deleteAll: SCAN/DEL failed — ${errorMessage(err)}`, err);
       }
     },
     async markUsed(key, markNowSec) {
@@ -540,7 +526,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
         if (isOwn(err)) {
           throw err;
         }
-        throw fail(`redis-store.markUsed: EVAL failed — ${err instanceof Error ? err.message : String(err)}`, err);
+        throw fail(`redis-store.markUsed: EVAL failed — ${errorMessage(err)}`, err);
       }
     },
     size() {

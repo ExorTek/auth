@@ -15,6 +15,16 @@
 import { isFunction, isString } from './predicates.js';
 
 /**
+ * A TTL as Redis takes it: whole milliseconds, at least 1.
+ *
+ * @param {number} ttlMs
+ * @returns {number}
+ */
+export function toPx(ttlMs) {
+  return Math.max(1, Math.ceil(ttlMs));
+}
+
+/**
  * Which calling convention a client expects for the commands whose
  * signatures differ between drivers — Lua (`eval`) and `SET` with a TTL.
  *
@@ -74,7 +84,7 @@ return 1
 `;
 
 /**
- * @param {object} client  A Redis-compatible client instance.
+ * @param {any} client  A Redis-compatible client instance.
  * @returns {{
  *   dialect: ReturnType<typeof detectDialect>,
  *   mget: (keys: string[]) => Promise<(string|null)[]>,
@@ -87,7 +97,7 @@ return 1
  *   setPlain: (key: string, value: string) => Promise<void>,
  *   setKeepTTL: (key: string, value: string) => Promise<void>,
  *   setIfAbsent: (key: string, value: string, ttlMs: number) => Promise<boolean>,
- *   parseRecord: (raw: string|object|null) => object|null,
+ *   parseRecord: (raw: string|object|null) => Record<string, any>|null,
  * }}
  */
 export function createRedisHelpers(client) {
@@ -106,7 +116,7 @@ export function createRedisHelpers(client) {
       if (isFunction(client.mGet)) {
         return client.mGet(keys);
       }
-      return Promise.all(keys.map(k => client.get(k)));
+      return Promise.all(keys.map((/** @type {string} */ k) => client.get(k)));
     },
 
     async sadd(key, member) {
@@ -133,7 +143,7 @@ export function createRedisHelpers(client) {
     // already has. An index set that outlives every record it points at is
     // pure Redis growth, but one that expires early would orphan live records.
     async expireAtLeast(key, ttlMs) {
-      const px = Math.max(1, Math.ceil(ttlMs));
+      const px = toPx(ttlMs);
       if (isFunction(client.eval)) {
         await evalScript(client, EXPIRE_AT_LEAST_SCRIPT, [key], [String(px)], dialect);
         return;
@@ -170,7 +180,7 @@ export function createRedisHelpers(client) {
     },
 
     async setWithTTL(key, value, ttlMs) {
-      const px = Math.max(1, Math.ceil(ttlMs));
+      const px = toPx(ttlMs);
       // Must dispatch on the dialect, not on a try/catch: node-redis accepts
       // the ioredis positional form without complaint and simply stores the
       // key with no expiry, so a catch-based fallback never fires and the TTL
@@ -201,7 +211,7 @@ export function createRedisHelpers(client) {
     // created the key, false when it already existed — a cross-process
     // compare-and-set for "only the first caller wins".
     async setIfAbsent(key, value, ttlMs) {
-      const px = Math.max(1, Math.ceil(ttlMs));
+      const px = toPx(ttlMs);
       const reply =
         dialect === 'ioredis'
           ? await client.set(key, value, 'PX', px, 'NX')
@@ -214,7 +224,7 @@ export function createRedisHelpers(client) {
         return null;
       }
       try {
-        return isString(raw) ? JSON.parse(raw) : raw;
+        return isString(raw) ? JSON.parse(raw) : /** @type {Record<string, any>} */ (raw);
       } catch {
         return null;
       }

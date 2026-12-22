@@ -6,14 +6,17 @@
  * First call arms a TTL and returns `{ count: 1 }`; subsequent calls
  * before expiry increment the counter.
  *
- * Consumers: `@exortek/challenge`, `@exortek/magic-link` (rate limiter).
+ * Consumers: `@exortek/challenge`, `@exortek/magic-link` (rate limiter),
+ * `@exortek/oauth2` (server replay guard); `security` reuses `INCR_SCRIPT`.
  */
 
-import { createBoundedMap, createSweeper } from './bounded-map.js';
+import { createBoundedMap } from './bounded-map.js';
 import { isInteger } from './predicates.js';
 import { assertRedisClient } from './redis-guard.js';
-import { evalScript } from './redis-helpers.js';
+import { evalScript, toPx } from './redis-helpers.js';
 import { runStoreOp } from './store-error.js';
+import { createSweeper } from './sweeper.js';
+import { defaultWrap } from './asserts.js';
 
 // Memory
 
@@ -29,7 +32,7 @@ import { runStoreOp } from './store-error.js';
  * @returns {{ incr: (key: string, ttlMs: number, hint?: { limit?: number }) => Promise<{ count: number, expiresAt: number }>, _size: () => number, _stop: () => void }}
  */
 export function createMemoryIncrStore(options = {}, wrap) {
-  const fail = wrap ?? (msg => new TypeError(msg));
+  const fail = wrap ?? defaultWrap;
   const maxKeys = options.maxKeys ?? 10_000;
   const sweepMs = options.sweepMs ?? 60_000;
 
@@ -50,15 +53,11 @@ export function createMemoryIncrStore(options = {}, wrap) {
     },
     fail,
   );
-  let sweeper = null;
-
-  function scheduleSweeper() {
-    sweeper ??= createSweeper(map.sweep, sweepMs);
-  }
+  const sweeper = createSweeper(map.sweep, sweepMs);
 
   return {
     async incr(key, ttlMs, hint) {
-      scheduleSweeper();
+      sweeper.start();
       const limit = hint?.limit;
       const existing = map.get(key);
       if (existing) {
@@ -71,10 +70,7 @@ export function createMemoryIncrStore(options = {}, wrap) {
     },
 
     _size: () => map.size,
-    _stop: () => {
-      sweeper?.stop();
-      sweeper = null;
-    },
+    _stop: sweeper.stop,
   };
 }
 
@@ -112,14 +108,14 @@ return { count, pttl }
  * @returns {{ incr: (key: string, ttlMs: number) => Promise<{ count: number, expiresAt: number }> }}
  */
 export function createRedisIncrStore(client, options = {}, wrap) {
-  assertRedisClient(client, ['eval'], wrap ?? (msg => new TypeError(msg)));
+  assertRedisClient(client, ['eval'], wrap ?? defaultWrap);
   const keyPrefix = options.keyPrefix ?? '';
-  const k = key => `${keyPrefix}${key}`;
+  const k = (/** @type {string} */ key) => `${keyPrefix}${key}`;
 
   return {
     async incr(key, ttlMs) {
       const raw = await runStoreOp('incr-store.incr: EVAL', options.wrapRuntime, () =>
-        evalScript(client, INCR_SCRIPT, [k(key)], [String(Math.max(1, Math.ceil(ttlMs)))]),
+        evalScript(client, INCR_SCRIPT, [k(key)], [String(toPx(ttlMs))]),
       );
       const arr = Array.isArray(raw) ? raw : [raw, ttlMs];
       const count = Number(arr[0]);

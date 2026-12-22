@@ -9,17 +9,20 @@
  * entry's declaration file in place as a self-contained bundle — see
  * `createDtsConfig` in `rollup.config.base.js`.
  */
-import { readFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { createDtsConfig } from './rollup.config.base.js';
 
-// The bundle inlines `@exortek/shared` types from its build-only emit. If that
-// hasn't run, every entry would silently keep a dangling shared import — fail
-// loudly instead. The root `yarn build` emits shared types first; a standalone
-// package build needs `yarn workspace @exortek/shared build:types` beforehand.
-if (!existsSync('../shared/dist')) {
-  throw new Error(
-    'rollup.dts.config: @exortek/shared declarations are missing — run `yarn workspace @exortek/shared build:types` first (the root `yarn build` does this automatically).',
-  );
+// The bundle inlines `@exortek/shared` types from its build-only emit. A
+// missing or outdated emit would silently bundle old types, or keep a dangling
+// shared import for a new module, so rebuild it here when any source is newer.
+const isStale = name => {
+  const emitted = statSync(`../shared/dist/${name.replace(/\.js$/, '.d.ts')}`, { throwIfNoEntry: false });
+  return emitted === undefined || emitted.mtimeMs < statSync(`../shared/src/${name}`).mtimeMs;
+};
+
+if (readdirSync('../shared/src').some(name => name.endsWith('.js') && isStale(name))) {
+  execFileSync('yarn', ['workspace', '@exortek/shared', 'run', 'build:types'], { stdio: 'inherit' });
 }
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf8'));

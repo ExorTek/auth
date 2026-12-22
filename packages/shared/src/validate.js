@@ -16,9 +16,14 @@
  *
  * Consumers wrap thrown errors at their surface boundary if they need
  * a typed error class like `JwtError`.
+ *
+ * Some validators have no caller today. They are kept on purpose so the
+ * builder stays complete; unused ones are tree-shaken out of every bundle.
  */
 
 import { isDurationString } from './duration.js';
+import { isBytes } from './predicates.js';
+import { errorMessage } from './errors.js';
 
 /**
  * @typedef {{ ok: true, value: unknown } | { ok: false, errors: string[] }} SafeResult
@@ -36,6 +41,7 @@ import { isDurationString } from './duration.js';
 function make(check) {
   return {
     parse(input, path = 'value') {
+      /** @type {string[]} */
       const errors = [];
       const value = check(input, path, errors);
       if (errors.length > 0) {
@@ -44,10 +50,15 @@ function make(check) {
       return value;
     },
     safeParse(input, path = 'value') {
+      /** @type {string[]} */
       const errors = [];
       const value = check(input, path, errors);
       return errors.length > 0 ? { ok: false, errors } : { ok: true, value };
     },
+    /**
+     * @param {(v: unknown) => boolean} predicate
+     * @param {string} message
+     */
     refine(predicate, message) {
       return make((input, path, errors) => {
         const value = check(input, path, errors);
@@ -58,7 +69,7 @@ function make(check) {
         try {
           ok = predicate(value);
         } catch (err) {
-          errors.push(`${path}: ${message} (${err instanceof Error ? err.message : String(err)})`);
+          errors.push(`${path}: ${message} (${errorMessage(err)})`);
           return input;
         }
         if (!ok) {
@@ -148,7 +159,7 @@ export function any() {
 /** `Buffer | Uint8Array` — secrets, keys, salts, ciphertext. */
 export function bytes() {
   return make((input, path, errors) => {
-    if (!Buffer.isBuffer(input) && !(input instanceof Uint8Array)) {
+    if (!isBytes(input)) {
       errors.push(`${path}: expected Buffer or Uint8Array; got ${describe(input)}`);
     }
     return input;
@@ -158,7 +169,7 @@ export function bytes() {
 /** The secret-input convention: `string | Buffer | Uint8Array`. */
 export function bytesOrString() {
   return make((input, path, errors) => {
-    if (typeof input !== 'string' && !Buffer.isBuffer(input) && !(input instanceof Uint8Array)) {
+    if (typeof input !== 'string' && !isBytes(input)) {
       errors.push(`${path}: expected string, Buffer, or Uint8Array; got ${describe(input)}`);
     }
     return input;
@@ -199,6 +210,7 @@ export function nullish() {
   });
 }
 
+/** @param {Function} ctor */
 export function instanceOf(ctor) {
   return make((input, path, errors) => {
     if (!(input instanceof ctor)) {
@@ -237,9 +249,10 @@ export function object(shape, opts) {
         );
       }
     }
+    /** @type {Record<string, unknown>} */
     const out = {};
     for (const key of Object.keys(shape)) {
-      const child = shape[key].safeParse(input[key], `${path}.${key}`);
+      const child = shape[key].safeParse(/** @type {Record<string, unknown>} */ (input)[key], `${path}.${key}`);
       if (child.ok) {
         out[key] = child.value;
       } else {
@@ -271,7 +284,7 @@ export function record(valueSchema) {
         errors.push(`${path}: key ${JSON.stringify(key)} is not allowed`);
         continue;
       }
-      const child = valueSchema.safeParse(input[key], `${path}.${key}`);
+      const child = valueSchema.safeParse(/** @type {Record<string, unknown>} */ (input)[key], `${path}.${key}`);
       if (child.ok) {
         out[key] = child.value;
       } else {
@@ -282,6 +295,7 @@ export function record(valueSchema) {
   });
 }
 
+/** @param {Validator} itemSchema */
 export function array(itemSchema) {
   return make((input, path, errors) => {
     if (!Array.isArray(input)) {
@@ -301,6 +315,7 @@ export function array(itemSchema) {
   });
 }
 
+/** @param {readonly unknown[]} values */
 export function oneOf(values) {
   const set = new Set(values);
   return make((input, path, errors) => {
@@ -311,6 +326,7 @@ export function oneOf(values) {
   });
 }
 
+/** @param {...Validator} schemas */
 export function union(...schemas) {
   return make((input, path, errors) => {
     const collected = [];
@@ -326,10 +342,19 @@ export function union(...schemas) {
   });
 }
 
-export function optional(schema) {
+/**
+ * `replacement` for an input of exactly `sentinel`; anything else validates
+ * against `schema`.
+ *
+ * @param {Validator} schema
+ * @param {undefined | null} sentinel
+ * @param {unknown} replacement
+ * @returns {Validator}
+ */
+function passThrough(schema, sentinel, replacement) {
   return make((input, path, errors) => {
-    if (input === undefined) {
-      return undefined;
+    if (input === sentinel) {
+      return replacement;
     }
     const r = schema.safeParse(input, path);
     if (r.ok) {
@@ -338,6 +363,11 @@ export function optional(schema) {
     errors.push(...r.errors);
     return input;
   });
+}
+
+/** @param {Validator} schema */
+export function optional(schema) {
+  return passThrough(schema, undefined, undefined);
 }
 
 /**
@@ -350,47 +380,20 @@ export function optional(schema) {
  * @param {unknown} defaultValue
  */
 export function withDefault(schema, defaultValue) {
-  return make((input, path, errors) => {
-    if (input === undefined) {
-      return defaultValue;
-    }
-    const r = schema.safeParse(input, path);
-    if (r.ok) {
-      return r.value;
-    }
-    errors.push(...r.errors);
-    return input;
-  });
+  return passThrough(schema, undefined, defaultValue);
 }
 
+/** @param {Validator} schema */
 export function nullable(schema) {
-  return make((input, path, errors) => {
-    if (input === null) {
-      return null;
-    }
-    const r = schema.safeParse(input, path);
-    if (r.ok) {
-      return r.value;
-    }
-    errors.push(...r.errors);
-    return input;
-  });
+  return passThrough(schema, null, null);
 }
 
+/**
+ * @param {(v: unknown) => boolean} predicate
+ * @param {string} message
+ */
 export function custom(predicate, message) {
-  return make((input, path, errors) => {
-    let ok;
-    try {
-      ok = predicate(input);
-    } catch (err) {
-      errors.push(`${path}: ${message} (${err instanceof Error ? err.message : String(err)})`);
-      return input;
-    }
-    if (!ok) {
-      errors.push(`${path}: ${message}; got ${describe(input)}`);
-    }
-    return input;
-  });
+  return any().refine(predicate, message);
 }
 
 // domain-specific shortcuts
@@ -402,7 +405,10 @@ export function custom(predicate, message) {
  * runs downstream.
  */
 export function duration() {
-  return union(number(), string().refine(isDurationString, 'not a duration string'));
+  return union(
+    number(),
+    string().refine(v => isDurationString(/** @type {string} */ (v)), 'not a duration string'),
+  );
 }
 
 // helpers
@@ -422,6 +428,7 @@ function rangeCheck(input, path, errors, opts) {
   }
 }
 
+/** @param {unknown} value */
 function describe(value) {
   if (value === null) {
     return 'null';

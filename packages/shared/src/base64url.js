@@ -123,7 +123,7 @@ export function bindBase64url({ onEncodeError, onDecodeError, onJsonError }) {
   return {
     encode: bindEncode,
     encodeJson,
-    decode: text => bindDecode(text),
+    decode: (/** @type {string} */ text) => bindDecode(text),
     /**
      * @param {string} text
      * @param {string} [context]

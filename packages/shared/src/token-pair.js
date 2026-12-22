@@ -25,7 +25,7 @@ const MIN_REFRESH_TOKEN_BYTES = 16;
 
 // A revoked family leaves a tombstone (no familyId metadata, so deleteAll
 // for the family never removes it) until the longest-lived refresh expires.
-const tombstoneKey = familyId => `fam-revoked:${familyId}`;
+const tombstoneKey = (/** @type {string} */ familyId) => `fam-revoked:${familyId}`;
 
 /**
  * @typedef {Object} TokenPairBinding
@@ -60,13 +60,19 @@ export function createTokenPair(binding) {
   const reused = () =>
     new ErrorClass(codes.REFRESH_REUSED, 'rotate: refresh token family was revoked (reuse detected, RFC 6749 §10.4)');
 
-  const tombstoneExpiry = refresh =>
+  const tombstoneExpiry = (/** @type {any} */ refresh) =>
     Math.floor(Date.now() / 1000) + Math.floor(parseDurationSeconds(refresh.expiresIn));
 
   // The successor is sealed under a key derived from the spent refresh token, so
   // only its holder can read it and a store leak reveals no live token.
-  const successorKey = oldToken => Buffer.from(hkdfSync('sha256', oldToken, '', graceLabel, 32));
+  const successorKey = (/** @type {string} */ oldToken) =>
+    Buffer.from(hkdfSync('sha256', oldToken, '', graceLabel, 32));
 
+  /**
+   * @param {string} oldToken
+   * @param {string} token
+   * @param {Date} expiresAt
+   */
   function sealSuccessor(oldToken, token, expiresAt) {
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', successorKey(oldToken), iv);
@@ -75,6 +81,10 @@ export function createTokenPair(binding) {
     return Buffer.concat([iv, cipher.getAuthTag(), ct]).toString('base64url');
   }
 
+  /**
+   * @param {string} oldToken
+   * @param {string} sealed
+   */
   function unsealSuccessor(oldToken, sealed) {
     try {
       const raw = Buffer.from(sealed, 'base64url');
@@ -91,6 +101,12 @@ export function createTokenPair(binding) {
    * Produce `{ plaintext, storeKey }` for a refresh token. Custom
    * `refresh.generate` wins; otherwise mint random bytes (opaque default)
    * or a signed refresh token (`opaque: false`), then hash for storage.
+   */
+  /**
+   * @param {any} refresh
+   * @param {Record<string, unknown>} payload
+   * @param {any} secret
+   * @param {number} expiresAtSec
    */
   async function generateRefresh(refresh, payload, secret, expiresAtSec) {
     if (isFunction(refresh.generate)) {
@@ -118,6 +134,10 @@ export function createTokenPair(binding) {
     return { plaintext, storeKey };
   }
 
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {any} options
+   */
   async function create(payload, options) {
     await assertFormatOptions(options);
     const { secret, access, refresh } = options;
@@ -148,6 +168,10 @@ export function createTokenPair(binding) {
   /**
    * Answer a replay inside the grace window: the recorded successor refresh
    * token plus a fresh access token. No new refresh record is minted.
+   *
+   * @param {string} oldRefreshToken
+   * @param {Record<string, any>} meta
+   * @param {any} options
    */
   async function graceReplay(oldRefreshToken, meta, options) {
     const successor = isString(meta.successor) ? unsealSuccessor(oldRefreshToken, meta.successor) : null;
@@ -176,6 +200,9 @@ export function createTokenPair(binding) {
    * revokes the whole family and raises `REFRESH_REUSED` (RFC 6749 §10.4).
    * Concurrent rotations of the same token are serialised — via the store's
    * atomic `markUsed` (CAS / Lua) when available, else an in-process mutex.
+   *
+   * @param {string} oldRefreshToken
+   * @param {any} options
    */
   async function rotate(oldRefreshToken, options) {
     await assertFormatOptions(options);
@@ -278,6 +305,10 @@ export function createTokenPair(binding) {
     return rotateLock.withLock(storeKey, doRotate);
   }
 
+  /**
+   * @param {string} refreshToken
+   * @param {any} options
+   */
   async function revoke(refreshToken, options) {
     assertObject(options, 'revoke.options');
     if (options.store == null) {
@@ -289,6 +320,10 @@ export function createTokenPair(binding) {
     await options.store.delete(storeKey);
   }
 
+  /**
+   * @param {string} familyId
+   * @param {any} options
+   */
   async function revokeAll(familyId, options) {
     assertObject(options, 'revokeAll.options');
     if (options.store == null) {

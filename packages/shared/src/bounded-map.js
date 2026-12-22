@@ -17,6 +17,7 @@
 
 import { BaseError } from './errors.js';
 import { isFunction, isInteger } from './predicates.js';
+import { defaultWrap } from './asserts.js';
 
 export const STORE_FULL = 'STORE_FULL';
 
@@ -38,22 +39,6 @@ export function isStoreFull(err) {
 }
 
 /**
- * Background sweep that never keeps the process alive. The caller validates
- * `sweepMs`.
- *
- * @param {() => unknown} fn
- * @param {number} sweepMs
- * @returns {{ stop: () => void }}
- */
-export function createSweeper(fn, sweepMs) {
-  const timer = setInterval(fn, sweepMs);
-  if (isFunction(timer.unref)) {
-    timer.unref();
-  }
-  return { stop: () => clearInterval(timer) };
-}
-
-/**
  * @template V
  * @typedef {object} BoundedMapOptions
  * @property {number} [maxKeys=10000]  Hard cap on entries.
@@ -68,7 +53,7 @@ export function createSweeper(fn, sweepMs) {
  * @param {import('./asserts.js').WrapFn} [wrap]  Error factory for option validation.
  */
 export function createBoundedMap(options, wrap) {
-  const fail = wrap ?? (msg => new TypeError(msg));
+  const fail = wrap ?? defaultWrap;
   const maxKeys = options.maxKeys ?? 10_000;
   const name = options.name ?? 'store';
   const { isExpired } = options;

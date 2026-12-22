@@ -67,3 +67,13 @@ export class BaseError extends Error {
     }
   }
 }
+
+/**
+ * The message of a caught value, which need not be an `Error`.
+ *
+ * @param {unknown} err
+ * @returns {string}
+ */
+export function errorMessage(err) {
+  return err instanceof Error ? err.message : String(err);
+}

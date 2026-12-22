@@ -23,6 +23,7 @@
 
 import { EC_CURVES } from './curves.js';
 import { KeyObject, createPrivateKey, createPublicKey, createSecretKey } from 'node:crypto';
+import { errorMessage } from './errors.js';
 
 /**
  * The part of the {@link import('./algorithms.js').AlgDescriptor} this module
@@ -83,7 +84,7 @@ export function createImportCache({ maxStrings = 256 } = {}) {
       }
       const key = build();
       if (byString.size >= maxStrings) {
-        byString.delete(byString.keys().next().value);
+        byString.delete(/** @type {string} */ (byString.keys().next().value));
       }
       byString.set(id, key);
       return key;
@@ -319,11 +320,9 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
       if (err instanceof ErrorClass) {
         throw err;
       }
-      throw new ErrorClass(
-        ErrorCode.INVALID_KEY,
-        `alg ${alg}: node:crypto rejected the JWK — ${err instanceof Error ? err.message : String(err)}`,
-        { cause: err },
-      );
+      throw new ErrorClass(ErrorCode.INVALID_KEY, `alg ${alg}: node:crypto rejected the JWK — ${errorMessage(err)}`, {
+        cause: err,
+      });
     }
   }
 

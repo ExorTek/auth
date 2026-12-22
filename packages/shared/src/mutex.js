@@ -24,7 +24,8 @@ export function createKeyMutex() {
      */
     async withLock(key, fn) {
       const prior = chains.get(key) ?? Promise.resolve();
-      let done;
+      /** @type {(value?: unknown) => void} */
+      let done = () => {};
       const gate = new Promise(resolve => {
         done = resolve;
       });
