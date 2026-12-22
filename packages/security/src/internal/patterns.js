@@ -53,3 +53,19 @@ export function statelessPattern(pattern, where) {
   compiled.set(pattern, out);
   return out;
 }
+
+/** Methods that do not change state, so origin and CSRF checks skip them. */
+export const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * Compile an origin allowlist into an any-of predicate: strings match
+ * exactly, patterns go through {@link statelessPattern}.
+ *
+ * @param {Iterable<string | RegExp>} list
+ * @param {string} where  Option path, for pattern warnings.
+ * @returns {(origin: string) => boolean}
+ */
+export function compileOriginMatcher(list, where) {
+  const matchers = Array.from(list, m => (m instanceof RegExp ? statelessPattern(m, where) : m));
+  return origin => matchers.some(m => (m instanceof RegExp ? m.test(origin) : m === origin));
+}

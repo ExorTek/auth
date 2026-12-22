@@ -4,9 +4,8 @@ import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { isArray, isBuffer, isInteger, isString } from '@exortek/shared/predicates';
 
 import { invalidArgument } from '../internal/guards.js';
-import { statelessPattern } from '../internal/patterns.js';
+import { SAFE_METHODS, compileOriginMatcher } from '../internal/patterns.js';
 
-const DEFAULT_SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 /** @type {WeakMap<string[], Set<string>>} */
 const safeMethodSets = new WeakMap();
 
@@ -147,7 +146,7 @@ function normalizeIp(addr) {
  */
 function safeMethodSet(methods) {
   if (methods === undefined) {
-    return DEFAULT_SAFE_METHODS;
+    return SAFE_METHODS;
   }
   let set = safeMethodSets.get(methods);
   if (!set) {
@@ -226,15 +225,7 @@ export function checkOrigin(req, options) {
   } catch {
     return false;
   }
-  for (const rule of options.allowedOrigins) {
-    if (isString(rule) && rule === compared) {
-      return true;
-    }
-    if (rule instanceof RegExp && statelessPattern(rule, 'checkOrigin.allowedOrigins').test(compared)) {
-      return true;
-    }
-  }
-  return false;
+  return compileOriginMatcher(options.allowedOrigins, 'checkOrigin.allowedOrigins')(compared);
 }
 
 /**

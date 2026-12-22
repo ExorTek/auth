@@ -11,6 +11,7 @@ import { generate as csrfGenerate, verify as csrfVerify } from '../csrf/index.js
 import { SecurityError, ErrorCode } from '../internal/errors.js';
 import { assertSecret } from '../internal/csrf-secret.js';
 import { invalidArgument } from '../internal/guards.js';
+import { SAFE_METHODS } from '../internal/patterns.js';
 import { assertLimiter } from '../rate-limit/options.js';
 
 /**
@@ -92,7 +93,7 @@ export function normalizeCsrf(options) {
     cookieName,
     headerName: (options.headerName ?? 'x-csrf-token').toLowerCase(),
     formField: options.formField ?? options.cookieName ?? '__Host-csrf',
-    ignoreMethods: new Set((options.ignoreMethods ?? ['GET', 'HEAD', 'OPTIONS']).map(m => m.toUpperCase())),
+    ignoreMethods: new Set((options.ignoreMethods ?? [...SAFE_METHODS]).map(m => m.toUpperCase())),
     cookieOptions,
     tokenFromRequest: options.tokenFromRequest,
   };
