@@ -10,6 +10,10 @@ import crypto from 'node:crypto';
 /**
  * Registry of supported asymmetric signature algorithms.
  *
+ * The JOSE packages use a separate table with async descriptors,
+ * `shared/src/algorithms.js`. It encodes the same padding and `dsaEncoding`
+ * choices: change them together.
+ *
  * Layout:
  * - `type` — Node keygen type family (`'rsa'` | `'ec'` | `'ed25519'`).
  * - `hash` — Message digest algorithm passed to `crypto.sign` / `crypto.verify`.

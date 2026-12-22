@@ -14,24 +14,19 @@ import { isObject } from '@exortek/shared/predicates';
  */
 
 /**
- * Compute a stable, short fingerprint of a public key — the JOSE-style
- * "key thumbprint" that JWT `kid` headers and key-rotation dashboards use
- * to identify a key across systems without exposing the key itself.
+ * Compute a stable, short SPKI fingerprint of a public key, for key-rotation
+ * dashboards and for `kid` values you assign and read yourself.
  *
- * The thumbprint hashes the SubjectPublicKeyInfo DER (Node's `.export`
- * of the public key in `spki` form) and encodes the digest as
- * base64url by default. Two callers with the same public key produce
- * the same thumbprint; a different public key produces a different one.
+ * It hashes the SubjectPublicKeyInfo DER (Node's `.export` of the public key
+ * in `spki` form) and encodes the digest as base64url by default. Two callers
+ * with the same public key produce the same value; a different public key
+ * produces a different one.
  *
- * Accepts either a public KeyObject (thumbprint of the key itself) or
- * a private KeyObject (thumbprint of the paired public key — same value
- * as if you called it on the extracted public key).
+ * Accepts either a public KeyObject or a private KeyObject (same value as for
+ * the paired public key).
  *
- * Note: this is a **fingerprint of the DER encoding**, not the strictly
- * canonical RFC 7638 JWK thumbprint (which requires JWK member ordering).
- * For JWT `kid` interop with libraries that also compute over the DER
- * form the two agree; for cross-library JWK interop pass the same key
- * through this helper on both sides.
+ * **Not an RFC 7638 JWK thumbprint:** the two give different values for the
+ * same key. For JOSE `kid` interop use `thumbprint` from `@exortek/jwk`.
  *
  * @param {import('node:crypto').KeyObject} key
  * @param {ThumbprintOptions}               [options]
