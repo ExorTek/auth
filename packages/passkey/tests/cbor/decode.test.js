@@ -324,12 +324,28 @@ describe('CBOR — oversized u64 lengths', () => {
         });
       });
     }
-
-    test(`${kind} with a u64 length that fits is still rejected`, () => {
-      assert.throws(() => decode(h(`${head}00000000000000010000`)), {
-        code: 'DECODE_ERROR',
-        message: `cbor: ${kind} length 1 uses a 64-bit encoding, which is not supported`,
-      });
-    });
   }
+});
+
+describe('CBOR — non-minimal u64 lengths that fit', () => {
+  // RFC 8949 §3 allows a longer-than-needed argument; only deterministic
+  // encoding (§4.2.1) forbids it, and WebAuthn does not require that of
+  // every authenticator. A u64 length that fits the input decodes.
+  const u64One = '0000000000000001';
+
+  test('byte string', () => {
+    assert.deepEqual(decode(h(`5b${u64One}aa`)), new Uint8Array([0xaa]));
+  });
+
+  test('text string', () => {
+    assert.equal(decode(h(`7b${u64One}61`)), 'a');
+  });
+
+  test('array', () => {
+    assert.deepEqual(decode(h(`9b${u64One}01`)), [1]);
+  });
+
+  test('map', () => {
+    assert.deepEqual(decode(h(`bb${u64One}0102`)), decode(h('a10102')));
+  });
 });
