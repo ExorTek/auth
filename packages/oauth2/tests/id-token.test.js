@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test, before, after } from 'node:test';
 
+import { createRemoteJWKS } from '@exortek/jwks';
 import { encode as base64urlEncode } from '@exortek/shared/base64url';
 
 import { ErrorCode } from '../src/index.js';
-import { createJwksResolver, verifyIdToken } from '../src/internal/id-token.js';
+import { verifyIdToken } from '../src/internal/id-token.js';
 import { makeSigner, startStubAS } from '@exortek/shared/test-helpers/oidc-stub';
 
 let signer;
@@ -17,7 +18,7 @@ const CLIENT_ID = 'client-abc';
 before(async () => {
   signer = await makeSigner();
   as = await startStubAS({ publicJwks: [signer.publicJwk] });
-  jwks = createJwksResolver(as.jwksUri, { allowInsecure: true });
+  jwks = createRemoteJWKS(as.jwksUri, { allowInsecure: true });
 });
 
 after(() => as.close());

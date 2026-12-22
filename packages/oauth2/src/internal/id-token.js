@@ -20,7 +20,6 @@ import { createHash } from 'node:crypto';
 import { encode as base64urlEncode } from '@exortek/shared/base64url';
 import { isArray, isNonEmptyString, isObject, isString } from '@exortek/shared/predicates';
 import { verify as jwtVerify } from '@exortek/jwt';
-import { createRemoteJWKS } from '@exortek/jwks';
 
 import { ErrorCode, OAuth2Error } from './errors.js';
 
@@ -37,22 +36,11 @@ const JWT_CODE_MAP = {
   INVALID_ISSUER: ErrorCode.ISSUER_MISMATCH,
 };
 
-/**
- * Build a cached JWKS resolver for a provider's `jwks_uri`. Thin wrapper
- * over `createRemoteJWKS` so the engine holds one resolver per provider
- * (TTL cache + kid-miss refetch survive key rotation).
- *
- * @param {string} jwksUri
- * @param {import('@exortek/jwks/remote').RemoteJWKSOptions} [options]
- * @returns {(header: { kid: string, alg?: string }) => Promise<import('node:crypto').KeyObject>}
- */
-export function createJwksResolver(jwksUri, options) {
-  return createRemoteJWKS(jwksUri, options);
-}
+/** @typedef {(header: { kid: string, alg?: string }) => Promise<import('node:crypto').KeyObject>} JwksResolver */
 
 /**
  * @typedef {Object} VerifyIdTokenOptions
- * @property {(header: { kid: string, alg?: string }) => Promise<import('node:crypto').KeyObject>} jwks  key resolver (from {@link createJwksResolver})
+ * @property {JwksResolver} jwks  key resolver (from `createRemoteJWKS`)
  * @property {string} issuer          expected `iss` (exact match)
  * @property {string} clientId        expected `aud`
  * @property {string} [nonce]         expected `nonce` (OIDC replay guard)
