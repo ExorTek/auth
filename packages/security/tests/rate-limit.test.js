@@ -987,3 +987,23 @@ test('leakyBucket and tokenBucket agree on a shared schedule, each keeping its o
   assert.equal((await store.get(`lb:${leaky.namespace}v`)).count, `1000|${Date.now()}`);
   store._stop();
 });
+
+test('redisStore: an ioredis-shaped wrapper without defineCommand gets positional EVAL and whole-ms TTLs', async () => {
+  const calls = [];
+  const client = {
+    status: 'ready',
+    async eval(...args) {
+      calls.push(args.slice(1));
+      return [1, 1000];
+    },
+    async set() {},
+    async del() {},
+  };
+  const store = rateLimit.stores.redis(client);
+  await store.incr('k', 999.5);
+  await store.compareAndSet('k', null, '1|2', 999.5);
+  assert.deepEqual(calls, [
+    [1, 'rl:k', '1000'],
+    [1, 'rl:k', '__absent__', '1|2', '1000'],
+  ]);
+});
