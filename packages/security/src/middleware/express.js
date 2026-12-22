@@ -1,5 +1,4 @@
-import { appendSetCookieExpress, mergeVary } from '@exortek/shared/http';
-import { isArray } from '@exortek/shared/predicates';
+import { appendSetCookieExpress, mergeVary, readHeader } from '@exortek/shared/http';
 
 import {
   normalizeUmbrella,
@@ -55,10 +54,7 @@ function makeExpressContext(req, res) {
   };
   return {
     method: () => req.method,
-    getHeader: name => {
-      const v = req.headers[name.toLowerCase()];
-      return isArray(v) ? v[0] : v;
-    },
+    getHeader: name => readHeader(req.headers, name),
     ownOrigin: () => requestOrigin(req.protocol, expressHost(req)),
     cookies: () => req.cookies ?? parseCookies(req.headers.cookie),
     body: () => req.body,
