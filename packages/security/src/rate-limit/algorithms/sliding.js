@@ -59,10 +59,12 @@ export function sliding(config) {
         // correct remaining count. Prefer the store's atomic `decr` — the
         // read-modify-write `set` fallback can race a concurrent `incr`
         // and overwrite it, silently under-counting the window.
+        // `protect`: the rolled-back count is within the limit, so only the
+        // hint tells a bounded store not to evict a throttled key.
         if (isFunction(store.decr)) {
-          await store.decr(currentKey);
+          await store.decr(currentKey, { protect: true });
         } else {
-          await store.set(currentKey, current.count - 1, Math.max(1, current.expiresAt - now));
+          await store.set(currentKey, current.count - 1, Math.max(1, current.expiresAt - now), { protect: true });
         }
         return {
           allowed: false,

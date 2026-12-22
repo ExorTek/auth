@@ -760,6 +760,42 @@ test('memoryStore: a store full of protected keys refuses only the new key', asy
   store._stop();
 });
 
+test('memoryStore: a throttled sliding key is not evicted', async () => {
+  for (const decr of [true, false]) {
+    const memory = rateLimit.stores.memory({ maxKeys: 2 });
+    // Without `decr`, sliding rolls back through `set`.
+    const store = decr ? memory : { ...memory, decr: undefined };
+    const limiter = rateLimit.sliding({ requests: 1, window: '1h', store });
+    for (const key of ['a', 'b']) {
+      await limiter.check({ key });
+      assert.equal((await limiter.check({ key })).allowed, false);
+    }
+    await assert.rejects(limiter.check({ key: 'c' }), err => err.code === 'STORE_FULL');
+    assert.equal((await limiter.check({ key: 'a' })).allowed, false);
+    memory._stop();
+  }
+});
+
+test('fixed: reset and retryAfter point at the window boundary', async () => {
+  const realNow = Date.now;
+  const windowStart = 60_000 * 1000;
+  let now = windowStart + 30_000;
+  Date.now = () => now;
+  const store = rateLimit.stores.memory();
+  try {
+    const limiter = rateLimit.fixed({ requests: 1, window: '60s', store });
+    await limiter.check({ key: 'u' });
+    now = windowStart + 59_000;
+    const denied = await limiter.check({ key: 'u' });
+    assert.equal(denied.allowed, false);
+    assert.equal(denied.retryAfter, 1);
+    assert.equal(denied.reset.getTime(), windowStart + 60_000);
+  } finally {
+    Date.now = realNow;
+    store._stop();
+  }
+});
+
 // Namespaces: limiters sharing a store must not share counters
 
 test('namespace: fixed limiters with different limits on one store are independent', async () => {

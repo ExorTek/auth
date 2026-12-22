@@ -38,11 +38,13 @@ import { withBan } from './with-ban.js';
  *   `hint.protect` marks a key that must not be evicted (an active ban).
  * @property {(key: string) => Promise<void>} delete
  * @property {(key: string) => Promise<void>} reset
- * @property {(key: string) => Promise<void>} [decr]
+ * @property {(key: string, hint?: { protect?: boolean }) => Promise<void>} [decr]
  *   Optional: atomically decrement an existing key (no-op when absent;
  *   never creates the key). `sliding` uses this to roll back its
  *   tentative increment on rejection without racing concurrent `incr`s —
  *   stores that omit it fall back to a read-modify-write rollback.
+ *   `hint.protect` marks the key as throttled so a bounded store does not
+ *   evict it (also passed to the `set` fallback). Stores may ignore it.
  * @property {(key: string, expected: string | null, value: string | number, ttlMs: number, hint?: { protect?: boolean }) => Promise<boolean>} [compareAndSet]
  *   Optional: atomically write `value` only if the key's current stored
  *   count equals `expected` (`null` = key must not exist). Returns
