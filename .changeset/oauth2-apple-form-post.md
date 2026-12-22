@@ -8,4 +8,5 @@ Sign in with Apple now works through the Express and Fastify login middleware.
 - The flow / binding cookie of a `form_post` provider is `SameSite=None; Secure`, and `cookie.secure: false` is refused for it. Other providers keep `SameSite=Lax`.
 - `apple({ clientId, teamId, keyId, privateKey })` mints, caches and renews the ES256 client secret. A static `clientSecret` still works.
 - The name Apple sends on first authorization appears as `user.name` on that callback.
+- The Apple preset declares its revocation endpoint, so `oauth.revoke('apple', …)` works (account deletion).
 - `createOAuth` gains `callbackMethod(name)`.

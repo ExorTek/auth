@@ -70,6 +70,9 @@ The three go together and replace `clientSecret`. The preset signs the ES256
 client secret (`sub` = `clientId`, `aud` = `https://appleid.apple.com`, one-hour
 life), caches it and renews it before expiry. A static `clientSecret` still works.
 
+**Account deletion.** `oauth.revoke('apple', refreshToken, 'refresh_token')` posts
+the token to `https://appleid.apple.com/auth/revoke` with the client secret.
+
 **The callback is a POST** (`response_mode=form_post`); see
 [Login middleware](/oauth2/middleware#form_post-callbacks-sign-in-with-apple).
 

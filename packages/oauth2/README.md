@@ -153,6 +153,8 @@ apple({
 - **Client secret.** Apple wants an ES256 JWT signed with your `.p8` key. The
   preset mints it, caches it and renews it before it expires (one-hour life).
   A `clientSecret` string you generate yourself still works instead.
+- **Account deletion.** `oauth.revoke('apple', refreshToken, 'refresh_token')`
+  revokes the user's tokens at Apple with the minted secret.
 - **POST callback.** Apple answers with `response_mode=form_post`.
   `mountOAuthLogin` and `oauthLoginPlugin` add the POST route on the same
   callback path. They read the urlencoded body themselves (16 KiB at most) and
