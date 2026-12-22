@@ -166,3 +166,37 @@ describe('createClient.handleCallback — max_age / acr_values', () => {
     assert.equal((await ok.run()).claims.acr, 'urn:phr');
   });
 });
+
+describe('createClient with a store', () => {
+  function memoryStore() {
+    const map = new Map();
+    return { set: (k, v) => map.set(k, v), get: k => map.get(k), delete: k => map.delete(k) };
+  }
+
+  async function storeFlow(sessionBinding) {
+    const { as, client, signer, holder } = await rig({
+      userinfo: () => ({ sub: 'user-1' }),
+      clientConfig: { store: memoryStore() },
+    });
+    const { url } = await client.authorize({ sessionBinding });
+    const params = new URL(url).searchParams;
+    holder.idToken = await signer.mint({ iss: as.issuer, sub: 'user-1', aud: CLIENT_ID, nonce: params.get('nonce') });
+    return {
+      url,
+      callback: options => client.handleCallback({ code: 'c', state: params.get('state') }, options),
+    };
+  }
+
+  it('completes a stored flow with the matching sessionBinding and no session', async () => {
+    const { url, callback } = await storeFlow('browser-1');
+    assert.ok(!url.includes('browser-1'));
+    assert.equal((await callback({ sessionBinding: 'browser-1' })).claims.sub, 'user-1');
+  });
+
+  it('rejects a stored flow with a missing or wrong sessionBinding', async () => {
+    for (const options of [{}, { sessionBinding: 'browser-2' }]) {
+      const { callback } = await storeFlow('browser-1');
+      await assert.rejects(callback(options), { code: 'SESSION_MISMATCH' });
+    }
+  });
+});

@@ -73,6 +73,14 @@ const logoutUrl = await client.endSessionUrl({
 });
 ```
 
+To keep the flow session server-side instead, pass `store` (`set` / `get` / `delete`) to `createClient`, and give
+the same `sessionBinding` (a value tied to the user's browser, such as a pre-login session id) to both calls:
+
+```js
+const { url } = await client.authorize({ sessionBinding: req.sessionID });
+const result = await client.handleCallback(req.query, { sessionBinding: req.sessionID });
+```
+
 With Express, the browser flow is two routes:
 
 ```js

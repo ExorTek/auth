@@ -64,7 +64,8 @@ const AUTH_PARAM_NAMES = {
  * @property {import('@exortek/jwks').RemoteJWKSOptions} [jwksOptions]  Forwarded to the id_token JWKS resolver.
  * @property {string} [endSessionEndpoint]  RP-Initiated Logout endpoint; auto-discovered from OP metadata when omitted.
  * @property {typeof fetch} [fetch]          Override used only for the logout-endpoint metadata fetch (tests / proxies).
- * @property {{ set: Function, get: Function, delete: Function }} [store]  Flow-session store keyed by `state`.
+ * @property {{ set: Function, get: Function, delete: Function }} [store]  Flow-session store keyed by `state`. To complete a callback from the store (no `session`),
+ *   pass the same `sessionBinding` to `authorize` and `handleCallback`.
  */
 
 /**
@@ -129,7 +130,8 @@ export function createClient(config) {
      * Build the authorization-request URL (PKCE / `state` / `nonce` handled
      * by the oauth2 hub) with the OIDC auth-request parameters threaded in.
      *
-     * @param {{ scope?: string[], prompt?: string, loginHint?: string, maxAge?: string|number, acrValues?: string, uiLocales?: string, params?: Record<string,string> }} [options]
+     * @param {{ scope?: string[], prompt?: string, loginHint?: string, maxAge?: string|number, acrValues?: string, uiLocales?: string, params?: Record<string,string>, sessionBinding?: string }} [options]
+     *   `sessionBinding` ties the flow to the initiating browser (e.g. a pre-login session id); never sent to the OP.
      * @returns {Promise<{ url: string, session: string }>}
      */
     async authorize(options = {}) {
@@ -142,7 +144,11 @@ export function createClient(config) {
           params[wire] = String(value);
         }
       }
-      const { url, session } = await oauth.authorize('oidc', { scope: options.scope, params });
+      const { url, session } = await oauth.authorize('oidc', {
+        scope: options.scope,
+        sessionBinding: options.sessionBinding,
+        params,
+      });
       return { url, session };
     },
 
@@ -159,11 +165,15 @@ export function createClient(config) {
      * would let a stale or weaker login through.
      *
      * @param {Record<string, unknown>} query   the callback query params
-     * @param {{ session?: string, maxAge?: number, acrValues?: string }} [options]
+     * @param {{ session?: string, sessionBinding?: string, maxAge?: number, acrValues?: string }} [options]
+     *   `sessionBinding` must equal the value given to `authorize`.
      * @returns {Promise<{ idToken: string, claims: Record<string, unknown>, userinfo: Record<string, unknown>, user: object, tokens: Record<string, unknown>, warnings: object[] }>}
      */
     async handleCallback(query, options = {}) {
-      const { tokens, user, warnings } = await oauth.callback('oidc', query, { session: options.session });
+      const { tokens, user, warnings } = await oauth.callback('oidc', query, {
+        session: options.session,
+        sessionBinding: options.sessionBinding,
+      });
       const idToken = /** @type {string} */ (tokens.id_token);
       const claims = decode(idToken).payload;
       assertAuthenticationRequirements(claims, {
