@@ -61,10 +61,15 @@ export function sliding(config) {
         // and overwrite it, silently under-counting the window.
         // `protect`: the rolled-back count is within the limit, so only the
         // hint tells a bounded store not to evict a throttled key.
+        // `protectKey`: a non-zero previous bucket is part of what throttles
+        // this caller; evicting it would hand back its weighted share early.
+        // Carried on the rollback so it costs no extra round trip and never
+        // rewrites that bucket's count or TTL.
+        const hint = previousCount > 0 ? { protect: true, protectKey: previousKey } : { protect: true };
         if (isFunction(store.decr)) {
-          await store.decr(currentKey, { protect: true });
+          await store.decr(currentKey, hint);
         } else {
-          await store.set(currentKey, current.count - 1, Math.max(1, current.expiresAt - now), { protect: true });
+          await store.set(currentKey, current.count - 1, Math.max(1, current.expiresAt - now), hint);
         }
         return {
           allowed: false,
