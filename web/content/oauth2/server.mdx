@@ -34,6 +34,67 @@ redirect to your login page — without deciding. The user comes back to the
 same `/authorize` URL, and a pushed `request_uri` or a request object's `jti`
 is only spent by the final allow or deny, so that return trip still works.
 
+## Consent
+
+The server has no consent screen of its own. The hook is where consent happens,
+and its second argument says what is being asked for: `clientId`, `redirectUri`,
+`scope`, `resource` (an array, empty when none) and `authorizationDetails` (the
+parsed RFC 9396 array, when the request has one).
+
+```js
+authenticateUser: async (req, { clientId, scope, resource, authorizationDetails, skipConsent }) => {
+  const user = await sessionUser(req);
+  if (!user) return { response: toLoginPage(req) };
+  if (!skipConsent && !(await hasConsented(user, { clientId, scope, resource, authorizationDetails }))) {
+    return { response: toConsentPage(req) };
+  }
+  return { subject: user.id };
+},
+```
+
+`skipConsent` comes from the client record and defaults to `false`. Set
+`skipConsent: true` only on first-party clients you trust. It reads `false` when
+the request carries `prompt=consent`. A client created through `/register` always
+has `skipConsent: false`, whatever its metadata or `registration.defaults` say.
+
+The device flow has no `skipConsent`: the user approves every `user_code` on your
+verification page.
+
+## Resource indicators (RFC 8707)
+
+`resources` lists the APIs an access token may be issued for. A client record may
+carry its own `resources`, which narrows the server list and cannot add to it
+(`[]` allows none).
+
+```js
+createServer({
+  /* … */
+  resources: ['https://api.example.com', 'https://billing.example.com'],
+  clients: [{ clientId: 'app', /* … */ resources: ['https://api.example.com'] }],
+});
+```
+
+| Request                                               | Result                                    |
+| ----------------------------------------------------- | ----------------------------------------- |
+| `resource` on both lists                              | bound to the grant and the token `aud`    |
+| `resource` not on the lists                           | `invalid_target`                          |
+| any `resource`, no server `resources`                 | `invalid_target`                          |
+| token / refresh asks for a subset of the grant        | access token narrowed; the grant is not   |
+| token / refresh asks for something outside the grant  | `invalid_target`                          |
+| no `resource`                                         | the grant's resources, else `aud` is the client id |
+
+The checks apply to `/authorize`, `/par`, `/device_authorization` and every grant
+at `/token`. A token exchange `resource` must also be in
+`tokenExchange.audiences`. Values are compared as exact strings, and `resource`
+may repeat. RFC 8707 defines no server metadata, so nothing is advertised. With
+`pasetoIssuer`, several resources are one space-separated `aud` string.
+
+<Callout type="warning">
+  **Upgrading from 2.x.** Earlier versions accepted any absolute URI. Now every
+  request carrying `resource` is refused until you set `resources`. A code or
+  refresh token already bound to an unlisted resource stops working too.
+</Callout>
+
 Fastify is the same server as a plugin:
 
 ```js

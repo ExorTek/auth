@@ -155,6 +155,50 @@ const server = createServer({
 mountOAuth2Server(app, server); // /authorize /token /revoke /introspect /par /device_authorization + metadata
 ```
 
+The hook decides each authorization request. The server has no consent screen of
+its own, so it tells the hook what is being asked for:
+
+```js
+authenticateUser: async (req, { clientId, redirectUri, scope, resource, authorizationDetails, skipConsent }) => {
+  const user = await sessionUser(req);
+  if (!user) return { response: toLoginPage(req) };
+  if (!skipConsent && !(await hasConsented(user, { clientId, scope, resource, authorizationDetails }))) {
+    return { response: toConsentPage(req) };
+  }
+  return { subject: user.id };
+},
+```
+
+`skipConsent` is `true` only for a client defined with `skipConsent: true`, and
+`false` whenever the request carries `prompt=consent`. It defaults to `false`,
+and a dynamically registered client never gets it, whatever it or
+`registration.defaults` say.
+
+### Resource indicators (RFC 8707)
+
+List the APIs a token may be issued for. A client may narrow that list, never add
+to it:
+
+```js
+createServer({
+  /* … */
+  resources: ['https://api.example.com', 'https://billing.example.com'],
+  clients: [{ clientId: 'app', /* … */ resources: ['https://api.example.com'] }],
+});
+```
+
+- Values are compared as exact strings. An unlisted one is `invalid_target`.
+- Without `resources` on the server, every request carrying `resource` is
+  `invalid_target`. Requests without it are unaffected.
+- `resource` may repeat. The values bound at `/authorize` (or
+  `/device_authorization`) are the ceiling: a token or refresh request may ask
+  for a subset, not for anything else.
+- A resource removed from a list is no longer issued, also for existing grants.
+- With `pasetoIssuer`, several resources are one space-separated `aud` string.
+
+**Upgrading from 2.x.** Earlier versions accepted any absolute URI as `resource`.
+Set `resources` before upgrading, or every such request fails.
+
 Want route-level control? `oauth2Handlers(server)` returns the per-endpoint
 handlers to mount yourself (with your own paths / middleware) — the same factory
 idiom as `oauthLogin`; `mountOAuth2Server` is sugar over it.
@@ -174,7 +218,8 @@ A few of those are deliberately strict:
 - **Token exchange** only accepts a subject token issued to the exchanging
   client, naming it in `aud`, or permitting it via `may_act`; a DPoP- or
   certificate-bound subject token needs the same key; and the target must be
-  listed in `tokenExchange: { audiences: [...] }`.
+  listed in `tokenExchange: { audiences: [...] }`. A `resource` target must also
+  be in `resources`.
 - **`tls_client_auth`** requires a chain the TLS layer verified. The express /
   fastify adapters pass `socket.authorized` through; on a bare `node:http`
   listener set `clientCertificateAuthorized: socket.authorized` on the request
