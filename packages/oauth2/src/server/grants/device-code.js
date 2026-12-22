@@ -69,6 +69,9 @@ export async function deviceCodeGrant(req, ctx) {
     throw new ServerError(ProtocolError.AUTHORIZATION_PENDING, 'the device request is not fully approved');
   }
 
+  // Before the claim below, so a refused `resource` does not spend the code.
+  const audience = resolveTokenAudience(req.form.resource, record.resource, config, client);
+
   // Redeem once: flip to a terminal state so a repeat poll can't re-issue.
   // The built-in stores do it atomically, so two concurrent polls of an
   // approved code cannot both get tokens.
@@ -79,8 +82,6 @@ export async function deviceCodeGrant(req, ctx) {
   } else {
     await config.stores.device.update(storeKey, { status: 'redeemed' });
   }
-
-  const audience = resolveTokenAudience(req.form.resource, record.resource, config);
 
   const body = await buildAccessResponse(config, {
     subject: record.subject,

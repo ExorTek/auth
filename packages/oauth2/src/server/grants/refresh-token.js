@@ -53,7 +53,7 @@ export async function refreshTokenGrant(req, ctx) {
   }
 
   const scope = narrowScope(req.form.scope, record.scope);
-  const audience = resolveTokenAudience(req.form.resource, record.resource, config);
+  const audience = resolveTokenAudience(req.form.resource, record.resource, config, client);
 
   // Rotate before issuing anything: mint the successor in the same family
   // and claim the presented token. The store's rotate is a compare-and-set,

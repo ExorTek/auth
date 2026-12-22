@@ -3,55 +3,132 @@
  * protected resource a token is for, so the issued access token's `aud`
  * is restricted to that resource — a leaked token can't be replayed at a
  * different API. Each value must be an absolute URI with no fragment
- * (RFC 8707 §2); anything else is `invalid_target`.
+ * (RFC 8707 §2) on the server's `resources` list and, when the client
+ * declares one, on the client's; anything else is `invalid_target`.
  *
- * The audience bound at the authorize step (stored with the code /
- * refresh family) is the ceiling: a token request may narrow to it but
- * never widen beyond it.
+ * The parameter may repeat. The resources bound at the authorize step
+ * (stored with the code / refresh family) are the ceiling: a token request
+ * may narrow to a subset of them but never widen beyond them.
  */
-import { isNonEmptyString } from '@exortek/shared/predicates';
+import { isArray, isNonEmptyString, isNullish, isString } from '@exortek/shared/predicates';
 
+import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
 import { ProtocolError, ServerError } from '../errors.js';
 
 /**
- * Validate a single `resource` value as an absolute, fragment-free URI.
- *
- * @param {string} value
- * @returns {string}
+ * @param {unknown} value
+ * @returns {string | undefined} why `value` is not a resource URI, if it is not
  */
-export function validateResource(value) {
+function resourceFault(value) {
   let url;
   try {
-    url = new URL(value);
+    url = isString(value) ? new URL(value) : undefined;
   } catch {
-    throw new ServerError(ProtocolError.INVALID_TARGET, `resource ${JSON.stringify(value)} is not an absolute URI`);
+    url = undefined;
   }
-  if (isNonEmptyString(url.hash)) {
-    throw new ServerError(ProtocolError.INVALID_TARGET, 'resource URI must not contain a fragment');
+  if (!url) {
+    return `resource ${JSON.stringify(value)} is not an absolute URI`;
   }
-  // Return the value as presented (RFC 8707 §2 compares it literally as
-  // the resource server's identifier) — do not re-serialize, which would
-  // append a trailing slash and break the match.
-  return value;
+  // `URL.hash` is empty for a bare trailing `#`, which is still a fragment.
+  return /** @type {string} */ (value).includes('#') ? 'resource URI must not contain a fragment' : undefined;
 }
 
 /**
- * Resolve the token `aud` from a token-request `resource` and the
- * resource bound at authorize time. When both are present they must
- * agree; a request for an unbound resource is `invalid_target`.
+ * Validate a configured `resources` allowlist (server option or client
+ * record). A malformed list is a setup error.
  *
- * @param {string | undefined} requested   `resource` on the token request
- * @param {string | undefined} bound       `resource` captured with the code / family
- * @param {Record<string, any>} _config
- * @returns {string | undefined}           the audience, or undefined when none applies
+ * @param {unknown} list
+ * @param {string} name
  */
-export function resolveTokenAudience(requested, bound, _config) {
-  if (isNonEmptyString(requested)) {
-    const normalized = validateResource(requested);
-    if (isNonEmptyString(bound) && normalized !== bound) {
-      throw new ServerError(ProtocolError.INVALID_TARGET, 'requested resource was not authorized for this grant');
-    }
-    return normalized;
+export function assertResourceList(list, name) {
+  if (!isArray(list) || list.some(value => resourceFault(value) !== undefined)) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `${name} must be an array of absolute URIs without a fragment`);
   }
-  return isNonEmptyString(bound) ? bound : undefined;
+}
+
+/**
+ * The distinct `resource` values of a request. Each is kept as presented
+ * (RFC 8707 §2 compares it literally as the resource server's identifier);
+ * re-serializing would append a trailing slash and break the match.
+ *
+ * @param {unknown} raw  a string, or an array when the parameter repeats
+ * @returns {string[]}   empty when the request names none
+ */
+function readResources(raw) {
+  if (isNullish(raw) || raw === '') {
+    return [];
+  }
+  const values = [...new Set(isArray(raw) ? raw : [raw])];
+  for (const value of values) {
+    const fault = resourceFault(value);
+    if (fault !== undefined) {
+      throw new ServerError(ProtocolError.INVALID_TARGET, fault);
+    }
+  }
+  return /** @type {string[]} */ (values);
+}
+
+/**
+ * Every value must be on the server list and, when the client declares one,
+ * on the client list. With no server list every resource is refused, so a
+ * client cannot choose the audience of the tokens it receives.
+ *
+ * @param {string[]} resources
+ * @param {Record<string, any>} config
+ * @param {import('../clients.js').Client} client
+ */
+function assertAllowed(resources, config, client) {
+  for (const resource of resources) {
+    const listed = isArray(config.resources) && config.resources.includes(resource);
+    if (!listed || (isArray(client.resources) && !client.resources.includes(resource))) {
+      throw new ServerError(ProtocolError.INVALID_TARGET, `resource ${JSON.stringify(resource)} is not permitted`);
+    }
+  }
+}
+
+/**
+ * The validated, allowlisted `resource` values of a request.
+ *
+ * @param {unknown} raw
+ * @param {Record<string, any>} config
+ * @param {import('../clients.js').Client} client
+ * @returns {string[]}
+ */
+export function requestedResources(raw, config, client) {
+  const resources = readResources(raw);
+  assertAllowed(resources, config, client);
+  return resources;
+}
+
+/**
+ * The stored / `aud` form of a resource list: one value stays a string.
+ *
+ * @param {string[]} resources
+ * @returns {string | string[] | undefined}
+ */
+export function packResources(resources) {
+  return resources.length > 1 ? resources : resources[0];
+}
+
+/**
+ * Resolve the token `aud` for a grant made earlier: the requested subset of
+ * the bound resources, or all of them. A grant that bound none accepts none.
+ * The result is checked against the current allowlists, so a resource removed
+ * from them is no longer issued.
+ *
+ * @param {unknown} raw                              `resource` on the token request
+ * @param {string | string[] | undefined} bound      resources captured with the code / family
+ * @param {Record<string, any>} config
+ * @param {import('../clients.js').Client} client
+ * @returns {string | string[] | undefined}          the audience, or undefined when none applies
+ */
+export function resolveTokenAudience(raw, bound, config, client) {
+  const granted = [bound].flat().filter(isNonEmptyString);
+  const requested = readResources(raw);
+  if (requested.some(resource => !granted.includes(resource))) {
+    throw new ServerError(ProtocolError.INVALID_TARGET, 'requested resource was not authorized for this grant');
+  }
+  const effective = requested.length > 0 ? requested : granted;
+  assertAllowed(effective, config, client);
+  return packResources(effective);
 }

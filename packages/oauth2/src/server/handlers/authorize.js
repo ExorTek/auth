@@ -18,7 +18,7 @@ import { ProtocolError, ServerError } from '../errors.js';
 import { normalizeRequest } from '../request.js';
 import { redirect, redirectError, jsonError } from '../response.js';
 import { resolvePkceChallenge } from '../security/pkce.js';
-import { validateResource } from '../security/resource.js';
+import { packResources, requestedResources } from '../security/resource.js';
 import { validateAuthorizationDetails } from '../security/rar.js';
 import { parseRequestObject, signJarmResponse } from '../security/jar-jarm.js';
 import { requiresSignedRequestObject, SIGNED_REQUEST_PARAM } from '../security/signed-request.js';
@@ -90,9 +90,7 @@ export function createAuthorizeHandler(config) {
       // RFC 8707 resource indicator + RFC 9396 authorization_details are
       // validated up front so a malformed request fails before a code is
       // ever issued.
-      const resource = isNonEmptyString(params.resource)
-        ? validateResourceRedirectable(params.resource, state)
-        : undefined;
+      const resources = requestedResourcesRedirectable(params.resource, state, config, client);
       const authorizationDetails = validateAuthorizationDetails(params.authorization_details, {
         allowedTypes: config.authorizationDetailsTypes,
         redirectableState: state,
@@ -149,7 +147,7 @@ export function createAuthorizeHandler(config) {
           acr: isNonEmptyString(authn.acr) ? authn.acr : undefined,
           amr: isArray(authn.amr) ? authn.amr : undefined,
           sid: isNonEmptyString(authn.sid) ? authn.sid : undefined,
-          resource,
+          resource: packResources(resources),
           authorizationDetails,
           dpopJkt: isNonEmptyString(params.dpop_jkt) ? params.dpop_jkt : undefined,
           // Minted now so a replay of the code can revoke what it produced.
@@ -470,17 +468,19 @@ function resolveScope(raw, client, config, state) {
 }
 
 /**
- * Validate a `resource` at the authorize step, re-raising the resource
+ * Read and allowlist `resource` at the authorize step, re-raising the resource
  * layer's `invalid_target` as a redirectable error (we have a trusted
  * redirect_uri here).
  *
- * @param {string} value
+ * @param {unknown} raw
  * @param {string | undefined} state
- * @returns {string}
+ * @param {Record<string, any>} config
+ * @param {import('../clients.js').Client} client
+ * @returns {string[]}
  */
-function validateResourceRedirectable(value, state) {
+function requestedResourcesRedirectable(raw, state, config, client) {
   try {
-    return validateResource(value);
+    return requestedResources(raw, config, client);
   } catch (err) {
     if (err instanceof ServerError) {
       throw new ServerError(err.code, err.message, { redirectable: true, state });

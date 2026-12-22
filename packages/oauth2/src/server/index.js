@@ -17,6 +17,7 @@ import { isArray, isBoolean, isFunction, isNonEmptyString, isObject } from '@exo
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { requireNonEmptyString } from '../internal/guards.js';
 import { resolveRegistry, AUTH_METHODS } from './clients.js';
+import { assertResourceList } from './security/resource.js';
 import {
   createAuthCodeStore,
   createRefreshStore,
@@ -89,6 +90,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {(req: import('./request.js').ServerRequest, ctx: AuthenticateContext) => (UserAuthn | InteractionResult | null) | Promise<UserAuthn | InteractionResult | null>} authenticateUser
  * @property {string[]} [grants]                   allowed grant types (default code + refresh + client_credentials)
  * @property {string[]} [scopes]                   supported scopes (advertised; also the escalation ceiling)
+ * @property {string[]} [resources]                RFC 8707 resource indicators clients may request, narrowed per client by `ClientConfig.resources`; without it every request carrying `resource` is `invalid_target`
  * @property {Partial<Endpoints>} [endpoints]      override the endpoint URLs advertised in metadata
  * @property {Partial<ServerStores>} [stores]      swap in Redis-backed stores
  * @property {ServerSecurity} [security]
@@ -210,6 +212,9 @@ export function createServer(config) {
       );
     }
   }
+  if (config.resources !== undefined) {
+    assertResourceList(config.resources, 'createServer resources');
+  }
   const endpoints = resolveEndpoints(issuer, config.endpoints);
 
   const stores = {
@@ -260,6 +265,7 @@ export function createServer(config) {
     jwksUri: config.jwksUri,
     grantTypes,
     scopes: config.scopes,
+    resources: config.resources,
     authMethods: collectAuthMethods(
       config.clients,
       isObject(config.registration) && isFunction(registry.register),

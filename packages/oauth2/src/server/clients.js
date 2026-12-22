@@ -17,6 +17,7 @@ import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { requireNonEmptyString } from '../internal/guards.js';
 import { ProtocolError, ServerError } from './errors.js';
 import { isLoopbackHost } from '../internal/redirect-uri.js';
+import { assertResourceList } from './security/resource.js';
 
 /**
  * Token-endpoint client-authentication methods this server understands
@@ -43,6 +44,7 @@ export const AUTH_METHODS = Object.freeze([
  * @property {string[]} [responseTypes]                     default `['code']`
  * @property {string} [tokenEndpointAuthMethod]             one of {@link AUTH_METHODS}
  * @property {string[]} [scope]                             scopes the client may request (omit = server default)
+ * @property {string[]} [resources]                         RFC 8707 resources this client may request, narrowing the server's `resources` (omit = the server list; `[]` = none)
  * @property {string} [jwksUri]                             for `private_key_jwt` / signed request objects
  * @property {object} [jwks]                                inline JWKS alternative to `jwksUri`
  * @property {boolean} [dpopBoundAccessTokens]              require DPoP for this client (RFC 9449 §5.2)
@@ -87,6 +89,10 @@ export function defineClient(config) {
       ErrorCode.INVALID_ARGUMENT,
       `client ${config.clientId}: requireSignedRequestObject must be a boolean`,
     );
+  }
+
+  if (config.resources !== undefined) {
+    assertResourceList(config.resources, `client ${config.clientId}: resources`);
   }
 
   const authMethod =

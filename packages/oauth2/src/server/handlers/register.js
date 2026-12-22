@@ -173,6 +173,9 @@ function buildClientConfig(meta, reg, config) {
     tokenEndpointAuthMethod: authMethod,
     grantTypes,
   };
+  if (isArray(defaults.resources)) {
+    cfg.resources = defaults.resources;
+  }
   if (SECRET_BASED.has(authMethod)) {
     cfg.clientSecret = randomState(48);
   }

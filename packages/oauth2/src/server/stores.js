@@ -114,7 +114,7 @@ function createTtlMap({ sweepIntervalMs = 60_000, maxKeys = DEFAULT_MAX_KEYS } =
  * @property {string} [acr]                 authentication context class reference → id_token `acr`
  * @property {string[]} [amr]               authentication methods references → id_token `amr`
  * @property {string} [sid]                 session identifier → id_token `sid`
- * @property {string} [resource]
+ * @property {string | string[]} [resource]
  * @property {unknown} [authorizationDetails]
  * @property {string} [dpopJkt]              DPoP `jkt` bound at the authorize step (RFC 9449 §10)
  * @property {boolean} [redeemed]            marker left after redemption so a replay can revoke the family
@@ -217,7 +217,7 @@ export function createRevocationStore(options) {
  * @property {string} clientId
  * @property {string[]} scope
  * @property {string} [subject]
- * @property {string} [resource]
+ * @property {string | string[]} [resource]
  * @property {string} [dpopJkt]
  * @property {number} [expiresAt]    epoch ms after which the token is expired
  * @property {boolean} [used]        set when rotated away — a later presentation is reuse
@@ -328,7 +328,7 @@ export function createParStore(options) {
  * @property {string} userCode
  * @property {string} clientId
  * @property {string[]} scope
- * @property {string} [resource]          RFC 8707 resource bound at request time
+ * @property {string | string[]} [resource]  RFC 8707 resource bound at request time
  * @property {'pending' | 'approved' | 'denied' | 'redeemed'} status
  * @property {string} [subject]           set on approval
  * @property {number} [lastPolledAt]      for slow_down enforcement

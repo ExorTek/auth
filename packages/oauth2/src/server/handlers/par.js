@@ -18,6 +18,7 @@ import { randomState } from '../../internal/state.js';
 import { json } from '../response.js';
 import { postEndpoint } from './_endpoint.js';
 import { resolveDpopBinding } from '../security/dpop.js';
+import { requestedResources } from '../security/resource.js';
 import { verifyRequestObject } from '../security/jar-jarm.js';
 import { requiresSignedRequestObject, SIGNED_REQUEST_PARAM } from '../security/signed-request.js';
 
@@ -58,6 +59,9 @@ export function createParHandler(config) {
     // Verify it now, while the client is authenticated, and store the
     // parameters it carries — never the unverified JWT.
     const source = signed ? await verifyRequestObject(req.form.request, client.clientId, config) : req.form;
+    // RFC 9126 §2.1: an unacceptable request is refused at push time. `/authorize`
+    // checks it again, against the lists as they are then.
+    requestedResources(source.resource, config, client);
     const params = collectParams(source, client.clientId, dpopJkt);
     if (signed) {
       params[SIGNED_REQUEST_PARAM] = true;

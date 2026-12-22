@@ -284,6 +284,7 @@ function exchangeServer(extra = {}) {
     grants: ['client_credentials', EXCHANGE],
     scopes: ['api'],
     tokenExchange: { audiences: ['https://downstream.example.com'] },
+    resources: ['https://downstream.example.com'],
     ...extra,
   });
 }
