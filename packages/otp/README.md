@@ -59,7 +59,7 @@ const uri = provisioningUri({
 // (use any QR library — `qrcode` on npm is fine).
 
 // 2. Backup codes — hand these to the user, hash before storing
-const codes = backupCodes(10); // ['A3F4-9K2M', 'X7QP-5NB2', …]
+const codes = backupCodes(10); // ['A3F49-K2MWD', 'X7QP5-NB2RT', …]
 
 // 3. Login — verify the 6-digit code, single-use: persist the matched step
 const res = await verifyTotpDetailed(userInput, secret, { afterCounter: user.lastTotpStep });
@@ -161,8 +161,8 @@ understand. Non-default parameters are omitted for maximum scanner compatibility
 ```ts
 backupCodes(n = 10, {
   length?:   number,               // default 10 chars per code
-  groups?:   number,               // default 2 — 'ABCD-EFGH' style
-  alphabet?: string,               // default Crockford (no I, L, O, U; typed O, I, L read as 0, 1, 1)
+  groups?:   number,               // default 2 — 'ABCDE-FGHJK' style
+  alphabet?: string,               // default: 30 chars, no 0/O/1/I/L/U
 }): string[]
 ```
 
@@ -292,7 +292,7 @@ async function verify(userId, code, secret) {
   on equal-length Buffers.
 - **Secure defaults.** SHA-1 + 6 digits + 30s period + window: 1 — the only combination every mainstream Authenticator
   app understands. Everything else opt-in.
-- **Unambiguous backup codes.** Crockford Base32 alphabet (`0-9 A-Z` without `I`, `L`, `O`, `U`), so no look-alike glyph is ever printed. Typed `O`, `I` and `L` still verify: they read as `0`, `1`, `1`.
+- **Unambiguous backup codes.** Crockford Base32 without `0` and `1` (30 characters, no 0/O/1/I/L/U), so no look-alike glyph is ever printed. Codes issued earlier with `0` or `1` still verify, and a typed `O`, `I` or `L` reads as `0`, `1`, `1`.
 - **Enrollment paste-friendly.** `decodeSecret` accepts spaces, mixed case, hex, and Buffer — matches how users copy
   from any 2FA app. It refuses keys under 10 bytes (`minSecretBytes` on `hotp` / `totp` / `verify*` / `resynchronize`
   raises the floor; use 16 for new setups) and non-canonical base32 such as `MZXW6YTBP` for `MZXW6YTB`.

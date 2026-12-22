@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backupCodes, normalizeBackupCode, compareBackupCode, verifyBackupCode, OtpError } from '../src/index.js';
+import { createHmac } from 'node:crypto';
+import {
+  backupCodes,
+  backupPresets,
+  normalizeBackupCode,
+  compareBackupCode,
+  verifyBackupCode,
+  hashBackupCode,
+  verifyHashedBackupCode,
+  OtpError,
+} from '../src/index.js';
 
 test('backupCodes: default 10 codes, dash-grouped', () => {
   const codes = backupCodes();
@@ -12,11 +22,25 @@ test('backupCodes: default 10 codes, dash-grouped', () => {
   }
 });
 
-test('backupCodes: Crockford alphabet (no I, L, O, U)', () => {
-  const codes = backupCodes(100);
-  const raw = codes.join('').replace(/-/g, '');
-  // Explicitly forbidden characters:
-  assert.doesNotMatch(raw, /[OILU]/);
+test('backupCodes: default and Crockford presets never print 0, 1, O, I, L or U', () => {
+  const batches = {
+    default: backupCodes(100),
+    crockford: backupCodes(100, backupPresets.crockford),
+    long: backupCodes(100, backupPresets.long),
+    short: backupCodes(100, backupPresets.short),
+  };
+  for (const [name, codes] of Object.entries(batches)) {
+    assert.doesNotMatch(codes.join('').replace(/-/g, ''), /[01OILU]/, name);
+  }
+});
+
+// Codes issued with the earlier 32-character alphabet contain 0 and 1.
+test('backupCodes: a stored code containing 0 and 1 still verifies', () => {
+  const secret = 's'.repeat(32);
+  const stored = createHmac('sha256', secret).update('exortek-otp-backup-v1\0A0B1C0D1E0').digest('base64url');
+  assert.equal(hashBackupCode('A0B1C-0D1E0', secret), stored);
+  assert.equal(verifyHashedBackupCode('a0b1c 0d1e0', [stored], secret), 0);
+  assert.equal(verifyHashedBackupCode('AOBIC-ODLEO', [stored], secret), 0);
 });
 
 test('backupCodes: all unique in a batch', () => {
@@ -69,8 +93,6 @@ test('compareBackupCode: rejects mismatch without throwing', () => {
 });
 
 // Preset shapes
-
-import { backupPresets } from '../src/index.js';
 
 test('backupPresets.numeric: Google-style 4-4 digits', () => {
   const codes = backupCodes(5, backupPresets.numeric);

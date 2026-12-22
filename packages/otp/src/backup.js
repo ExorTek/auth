@@ -1,7 +1,7 @@
 import { toBuffer } from '@exortek/shared/bytes';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { createHmac } from 'node:crypto';
-import { ALPHABET as CROCKFORD_ALPHABET } from '@exortek/shared/crockford';
+import { UNAMBIGUOUS } from '@exortek/shared/crockford';
 import { sampleAlphabet } from '@exortek/shared/sample';
 import { number, object, optional, string } from '@exortek/shared/validate';
 import { invalidArgument, parse, assertObject, assertNonEmptyString } from './internal/guards.js';
@@ -45,12 +45,12 @@ export const backupPresets = Object.freeze({
    * Default — 10 unambiguous chars, dash-split into two groups of 5.
    * Matches the visual weight of a GitHub / Stripe recovery code.
    */
-  crockford: Object.freeze({ length: 10, groups: 2, alphabet: CROCKFORD_ALPHABET }),
+  crockford: Object.freeze({ length: 10, groups: 2, alphabet: UNAMBIGUOUS }),
 
   /**
    * 8-digit numeric, split into 2 groups of 4 — Google's account
    * recovery code convention. Easiest to type on a mobile keypad.
-   * Trades ~3 bits of entropy vs `crockford` for ergonomics. About 26.6
+   * Trades ~22 bits of entropy vs `crockford` for ergonomics. About 26.6
    * bits: requires rate limiting.
    */
   numeric: Object.freeze({ length: 8, groups: 2, alphabet: '0123456789' }),
@@ -59,7 +59,7 @@ export const backupPresets = Object.freeze({
    * Enterprise-flavour recovery code — 12 unambiguous chars split into
    * 3 groups of 4 (`ABCD-EFGH-JKMN`). More entropy, more typing.
    */
-  long: Object.freeze({ length: 12, groups: 3, alphabet: CROCKFORD_ALPHABET }),
+  long: Object.freeze({ length: 12, groups: 3, alphabet: UNAMBIGUOUS }),
 
   /**
    * 8-char hex, dash-split. Classic sysadmin look — `3F4A-9B2C`.
@@ -70,31 +70,32 @@ export const backupPresets = Object.freeze({
   /**
    * Small footprint — 6 unambiguous chars, ungrouped (`ABC7Y2`).
    * For low-friction recovery flows where the user reads codes off a
-   * phone screen instead of a printed sheet. ~30 bits of entropy per
+   * phone screen instead of a printed sheet. ~29 bits of entropy per
    * code; pair with rate-limiting.
    */
-  short: Object.freeze({ length: 6, groups: 1, alphabet: CROCKFORD_ALPHABET }),
+  short: Object.freeze({ length: 6, groups: 1, alphabet: UNAMBIGUOUS }),
 });
 
 /**
  * @typedef {object} BackupCodesOptions
  * @property {number} [length=10]
  *   Total number of characters per code (excluding group separators).
- *   10 chars from a 32-symbol alphabet = 50 bits of entropy per code —
+ *   10 chars from a 30-symbol alphabet = 49 bits of entropy per code —
  *   comfortably beyond brute-force even with weak server-side hashing.
  * @property {number} [groups=2]
  *   How many dash-separated groups to visually split the code into
  *   for readability. Set to `1` to disable grouping.
  * @property {string} [alphabet]
- *   Override the character set. The default (Crockford Base32) omits
- *   `I`, `L`, `O` and `U`, so no look-alike glyph is printed. Typed
- *   `O`, `I` and `L` still verify: they read as `0`, `1` and `1`.
+ *   Override the character set. The default is Crockford Base32 without
+ *   `0` and `1`: no 0/O/1/I/L/U is ever printed. Codes issued earlier
+ *   may contain `0` and `1`; they still verify, and a typed `O`, `I` or
+ *   `L` reads as `0`, `1` or `1`.
  */
 
 /**
  * Generate a batch of one-time recovery codes.
  *
- * Codes are formatted like `ABCD-1234-EF` — dash-separated for easy
+ * Codes are formatted like `ABCDE-FGH23` — dash-separated for easy
  * transcription from a paper printout, uppercase only, no ambiguous
  * characters.
  *
@@ -111,7 +112,7 @@ export function backupCodes(n = 10, options = {}) {
   parse(BackupCodesOptionsSchema, options, 'backupCodes.options');
   const length = options.length ?? 10;
   const groups = options.groups ?? 2;
-  const alphabet = options.alphabet ?? CROCKFORD_ALPHABET;
+  const alphabet = options.alphabet ?? UNAMBIGUOUS;
 
   if (groups > length) {
     throw invalidArgument(`backupCodes.options.groups: must be ≤ length (${length}); got ${groups}`);
