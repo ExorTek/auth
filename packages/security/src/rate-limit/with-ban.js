@@ -1,6 +1,6 @@
 import { invalidArgument } from '../internal/guards.js';
 import { parseDuration } from './duration.js';
-import { namespacePrefix } from './options.js';
+import { assertKey, assertLimiter, assertStore, namespacePrefix } from './options.js';
 
 /**
  * Wrap any limiter with a violation-count ban policy. When a caller
@@ -36,12 +36,8 @@ import { namespacePrefix } from './options.js';
  * @returns {import('./index.js').Limiter}
  */
 export function withBan(limiter, options) {
-  if (!limiter || typeof limiter.check !== 'function') {
-    throw invalidArgument('rateLimit.withBan.limiter must expose a .check() method');
-  }
-  if (!options || !options.store || typeof options.store.get !== 'function') {
-    throw invalidArgument('rateLimit.withBan.options.store must be a compatible store');
-  }
+  assertLimiter(limiter, 'rateLimit.withBan.limiter');
+  assertStore(options?.store, 'rateLimit.withBan.options', ['get', 'incr', 'set']);
   if (!Number.isInteger(options.threshold) || options.threshold < 1) {
     throw invalidArgument(`rateLimit.withBan.options.threshold must be a positive integer; got ${options.threshold}`);
   }
@@ -53,9 +49,7 @@ export function withBan(limiter, options) {
 
   return {
     async check(input) {
-      if (!input || typeof input.key !== 'string' || input.key.length === 0) {
-        throw invalidArgument('rateLimit.withBan.check.input.key must be a non-empty string');
-      }
+      assertKey(input, 'rateLimit.withBan.check');
       const banKey = `bs:${ns}b:${input.key}`;
       const banned = await store.get(banKey);
       if (banned && banned.expiresAt > Date.now()) {

@@ -1,7 +1,7 @@
 import { parseCookies as sharedParseCookies, serialiseCookie as sharedSerialiseCookie } from '@exortek/shared/cookie';
 import { isIP } from 'node:net';
 
-import { isBuffer, isFunction, isInteger, isObject, isString } from '@exortek/shared/predicates';
+import { isFunction, isInteger, isObject, isString } from '@exortek/shared/predicates';
 
 import { isStoreFull } from '@exortek/shared/bounded-map';
 import { cors as buildCorsCheck } from '../cors/index.js';
@@ -9,7 +9,10 @@ import { headers as buildHeaders } from '../headers/index.js';
 import { isSameOrigin } from '../redirect/index.js';
 import { generate as csrfGenerate, verify as csrfVerify } from '../csrf/index.js';
 import { SecurityError, ErrorCode } from '../internal/errors.js';
+import { assertSecret } from '../internal/csrf-secret.js';
 import { invalidArgument } from '../internal/guards.js';
+import { SAFE_METHODS } from '../internal/patterns.js';
+import { assertLimiter } from '../rate-limit/options.js';
 
 /**
  * @typedef {object} CsrfMiddlewareOptions
@@ -37,6 +40,8 @@ import { invalidArgument } from '../internal/guards.js';
  *   What to do when no key can be derived (no client IP, or `keyGenerator`
  *   returned nothing). `'shared'` counts every such request against one
  *   common bucket; `'deny'` answers 429. Never unlimited.
+ * @property {false | 'legacy' | 'draft' | RateLimitHeaderNames} [headers='legacy']
+ *   Which rate-limit response headers to send.
  * @property {number} [ipv6Subnet=64]
  *   The default key groups IPv6 clients by this prefix length — one host
  *   usually owns a whole /64, so a per-address key lets it rotate through
@@ -45,6 +50,7 @@ import { invalidArgument } from '../internal/guards.js';
  * The default key is the framework's client IP (`req.ip` / `request.ip`),
  * which honours the framework's own trust-proxy setting — configure proxy
  * trust there (Express `app.set('trust proxy', …)`, Fastify `trustProxy`).
+ * A `trustProxy` option here is rejected for that reason.
  */
 
 /**
@@ -62,23 +68,11 @@ const CSRF_DEFAULT_COOKIE_FLAGS = Object.freeze({
   path: '/',
 });
 
-function assertCsrfSecret(secret) {
-  if (!isString(secret) && !isBuffer(secret)) {
-    throw invalidArgument('csrf.secret must be a string or Buffer');
-  }
-  const len = isBuffer(secret) ? secret.length : Buffer.byteLength(secret, 'utf8');
-  if (len < 32) {
-    throw invalidArgument(
-      `csrf.secret must be at least 32 bytes; got ${len}. Generate with \`crypto.randomBytes(32).toString('hex')\`.`,
-    );
-  }
-}
-
 /**
  * Normalize the CSRF options into a fully-populated config with defaults.
  */
 export function normalizeCsrf(options) {
-  assertCsrfSecret(options.secret);
+  assertSecret(options.secret, 'csrf.secret');
   const cookieName = options.cookieName ?? '__Host-csrf';
   // Browsers match the prefix case-insensitively (RFC 6265bis).
   if (!cookieName.toLowerCase().startsWith('__host-')) {
@@ -99,7 +93,7 @@ export function normalizeCsrf(options) {
     cookieName,
     headerName: (options.headerName ?? 'x-csrf-token').toLowerCase(),
     formField: options.formField ?? options.cookieName ?? '__Host-csrf',
-    ignoreMethods: new Set((options.ignoreMethods ?? ['GET', 'HEAD', 'OPTIONS']).map(m => m.toUpperCase())),
+    ignoreMethods: new Set((options.ignoreMethods ?? [...SAFE_METHODS]).map(m => m.toUpperCase())),
     cookieOptions,
     tokenFromRequest: options.tokenFromRequest,
   };
@@ -109,12 +103,7 @@ export function normalizeCsrf(options) {
  * Normalize the rate-limit options. `limiter` is required.
  */
 export function normalizeRateLimit(options) {
-  if (!options.limiter || typeof options.limiter.check !== 'function') {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
-      'rateLimit.limiter must be a compiled limiter (e.g. rateLimit.sliding({...})).',
-    );
-  }
+  assertLimiter(options.limiter, 'rateLimit.limiter');
   if (options.trustProxy !== undefined) {
     // Never read: the client IP comes from the framework, which owns proxy
     // trust. Failing loudly beats letting callers believe it does something.
@@ -233,29 +222,11 @@ export function normalizeUmbrella(options = {}) {
 
 // Small helpers used by adapters below.
 
-export function extractCsrfToken(csrfConfig, req) {
-  if (isFunction(csrfConfig.tokenFromRequest)) {
-    return csrfConfig.tokenFromRequest(req);
-  }
-  const h = req.headers?.[csrfConfig.headerName];
-  if (isString(h) && h.length > 0) {
-    return h;
-  }
-  const body = req.body;
-  if (isObject(body)) {
-    const v = body[csrfConfig.formField];
-    if (isString(v) && v.length > 0) {
-      return v;
-    }
-  }
-  return undefined;
-}
-
-export function issueCsrfToken(csrfConfig) {
+function issueCsrfToken(csrfConfig) {
   return csrfGenerate(csrfConfig.secret);
 }
 
-export function verifyCsrfPair(csrfConfig, cookie, headerValue) {
+function verifyCsrfPair(csrfConfig, cookie, headerValue) {
   return csrfVerify(cookie, headerValue, csrfConfig.secret);
 }
 
@@ -269,7 +240,7 @@ export function serializeCookie(name, value, opts) {
 
 export const parseCookies = sharedParseCookies;
 
-export function rateLimitDenialBody(result) {
+function rateLimitDenialBody(result) {
   return {
     error: 'RateLimited',
     message: `Rate limit exceeded. Retry in ${result.retryAfter ?? 1}s.`,

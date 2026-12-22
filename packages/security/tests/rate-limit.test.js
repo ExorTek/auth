@@ -907,3 +907,11 @@ test('limiter results carry the configured limit and window (seconds)', async ()
   assert.equal(m.window, 60);
   store._stop();
 });
+
+test('withBan: a store missing incr/set is rejected at construction', () => {
+  const base = rateLimit.fixed({ requests: 1, window: '1h', store: rateLimit.stores.memory() });
+  assert.throws(
+    () => rateLimit.withBan(base, { store: { get: async () => null }, threshold: 1, banDuration: '1m' }),
+    SecurityError,
+  );
+});

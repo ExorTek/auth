@@ -15,16 +15,3 @@ import { isString } from '@exortek/shared/predicates';
 export function encodeBase64Url(input) {
   return isString(input) ? sb.encodeString(input) : sb.encode(input);
 }
-
-/**
- * base64url decode. Throws on invalid characters and non-canonical
- * encodings (strict — everything this package mints is canonical).
- * @param {string} input
- * @returns {Buffer}
- */
-export function decodeBase64Url(input) {
-  if (!isString(input)) {
-    throw new TypeError('base64url input must be a string');
-  }
-  return sb.decode(input);
-}

@@ -1,6 +1,6 @@
 import { SecurityError, ErrorCode } from '../internal/errors.js';
 import { invalidArgument } from '../internal/guards.js';
-import { statelessPattern } from '../internal/patterns.js';
+import { compileOriginMatcher } from '../internal/patterns.js';
 import { isArray, isFunction, isNull, isNumber, isString, isUndefined } from '@exortek/shared/predicates';
 
 /**
@@ -88,23 +88,8 @@ function compileOriginCheck(origin) {
   if (isFunction(origin)) {
     return origin;
   }
-  const matchers = (isArray(origin) ? origin : [origin]).map(m =>
-    m instanceof RegExp ? statelessPattern(m, 'cors.origin') : m,
-  );
-  return incoming => {
-    if (!incoming) {
-      return false;
-    }
-    for (const m of matchers) {
-      if (isString(m) && m === incoming) {
-        return true;
-      }
-      if (m instanceof RegExp && m.test(incoming)) {
-        return true;
-      }
-    }
-    return false;
-  };
+  const matches = compileOriginMatcher(isArray(origin) ? origin : [origin], 'cors.origin');
+  return incoming => Boolean(incoming) && matches(incoming);
 }
 
 function assertOptions(options) {

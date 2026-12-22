@@ -421,3 +421,7 @@ test('express: bad csrf cookieOptions throw at construction, not on the first re
     assert.throws(() => securityMiddleware({ csrf }), expected, JSON.stringify(cookieOptions));
   }
 });
+
+test('csrfMiddleware accepts a Uint8Array secret, like csrf.generate', () => {
+  assert.doesNotThrow(() => csrfMiddleware({ secret: new Uint8Array(32).fill(7) }));
+});

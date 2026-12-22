@@ -2,6 +2,7 @@ import { isFunction } from '@exortek/shared/predicates';
 
 import { assertObject, invalidArgument } from '../internal/guards.js';
 import { parseDuration } from '../rate-limit/duration.js';
+import { assertKey, assertStore } from '../rate-limit/options.js';
 
 /**
  * @typedef {object} SlowDownConfig
@@ -42,9 +43,7 @@ import { parseDuration } from '../rate-limit/duration.js';
  */
 export function slowDown(config) {
   assertObject(config, 'slowDown.config');
-  if (!config.store || typeof config.store.incr !== 'function') {
-    throw invalidArgument('slowDown.config.store is required');
-  }
+  assertStore(config.store, 'slowDown.config', ['incr']);
   if (!Number.isInteger(config.delayAfter) || config.delayAfter < 0) {
     throw invalidArgument(`slowDown.config.delayAfter must be a non-negative integer; got ${config.delayAfter}`);
   }
@@ -58,9 +57,7 @@ export function slowDown(config) {
 
   return {
     async check(input) {
-      if (!input || typeof input.key !== 'string' || input.key.length === 0) {
-        throw invalidArgument('slowDown.check.input.key must be a non-empty string');
-      }
+      assertKey(input, 'slowDown.check');
       const bucketId = Math.floor(Date.now() / windowMs);
       const storeKey = `sd:${input.key}:${bucketId}`;
       const { count, expiresAt } = await config.store.incr(storeKey, windowMs);

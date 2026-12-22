@@ -101,6 +101,27 @@ function attachRunner(fastify, runner, hookName = 'onRequest') {
   });
 }
 
+/** Add static response headers on `onSend`, keeping any the route already set. */
+function attachHeaders(fastify, entries) {
+  fastify.addHook('onSend', async (_req, reply, payload) => {
+    for (const [k, v] of entries) {
+      if (!reply.hasHeader(k)) {
+        reply.header(k, v);
+      }
+    }
+    return payload;
+  });
+}
+
+function requireCookiePlugin(fastify) {
+  if (!fastify.hasPlugin('@fastify/cookie')) {
+    throw new SecurityError(
+      ErrorCode.INVALID_ARGUMENT,
+      "@exortek/security: csrf requires '@fastify/cookie' to be registered first. Do `await app.register(import('@fastify/cookie'))` before enabling CSRF.",
+    );
+  }
+}
+
 /** Only-CORS plugin. */
 export const corsPlugin = fastifyPlugin(
   async function corsPluginImpl(fastify, options) {
@@ -117,15 +138,7 @@ export const headersPlugin = fastifyPlugin(
     if (Object.keys(map).length === 0) {
       return;
     }
-    const entries = Object.entries(map);
-    fastify.addHook('onSend', async (_req, reply, payload) => {
-      for (const [k, v] of entries) {
-        if (!reply.hasHeader(k)) {
-          reply.header(k, v);
-        }
-      }
-      return payload;
-    });
+    attachHeaders(fastify, Object.entries(map));
   },
   { name: '@exortek/security/headers', fastify: '>=4' },
 );
@@ -134,12 +147,7 @@ export const headersPlugin = fastifyPlugin(
 export const csrfPlugin = fastifyPlugin(
   async function csrfPluginImpl(fastify, options) {
     const csrf = normalizeCsrf(options);
-    if (!fastify.hasPlugin('@fastify/cookie')) {
-      throw new SecurityError(
-        ErrorCode.INVALID_ARGUMENT,
-        "@exortek/security: csrf requires '@fastify/cookie' to be registered first. Do `await app.register(import('@fastify/cookie'))` before enabling CSRF.",
-      );
-    }
+    requireCookiePlugin(fastify);
     // preHandler, not onRequest: the form-field token lives in the body,
     // which Fastify has not parsed yet during onRequest.
     attachRunner(fastify, ctx => runCsrf(csrf, ctx), 'preHandler');
@@ -170,14 +178,7 @@ export const securityPlugin = fastifyPlugin(
     const headersEntries = cfg.responseHeaders ? Object.entries(cfg.responseHeaders) : null;
 
     if (headersEntries) {
-      fastify.addHook('onSend', async (_req, reply, payload) => {
-        for (const [k, v] of headersEntries) {
-          if (!reply.hasHeader(k)) {
-            reply.header(k, v);
-          }
-        }
-        return payload;
-      });
+      attachHeaders(fastify, headersEntries);
     }
 
     if (cfg.corsCheck) {
@@ -187,12 +188,7 @@ export const securityPlugin = fastifyPlugin(
       attachRunner(fastify, ctx => runRateLimit(cfg.rateLimit, ctx));
     }
     if (cfg.csrf) {
-      if (!fastify.hasPlugin('@fastify/cookie')) {
-        throw new SecurityError(
-          ErrorCode.INVALID_ARGUMENT,
-          "@exortek/security: csrf requires '@fastify/cookie' to be registered first. Do `await app.register(import('@fastify/cookie'))` before enabling CSRF.",
-        );
-      }
+      requireCookiePlugin(fastify);
       attachRunner(fastify, ctx => runCsrf(cfg.csrf, ctx), 'preHandler');
     }
   },
