@@ -22,6 +22,9 @@ import { providerRoutes } from './routes.js';
 /**
  * Adapt a framework-agnostic provider handler to a Fastify route handler.
  *
+ * @deprecated Internal to {@link oidcProviderPlugin}; register the plugin
+ *   instead. The export will be removed in the next major release.
+ *
  * @param {(raw: object) => (object | Promise<object>)} handler
  */
 export function adapt(handler) {
