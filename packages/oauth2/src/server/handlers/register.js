@@ -17,8 +17,8 @@ import { isArray, isBoolean, isFunction, isNonEmptyString, isObject } from '@exo
 import { ProtocolError, ServerError } from '../errors.js';
 import { OAuth2Error } from '../../internal/errors.js';
 import { randomState } from '../../internal/state.js';
-import { normalizeRequest } from '../request.js';
-import { json, jsonError } from '../response.js';
+import { json } from '../response.js';
+import { postEndpoint } from './_endpoint.js';
 
 const SECRET_BASED = new Set(['client_secret_basic', 'client_secret_post', 'client_secret_jwt']);
 
@@ -44,12 +44,10 @@ export const DEFAULT_ALLOWED_AUTH_METHODS = [
 export function createRegisterHandler(config) {
   const reg = isObject(config.registration) ? config.registration : {};
 
-  return async function registerHandler(raw) {
-    try {
-      const req = normalizeRequest(raw);
-      if (req.method !== 'POST') {
-        throw new ServerError(ProtocolError.INVALID_REQUEST, 'the registration endpoint only accepts POST');
-      }
+  return postEndpoint(
+    config,
+    'registration',
+    async req => {
       if (!isFunction(config.registry.register)) {
         throw new ServerError(
           ProtocolError.INVALID_REQUEST,
@@ -84,13 +82,9 @@ export function createRegisterHandler(config) {
       }
 
       return json(201, buildResponse(client, clientConfig));
-    } catch (err) {
-      if (err instanceof ServerError) {
-        return jsonError(err);
-      }
-      throw err;
-    }
-  };
+    },
+    { authenticate: false },
+  );
 }
 
 /**

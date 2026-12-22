@@ -18,9 +18,8 @@ import { ProtocolError, ServerError } from '../errors.js';
 import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
 import { randomState } from '../../internal/state.js';
 import { secretDigest } from '../stores-digest.js';
-import { normalizeRequest } from '../request.js';
-import { json, jsonError } from '../response.js';
-import { authenticateClient } from '../security/client-auth.js';
+import { json } from '../response.js';
+import { postEndpoint } from './_endpoint.js';
 import { validateResource } from '../security/resource.js';
 import { assertWithinCeiling, parseScope, scopeCeiling } from '../security/scope.js';
 
@@ -39,60 +38,46 @@ export function createDeviceHandler(config) {
   const interval = config.deviceInterval ?? DEFAULT_INTERVAL_SEC;
   const verificationUri = config.deviceVerificationUri ?? `${config.issuer.replace(/\/$/, '')}/device`;
 
-  return async function deviceHandler(raw) {
-    try {
-      const req = normalizeRequest(raw);
-      if (req.method !== 'POST') {
-        throw new ServerError(ProtocolError.INVALID_REQUEST, 'the device authorization endpoint only accepts POST');
-      }
-
-      // Authenticate the client by its registered method (RFC 8628 §3.1).
-      // A public client (`none`) authenticates by client_id alone; a
-      // confidential client must present its credentials here too — not just
-      // at the later token-endpoint poll.
-      const client = await authenticateClient(req, config);
-      if (!client.grantTypes.includes('urn:ietf:params:oauth:grant-type:device_code')) {
-        throw new ServerError(ProtocolError.UNAUTHORIZED_CLIENT, 'client may not use the device grant');
-      }
-
-      const scope = parseScope(req.form.scope);
-      assertWithinCeiling(scope, scopeCeiling(client, config));
-      const deviceCode = randomState();
-      // RFC 8707: bind the requested resource now; the token endpoint uses it.
-      const resource = isNonEmptyString(req.form.resource) ? validateResource(req.form.resource) : undefined;
-      const userCode = await freshUserCode(config.stores.device);
-
-      await config.stores.device.save(
-        {
-          deviceCode: secretDigest(deviceCode),
-          userCode,
-          clientId: client.clientId,
-          scope,
-          resource,
-          status: 'pending',
-        },
-        ttlMs,
-      );
-
-      const uriComplete = `${verificationUri}?user_code=${encodeURIComponent(userCode)}`;
-      return json(200, {
-        device_code: deviceCode,
-        user_code: userCode,
-        verification_uri: verificationUri,
-        verification_uri_complete: uriComplete,
-        expires_in: Math.floor(ttlMs / 1000),
-        interval,
-        // Not part of RFC 8628, but a loud reminder against device-code
-        // phishing (never auto-approve; show app + scopes to the user).
-        warning: 'display the requesting application and scopes to the user before they approve this user_code',
-      });
-    } catch (err) {
-      if (err instanceof ServerError) {
-        return jsonError(err);
-      }
-      throw err;
+  // The client authenticates by its registered method (RFC 8628 §3.1). A public
+  // client (`none`) authenticates by client_id alone; a confidential client must
+  // present its credentials here too, not just at the later token-endpoint poll.
+  return postEndpoint(config, 'device authorization', async (req, client) => {
+    if (!client.grantTypes.includes('urn:ietf:params:oauth:grant-type:device_code')) {
+      throw new ServerError(ProtocolError.UNAUTHORIZED_CLIENT, 'client may not use the device grant');
     }
-  };
+
+    const scope = parseScope(req.form.scope);
+    assertWithinCeiling(scope, scopeCeiling(client, config));
+    const deviceCode = randomState();
+    // RFC 8707: bind the requested resource now; the token endpoint uses it.
+    const resource = isNonEmptyString(req.form.resource) ? validateResource(req.form.resource) : undefined;
+    const userCode = await freshUserCode(config.stores.device);
+
+    await config.stores.device.save(
+      {
+        deviceCode: secretDigest(deviceCode),
+        userCode,
+        clientId: client.clientId,
+        scope,
+        resource,
+        status: 'pending',
+      },
+      ttlMs,
+    );
+
+    const uriComplete = `${verificationUri}?user_code=${encodeURIComponent(userCode)}`;
+    return json(200, {
+      device_code: deviceCode,
+      user_code: userCode,
+      verification_uri: verificationUri,
+      verification_uri_complete: uriComplete,
+      expires_in: Math.floor(ttlMs / 1000),
+      interval,
+      // Not part of RFC 8628, but a loud reminder against device-code
+      // phishing (never auto-approve; show app + scopes to the user).
+      warning: 'display the requesting application and scopes to the user before they approve this user_code',
+    });
+  });
 }
 
 /**

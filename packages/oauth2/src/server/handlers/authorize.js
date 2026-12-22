@@ -30,10 +30,10 @@ import { assertWithinCeiling, parseScope, scopeCeiling } from '../security/scope
  */
 export function createAuthorizeHandler(config) {
   return async function authorizeHandler(raw) {
-    const req = normalizeRequest(raw);
     // Untrusted until the client + redirect URI are validated.
     let redirectUri;
     try {
+      const req = normalizeRequest(raw);
       const { params, fromPar, signed, spend } = await resolveRequestParams(req, config);
       const client = await requireClient(params.client_id, config);
 

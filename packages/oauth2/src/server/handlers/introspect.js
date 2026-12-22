@@ -21,9 +21,8 @@
 import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from '../errors.js';
-import { normalizeRequest } from '../request.js';
-import { json, jsonError } from '../response.js';
-import { authenticateClient } from '../security/client-auth.js';
+import { json } from '../response.js';
+import { postEndpoint } from './_endpoint.js';
 import { isAccessRevoked } from '../grants/_issue.js';
 
 const INACTIVE = Object.freeze({ active: false });
@@ -33,36 +32,23 @@ const INACTIVE = Object.freeze({ active: false });
  * @returns {(raw: import('../request.js').RawRequest) => Promise<import('../response.js').ServerResponse>}
  */
 export function createIntrospectHandler(config) {
-  return async function introspectHandler(raw) {
-    try {
-      const req = normalizeRequest(raw);
-      if (req.method !== 'POST') {
-        throw new ServerError(ProtocolError.INVALID_REQUEST, 'the introspection endpoint only accepts POST');
-      }
-
-      const client = await authenticateClient(req, config);
-      if (client.isPublic && config.introspection?.allowPublicClients !== true) {
-        // Same answer as an unknown client, so a public client id is not confirmed.
-        throw new ServerError(ProtocolError.INVALID_CLIENT, 'invalid client credentials', {
-          detail: 'introspection requires a confidential client',
-        });
-      }
-
-      const token = req.form.token;
-      if (!isNonEmptyString(token)) {
-        throw new ServerError(ProtocolError.INVALID_REQUEST, 'missing token');
-      }
-
-      const response =
-        (await introspectRefresh(config, token, client)) ?? (await introspectAccess(config, token, client));
-      return json(200, response ?? INACTIVE);
-    } catch (err) {
-      if (err instanceof ServerError) {
-        return jsonError(err);
-      }
-      throw err;
+  return postEndpoint(config, 'introspection', async (req, client) => {
+    if (client.isPublic && config.introspection?.allowPublicClients !== true) {
+      // Same answer as an unknown client, so a public client id is not confirmed.
+      throw new ServerError(ProtocolError.INVALID_CLIENT, 'invalid client credentials', {
+        detail: 'introspection requires a confidential client',
+      });
     }
-  };
+
+    const token = req.form.token;
+    if (!isNonEmptyString(token)) {
+      throw new ServerError(ProtocolError.INVALID_REQUEST, 'missing token');
+    }
+
+    const response =
+      (await introspectRefresh(config, token, client)) ?? (await introspectAccess(config, token, client));
+    return json(200, response ?? INACTIVE);
+  });
 }
 
 /**
