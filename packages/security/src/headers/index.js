@@ -84,10 +84,13 @@ import {
  *   const map = headers({
  *     hsts: { maxAge: 31536000, preload: true },
  *     contentSecurityPolicy: {
- *       directives: { scriptSrc: ["'self'", "https://cdn.example.com"] },
+ *       directives: {
+ *         scriptSrc: ["'self'", "https://cdn.example.com"],
+ *         frameAncestors: ["'self'"],
+ *       },
  *     },
- *     crossOriginEmbedderPolicy: false,  // COEP breaks many embeds
- *     frameguard: 'SAMEORIGIN',
+ *     crossOriginEmbedderPolicy: true,   // off by default: it breaks many embeds
+ *     frameguard: 'SAMEORIGIN',          // framing also needs frameAncestors: ["'self'"]
  *   })
  *   // → { 'Content-Security-Policy': "...", 'Strict-Transport-Security': "...", ... }
  *
@@ -112,7 +115,7 @@ export function headers(options = {}) {
     buildOriginAgentCluster(options.originAgentCluster ?? true),
     buildXssProtection(options.xssProtection ?? true),
     buildCoop(options.crossOriginOpenerPolicy ?? true),
-    buildCoep(options.crossOriginEmbedderPolicy ?? true),
+    buildCoep(options.crossOriginEmbedderPolicy ?? false),
     buildCorp(options.crossOriginResourcePolicy ?? true),
     buildReferrerPolicy(options.referrerPolicy ?? true),
     buildFrameguard(options.frameguard ?? true),

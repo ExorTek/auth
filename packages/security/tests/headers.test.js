@@ -14,7 +14,7 @@ test('headers(): ships secure defaults', () => {
   assert.equal(h['X-Permitted-Cross-Domain-Policies'], 'none');
   assert.equal(h['Origin-Agent-Cluster'], '?1');
   assert.equal(h['Cross-Origin-Opener-Policy'], 'same-origin');
-  assert.equal(h['Cross-Origin-Embedder-Policy'], 'require-corp');
+  assert.equal(h['Cross-Origin-Embedder-Policy'], undefined);
   assert.equal(h['Cross-Origin-Resource-Policy'], 'same-origin');
   assert.equal(h['Referrer-Policy'], 'no-referrer');
   assert.ok(h['Strict-Transport-Security']);
@@ -45,6 +45,24 @@ test('headers(): each policy can be disabled with false', () => {
   assert.equal(h['Referrer-Policy'], undefined);
 });
 
+test('headers(): COEP is opt-in', () => {
+  assert.equal(headers()['Cross-Origin-Embedder-Policy'], undefined);
+  assert.equal(headers({ crossOriginEmbedderPolicy: true })['Cross-Origin-Embedder-Policy'], 'require-corp');
+  assert.equal(
+    headers({ crossOriginEmbedderPolicy: 'credentialless' })['Cross-Origin-Embedder-Policy'],
+    'credentialless',
+  );
+});
+
+test("headers(): frame-ancestors 'self' can be restored next to SAMEORIGIN", () => {
+  const h = headers({
+    contentSecurityPolicy: { directives: { frameAncestors: ["'self'"] } },
+    frameguard: 'SAMEORIGIN',
+  });
+  assert.match(h['Content-Security-Policy'], /frame-ancestors 'self'/);
+  assert.equal(h['X-Frame-Options'], 'SAMEORIGIN');
+});
+
 // CSP
 
 test('CSP: default policy is emitted with expected directives', () => {
@@ -53,7 +71,7 @@ test('CSP: default policy is emitted with expected directives', () => {
   assert.match(csp, /default-src 'self'/);
   assert.match(csp, /object-src 'none'/);
   assert.match(csp, /upgrade-insecure-requests/);
-  assert.match(csp, /frame-ancestors 'self'/);
+  assert.match(csp, /frame-ancestors 'none'/);
 });
 
 test('CSP: user directives merge over defaults', () => {

@@ -174,7 +174,8 @@ Middleware translates library errors into HTTP responses:
 - Rate-limit deny → `429` + standard headers + `{ error: 'RateLimited', message, retryAfter }` (override with
   `onDenied`). A denial always ends the request: if `onDenied` sends nothing, the default `429` goes out. Return exactly
   `false` from `onDenied` to let the request continue (log-only mode).
-- CORS deny (cross-origin from non-allowlisted origin) → `403` + `{ error: 'ForbiddenOrigin' }`.
+- CORS deny (cross-origin from non-allowlisted origin) → `403` + `{ error: 'ForbiddenOrigin' }`. A
+  [same-origin request](/security/cors#same-origin-requests) is never denied.
 - CSRF mismatch → `403` + `{ error: 'CsrfInvalid' }`.
 - Anything else — including a `SecurityError` thrown from options parsing — propagates to your framework's error
   handler.

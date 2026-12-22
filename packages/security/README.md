@@ -68,6 +68,42 @@ Same shape works on Express (`securityMiddleware`) — see the docs, or the runn
 [`examples/express-server.js`](./examples/express-server.js) and
 [`examples/fastify-server.js`](./examples/fastify-server.js).
 
+### Same-origin requests and `corsMiddleware`
+
+Browsers send `Origin` on same-origin `POST` / `fetch` too. `corsMiddleware`, `corsPlugin` and the bundles let a request
+whose `Origin` equals its own origin pass through without CORS headers, so you do not need to allowlist your own URL.
+
+The own origin comes from the framework's scheme and `Host`. `X-Forwarded-Proto` / `X-Forwarded-Host` count only when you
+enable trust proxy (Express `app.set('trust proxy', …)`, Fastify `trustProxy`). Behind a TLS-terminating proxy without
+it, the app sees `http://` while the browser sends `https://`, and the request is judged by the allowlist. The low-level
+`cors()` function never sees the host, so it applies the allowlist only.
+
+### Header defaults
+
+`headers()` sends `X-Frame-Options: DENY` with CSP `frame-ancestors 'none'`, and no `Cross-Origin-Embedder-Policy`. Opt
+in to what you need:
+
+```js
+headers({
+  crossOriginEmbedderPolicy: true, // require-corp
+  contentSecurityPolicy: { directives: { frameAncestors: ["'self'"] } }, // same-origin framing needs both
+  frameguard: 'SAMEORIGIN',
+});
+```
+
+### CSRF cookie and `SameSite`
+
+The CSRF cookie defaults to `SameSite=Strict`. A cross-site top-level navigation, such as a link from an email or
+another site, then arrives without the cookie. The middleware mints a new token, and forms already open in other tabs
+fail on submit. The signed token is the CSRF defence, so if your app hits this, relax the cookie:
+
+```js
+csrfMiddleware({
+  secret: process.env.CSRF_SECRET,
+  cookieOptions: { sameSite: 'lax' }, // bundle: csrf: { secret, cookieOptions }
+});
+```
+
 ## Modules
 
 | Module                           | Purpose                                                                                                                                                                                                                                                              |

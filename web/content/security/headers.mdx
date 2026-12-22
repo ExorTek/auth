@@ -41,6 +41,7 @@ const map = headers({
   contentSecurityPolicy: {
     directives: {
       scriptSrc: ["'self'", 'https://cdn.example.com'],
+      frameAncestors: ["'self'"],
     },
   },
   frameguard: 'SAMEORIGIN',
@@ -55,7 +56,7 @@ Calling `headers()` with no arguments emits:
 
 | Header                              | Default value                                                                                                                              |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Content-Security-Policy`           | secure baseline — `default-src 'self'`, `object-src 'none'`, `frame-ancestors 'self'`, `upgrade-insecure-requests`, `script-src 'self'`, … |
+| `Content-Security-Policy`           | secure baseline — `default-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, `upgrade-insecure-requests`, `script-src 'self'`, … |
 | `Strict-Transport-Security`         | `max-age=15552000; includeSubDomains` (180 days)                                                                                           |
 | `X-Content-Type-Options`            | `nosniff`                                                                                                                                  |
 | `X-Frame-Options`                   | `DENY`                                                                                                                                     |
@@ -65,9 +66,22 @@ Calling `headers()` with no arguments emits:
 | `X-Permitted-Cross-Domain-Policies` | `none`                                                                                                                                     |
 | `Origin-Agent-Cluster`              | `?1`                                                                                                                                       |
 | `Cross-Origin-Opener-Policy`        | `same-origin`                                                                                                                              |
-| `Cross-Origin-Embedder-Policy`      | `require-corp`                                                                                                                             |
 | `Cross-Origin-Resource-Policy`      | `same-origin`                                                                                                                              |
 | `Referrer-Policy`                   | `no-referrer`                                                                                                                              |
+
+`Cross-Origin-Embedder-Policy` is **opt-in** because `require-corp` blocks cross-origin images, scripts and iframes that
+do not opt in. Pass `crossOriginEmbedderPolicy: true` (or `'credentialless'`) when you need cross-origin isolation.
+
+### Allowing same-origin framing
+
+Two headers control framing, and modern browsers follow CSP's `frame-ancestors` over `X-Frame-Options`. Change both:
+
+```js
+headers({
+  contentSecurityPolicy: { directives: { frameAncestors: ["'self'"] } },
+  frameguard: 'SAMEORIGIN',
+});
+```
 
 `Permissions-Policy` is **opt-in** — passing `permissionsPolicy: true` adds a locked-down default
 (`camera=(), geolocation=(), microphone=()`, …). Some apps genuinely need these features, so we don't ship the lock-down
@@ -168,6 +182,7 @@ app.get('/page', (req, res) => {
 import { headersPlugin } from '@exortek/security/fastify';
 await app.register(headersPlugin, {
   hsts: { maxAge: 31_536_000, preload: true },
+  contentSecurityPolicy: { directives: { frameAncestors: ["'self'"] } },
   frameguard: 'SAMEORIGIN',
 });
 ```

@@ -15,7 +15,7 @@ const CSP_DEFAULT_DIRECTIVES = Object.freeze({
   baseUri: ["'self'"],
   fontSrc: ["'self'", 'https:', 'data:'],
   formAction: ["'self'"],
-  frameAncestors: ["'self'"],
+  frameAncestors: ["'none'"],
   imgSrc: ["'self'", 'data:'],
   objectSrc: ["'none'"],
   scriptSrc: ["'self'"],

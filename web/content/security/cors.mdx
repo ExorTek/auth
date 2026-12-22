@@ -123,7 +123,7 @@ Middleware layers translate this:
 
 - `preflight === true` — respond with `status`, no body, headers merged.
 - `preflight === false && !allowed && origin present` — respond `403` (cross-origin from a non-allowlisted origin).
-- `preflight === false && !allowed && !origin` — pass through (same-origin, doesn't need CORS).
+- `preflight === false && !allowed && !origin` — pass through (no `Origin`, doesn't need CORS).
 - `preflight === false && allowed` — merge headers, continue to handler.
 
 ## Async predicate example
@@ -165,6 +165,22 @@ app.use(
 ```
 
 Every adapter exposes a `corsMiddleware` / `corsPlugin` — see [middleware](/security/middleware).
+
+## Same-origin requests
+
+Browsers send `Origin` on same-origin `POST` / `fetch` too. The adapters let a request whose `Origin` equals its own
+origin (scheme, host and port; default ports and host case ignored) pass through: no `403`, no `Access-Control-*`
+headers, only `Vary: Origin`. You do not need to allowlist your own URL.
+
+The own origin comes from the framework's scheme and `Host`. `X-Forwarded-Proto` / `X-Forwarded-Host` count only when
+trust proxy is enabled (Express `app.set('trust proxy', …)`, Fastify `trustProxy`). Behind a TLS-terminating proxy
+without it, the app sees `http://` while the browser sends `https://`, and the request is judged by the allowlist.
+
+The low-level `cors()` function never sees the host, so it applies the allowlist only. If you wire it by hand, check for
+same-origin yourself before calling it.
+
+CORS is not a CSRF or DNS-rebinding defence. A rebound hostname is same-origin from the browser's point of view, so
+validate `Host` at your proxy if you serve on a private network.
 
 ## Errors
 
