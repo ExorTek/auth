@@ -113,7 +113,9 @@ createSessionManager({
   // opt-in features
   anonymous?:            boolean,                       // guest sessions
   concurrentLimit?:      number,                        // e.g. 3 → kicks oldest
-  bindTo?:               Array<'ip' | 'ua'>,            // fingerprint binding
+  bindTo?:               Array<'ip' | 'ua'>,            // fingerprint binding. 'ua' is the full
+                                                        // User-Agent string: a browser update
+                                                        // changes it and ends the session
   bindStrictness?:       'strict' | 'soft',             // strict (default): hard revoke on
                                                         // mismatch. soft: fire onSuspicious
                                                         // and let the request through (good
