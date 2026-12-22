@@ -6,6 +6,7 @@ import express from 'express';
 import Fastify from 'fastify';
 
 import { createOAuth } from '../src/oauth.js';
+import { ErrorCode, OAuth2Error } from '../src/internal/errors.js';
 import { google } from '../src/providers/google.js';
 import { normalizeLoginConfig } from '../src/middleware/core.js';
 import { mountOAuthLogin } from '../src/middleware/express.js';
@@ -115,4 +116,43 @@ test('the flow cookie lives as long as the hub accepts the session', () => {
   assert.equal(maxAge(hub({ maxAuthAge: '90s' })), 90);
   assert.equal(maxAge(hub()), 600);
   assert.equal(maxAge(hub({ maxAuthAge: '1h' }), { maxAge: 30 }), 30);
+});
+
+const failingOauth = () => ({
+  authorize: async () => {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'unknown provider "nope"');
+  },
+  callback: async () => {
+    throw new OAuth2Error(ErrorCode.STATE_MISMATCH, 'state does not match');
+  },
+});
+
+for (const [name, build] of [
+  ['express', expressApp],
+  ['fastify', fastifyApp],
+]) {
+  test(`${name}: an api flow failure is a JSON error with its status`, async t => {
+    const send = await build(t, { oauth: failingOauth(), mode: 'api', secret: SECRET });
+    const start = await send({ method: 'POST', url: '/auth/nope', body: {} });
+    assert.equal(start.status, 400);
+    assert.deepEqual(JSON.parse(start.text), {
+      error: 'INVALID_ARGUMENT',
+      error_description: 'unknown provider "nope"',
+    });
+    const done = await send({ method: 'POST', url: '/auth/google/callback', body: { state: 's', code: 'c' } });
+    assert.equal(done.status, 400);
+    assert.equal(JSON.parse(done.text).error, 'MISSING_STATE');
+  });
+}
+
+test('express: onError can restore the old api-mode behaviour with next()', async t => {
+  const send = await expressApp(t, {
+    oauth: failingOauth(),
+    mode: 'api',
+    secret: SECRET,
+    onError: ({ req, error }) => req.next(error),
+  });
+  const res = await send({ method: 'POST', url: '/auth/nope', body: {} });
+  assert.equal(res.status, 419);
+  assert.equal(res.text, 'INVALID_ARGUMENT');
 });

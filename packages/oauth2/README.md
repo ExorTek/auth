@@ -127,6 +127,10 @@ app.get('/auth/:provider', login.start);
 app.get('/auth/:provider/callback', login.callback); // must match createOAuth's `callback` template
 ```
 
+A failed `api` login answers `{ error, error_description }` with the error's
+status on both frameworks. In `web` mode Express passes the error to
+`next(err)`. `onError` replaces either default.
+
 Prefer one call? `mountOAuthLogin(app, { oauth, cookie: { secret } })` registers
 both routes for you. Fastify is the same flow as a plugin:
 
