@@ -115,3 +115,39 @@ test('the server still answers after close()', async () => {
   const { code } = await getAuthorizationCode(server);
   assert.ok(code);
 });
+
+// A throwing createServer returns no server, so nobody else can stop its timers.
+const REJECTED = {
+  'an invalid later store': { stores: { revocation: {} } },
+  'an invalid replay store': { stores: { replay: {} } },
+  'a short DPoP nonceSecret': { security: { dpop: { nonce: true, nonceSecret: 'short' } } },
+  'an invalid authorization code ttl': { security: { authorizationCodeTtl: 'soon' } },
+  'an invalid device attempt limit': { device: { attemptLimit: { max: 0 } } },
+  'a non-function onError': { onError: true },
+  'a non-function rateLimit': { security: { rateLimit: true } },
+};
+
+for (const [label, overrides] of Object.entries(REJECTED)) {
+  test(`createServer leaves no sweep timer behind on ${label}`, t => {
+    const timers = trackIntervals(t);
+    assert.throws(() => buildServer(overrides));
+    assert.ok(timers.started() > 0, 'the config must fail after a store was built');
+    assert.equal(timers.live.size, 0);
+  });
+}
+
+test('createServer rethrows the original error after releasing its timers', t => {
+  const timers = trackIntervals(t);
+  const failure = new Error('boom');
+  const security = {
+    get dpop() {
+      throw failure;
+    },
+  };
+  assert.throws(
+    () => buildServer({ security }),
+    err => err === failure,
+  );
+  assert.ok(timers.started() > 0);
+  assert.equal(timers.live.size, 0);
+});
