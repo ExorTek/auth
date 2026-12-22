@@ -37,7 +37,6 @@ src/
   curves.js          JWK ↔ Node curve names and key sizes
   custom-store.js    factory for the customStore(impl) wrapper
   duration.js        human-duration parser → integer ms
-  ecdsa.js           EC coordinate sizes (re-export from curves.js)
   errors.js          BaseError — shared error base class
   fastify-plugin.js  mark a Fastify plugin to skip encapsulation
   fetch-capped.js    fetch with timeout and response size cap

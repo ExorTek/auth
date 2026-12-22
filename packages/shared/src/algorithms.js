@@ -44,7 +44,7 @@
 
 import { constants, createHmac, sign as nodeSign, verify as nodeVerify } from 'node:crypto';
 
-import { EC_COORD_BYTES } from './ecdsa.js';
+import { EC_COORD_BYTES } from './curves.js';
 import { lookupOwn } from './lookup-own.js';
 import { timingSafeEqual } from './timing-safe.js';
 

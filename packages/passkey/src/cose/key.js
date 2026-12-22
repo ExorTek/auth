@@ -14,7 +14,7 @@
 import { createPublicKey, createVerify, verify as verifyRaw } from 'node:crypto';
 import * as base64url from '../internal/base64url.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
-import { EC_COORD_BYTES } from '@exortek/shared/ecdsa';
+import { EC_COORD_BYTES } from '@exortek/shared/curves';
 import { invalidArgument } from '../internal/guards.js';
 
 // COSE common labels (RFC 8152 §7.1)
