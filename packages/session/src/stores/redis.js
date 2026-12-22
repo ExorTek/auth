@@ -186,9 +186,21 @@ export function redisStore(client, options = {}) {
 
     listByUser,
 
-    async countActive(uid) {
-      const list = await listByUser(uid);
-      return list.length;
+    // Every live session is in the index, so its size is an upper bound: under
+    // `hint.limit` one SCARD answers. Otherwise read the records, and drop
+    // revoked sids (a revocation is permanent) so the index shrinks back.
+    async countActive(uid, hint) {
+      if (hint?.limit !== undefined) {
+        const size = await records.indexSize(uid);
+        if (size !== null && size < hint.limit) {
+          return size;
+        }
+      }
+      const pairs = await records.fetchIndexRecords(uid);
+      const revoked = pairs.filter(([, record]) => record?.revoked);
+      await Promise.all(revoked.map(([sid]) => records.indexRemove(uid, sid)));
+      const now = Date.now();
+      return pairs.filter(([, record]) => record && !record.revoked && record.expiresAt > now).length;
     },
   };
 }

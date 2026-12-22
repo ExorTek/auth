@@ -110,3 +110,19 @@ forEachRedisDriver('session redis store', ({ test, client, ns, raw }) => {
     });
   });
 });
+
+forEachRedisDriver('session redis store — countActive', ({ test, client, ns, raw }) => {
+  test('answers from the index size below the limit and prunes revoked sids above it', async () => {
+    const prefix = ns('n');
+    const store = redisStore(client(), { keyPrefix: prefix });
+    for (const sid of ['a', 'b', 'c']) {
+      await store.put(makeRecord({ sid, uid: 'u1' }));
+    }
+    await store.revoke('a');
+
+    assert.equal(await store.countActive('u1', { limit: 10 }), 3, 'upper bound below the limit');
+    assert.equal(await store.countActive('u1', { limit: 3 }), 2);
+    assert.deepEqual((await raw.smembers(`${prefix}u:u1`)).sort(), ['b', 'c']);
+    assert.equal(await store.countActive('u1'), 2);
+  });
+});

@@ -50,9 +50,10 @@ import { ErrorCode, SessionError } from '../errors.js';
  *   count revoked.
  * @property {(uid: string) => Promise<SessionRecord[]>} listByUser
  *   Return every non-revoked, non-expired session for `uid`, newest first.
- * @property {(uid: string) => Promise<number>} countActive
+ * @property {(uid: string, hint?: { limit?: number }) => Promise<number>} countActive
  *   Number of non-revoked, non-expired sessions for `uid`. Cheaper than
- *   materialising the array when you only need the count.
+ *   materialising the array when you only need the count. With `hint.limit` a
+ *   store may return any upper bound that is below the limit instead.
  * @property {() => void} [_stop]
  *   Optional cleanup — memory store starts a sweep timer that
  *   `_stop()` cancels. Called from tests; production doesn't need it.

@@ -246,6 +246,7 @@ export function createMemoryRecordStore(config) {
  *   revokeRecord: (record: any, data: object, mutate: (record: any) => void, ttlMs?: number) => Promise<void>,
  *   claimTombstone: (id: string, data: object, ttlMs: number) => Promise<boolean>,
  *   fetchIndexRecords: (indexValue: string) => Promise<[string, object|null][]>,
+ *   indexSize: (indexValue: string) => Promise<number | null>,
  *   indexAdd: (indexValue: string, id: string, ttlMs?: number) => Promise<void>,
  *   indexRemove: (indexValue: string, id: string) => Promise<void>,
  *   helpers: ReturnType<typeof createRedisHelpers>,
@@ -280,6 +281,7 @@ export function createRedisRecordStore(client, config) {
     srem: guard('srem', raw.srem),
     expireAtLeast: guard('expireAtLeast', raw.expireAtLeast),
     smembers: guard('smembers', raw.smembers),
+    scard: guard('scard', raw.scard),
     setWithTTL: guard('setWithTTL', raw.setWithTTL),
     setPlain: guard('setPlain', raw.setPlain),
     setKeepTTL: guard('setKeepTTL', raw.setKeepTTL),
@@ -401,6 +403,11 @@ export function createRedisRecordStore(client, config) {
     return pairs;
   }
 
+  /** Size of an index set, stale entries included; `null` if the client has no SCARD. */
+  async function indexSize(indexValue) {
+    return helpers.scard(ik(indexValue));
+  }
+
   return {
     // Independent writes, sent together. Should only one land, the index
     // entry is pruned on the next read.
@@ -448,6 +455,7 @@ export function createRedisRecordStore(client, config) {
     revokeRecord,
     claimTombstone,
     fetchIndexRecords,
+    indexSize,
     indexAdd,
     indexRemove,
     helpers,
