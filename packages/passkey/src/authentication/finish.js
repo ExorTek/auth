@@ -135,7 +135,7 @@ function checkCounter(received, stored, onCounterRollback) {
  *   userHandle?: string | Uint8Array,
  *   publicKeyBase64Url?: string,
  *   publicKeyBytes?: Uint8Array,
- *   publicKeyJwk?: import('node:crypto').JsonWebKey,
+ *   publicKeyJwk?: import('node:crypto').webcrypto.JsonWebKey,
  *   publicKey?: import('node:crypto').KeyObject,
  *   publicKeyCose?: Map<unknown, unknown>,
  *   algorithm?: number,

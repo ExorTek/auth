@@ -247,7 +247,10 @@ function ecdhAgreeRecipient(privateKey, epk) {
   }
   let ephemeralPublic;
   try {
-    ephemeralPublic = createPublicKey({ key: /** @type {import('node:crypto').JsonWebKey} */ (epk), format: 'jwk' });
+    ephemeralPublic = createPublicKey({
+      key: /** @type {import('node:crypto').webcrypto.JsonWebKey} */ (epk),
+      format: 'jwk',
+    });
   } catch (err) {
     throw new JweError(
       ErrorCode.INVALID_HEADER,

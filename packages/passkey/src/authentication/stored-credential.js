@@ -20,7 +20,7 @@ import { isString, isObject, isInteger } from '@exortek/shared/predicates';
  * @property {string | Uint8Array} [userHandle]
  * @property {string} [publicKeyBase64Url]
  * @property {Uint8Array} [publicKeyBytes]
- * @property {import('node:crypto').JsonWebKey} [publicKeyJwk]
+ * @property {import('node:crypto').webcrypto.JsonWebKey} [publicKeyJwk]
  * @property {import('node:crypto').KeyObject} [publicKey]
  * @property {Map<unknown, unknown>} [publicKeyCose]
  * @property {number} [algorithm]
