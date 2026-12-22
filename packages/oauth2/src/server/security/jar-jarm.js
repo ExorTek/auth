@@ -55,7 +55,7 @@ export function isRequestObjectTyp(typ) {
  *
  * @param {string} requestJwt
  * @param {string | undefined} outerClientId
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {{ pushed?: boolean }} [options]  `pushed`: the object arrived at PAR, which requires `jti`
  * @returns {Promise<Record<string, unknown>>}
  */
@@ -73,7 +73,7 @@ export async function verifyRequestObject(requestJwt, outerClientId, config, opt
  *
  * @param {string} requestJwt
  * @param {string | undefined} outerClientId
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {{ pushed?: boolean }} [options]
  * @returns {Promise<{ params: Record<string, unknown>, claimJti: () => Promise<void> }>}
  */
@@ -164,7 +164,7 @@ export async function parseRequestObject(requestJwt, outerClientId, config, { pu
  *
  * @param {Record<string, unknown>} responseParams   e.g. `{ code, state, iss }`
  * @param {string} audience                           the client_id
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {Promise<string>}
  */
 export async function signJarmResponse(responseParams, audience, config) {

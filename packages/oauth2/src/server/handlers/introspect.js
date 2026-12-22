@@ -28,7 +28,7 @@ import { isAccessRevoked } from '../grants/_issue.js';
 const INACTIVE = Object.freeze({ active: false });
 
 /**
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {(raw: import('../request.js').RawRequest) => Promise<import('../response.js').ServerResponse>}
  */
 export function createIntrospectHandler(config) {
@@ -54,7 +54,7 @@ export function createIntrospectHandler(config) {
 /**
  * Resolve an opaque refresh token from the store.
  *
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {string} token
  * @param {import('../clients.js').Client} client
  * @returns {Promise<Record<string, unknown> | undefined>}
@@ -86,7 +86,7 @@ async function introspectRefresh(config, token, client) {
  * Verify a JWT access token through the issuer strategy and project its
  * claims onto the RFC 7662 §2.2 response shape.
  *
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {string} token
  * @param {import('../clients.js').Client} client
  * @returns {Promise<Record<string, unknown> | undefined>}
@@ -125,7 +125,7 @@ async function introspectAccess(config, token, client) {
  * Whether `client` may see a token owned by `ownerClientId` — its own
  * always, any client only when cross-client introspection is enabled.
  *
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {import('../clients.js').Client} client
  * @param {unknown} ownerClientId
  * @returns {boolean}

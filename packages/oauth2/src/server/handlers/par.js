@@ -29,7 +29,7 @@ const REQUEST_URI_PREFIX = 'urn:ietf:params:oauth:request_uri:';
 const CLIENT_AUTH_PARAMS = new Set(['client_secret', 'client_assertion', 'client_assertion_type']);
 
 /**
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {(raw: import('../request.js').RawRequest) => Promise<import('../response.js').ServerResponse>}
  */
 export function createParHandler(config) {

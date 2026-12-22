@@ -31,7 +31,7 @@ const GRANTS = Object.freeze({
 export const KNOWN_GRANTS = Object.freeze(Object.keys(GRANTS));
 
 /**
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {(raw: import('../request.js').RawRequest) => Promise<import('../response.js').ServerResponse>}
  */
 export function createTokenHandler(config) {

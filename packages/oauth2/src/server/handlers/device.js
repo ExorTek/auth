@@ -29,7 +29,7 @@ const USER_CODE_ATTEMPTS = 5;
 const USER_CODE_ALPHABET = 'BCDFGHJKMNPQRSTVWXYZ23456789';
 
 /**
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {(raw: import('../request.js').RawRequest) => Promise<import('../response.js').ServerResponse>}
  */
 export function createDeviceHandler(config) {
@@ -84,7 +84,7 @@ export function createDeviceHandler(config) {
  * verification page: look up the pending request by `user_code`, then
  * approve (binding the authenticated user) or deny it.
  *
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  */
 export function createDeviceApproval(config) {
   const limit = config.deviceAttemptLimit;

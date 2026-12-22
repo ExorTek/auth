@@ -17,7 +17,7 @@ import { postEndpoint } from './_endpoint.js';
 import { revokeFamilyTokens } from '../grants/_issue.js';
 
 /**
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {(raw: import('../request.js').RawRequest) => Promise<import('../response.js').ServerResponse>}
  */
 export function createRevokeHandler(config) {

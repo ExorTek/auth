@@ -9,7 +9,7 @@ import { jsonError } from '../response.js';
 import { authenticateClient } from '../security/client-auth.js';
 
 /**
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {string} label  endpoint name, for the wrong-method message
  * @param {(req: import('../request.js').ServerRequest, client: any) => Promise<import('../response.js').ServerResponse>} run
  *   `client` is undefined when `authenticate` is off

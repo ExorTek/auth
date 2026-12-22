@@ -47,7 +47,7 @@ const INVALID_CREDENTIALS = 'invalid client credentials';
  * Resolve and authenticate the client behind a request.
  *
  * @param {import('../request.js').ServerRequest} req
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {Promise<import('../clients.js').Client>}
  */
 export async function authenticateClient(req, config) {
@@ -136,7 +136,7 @@ async function asClientFailure(authenticate) {
 }
 
 /**
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {string} clientId
  * @returns {Promise<import('../clients.js').Client>}
  */
@@ -167,7 +167,7 @@ function verifySecret(presented, registered) {
 
 /**
  * @param {import('../request.js').ServerRequest} req
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {string} assertionType
  * @returns {Promise<import('../clients.js').Client>}
  */
@@ -220,7 +220,7 @@ async function authenticateAssertion(req, config, assertionType) {
 }
 
 /**
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {string} assertion
  * @param {string | undefined} alg   from the unverified header
  * @param {import('../clients.js').Client} client
@@ -353,7 +353,7 @@ function thumbprintMatches(client, thumb) {
  * protocol error (a `JwksError`, a network error from a custom resolver) is
  * the client's key set being unavailable, so it answers `invalid_client`.
  *
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {import('../clients.js').Client} client
  */
 async function resolveClientKeys(config, client) {

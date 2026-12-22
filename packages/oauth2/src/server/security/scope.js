@@ -15,7 +15,7 @@ import { ProtocolError, ServerError } from '../errors.js';
  * nor the client declares a list (no ceiling configured).
  *
  * @param {import('../clients.js').Client} client
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {string[] | undefined}
  */
 export function scopeCeiling(client, config) {

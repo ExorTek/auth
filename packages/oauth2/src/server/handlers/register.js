@@ -39,7 +39,7 @@ export const DEFAULT_ALLOWED_AUTH_METHODS = [
 ];
 
 /**
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {(raw: import('../request.js').RawRequest) => Promise<import('../response.js').ServerResponse>}
  */
 export function createRegisterHandler(config) {
@@ -127,7 +127,7 @@ async function authorizeRegistration(req, reg) {
  *
  * @param {Record<string, any>} meta
  * @param {Record<string, any>} reg
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {import('../clients.js').ClientConfig}
  */
 function buildClientConfig(meta, reg, config) {

@@ -101,7 +101,7 @@ export function createDpopNonces(secret) {
  * Resolve the DPoP binding for a token-endpoint request.
  *
  * @param {import('../request.js').ServerRequest} req
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {import('../clients.js').Client} client
  * @param {{ htu?: string }} [options]  the endpoint URL the proof must bind to (default the token endpoint)
  * @returns {Promise<{ dpopJkt: string | undefined, nonceHeaders: Record<string, string> }>}

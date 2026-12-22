@@ -27,7 +27,7 @@ import { requiresSignedRequestObject, SIGNED_REQUEST_PARAM } from '../security/s
 import { assertWithinCeiling, parseScope, scopeCeiling } from '../security/scope.js';
 
 /**
- * @param {import('../index.js').ResolvedServerConfig & Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {(raw: import('../request.js').RawRequest) => Promise<import('../response.js').ServerResponse>}
  */
 export function createAuthorizeHandler(config) {
@@ -315,7 +315,7 @@ function enforceMaxAge(maxAge, authTime, state) {
  * marker the PAR handler sets and no caller can.
  *
  * @param {import('../request.js').ServerRequest} req
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {Promise<{ params: Record<string, any>, fromPar: boolean, signed: boolean, spend: () => Promise<void> }>}
  */
 async function resolveRequestParams(req, config) {
@@ -394,7 +394,7 @@ const UNTRUSTED_CLIENT_MESSAGE = 'client_id or redirect_uri is not valid';
 
 /**
  * @param {string | undefined} clientId
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  */
 async function requireClient(clientId, config) {
   if (!isNonEmptyString(clientId)) {
@@ -475,7 +475,7 @@ function parseLoopback(value) {
  *
  * @param {string | undefined} raw
  * @param {import('../clients.js').Client} client
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {string | undefined} state
  * @returns {string[]}
  */
@@ -492,7 +492,7 @@ function resolveScope(raw, client, config, state) {
  *
  * @param {unknown} raw
  * @param {string | undefined} state
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {import('../clients.js').Client} client
  * @returns {string[]}
  */
