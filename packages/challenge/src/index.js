@@ -15,24 +15,12 @@
 
 import { isStoreFull } from '@exortek/shared/bounded-map';
 import { parseDuration } from '@exortek/shared/duration';
-import {
-  isBytes,
-  isBuffer,
-  isFiniteNumber,
-  isFunction,
-  isNumber,
-  isObject,
-  isString,
-  isUndefined,
-} from '@exortek/shared/predicates';
+import { isFiniteNumber, isFunction, isNumber, isObject, isString, isUndefined } from '@exortek/shared/predicates';
 
-import { ChallengeError, ErrorCode } from './errors.js';
-import { invalidArgument } from './internal/guards.js';
+import { coerceSecret, invalidArgument } from './internal/guards.js';
 import { DEFAULT_PREFIX, assertPrefix, decode, newJti, sign } from './token.js';
 
 export { ChallengeError, ErrorCode } from './errors.js';
-
-const MIN_SECRET_BYTES = 32;
 
 const KNOWN_METHODS = new Set([
   'totp',
@@ -163,7 +151,7 @@ export async function createChallenge(options) {
   if (!isObject(options)) {
     throw invalidArgument('createChallenge.options must be an object');
   }
-  const secret = _coerceSecret(options.secret, 'createChallenge.options.secret');
+  const secret = coerceSecret(options.secret, 'createChallenge.options.secret');
   let ttlMs;
   try {
     ttlMs = parseDuration(options.expiresIn);
@@ -259,7 +247,7 @@ export async function verifyChallenge(token, options) {
   if (!isObject(options)) {
     throw invalidArgument('verifyChallenge.options must be an object');
   }
-  const secret = _coerceSecret(options.secret, 'verifyChallenge.options.secret');
+  const secret = coerceSecret(options.secret, 'verifyChallenge.options.secret');
   const consume = options.consume === true;
   if (consume && !_isStore(options.store)) {
     throw invalidArgument(
@@ -336,29 +324,6 @@ export async function verifyChallenge(token, options) {
   // Strip internal fields so callers see only their own payload.
   const { su: _su, ...clean } = payload;
   return { valid: true, payload: clean };
-}
-
-function _coerceSecret(input, name) {
-  if (isString(input)) {
-    const buf = Buffer.from(input, 'utf8');
-    if (buf.length < MIN_SECRET_BYTES) {
-      throw new ChallengeError(
-        ErrorCode.INVALID_SECRET,
-        `${name} must be at least ${MIN_SECRET_BYTES} bytes; got ${buf.length}. Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`,
-      );
-    }
-    return buf;
-  }
-  if (isBytes(input)) {
-    if (input.length < MIN_SECRET_BYTES) {
-      throw new ChallengeError(
-        ErrorCode.INVALID_SECRET,
-        `${name} must be at least ${MIN_SECRET_BYTES} bytes; got ${input.length}`,
-      );
-    }
-    return isBuffer(input) ? input : Buffer.from(input);
-  }
-  throw invalidArgument(`${name} must be a string, Buffer, or Uint8Array`);
 }
 
 function _assertStringOrUndef(v, name) {

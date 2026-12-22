@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { toBuffer } from '@exortek/shared/bytes';
+import { MIN_SECRET_BYTES } from '@exortek/shared/secret';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { assertNonEmptyString, invalidArgument } from './internal/guards.js';
 
@@ -20,7 +21,6 @@ import { assertNonEmptyString, invalidArgument } from './internal/guards.js';
 // {@link unmaskCsrfToken} before {@link verifyCsrfToken}.
 
 const NAMESPACE = Buffer.from('exortek/session/csrf/v1', 'utf8');
-const MIN_SECRET_BYTES = 32;
 
 /**
  * Derive a CSRF token from a session ID + a server-side secret. The

@@ -13,6 +13,7 @@ import {
   makeAssertNonEmptyString,
   makeAssertBytes,
 } from '@exortek/shared/asserts';
+import { makeCoerceSecret } from '@exortek/shared/secret';
 import { ChallengeError, ErrorCode } from '../errors.js';
 
 /**
@@ -28,3 +29,13 @@ export const parse = makeParse(wrap);
 export const assertObject = makeAssertObject(wrap);
 export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 export const assertBytes = makeAssertBytes(wrap);
+
+/**
+ * Secret coercion bound to ChallengeError: a short secret raises `INVALID_SECRET`,
+ * a value of the wrong type raises `INVALID_ARGUMENT`.
+ */
+export const coerceSecret = makeCoerceSecret({
+  tooShort: message => new ChallengeError(ErrorCode.INVALID_SECRET, message),
+  wrongType: message => wrap(message),
+  hint: "Generate one with: node -e \"console.log(require('crypto').randomBytes(32).toString('base64url'))\"",
+});
