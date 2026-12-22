@@ -22,41 +22,39 @@ try {
   /* skip */
 }
 
-function median(samples) {
-  const sorted = [...samples].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)];
-}
-
 /**
- * Median of `time(b) / time(a)` over back-to-back pairs, after one warm-up
- * call each; the order inside a pair alternates. Timing one path in a block
- * and then the other lets a change in machine load between the blocks (other
- * test files running in parallel, JIT tier-up of a pure-JS hasher) show up as
- * a parity gap. A pair runs within a few milliseconds, so both of its halves
- * see the same load, and the median drops pairs that straddle a load burst.
+ * `min(time(b)) / min(time(a))` over interleaved samples, after one warm-up
+ * call each; the order inside a pair alternates.
+ *
+ * Machine load (other test files running in parallel, a slow core, a GC pause)
+ * only ever adds time, so the fastest sample of each side is the closest
+ * measure of what that path costs. A median of per-pair ratios still failed
+ * under load (1.39 and 1.92 for pbkdf2), because one stalled half of a pair
+ * moves its ratio. A decoy that is missing or has weaker params stays visible:
+ * its fastest run is still cheaper than the real path's fastest run.
  */
-async function pairedRatio(a, b, runs = 15) {
+async function minTimeRatio(a, b, runs = 21) {
   await a();
   await b();
-  const ratios = [];
   const time = async fn => {
     const t0 = performance.now();
     await fn();
     return performance.now() - t0;
   };
+  let minA = Infinity;
+  let minB = Infinity;
   for (let i = 0; i < runs; i++) {
-    let ta;
-    let tb;
-    if (i % 2 === 0) {
-      ta = await time(a);
-      tb = await time(b);
-    } else {
-      tb = await time(b);
-      ta = await time(a);
+    const order = i % 2 === 0 ? [a, b] : [b, a];
+    for (const fn of order) {
+      const elapsed = await time(fn);
+      if (fn === a) {
+        minA = Math.min(minA, elapsed);
+      } else {
+        minB = Math.min(minB, elapsed);
+      }
     }
-    ratios.push(tb / ta);
   }
-  return median(ratios);
+  return minB / minA;
 }
 
 const SCRYPT = { algorithm: 'scrypt', params: { N: 1 << 14 } };
@@ -81,7 +79,7 @@ async function assertParity(spec) {
   const real = await mint(spec);
   const decoy = await createDecoy(spec.algorithm, spec.params);
   assert.notEqual(decoy, real);
-  const ratio = await pairedRatio(
+  const ratio = await minTimeRatio(
     () => constantTimeVerify('wrong', real),
     () => constantTimeVerify('wrong', null, { decoy }),
   );
@@ -124,7 +122,7 @@ test('constantTimeVerify: options.decoy accepts { algorithm, params }', async ()
 
 test('constantTimeVerify: unparseable non-empty hash burns decoy time', async () => {
   const decoy = await createDecoy(SCRYPT.algorithm, SCRYPT.params);
-  const ratio = await pairedRatio(
+  const ratio = await minTimeRatio(
     () => constantTimeVerify('pw', null, { decoy }),
     () => constantTimeVerify('pw', '!locked-account', { decoy }),
   );
