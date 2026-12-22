@@ -289,3 +289,49 @@ describe('client express login cookies', () => {
     assert.equal(cookies.length, 2);
   });
 });
+
+describe('client fastify onError', () => {
+  const cookie = { secure: false, secret: 'oidc-flow-secret-0123456789abcdef-xyz' };
+  const failing = {
+    authorize: async () => {
+      throw new Error('authorize failed');
+    },
+    handleCallback: async () => ({}),
+  };
+
+  async function appWith(options) {
+    const app = Fastify();
+    cleanups.push(() => app.close());
+    await app.register(oidcLoginPlugin, { client: failing, cookie, ...options });
+    await app.ready();
+    return app;
+  }
+
+  it('hands start and callback failures to onError', async () => {
+    const seen = [];
+    const app = await appWith({
+      onError: ({ request, reply, error }) => {
+        seen.push([request.method, error.message]);
+        return reply.status(418).send('handled');
+      },
+    });
+
+    const start = await app.inject({ method: 'GET', url: '/login' });
+    assert.equal(start.statusCode, 418);
+
+    const cb = await app.inject({ method: 'GET', url: '/callback?code=abc' });
+    assert.equal(cb.statusCode, 418);
+    assert.match(String(cb.headers['set-cookie']), /^oidc_flow=;.*Max-Age=0/i);
+    assert.deepEqual(seen, [
+      ['GET', 'authorize failed'],
+      ['GET', 'missing or tampered flow cookie'],
+    ]);
+  });
+
+  it('leaves failures to Fastify without onError', async () => {
+    const app = await appWith({});
+    const res = await app.inject({ method: 'GET', url: '/login' });
+    assert.equal(res.statusCode, 500);
+    assert.equal(JSON.parse(res.body).message, 'authorize failed');
+  });
+});

@@ -10,6 +10,9 @@
  *
  * `fastify-plugin` is an OPTIONAL peer — pulled from `@exortek/shared`'s
  * bundled `fastifyPlugin` so the routes register at the app's top level.
+ * A failed login goes to `onError({ request, reply, error })`; without it
+ * the error reaches Fastify's error handler.
+ *
  * API / SPA / mobile clients can call `client.authorize` /
  * `client.handleCallback` directly instead.
  */
@@ -21,8 +24,16 @@ import { sealFlowSession, openFlowSession } from '@exortek/oauth2';
 import { resolveFlowCookie } from './flow-cookie.js';
 
 /**
+ * @typedef {Omit<import('./express.js').OidcLoginConfig, 'onError'> & {
+ *   loginPath?: string,
+ *   callbackPath?: string,
+ *   onError?: (ctx: { request: any, reply: any, error: unknown }) => unknown,
+ * }} OidcLoginPluginOptions
+ */
+
+/**
  * @param {any} fastify
- * @param {import('./express.js').OidcLoginConfig & { loginPath?: string, callbackPath?: string }} options
+ * @param {OidcLoginPluginOptions} options
  */
 async function oidcLoginPluginFn(fastify, options) {
   if (!isObject(options) || !isObject(options.client) || !isFunction(options.client.authorize)) {
@@ -36,24 +47,35 @@ async function oidcLoginPluginFn(fastify, options) {
     seal,
   } = resolveFlowCookie(options.cookie, 'oidcLoginPlugin');
 
+  const guard = handler => async (request, reply) => {
+    try {
+      return await handler(request, reply);
+    } catch (error) {
+      if (isFunction(options.onError)) {
+        return options.onError({ request, reply, error });
+      }
+      throw error;
+    }
+  };
+
   fastify.route({
     method: 'GET',
     url: options.loginPath ?? '/login',
-    async handler(request, reply) {
+    handler: guard(async (request, reply) => {
       const authorizeOptions = isFunction(options.authorizeOptions) ? options.authorizeOptions(request) : {};
       const { url, session } = await client.authorize(authorizeOptions);
       reply.header(
         'set-cookie',
         serialiseCookie(cookieName, await sealFlowSession(session, { secret, seal }), cookieOptions),
       );
-      reply.redirect(url);
-    },
+      return reply.redirect(url);
+    }),
   });
 
   fastify.route({
     method: 'GET',
     url: options.callbackPath ?? '/callback',
-    async handler(request, reply) {
+    handler: guard(async (request, reply) => {
       const clear = () => reply.header('set-cookie', serialiseDeleteCookie(cookieName, { path: cookieOptions.path }));
       let result;
       try {
@@ -71,8 +93,8 @@ async function oidcLoginPluginFn(fastify, options) {
       if (isFunction(options.onSuccess)) {
         return options.onSuccess({ request, reply, ...result });
       }
-      reply.status(204).send();
-    },
+      return reply.status(204).send();
+    }),
   });
 }
 
