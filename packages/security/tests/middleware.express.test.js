@@ -403,3 +403,21 @@ test('express: csrf keeps a Cache-Control the app already set', async () => {
   const g = await fetchTest(app, { path: '/ping' });
   assert.equal(g.headers['cache-control'], 'max-age=60');
 });
+
+test('express: bad csrf cookieOptions throw at construction, not on the first request', () => {
+  const bad = [
+    { sameSite: 'bogus' },
+    { sameSite: 'none', secure: false },
+    { secure: false },
+    { path: '/app' },
+    { domain: 'example.com' },
+    { path: '/; Domain=evil.example' },
+    { expires: new Date('nope') },
+  ];
+  const expected = { name: 'SecurityError', code: 'INVALID_ARGUMENT' };
+  for (const cookieOptions of bad) {
+    const csrf = { secret: SECRET, cookieOptions };
+    assert.throws(() => csrfMiddleware(csrf), expected, JSON.stringify(cookieOptions));
+    assert.throws(() => securityMiddleware({ csrf }), expected, JSON.stringify(cookieOptions));
+  }
+});
