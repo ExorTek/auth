@@ -1,6 +1,7 @@
 import { randomBytes, scrypt as scryptCb } from 'node:crypto';
 import { promisify } from 'node:util';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
+import { isPowerOfTwo, scryptMaxmem } from '@exortek/shared/kdf-params';
 import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
 import { parseHash, serialiseHash } from '../phc.js';
@@ -102,7 +103,7 @@ export async function hash(password, options = {}) {
     N,
     r,
     p,
-    maxmem: options.maxmem ?? autoMaxmem(N, r),
+    maxmem: options.maxmem ?? scryptMaxmem(N, r),
   });
   return serialiseHash({
     algorithm: 'scrypt',
@@ -161,7 +162,7 @@ export async function verify(password, phcHash, options = {}) {
       N,
       r,
       p,
-      maxmem: options.maxmem ?? autoMaxmem(N, r),
+      maxmem: options.maxmem ?? scryptMaxmem(N, r),
     });
   } catch {
     // A stored hash whose parameters node:crypto rejects is a mismatch,
@@ -202,7 +203,7 @@ export function needsRehash(phcHash, target = {}) {
 }
 
 function assertN(N) {
-  if (!Number.isInteger(N) || N < 2 || (N & (N - 1)) !== 0) {
+  if (!isPowerOfTwo(N) || N < 2) {
     throw invalidArgument(
       `scrypt.options.N must be a power of two ≥ 2; got ${N}. Typical values: 2^15 (32768) for interactive, 2^17 (131072) for OWASP-2024 default, 2^20 (1048576) for sensitive keys.`,
     );
@@ -212,12 +213,4 @@ function assertN(N) {
       `scrypt.options.N=${N} would require multi-gigabyte allocations. If you truly need this, raise the maxmem option and revisit whether a hash is the right primitive here.`,
     );
   }
-}
-
-function autoMaxmem(N, r) {
-  // Node's default maxmem is 32MB, which explodes as soon as N crosses
-  // 2^15. Scale it against the parameters — 128 × N × r is the working-set
-  // formula from RFC 7914 §5, plus a 16 MB slack for scrypt's own
-  // scratch space.
-  return 128 * N * r + 16 * 1024 * 1024;
 }

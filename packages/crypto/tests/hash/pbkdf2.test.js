@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { pbkdf2Sync } from 'node:crypto';
 
 import { pbkdf2, SUPPORTED_PBKDF2_HASHES } from '../../src/index.js';
 import { CryptoError, ErrorCode } from '../../src/errors.js';
@@ -122,5 +123,19 @@ describe('pbkdf2 RFC 7914 section 11 vectors', () => {
       key,
       '4ddcd8f60b98be21830cee5ef22701f9641a4418d04c0414aeff08876b34ab56a1d425a1225833549adb841b51c9b3176a272bdebba1d078478f62b397f33c8d',
     );
+  });
+});
+
+describe('pbkdf2 default iterations', () => {
+  it('follows the shared table per digest', async () => {
+    const salt = Buffer.alloc(16, 1);
+    for (const [digest, iterations] of [
+      ['sha256', 600_000],
+      ['sha384', 600_000],
+      ['sha512', 210_000],
+    ]) {
+      const key = await pbkdf2('pw', { salt, digest });
+      assert.deepEqual(key, pbkdf2Sync('pw', salt, iterations, 32, digest), digest);
+    }
   });
 });

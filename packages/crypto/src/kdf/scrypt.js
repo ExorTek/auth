@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { CryptoError, ErrorCode } from '../errors.js';
 import { assertBytesOrString, assertEncoding, assertOptionalObject, assertPositiveInt } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
+import { isPowerOfTwo, scryptMaxmem } from '@exortek/shared/kdf-params';
 
 const scryptAsync = promisify(crypto.scrypt);
 
@@ -16,7 +17,8 @@ const scryptAsync = promisify(crypto.scrypt);
  *                                                                  2^17 recommended for slow-path (interactive).
  * @property {number}                            [r=8]             Block size parameter.
  * @property {number}                            [p=1]             Parallelisation parameter.
- * @property {number}                            [maxmem]          Optional Node maxmem override (bytes).
+ * @property {number}                            [maxmem]          Node maxmem in bytes. Defaults to
+ *                                                                  `128 * N * r` + 16 MiB.
  * @property {'hex' | 'base64' | 'base64url' | 'buffer'} [encoding='buffer']
  *                                                                  Output format.
  */
@@ -30,8 +32,7 @@ const scryptAsync = promisify(crypto.scrypt);
  * at the same wall-clock cost, but harder to accelerate with dedicated
  * hardware.
  *
- * Node's default `maxmem` is 32 MiB; raise it via `options.maxmem` if
- * you need higher `N` for password verification servers.
+ * `maxmem` is sized from `N` and `r`; set `options.maxmem` to cap it.
  *
  * **Not a password hash storage format.** For storing password
  * verifiers use `@exortek/password` (Argon2). scrypt is a KDF primitive
@@ -52,7 +53,6 @@ const scryptAsync = promisify(crypto.scrypt);
  * const key = await scrypt('secret', {
  *   salt,
  *   N: 2 ** 17,          // 128 MiB memory
- *   maxmem: 256 * 1024 * 1024,
  *   keyLength: 64,
  * })
  *
@@ -72,7 +72,9 @@ export async function scrypt(password, options) {
   const keyLength = options.keyLength ?? 32;
   assertPositiveInt(keyLength, 'options.keyLength');
   const N = options.N ?? 32768;
-  assertPositiveInt(N, 'options.N');
+  if (!isPowerOfTwo(N) || N < 2) {
+    throw new CryptoError(ErrorCode.INVALID_ARGUMENT, `options.N must be a power of two ≥ 2; got ${N}`);
+  }
   const r = options.r ?? 8;
   assertPositiveInt(r, 'options.r');
   const p = options.p ?? 1;
@@ -81,11 +83,10 @@ export async function scrypt(password, options) {
   const encoding = options.encoding ?? 'buffer';
   assertEncoding(encoding, 'options.encoding');
 
-  const scryptOpts = { N, r, p };
   if (options.maxmem !== undefined) {
     assertPositiveInt(options.maxmem, 'options.maxmem');
-    scryptOpts.maxmem = options.maxmem;
   }
+  const scryptOpts = { N, r, p, maxmem: options.maxmem ?? scryptMaxmem(N, r) };
 
   let derived;
   try {
@@ -99,7 +100,7 @@ export async function scrypt(password, options) {
     // Node throws for out-of-range N/r/p combinations or maxmem exhaustion.
     throw new CryptoError(
       ErrorCode.INVALID_ARGUMENT,
-      'scrypt derivation failed — usually because (N × r × p × 128) exceeded the default memory limit. Pass options.maxmem to raise the ceiling, or lower N.',
+      'scrypt derivation failed — the N / r / p combination is out of range or needs more memory than options.maxmem allows',
       { cause: err },
     );
   }

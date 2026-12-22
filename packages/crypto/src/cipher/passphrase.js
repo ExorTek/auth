@@ -3,6 +3,7 @@ import { CryptoError, ErrorCode } from '../errors.js';
 import { assertBytesOrString, assertOptionalObject, assertString } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
 import { pbkdf2 } from '../kdf/pbkdf2.js';
+import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
 
 // Fixed layout for the packed token:
 //   [0..15]  salt   (16 bytes)
@@ -16,10 +17,10 @@ const HEADER_LENGTH = SALT_LENGTH + IV_LENGTH + TAG_LENGTH;
 
 // KDF defaults — OWASP 2023 for PBKDF2-SHA512.
 const DEFAULT_KDF_DIGEST = 'sha512';
-// OWASP Password Storage Cheat Sheet floors for PBKDF2 per digest. New
-// tokens may not be minted below them; decryption still honours whatever
-// the caller pins, so older low-iteration tokens remain readable.
-const MIN_ITERATIONS = Object.freeze({ sha256: 600_000, sha384: 600_000, sha512: 210_000 });
+// The shared OWASP counts are the floor per digest. New tokens may not be
+// minted below them; decryption still honours whatever the caller pins, so
+// older low-iteration tokens remain readable.
+const MIN_ITERATIONS = PBKDF2_OWASP_ITERATIONS;
 
 /**
  * @typedef {object} PassphraseOptions
