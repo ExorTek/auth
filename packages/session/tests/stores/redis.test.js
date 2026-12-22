@@ -321,3 +321,22 @@ test('redisStore: countActive works when destructured from the store', async () 
   const { countActive } = store;
   assert.equal(await countActive('u1'), 1);
 });
+
+test('redisStore: a sid re-put under another user leaves the old index', async () => {
+  const store = redisStore(fakeIoredis());
+  await store.put(makeRecord({ sid: 'a', uid: 'u1' }));
+  await store.put(makeRecord({ sid: 'a', uid: 'u2' }));
+  assert.deepEqual(await store.listByUser('u1'), []);
+  assert.equal(await store.revokeAllForUser('u1'), 0);
+  assert.equal((await store.get('a')).revoked, false);
+  assert.equal(await store.countActive('u2'), 1);
+});
+
+test('redisStore: an unreadable tombstone still revokes the session', async () => {
+  const client = fakeIoredis();
+  const store = redisStore(client);
+  await store.put(makeRecord({ sid: 'a' }));
+  await client.set('sess:rev:a', '{broken', 'PX', 60_000);
+  assert.equal((await store.get('a')).revoked, true);
+  assert.equal(await store.countActive('u1'), 0);
+});

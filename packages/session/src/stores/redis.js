@@ -1,15 +1,13 @@
-import { isArray, isString } from '@exortek/shared/predicates';
-import { assertRedisClient } from '@exortek/shared/redis-guard';
-import { createRedisHelpers } from '@exortek/shared/redis-helpers';
-import { runStoreOp } from '@exortek/shared/store-error';
+import { isString } from '@exortek/shared/predicates';
+import { createRedisRecordStore } from '@exortek/shared/record-store';
 
 import { ErrorCode, SessionError } from '../errors.js';
 import { invalidArgument } from '../internal/guards.js';
 
 const storeError = (message, extra) => new SessionError(ErrorCode.STORE_ERROR, message, extra);
 
-// Every command goes through this, so no driver error leaves the store raw.
-const guard = (label, operation) => runStoreOp(label, storeError, operation);
+// Records, tombstones and index entries all expire with the session.
+const remainingMs = record => Math.max(1, record.expiresAt - Date.now());
 
 /**
  * @typedef {import('./memory.js').SessionStore} SessionStore
@@ -34,9 +32,9 @@ const guard = (label, operation) => runStoreOp(label, storeError, operation);
 /**
  * Redis session store. Works with any client that exposes the SET / GET /
  * DEL / SADD / SREM / SMEMBERS / PUBLISH commands — verified against
- * `ioredis` and `node-redis@4+`. The store never uses Lua scripts, so
- * `@upstash/redis` (HTTP client) also works. MGET / PEXPIRE are used
- * when the client supports them and gracefully skipped otherwise.
+ * `ioredis` and `node-redis@4+`; `@upstash/redis` (HTTP client) also works.
+ * MGET is used when the client has it. The user index's expiry is extended
+ * with a small Lua script (`eval`), or PTTL / PEXPIRE without it.
  *
  * A failed command rejects with `SessionError` `STORE_ERROR` (driver error
  * on `cause`). The index-TTL bump and `PUBLISH` are best-effort and never
@@ -65,90 +63,35 @@ const guard = (label, operation) => runStoreOp(label, storeError, operation);
  * @returns {SessionStore & { channel: string }}
  */
 export function redisStore(client, options = {}) {
-  assertRedisClient(client, ['get', 'set', 'del'], msg => invalidArgument(`redisStore.client: ${msg}`));
   const keyPrefix = options.keyPrefix ?? 'sess:';
   const publishRevocations = options.publishRevocations === true;
   const channel = options.channel ?? `${keyPrefix}events`;
 
-  const sidKey = sid => `${keyPrefix}${sid}`;
-  const revKey = sid => `${keyPrefix}rev:${sid}`;
-  const userKey = uid => `${keyPrefix}u:${uid}`;
-
-  const helpers = createRedisHelpers(client);
-
-  function applyTombstone(record, rawTombstone) {
-    if (!record || !rawTombstone) {
+  const records = createRedisRecordStore(client, {
+    idField: 'sid',
+    indexField: 'uid',
+    keyPrefix,
+    tombstones: true,
+    ttl: true,
+    bestEffortIndexTtl: true,
+    wrap: msg => invalidArgument(`redisStore.client: ${msg}`),
+    wrapRuntime: storeError,
+    applyTombstone(record, tomb) {
+      record.revoked = true;
+      if (isString(tomb.reason) && record.revokedReason === undefined) {
+        record.revokedReason = tomb.reason;
+      }
       return record;
-    }
+    },
+  });
+
+  const tombstone = reason => ({ reason: reason ?? null, at: Date.now() });
+
+  function markRevoked(record, reason) {
     record.revoked = true;
-    const tomb = helpers.parseRecord(rawTombstone);
-    if (tomb && isString(tomb.reason) && record.revokedReason === undefined) {
-      record.revokedReason = tomb.reason;
+    if (reason) {
+      record.revokedReason = reason;
     }
-    return record;
-  }
-
-  async function readRecord(sid) {
-    const [rawRecord, rawTombstone] = await guard('redisStore.get: MGET', () =>
-      helpers.mget([sidKey(sid), revKey(sid)]),
-    );
-    const record = helpers.parseRecord(rawRecord);
-    return record ? applyTombstone(record, rawTombstone) : null;
-  }
-
-  async function writeRecord(record, ttlMs) {
-    const value = JSON.stringify(record);
-    await guard('redisStore.write: SET', () => helpers.setWithTTL(sidKey(record.sid), value, ttlMs));
-  }
-
-  async function writeTombstone(sid, reason, ttlMs) {
-    const value = JSON.stringify({ reason: reason ?? null, at: Date.now() });
-    await guard('redisStore.revoke: SET', () => helpers.setWithTTL(revKey(sid), value, ttlMs));
-  }
-
-  /**
-   * Extend (never shorten) the user-index TTL so the `u:<uid>` set
-   * falls out of Redis once its longest-lived session has expired.
-   * Uses `PEXPIRE … GT` on Redis ≥ 7; falls back to a PTTL check on
-   * older servers; silently no-ops on clients without pexpire.
-   */
-  async function bumpIndexTtl(uid, ttlMs) {
-    const pexpire = client.pexpire?.bind(client) ?? client.pExpire?.bind(client);
-    if (!pexpire) {
-      return;
-    }
-    const key = userKey(uid);
-    const px = Math.max(1, Math.ceil(ttlMs));
-    const pttl = client.pttl?.bind(client) ?? client.pTTL?.bind(client);
-    try {
-      const applied = await pexpire(key, px, 'GT');
-      if (applied === 1 || applied === true) {
-        return;
-      }
-      if (pttl && (await pttl(key)) === -1) {
-        await pexpire(key, px);
-      }
-      return;
-    } catch {
-      // Redis < 7 or a client that doesn't pass the GT flag through.
-    }
-    try {
-      const current = pttl ? await pttl(key) : -1;
-      if (typeof current !== 'number' || current < px) {
-        await pexpire(key, px);
-      }
-    } catch {
-      // Index TTL is an optimisation — never fail the write for it.
-    }
-  }
-
-  async function indexAdd(uid, sid, ttlMs) {
-    await guard('redisStore.index: SADD', () => helpers.sadd(userKey(uid), sid));
-    await bumpIndexTtl(uid, ttlMs);
-  }
-
-  async function indexRemove(uid, sid) {
-    await guard('redisStore.index: SREM', () => helpers.srem(userKey(uid), sid));
   }
 
   async function publish(sid, reason) {
@@ -162,45 +105,26 @@ export function redisStore(client, options = {}) {
     }
   }
 
-  async function fetchUserRecords(uid) {
-    const sids = await guard('redisStore.listByUser: SMEMBERS', () => helpers.smembers(userKey(uid)));
-    if (!isArray(sids) || sids.length === 0) {
-      return [];
-    }
-    const raw = await guard('redisStore.listByUser: MGET', () =>
-      helpers.mget([...sids.map(sidKey), ...sids.map(revKey)]),
-    );
-    const out = [];
-    const pruneOps = [];
-    for (let i = 0; i < sids.length; i++) {
-      const record = helpers.parseRecord(raw[i]);
-      if (!record) {
-        pruneOps.push(indexRemove(uid, sids[i]));
-        out.push([sids[i], null]);
-        continue;
-      }
-      out.push([sids[i], applyTombstone(record, raw[sids.length + i])]);
-    }
-    await Promise.all(pruneOps);
-    return out;
+  async function revokeRecord(record, reason) {
+    await records.revokeRecord(record, tombstone(reason), target => markRevoked(target, reason), remainingMs(record));
+    await publish(record.sid, reason);
   }
 
-  async function revokeRecord(record, reason) {
-    const ttlMs = Math.max(1, record.expiresAt - Date.now());
-    await writeTombstone(record.sid, reason, ttlMs);
-    record.revoked = true;
-    if (reason) {
-      record.revokedReason = reason;
-    }
-    await writeRecord(record, ttlMs);
-    await publish(record.sid, reason);
+  async function revokeMatching(uid, reason, matches) {
+    const pairs = await records.fetchIndexRecords(uid);
+    const targets = pairs
+      .filter(([sid]) => matches(sid))
+      .map(([, record]) => record)
+      .filter(record => record && !record.revoked);
+    await Promise.all(targets.map(record => revokeRecord(record, reason)));
+    return targets.length;
   }
 
   // Local functions, not `this.x`, so methods work when destructured.
   async function listByUser(uid) {
-    const pairs = await fetchUserRecords(uid);
+    const list = await records.listByIndex(uid);
     const now = Date.now();
-    const out = pairs.map(([, rec]) => rec).filter(rec => rec && !rec.revoked && rec.expiresAt > now);
+    const out = list.filter(record => !record.revoked && record.expiresAt > now);
     out.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
     return out;
   }
@@ -209,46 +133,24 @@ export function redisStore(client, options = {}) {
     channel,
 
     async get(sid) {
-      return readRecord(sid);
+      return records.getById(sid);
     },
 
     async put(record) {
       if (!record || typeof record.sid !== 'string') {
         throw invalidArgument('redisStore.put.record.sid must be a string');
       }
-      const ttlMs = Math.max(1, record.expiresAt - Date.now());
-      // The record and its user-index entry are independent writes — send
-      // them together instead of one round trip after the other.
-      await Promise.all([
-        writeRecord(record, ttlMs),
-        record.uid != null ? indexAdd(record.uid, record.sid, ttlMs) : undefined,
-      ]);
+      await records.put(record, remainingMs(record));
     },
 
     // `current` (the record the caller just read) saves the re-read on the
-    // hot rolling-touch path. A revocation is a separate tombstone key, so
-    // writing over a stale copy can never un-revoke a session.
+    // hot rolling-touch path.
     async update(sid, patch, current) {
-      const existing = current !== undefined && current?.sid === sid ? current : await readRecord(sid);
-      if (!existing) {
-        return null;
-      }
-      const next = { ...existing, ...patch };
-      const ttlMs = Math.max(1, next.expiresAt - Date.now());
-      if (patch.uid !== undefined && patch.uid !== existing.uid) {
-        if (existing.uid != null) {
-          await indexRemove(existing.uid, sid);
-        }
-        if (next.uid != null) {
-          await indexAdd(next.uid, sid, ttlMs);
-        }
-      }
-      await writeRecord(next, ttlMs);
-      return next;
+      return records.update(sid, patch, remainingMs, current);
     },
 
     async revoke(sid, reason) {
-      const existing = await readRecord(sid);
+      const existing = await records.getById(sid);
       if (!existing) {
         return false;
       }
@@ -256,47 +158,30 @@ export function redisStore(client, options = {}) {
       return true;
     },
 
-    // Atomic single-claim revoke for rotation: the tombstone is written with
-    // `SET … NX`, so of any number of workers racing on one sid exactly one
-    // sees `true`. `revoke()` cannot give that guarantee — it is a plain
-    // overwrite, so every racer "succeeds".
+    // Atomic single-claim revoke for rotation: of any number of workers racing
+    // on one sid exactly one sees `true`. `revoke()` cannot give that
+    // guarantee — it is a plain overwrite, so every racer "succeeds".
     async consume(sid, reason) {
-      const existing = await readRecord(sid);
+      const existing = await records.getById(sid);
       if (!existing || existing.revoked) {
         return false;
       }
-      const ttlMs = Math.max(1, existing.expiresAt - Date.now());
-      const tombstone = JSON.stringify({ reason: reason ?? null, at: Date.now() });
-      const claimed = await guard('redisStore.consume: SET NX', () =>
-        helpers.setIfAbsent(revKey(sid), tombstone, ttlMs),
-      );
-      if (!claimed) {
+      const ttlMs = remainingMs(existing);
+      if (!(await records.claimTombstone(sid, tombstone(reason), ttlMs))) {
         return false;
       }
-      existing.revoked = true;
-      if (reason) {
-        existing.revokedReason = reason;
-      }
-      await writeRecord(existing, ttlMs);
+      markRevoked(existing, reason);
+      await records.writeRecord(existing, ttlMs);
       await publish(sid, reason);
       return true;
     },
 
     async revokeAllForUser(uid, reason) {
-      const pairs = await fetchUserRecords(uid);
-      const targets = pairs.map(([, rec]) => rec).filter(rec => rec && !rec.revoked);
-      await Promise.all(targets.map(rec => revokeRecord(rec, reason)));
-      return targets.length;
+      return revokeMatching(uid, reason, () => true);
     },
 
     async revokeAllExcept(uid, keepSid, reason) {
-      const pairs = await fetchUserRecords(uid);
-      const targets = pairs
-        .filter(([sid]) => sid !== keepSid)
-        .map(([, rec]) => rec)
-        .filter(rec => rec && !rec.revoked);
-      await Promise.all(targets.map(rec => revokeRecord(rec, reason)));
-      return targets.length;
+      return revokeMatching(uid, reason, sid => sid !== keepSid);
     },
 
     listByUser,

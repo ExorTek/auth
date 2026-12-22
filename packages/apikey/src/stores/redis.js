@@ -65,6 +65,15 @@ export function redisStore(client, options = {}) {
     wrapRuntime: storeError,
   });
 
+  function revokeRecord(record, at, reason) {
+    return store.revokeRecord(record, { reason: reason ?? null, at }, target => {
+      target.revokedAt = at;
+      if (isString(reason)) {
+        target.revokedReason = reason;
+      }
+    });
+  }
+
   return {
     put: record => store.put(record),
     getById: id => store.getById(id),
@@ -77,34 +86,16 @@ export function redisStore(client, options = {}) {
         return false;
       }
       const at = Date.now();
-      await store.writeTombstone(id, { reason: reason ?? null, at });
-      existing.revokedAt = at;
-      if (isString(reason)) {
-        existing.revokedReason = reason;
-      }
-      await store.writeRecord(existing);
+      await revokeRecord(existing, at, reason);
       return true;
     },
 
     async revokeAllForUser(userId, reason) {
       const pairs = await store.fetchIndexRecords(userId);
-      let count = 0;
-      const writes = [];
       const at = Date.now();
-      for (const [id, record] of pairs) {
-        if (!record || record.revokedAt) {
-          continue;
-        }
-        record.revokedAt = at;
-        if (isString(reason)) {
-          record.revokedReason = reason;
-        }
-        writes.push(store.writeTombstone(id, { reason: reason ?? null, at }));
-        writes.push(store.writeRecord(record));
-        count += 1;
-      }
-      await Promise.all(writes);
-      return count;
+      const targets = pairs.map(([, record]) => record).filter(record => record && !record.revokedAt);
+      await Promise.all(targets.map(record => revokeRecord(record, at, reason)));
+      return targets.length;
     },
   };
 }

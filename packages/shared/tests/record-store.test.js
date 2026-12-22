@@ -379,3 +379,83 @@ describe('createRedisRecordStore', () => {
     }
   });
 });
+
+describe('createRedisRecordStore — session needs', () => {
+  function client() {
+    const kv = new Map();
+    const sets = new Map();
+    return {
+      kv,
+      sets,
+      async get(k) {
+        return kv.get(k) ?? null;
+      },
+      async set(k, v, options) {
+        if (options?.NX && kv.has(k)) {
+          return null;
+        }
+        kv.set(k, v);
+        return 'OK';
+      },
+      async del(k) {
+        return kv.delete(k) ? 1 : 0;
+      },
+      async mGet(keys) {
+        return keys.map(k => kv.get(k) ?? null);
+      },
+      async sAdd(k, m) {
+        sets.set(k, (sets.get(k) ?? new Set()).add(m));
+      },
+      async sRem(k, m) {
+        sets.get(k)?.delete(m);
+      },
+      async sMembers(k) {
+        return [...(sets.get(k) ?? [])];
+      },
+    };
+  }
+  const config = {
+    idField: 'id',
+    indexField: 'owner',
+    ttl: true,
+    tombstones: true,
+    applyTombstone: record => ({ ...record, revoked: true }),
+  };
+
+  test('update takes the current record and derives the TTL from the result', async () => {
+    const redis = client();
+    const store = createRedisRecordStore(redis, config);
+    await store.put({ id: 'a', owner: 'u', n: 1 }, 1000);
+    const current = await store.getById('a');
+    redis.mGet = async () => assert.fail('current record must not be re-read');
+    let seen;
+    const next = await store.update('a', { n: 2 }, record => ((seen = record.n), 5000), current);
+    assert.equal(next.n, 2);
+    assert.equal(seen, 2);
+  });
+
+  test('revokeRecord writes the tombstone, then the mutated record', async () => {
+    const redis = client();
+    const store = createRedisRecordStore(redis, config);
+    await store.put({ id: 'a', owner: 'u' }, 1000);
+    const record = await store.getById('a');
+    await store.revokeRecord(record, { reason: 'x' }, r => (r.reason = 'x'), 1000);
+    assert.equal(JSON.parse(redis.kv.get('rev:a')).reason, 'x');
+    assert.equal(JSON.parse(redis.kv.get('a')).reason, 'x');
+  });
+
+  test('claimTombstone succeeds once', async () => {
+    const store = createRedisRecordStore(client(), config);
+    assert.equal(await store.claimTombstone('a', {}, 1000), true);
+    assert.equal(await store.claimTombstone('a', {}, 1000), false);
+  });
+
+  test('bestEffortIndexTtl: a failing expiry bump does not fail the write', async () => {
+    const redis = client();
+    redis.eval = async () => {
+      throw new Error('NOPERM');
+    };
+    await createRedisRecordStore(redis, { ...config, bestEffortIndexTtl: true }).put({ id: 'a', owner: 'u' }, 1000);
+    await assert.rejects(createRedisRecordStore(redis, config).put({ id: 'b', owner: 'u' }, 1000));
+  });
+});
