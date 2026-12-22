@@ -71,6 +71,7 @@ export function policy(password, rules = {}) {
     return { valid: false, violations: ['too-short'] };
   }
   const normalized = password.normalize('NFKC');
+  /** @type {PolicyViolation[]} */
   const violations = [];
   const minLength = rules.minLength ?? 12;
   const maxLength = rules.maxLength ?? MAX_PASSWORD_BYTES;
@@ -94,7 +95,11 @@ export function policy(password, rules = {}) {
   if (isArray(rules.requireClasses) && rules.requireClasses.length > 0) {
     for (const cls of rules.requireClasses) {
       // `other` only feeds the entropy estimate; it is not a requirable class.
-      if (cls === 'other' || !hasOwnKey(CHAR_CLASSES, cls) || !CHAR_CLASSES[cls].re.test(normalized)) {
+      if (
+        /** @type {string} */ (cls) === 'other' ||
+        !hasOwnKey(CHAR_CLASSES, cls) ||
+        !CHAR_CLASSES[cls].re.test(normalized)
+      ) {
         violations.push('missing-class');
         break;
       }
@@ -116,6 +121,7 @@ export function policy(password, rules = {}) {
     }
   }
 
+  /** @type {PolicyResult} */
   const out = { valid: violations.length === 0, violations };
   if (strengthResult) {
     out.strength = strengthResult;

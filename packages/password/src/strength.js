@@ -30,8 +30,14 @@
  */
 
 import { isArray, isString } from '@exortek/shared/predicates';
+import { matchCommonPassword } from './internal/dictionary.js';
+import {
+  markKeyboardWalks,
+  markRepeatedBlocks,
+  markRepeatedCharacters,
+  markSequentialRuns,
+} from './internal/patterns.js';
 import { CHAR_CLASSES, containsAny } from './internal/text.js';
-import { commonPasswords } from './internal/common-passwords.js';
 
 /**
  * @typedef {object} StrengthOptions
@@ -39,60 +45,6 @@ import { commonPasswords } from './internal/common-passwords.js';
  *   Substrings — usually the user's email, username, first name — that
  *   should not appear inside the password. Case-insensitive.
  */
-
-// Longer inputs cannot be a list entry plus a short suffix.
-const MAX_DICTIONARY_LENGTH = 64;
-const MIN_BASE_LENGTH = 4;
-const YEAR = /^(?:19|20)\d\d$/;
-
-// Longest repeated block that is looked for ("abcabc" has a block of 3).
-const MAX_BLOCK_LENGTH = 32;
-const MIN_REPEATED_LENGTH = 6;
-
-const MIN_WALK_LENGTH = 4;
-
-// QWERTY rows, then the slanted columns ("1qaz", "2wsx", …).
-const KEY_LINES = [
-  '1234567890-=',
-  'qwertyuiop[]',
-  "asdfghjkl;'",
-  'zxcvbnm,./',
-  '1qaz',
-  '2wsx',
-  '3edc',
-  '4rfv',
-  '5tgb',
-  '6yhn',
-  '7ujm',
-  '8ik,',
-  '9ol.',
-  '0p;/',
-];
-
-/**
- * Neighbouring key pair → the line and direction it travels along.
- *
- * @type {Map<string, number>}
- */
-const KEY_STEPS = new Map(
-  KEY_LINES.flatMap((line, index) =>
-    Array.from(
-      { length: line.length - 1 },
-      (_, i) =>
-        /** @type {[string, number][]} */ ([
-          [line[i] + line[i + 1], index + 1],
-          [line[i + 1] + line[i], -(index + 1)],
-        ]),
-    ).flat(),
-  ),
-);
-
-// "1" reads as either "i" or "l", so each spelling is tried.
-const LEET = { '@': 'a', 0: 'o', 3: 'e', 4: 'a', 5: 's', $: 's', 7: 't' };
-const LEET_TABLES = [
-  { ...LEET, 1: 'i' },
-  { ...LEET, 1: 'l' },
-];
 
 /**
  * Score how weak a candidate password is. Runs entirely offline —
@@ -117,6 +69,7 @@ export function strength(password, options = {}) {
     };
   }
   const normalized = password.normalize('NFKC');
+  /** @type {Weakness[]} */
   const weaknesses = [];
 
   if (normalized.length < 8) {
@@ -198,180 +151,4 @@ export function strength(password, options = {}) {
     weaknesses,
     lengthAfterNormalize: normalized.length,
   };
-}
-
-/**
- * 3+ of the same character in a row → "aaaa", "1111". The first two count.
- *
- * @param {string} s
- * @param {Uint8Array} predictable
- * @returns {boolean}
- */
-function markRepeatedCharacters(s, predictable) {
-  let found = false;
-  for (let i = 2; i < s.length; i++) {
-    if (s[i] === s[i - 1] && s[i] === s[i - 2]) {
-      predictable[i] = 1;
-      found = true;
-    }
-  }
-  return found;
-}
-
-/**
- * A block written twice or more in a row → "abcabc", "Xk9!Xk9!". The first
- * copy and one more character (the repeat itself) count. One pass per block
- * length, so linear in the password length.
- *
- * @param {string} s
- * @param {Uint8Array} predictable
- * @returns {boolean}
- */
-function markRepeatedBlocks(s, predictable) {
-  let found = false;
-  const longest = Math.min(MAX_BLOCK_LENGTH, s.length >> 1);
-  for (let size = 2; size <= longest; size++) {
-    const needed = Math.max(size, MIN_REPEATED_LENGTH - size);
-    let matched = 0;
-    for (let i = size; i < s.length; i++) {
-      matched = s[i] === s[i - size] ? matched + 1 : 0;
-      if (matched < needed) {
-        continue;
-      }
-      found = true;
-      // On first detection mark the whole stretch; afterwards one per step.
-      const from = matched === needed ? i - needed + 2 : i;
-      for (let j = from; j <= i; j++) {
-        predictable[j] = 1;
-      }
-    }
-  }
-  return found;
-}
-
-/**
- * 4+ characters in an ascending/descending run of consecutive code points —
- * catches "1234", "abcd", "wxyz", "9876".
- *
- * @param {string} s
- * @param {Uint8Array} predictable
- * @returns {boolean}
- */
-function markSequentialRuns(s, predictable) {
-  return markRuns(s, predictable, i => {
-    const diff = s.charCodeAt(i) - s.charCodeAt(i - 1);
-    return diff === 1 || diff === -1 ? diff : 0;
-  });
-}
-
-/**
- * 4+ neighbouring keys in one direction along a row or column — "qwer",
- * "lkjh", "1qaz".
- *
- * @param {string} s  Lower-cased.
- * @param {Uint8Array} predictable
- * @returns {boolean}
- */
-function markKeyboardWalks(s, predictable) {
-  return markRuns(s, predictable, i => KEY_STEPS.get(s[i - 1] + s[i]) ?? 0);
-}
-
-/**
- * Mark every run of at least `MIN_WALK_LENGTH` characters joined by the same
- * non-zero step. Only the first character of a run counts.
- *
- * @param {string} s
- * @param {Uint8Array} predictable
- * @param {(i: number) => number} stepAt  Step from `s[i - 1]` to `s[i]`; 0 → none.
- * @returns {boolean}
- */
-function markRuns(s, predictable, stepAt) {
-  let found = false;
-  let previous = 0;
-  let length = 1;
-  for (let i = 1; i < s.length; i++) {
-    const step = stepAt(i);
-    length = step === 0 ? 1 : step === previous ? length + 1 : 2;
-    previous = step;
-    if (length < MIN_WALK_LENGTH) {
-      continue;
-    }
-    found = true;
-    const from = length === MIN_WALK_LENGTH ? i - length + 2 : i;
-    for (let j = from; j <= i; j++) {
-      predictable[j] = 1;
-    }
-  }
-  return found;
-}
-
-/**
- * Find the common password a candidate is built from, if any, and what that
- * construction is worth in bits.
- *
- * @param {string} lower
- * @returns {{ weakness: Weakness, bits: number } | null}
- */
-function matchCommonPassword(lower) {
-  if (lower.length > MAX_DICTIONARY_LENGTH) {
-    return null;
-  }
-  const list = commonPasswords();
-  const listBits = Math.log2(list.size);
-  if (list.has(lower)) {
-    return { weakness: 'common-password', bits: listBits };
-  }
-  if (isListedThroughLeet(list, lower)) {
-    return { weakness: 'common-password-substitution', bits: listBits + 1 };
-  }
-
-  let end = lower.length;
-  while (end > 0 && !isAsciiLetter(lower[end - 1])) {
-    end--;
-  }
-  const hasYear = YEAR.test(lower.slice(-4));
-  // Try the year alone first: a base may itself end in a digit ("trustno12024").
-  const cuts = hasYear ? [lower.length - 4, end] : [end];
-  for (const cut of cuts) {
-    const base = lower.slice(0, cut);
-    if (cut === lower.length || base.length < MIN_BASE_LENGTH) {
-      continue;
-    }
-    if (list.has(base) || isListedThroughLeet(list, base)) {
-      return { weakness: 'common-password-suffix', bits: listBits + suffixBits(lower.slice(cut)) };
-    }
-  }
-  return null;
-}
-
-/**
- * @param {Set<string>} list
- * @param {string} word  Lower-cased.
- * @returns {boolean}
- */
-function isListedThroughLeet(list, word) {
-  return LEET_TABLES.some(table => {
-    const plain = word.replace(/[@$013457]/g, char => table[char]);
-    return plain !== word && list.has(plain);
-  });
-}
-
-/**
- * A year is one guess among ~200; anything else costs per character.
- *
- * @param {string} suffix
- * @returns {number}
- */
-function suffixBits(suffix) {
-  const hasYear = YEAR.test(suffix.slice(-4));
-  let bits = hasYear ? Math.log2(200) : 0;
-  for (const char of hasYear ? suffix.slice(0, -4) : suffix) {
-    bits += Math.log2(CHAR_CLASSES.digit.re.test(char) ? CHAR_CLASSES.digit.size : CHAR_CLASSES.symbol.size);
-  }
-  return bits;
-}
-
-/** @param {string} char */
-function isAsciiLetter(char) {
-  return CHAR_CLASSES.lower.re.test(char);
 }

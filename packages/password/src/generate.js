@@ -71,7 +71,9 @@ export function generate(options = {}) {
   }
   const alphabetInput = options.alphabet ?? 'crockford';
   const alphabet =
-    isString(alphabetInput) && Object.hasOwn(alphabets, alphabetInput) ? alphabets[alphabetInput] : alphabetInput;
+    isString(alphabetInput) && Object.hasOwn(alphabets, alphabetInput)
+      ? alphabets[/** @type {keyof typeof alphabets} */ (alphabetInput)]
+      : alphabetInput;
   const chars = isString(alphabet) ? [...alphabet] : [];
   if (!isString(alphabet) || chars.length < 2 || chars.length > 256) {
     throw invalidArgument(

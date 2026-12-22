@@ -41,8 +41,8 @@ export function createLimiter(config = {}) {
   if (!isObject(config)) {
     throw invalidArgument('createLimiter.config: expected an object');
   }
-  const concurrency = isUndefined(config.concurrency) ? 2 : config.concurrency;
-  const maxQueue = isUndefined(config.maxQueue) ? 1000 : config.maxQueue;
+  const concurrency = /** @type {number} */ (isUndefined(config.concurrency) ? 2 : config.concurrency);
+  const maxQueue = /** @type {number} */ (isUndefined(config.maxQueue) ? 1000 : config.maxQueue);
   assertPositiveInt(concurrency, 'createLimiter.config.concurrency');
   assertPositiveInt(maxQueue, 'createLimiter.config.maxQueue');
 
@@ -72,7 +72,7 @@ export function createLimiter(config = {}) {
       if (queue.length >= maxQueue) {
         throw new PasswordError(ErrorCode.QUEUE_FULL, `password limiter queue is full (${maxQueue} waiting)`);
       }
-      await new Promise(resolve => queue.push(resolve));
+      await new Promise(resolve => queue.push(/** @type {() => void} */ (resolve)));
     } else {
       active++;
     }

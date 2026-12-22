@@ -48,6 +48,7 @@ const DEFAULTS = Object.freeze({
 export const bcryptDefaults = DEFAULTS;
 
 // See argon2.js for the same one-time-cache pattern.
+/** @type {any} */
 let impl = null;
 let probed = false;
 
@@ -69,6 +70,7 @@ async function loadBcrypt() {
   return impl;
 }
 
+/** @param {unknown} [cause] */
 function missingPeerError(cause) {
   return new PasswordError(
     ErrorCode.MISSING_PEER_DEP,
@@ -200,6 +202,7 @@ export function needsRehash(bcryptHash, target = {}) {
   return gotRounds < wantRounds;
 }
 
+/** @param {number} rounds */
 function assertRounds(rounds) {
   if (!Number.isInteger(rounds) || rounds < 4 || rounds > 31) {
     throw invalidArgument(

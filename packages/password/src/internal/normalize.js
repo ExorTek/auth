@@ -88,6 +88,7 @@ export function normalizePassword(password, options = {}) {
   return bytes;
 }
 
+/** @param {unknown} v */
 function describe(v) {
   if (isNull(v) || isUndefined(v)) {
     return String(v);
