@@ -19,7 +19,7 @@ import { randomState } from '../../internal/state.js';
 import { secretDigest } from '../stores-digest.js';
 import { json } from '../response.js';
 import { postEndpoint } from './_endpoint.js';
-import { validateResource } from '../security/resource.js';
+import { packResources, requestedResources } from '../security/resource.js';
 import { assertWithinCeiling, parseScope, scopeCeiling } from '../security/scope.js';
 
 const DEFAULT_TTL_MS = 600_000; // 10 minutes
@@ -49,7 +49,7 @@ export function createDeviceHandler(config) {
     assertWithinCeiling(scope, scopeCeiling(client, config));
     const deviceCode = randomState();
     // RFC 8707: bind the requested resource now; the token endpoint uses it.
-    const resource = isNonEmptyString(req.form.resource) ? validateResource(req.form.resource) : undefined;
+    const resource = packResources(requestedResources(req.form.resource, config, client));
     const userCode = await freshUserCode(config.stores.device);
 
     await config.stores.device.save(

@@ -11,12 +11,13 @@
  *   - a sender-constrained subject token (`cnf`) is exchanged only by the
  *     holder of the bound key / certificate;
  *   - scope only narrows, and stays within the exchanger's own ceiling;
- *   - the target audience must be on `tokenExchange.audiences`.
+ *   - the target audience must be on `tokenExchange.audiences`; a `resource`
+ *     must also pass the `resources` allowlists.
  */
 import { isArray, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from '../errors.js';
-import { validateResource } from '../security/resource.js';
+import { packResources, requestedResources } from '../security/resource.js';
 import { assertWithinCeiling, parseScope, scopeCeiling } from '../security/scope.js';
 import { buildAccessResponse, isAccessRevoked } from './_issue.js';
 
@@ -65,7 +66,7 @@ export async function tokenExchangeGrant(req, ctx) {
   } else {
     scope = isArray(ceiling) ? grantedScope.filter(s => ceiling.includes(s)) : grantedScope;
   }
-  const audience = resolveTarget(req.form.resource, req.form.audience, config);
+  const audience = resolveTarget(req.form.resource, req.form.audience, config, client);
 
   const body = await buildAccessResponse(config, {
     subject: claims.sub,
@@ -151,28 +152,30 @@ function assertHolderOfKey(claims, ctx) {
 }
 
 /**
- * The exchange target — a `resource` URI (RFC 8707) or an `audience`
- * identifier (RFC 8693). A malformed `resource` is `invalid_target`, and so
- * is any target missing from `tokenExchange.audiences`: without an
- * allowlist, a token can only be exchanged for one addressed to the client.
+ * The exchange target — `resource` URIs (RFC 8707) or an `audience`
+ * identifier (RFC 8693). A `resource` outside the `resources` allowlists is
+ * `invalid_target`, and so is any target missing from
+ * `tokenExchange.audiences`: without that list, a token can only be exchanged
+ * for one addressed to the client.
  *
- * @param {string | undefined} resource
+ * @param {unknown} resource
  * @param {string | undefined} audience
  * @param {Record<string, any>} config
- * @returns {string | undefined}
+ * @param {import('../clients.js').Client} client
+ * @returns {string | string[] | undefined}
  */
-function resolveTarget(resource, audience, config) {
-  let target;
-  if (isNonEmptyString(resource)) {
-    target = validateResource(resource);
-  } else if (isNonEmptyString(audience)) {
-    target = audience;
-  } else {
-    return undefined;
+function resolveTarget(resource, audience, config, client) {
+  let targets = requestedResources(resource, config, client);
+  if (targets.length === 0) {
+    if (!isNonEmptyString(audience)) {
+      return undefined;
+    }
+    targets = [audience];
   }
   const allowed = config.tokenExchange?.audiences;
-  if (!isArray(allowed) || !allowed.includes(target)) {
-    throw new ServerError(ProtocolError.INVALID_TARGET, `exchange target ${JSON.stringify(target)} is not permitted`);
+  const refused = targets.find(target => !isArray(allowed) || !allowed.includes(target));
+  if (refused !== undefined) {
+    throw new ServerError(ProtocolError.INVALID_TARGET, `exchange target ${JSON.stringify(refused)} is not permitted`);
   }
-  return target;
+  return packResources(targets);
 }

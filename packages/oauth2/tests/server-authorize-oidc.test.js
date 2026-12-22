@@ -65,32 +65,32 @@ test('without prompt=none a declined request stays access_denied', async () => {
 });
 
 test('prompt=none combined with another prompt value is invalid_request', async () => {
-  const { server } = oidcServer(() => ({ subject: 'u' }));
+  const { server } = oidcServer(() => ({ subject: 'u', consent: true }));
   const { res } = await getAuthorizationCode(server, { scope: 'openid', extra: { prompt: 'none login' } });
   assert.equal(errorOf(res), 'invalid_request');
 });
 
 test('max_age rejects an authentication older than the limit', async () => {
-  const { server } = oidcServer(() => ({ subject: 'u', authTime: NOW() - 600 }));
+  const { server } = oidcServer(() => ({ subject: 'u', consent: true, authTime: NOW() - 600 }));
   const { res, code } = await getAuthorizationCode(server, { scope: 'openid', extra: { max_age: '60' } });
   assert.ok(!code);
   assert.equal(errorOf(res), 'login_required');
 });
 
 test('max_age requires the hook to report authTime', async () => {
-  const { server } = oidcServer(() => ({ subject: 'u' }));
+  const { server } = oidcServer(() => ({ subject: 'u', consent: true }));
   const { res } = await getAuthorizationCode(server, { scope: 'openid', extra: { max_age: '60' } });
   assert.equal(errorOf(res), 'login_required');
 });
 
 test('max_age within the limit issues a code', async () => {
-  const { server } = oidcServer(() => ({ subject: 'u', authTime: NOW() - 10 }));
+  const { server } = oidcServer(() => ({ subject: 'u', consent: true, authTime: NOW() - 10 }));
   const { code } = await getAuthorizationCode(server, { scope: 'openid', extra: { max_age: '60' } });
   assert.ok(code);
 });
 
 test('a malformed max_age is invalid_request', async () => {
-  const { server } = oidcServer(() => ({ subject: 'u', authTime: NOW() }));
+  const { server } = oidcServer(() => ({ subject: 'u', consent: true, authTime: NOW() }));
   for (const bad of ['-1', 'abc', '1.5']) {
     const { res } = await getAuthorizationCode(server, { scope: 'openid', extra: { max_age: bad } });
     assert.equal(errorOf(res), 'invalid_request', bad);
@@ -101,7 +101,7 @@ test('the hook receives the OIDC request parameters', async () => {
   let seen;
   const { server } = oidcServer((_req, ctx) => {
     seen = ctx;
-    return { subject: 'u', authTime: NOW() };
+    return { subject: 'u', consent: true, authTime: NOW() };
   });
   await getAuthorizationCode(server, {
     scope: 'openid',
@@ -125,7 +125,7 @@ test('the hook receives ui_locales, claims_locales, display and claims', async (
   let seen;
   const { server } = oidcServer((_req, ctx) => {
     seen = ctx;
-    return { subject: 'u', authTime: NOW() };
+    return { subject: 'u', consent: true, authTime: NOW() };
   });
   const claims = { id_token: { acr: { essential: true, values: ['urn:a'] } } };
   await getAuthorizationCode(server, {
@@ -147,7 +147,7 @@ test('the hook gets empty defaults when those parameters are absent', async () =
   let seen;
   const { server } = oidcServer((_req, ctx) => {
     seen = ctx;
-    return { subject: 'u', authTime: NOW() };
+    return { subject: 'u', consent: true, authTime: NOW() };
   });
   await getAuthorizationCode(server, { scope: 'openid' });
   assert.deepEqual(seen.uiLocales, []);
@@ -157,7 +157,7 @@ test('the hook gets empty defaults when those parameters are absent', async () =
 });
 
 test('a malformed display or claims is invalid_request', async () => {
-  const { server } = oidcServer(() => ({ subject: 'u', authTime: NOW() }));
+  const { server } = oidcServer(() => ({ subject: 'u', consent: true, authTime: NOW() }));
   for (const extra of [{ display: 'fullscreen' }, { claims: 'not json' }, { claims: '[1]' }, { claims: '"x"' }]) {
     const { res } = await getAuthorizationCode(server, { scope: 'openid', extra });
     assert.equal(errorOf(res), 'invalid_request', JSON.stringify(extra));
@@ -165,7 +165,7 @@ test('a malformed display or claims is invalid_request', async () => {
 });
 
 test('non-openid requests ignore prompt and max_age enforcement', async () => {
-  const { server } = oidcServer(() => ({ subject: 'u', authTime: NOW() - 9999 }));
+  const { server } = oidcServer(() => ({ subject: 'u', consent: true, authTime: NOW() - 9999 }));
   const { code } = await getAuthorizationCode(server, { scope: 'read', extra: { max_age: '1' } });
   assert.ok(code);
 });
@@ -173,6 +173,7 @@ test('non-openid requests ignore prompt and max_age enforcement', async () => {
 test('acr, amr and sid from the hook land in the id_token', async () => {
   const { server, idKp } = oidcServer(() => ({
     subject: 'u',
+    consent: true,
     authTime: NOW(),
     acr: 'urn:mfa',
     amr: ['pwd', 'otp'],

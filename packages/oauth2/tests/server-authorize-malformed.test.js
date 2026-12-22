@@ -12,7 +12,7 @@ const server = createServer({
   issuer: ISSUER,
   clients: createClientRegistry([]),
   tokens: jwtIssuer({ signingKey: 'k'.repeat(32), alg: 'HS256' }),
-  authenticateUser: () => ({ subject: 'user-1' }),
+  authenticateUser: () => ({ subject: 'user-1', consent: true }),
 });
 
 test('authorize renders 400 for an invalid JSON body', async () => {

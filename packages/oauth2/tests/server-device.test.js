@@ -64,7 +64,7 @@ test('device: a user_code collision with a live request is retried, never overwr
 });
 
 test('device: resource is validated and bound to the access token audience', async () => {
-  const { server, start, poll } = deviceServer();
+  const { server, start, poll } = deviceServer({ resources: ['https://api.example.com/v1'] });
   const bad = await server.deviceAuthorization(post({ client_id: 'tv', resource: 'not a uri' }));
   assert.equal(body(bad).error, 'invalid_target');
 

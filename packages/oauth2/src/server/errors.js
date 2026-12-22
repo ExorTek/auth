@@ -35,6 +35,7 @@ export const ProtocolError = Object.freeze({
 
   // OIDC Core §3.1.2.6 — authorization-endpoint errors for prompt / max_age.
   LOGIN_REQUIRED: 'login_required',
+  CONSENT_REQUIRED: 'consent_required', // OIDC Core §3.1.2.6; authorize handler
 
   // RFC 7009 — revocation.
   UNSUPPORTED_TOKEN_TYPE: 'unsupported_token_type',

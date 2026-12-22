@@ -147,8 +147,10 @@ function searchParamsToObject(params) {
   const out = {};
   // Last value wins on a repeated key — RFC 6749 §3.1 forbids repeated
   // request parameters, so collapsing rather than arraying is correct.
+  // `resource` is the exception: RFC 8707 §2 lets it repeat.
   for (const [key, value] of params) {
-    out[key] = value;
+    const repeated = key === 'resource' && Object.hasOwn(out, key);
+    out[key] = repeated ? /** @type {string} */ (/** @type {unknown} */ ([out[key], value].flat())) : value;
   }
   return out;
 }

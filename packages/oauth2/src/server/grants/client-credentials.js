@@ -7,7 +7,7 @@
 import { isArray, isNonEmptyString } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from '../errors.js';
-import { resolveTokenAudience } from '../security/resource.js';
+import { packResources, requestedResources } from '../security/resource.js';
 import { assertWithinCeiling, parseScope, scopeCeiling } from '../security/scope.js';
 import { buildAccessResponse } from './_issue.js';
 
@@ -27,7 +27,7 @@ export async function clientCredentialsGrant(req, ctx) {
   }
 
   const scope = resolveScope(req.form.scope, client, config);
-  const audience = resolveTokenAudience(req.form.resource, undefined, config);
+  const audience = packResources(requestedResources(req.form.resource, config, client));
 
   // No resource owner: the subject is the client itself.
   return buildAccessResponse(config, {

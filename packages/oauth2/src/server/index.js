@@ -17,6 +17,7 @@ import { isArray, isBoolean, isFunction, isNonEmptyString, isObject } from '@exo
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { requireNonEmptyString } from '../internal/guards.js';
 import { resolveRegistry, AUTH_METHODS } from './clients.js';
+import { assertResourceList } from './security/resource.js';
 import {
   createAuthCodeStore,
   createRefreshStore,
@@ -89,6 +90,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {(req: import('./request.js').ServerRequest, ctx: AuthenticateContext) => (UserAuthn | InteractionResult | null) | Promise<UserAuthn | InteractionResult | null>} authenticateUser
  * @property {string[]} [grants]                   allowed grant types (default code + refresh + client_credentials)
  * @property {string[]} [scopes]                   supported scopes (advertised; also the escalation ceiling)
+ * @property {string[]} [resources]                RFC 8707 resource indicators clients may request, narrowed per client by `ClientConfig.resources`; without it every request carrying `resource` is `invalid_target`
  * @property {Partial<Endpoints>} [endpoints]      override the endpoint URLs advertised in metadata
  * @property {Partial<ServerStores>} [stores]      swap in Redis-backed stores
  * @property {ServerSecurity} [security]
@@ -113,6 +115,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  *
  * @typedef {Object} UserAuthn
  * @property {string} subject                      resource-owner identifier → `sub`
+ * @property {boolean} [consent]                   `true` once the user approved what this request asks for; required unless `ctx.skipConsent`
  * @property {number} [authTime]                   unix seconds of the authentication event (`auth_time`); required when the request carried `max_age`
  * @property {string} [acr]                        authentication context class reference (id_token `acr`)
  * @property {string[]} [amr]                      authentication methods references (id_token `amr`)
@@ -123,7 +126,11 @@ const DEFAULT_REFRESH_TTL = '30d';
  *
  * @typedef {Object} AuthenticateContext
  * @property {string} clientId
+ * @property {string} redirectUri                  the registered redirect URI the response goes to
  * @property {string[]} scope                      requested scope
+ * @property {string[]} resource                   requested RFC 8707 resources, already allowlisted (empty when none)
+ * @property {Array<Record<string, unknown>>} [authorizationDetails]  requested RFC 9396 `authorization_details`, parsed and type-checked
+ * @property {boolean} skipConsent                 the result may omit `consent: true`; false when the request carries `prompt=consent`
  * @property {string[]} prompt                     OIDC `prompt` values (`openid` requests only)
  * @property {number} [maxAge]                     OIDC `max_age` in seconds; the server rejects an older `authTime`
  * @property {string[]} acrValues                  OIDC `acr_values`, in preference order
@@ -210,6 +217,9 @@ export function createServer(config) {
       );
     }
   }
+  if (config.resources !== undefined) {
+    assertResourceList(config.resources, 'createServer resources');
+  }
   const endpoints = resolveEndpoints(issuer, config.endpoints);
 
   const stores = {
@@ -260,6 +270,7 @@ export function createServer(config) {
     jwksUri: config.jwksUri,
     grantTypes,
     scopes: config.scopes,
+    resources: config.resources,
     authMethods: collectAuthMethods(
       config.clients,
       isObject(config.registration) && isFunction(registry.register),

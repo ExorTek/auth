@@ -348,7 +348,7 @@ test('authorization_details larger than 8 KB is refused', async () => {
 });
 
 test('resource indicator restricts the token audience (RFC 8707)', async () => {
-  const { server, asKp } = buildServer();
+  const { server, asKp } = buildServer({ resources: ['https://api.example.com'] });
   const { code, pkce, redirectUri } = await getAuthorizationCode(server, {
     extra: { resource: 'https://api.example.com' },
   });

@@ -9,7 +9,9 @@
  * The resource owner's identity comes from the caller's `authenticateUser`
  * hook: the host application owns login + consent UI and routes to this
  * handler only once the user has authenticated and approved the request.
- * A `null` result is treated as the user declining (`access_denied`).
+ * A `null` result is treated as the user declining (`access_denied`). The
+ * consent screen is the host's too: the hook is told what is being asked for,
+ * and its result must carry `consent: true` unless the client may skip consent.
  */
 import { isArray, isInteger, isNonEmptyString, isNumber, isObject, isString } from '@exortek/shared/predicates';
 
@@ -18,7 +20,7 @@ import { ProtocolError, ServerError } from '../errors.js';
 import { normalizeRequest } from '../request.js';
 import { redirect, redirectError, jsonError } from '../response.js';
 import { resolvePkceChallenge } from '../security/pkce.js';
-import { validateResource } from '../security/resource.js';
+import { packResources, requestedResources } from '../security/resource.js';
 import { validateAuthorizationDetails } from '../security/rar.js';
 import { parseRequestObject, signJarmResponse } from '../security/jar-jarm.js';
 import { requiresSignedRequestObject, SIGNED_REQUEST_PARAM } from '../security/signed-request.js';
@@ -90,18 +92,23 @@ export function createAuthorizeHandler(config) {
       // RFC 8707 resource indicator + RFC 9396 authorization_details are
       // validated up front so a malformed request fails before a code is
       // ever issued.
-      const resource = isNonEmptyString(params.resource)
-        ? validateResourceRedirectable(params.resource, state)
-        : undefined;
+      const resources = requestedResourcesRedirectable(params.resource, state, config, client);
       const authorizationDetails = validateAuthorizationDetails(params.authorization_details, {
         allowedTypes: config.authorizationDetailsTypes,
         redirectableState: state,
       });
 
       const oidc = scope.includes('openid') ? parseOidcParams(params, state) : undefined;
+      // `prompt=consent` asks for consent even from a client that may skip it.
+      const skipConsent = client.skipConsent === true && !splitList(params.prompt).includes('consent');
       const authn = await config.authenticateUser(req, {
         clientId: client.clientId,
+        redirectUri,
         scope,
+        // Copies: what the hook does with them must not change the grant.
+        resource: [...resources],
+        authorizationDetails: structuredClone(authorizationDetails),
+        skipConsent,
         prompt: oidc?.prompt ?? [],
         maxAge: oidc?.maxAge,
         acrValues: oidc?.acrValues ?? [],
@@ -134,6 +141,15 @@ export function createAuthorizeHandler(config) {
         });
       }
       enforceMaxAge(oidc?.maxAge, authn.authTime, state);
+      // Signing in is not consenting: without an explicit `true`, no code.
+      if (!skipConsent && authn.consent !== true) {
+        // OIDC Core §3.1.2.6: prompt=none cannot show the consent screen.
+        const code = oidc?.prompt.includes('none') ? ProtocolError.CONSENT_REQUIRED : ProtocolError.ACCESS_DENIED;
+        throw new ServerError(code, 'the resource owner has not consented to this client', {
+          redirectable: true,
+          state,
+        });
+      }
 
       const code = randomState();
       await config.stores.authCode.save(
@@ -149,7 +165,7 @@ export function createAuthorizeHandler(config) {
           acr: isNonEmptyString(authn.acr) ? authn.acr : undefined,
           amr: isArray(authn.amr) ? authn.amr : undefined,
           sid: isNonEmptyString(authn.sid) ? authn.sid : undefined,
-          resource,
+          resource: packResources(resources),
           authorizationDetails,
           dpopJkt: isNonEmptyString(params.dpop_jkt) ? params.dpop_jkt : undefined,
           // Minted now so a replay of the code can revoke what it produced.
@@ -470,17 +486,19 @@ function resolveScope(raw, client, config, state) {
 }
 
 /**
- * Validate a `resource` at the authorize step, re-raising the resource
+ * Read and allowlist `resource` at the authorize step, re-raising the resource
  * layer's `invalid_target` as a redirectable error (we have a trusted
  * redirect_uri here).
  *
- * @param {string} value
+ * @param {unknown} raw
  * @param {string | undefined} state
- * @returns {string}
+ * @param {Record<string, any>} config
+ * @param {import('../clients.js').Client} client
+ * @returns {string[]}
  */
-function validateResourceRedirectable(value, state) {
+function requestedResourcesRedirectable(raw, state, config, client) {
   try {
-    return validateResource(value);
+    return requestedResources(raw, config, client);
   } catch (err) {
     if (err instanceof ServerError) {
       throw new ServerError(err.code, err.message, { redirectable: true, state });

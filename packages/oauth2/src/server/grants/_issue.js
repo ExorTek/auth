@@ -13,8 +13,8 @@ import { randomState } from '../../internal/state.js';
 /**
  * @typedef {import('../issuers/_claims.js').AccessGrant & {
  *   scope: string[],
- *   resource?: string,
- * }} GrantSubject  `resource` is the single resource bound for a refresh family
+ *   resource?: string | string[],
+ * }} GrantSubject  `resource` is what was bound for a refresh family
  */
 
 /**

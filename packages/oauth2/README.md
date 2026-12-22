@@ -149,11 +149,62 @@ const server = createServer({
   issuer: 'https://as.example.com',
   clients: [{ clientId: 'app', clientSecret: process.env.APP_SECRET, redirectUris: ['https://app.example.com/cb'] }],
   tokens: jwtIssuer({ signingKey, alg: 'ES256' }), // RFC 9068 at+jwt; pasetoIssuer is pluggable
-  authenticateUser: req => resolveLoggedInUser(req), // your login + consent UI
+  authenticateUser: req => resolveLoggedInUser(req), // your login + consent UI → { subject, consent: true }
 });
 
 mountOAuth2Server(app, server); // /authorize /token /revoke /introspect /par /device_authorization + metadata
 ```
+
+The hook decides each authorization request. The consent screen is yours: the
+server tells the hook what is being asked for, and issues a code only when the
+result says the user consented:
+
+```js
+authenticateUser: async (req, { clientId, redirectUri, scope, resource, authorizationDetails, skipConsent }) => {
+  const user = await sessionUser(req);
+  if (!user) return { response: toLoginPage(req) };
+  if (!skipConsent && !(await hasConsented(user, { clientId, scope, resource, authorizationDetails }))) {
+    return { response: toConsentPage(req) };
+  }
+  return { subject: user.id, consent: true };
+},
+```
+
+A result with a `subject` but without `consent: true` is `access_denied`
+(`consent_required` when an `openid` request carries `prompt=none`), unless
+`skipConsent` is `true`. That is so only for a client defined with
+`skipConsent: true`, and never when the request carries `prompt=consent`. It
+defaults to `false`, and a dynamically registered client never gets it, whatever
+it or `registration.defaults` say.
+
+### Resource indicators (RFC 8707)
+
+List the APIs a token may be issued for. A client may narrow that list, never add
+to it:
+
+```js
+createServer({
+  /* … */
+  resources: ['https://api.example.com', 'https://billing.example.com'],
+  clients: [{ clientId: 'app', /* … */ resources: ['https://api.example.com'] }],
+});
+```
+
+- Values are compared as exact strings. An unlisted one is `invalid_target`.
+- Without `resources` on the server, every request carrying `resource` is
+  `invalid_target`. Requests without it are unaffected.
+- `resource` may repeat. The values bound at `/authorize` (or
+  `/device_authorization`) are the ceiling: a token or refresh request may ask
+  for a subset, not for anything else.
+- A resource removed from a list is no longer issued, also for existing grants.
+- With `pasetoIssuer`, several resources are one space-separated `aud` string.
+
+**Upgrading from 2.x.** Two changes break existing setups:
+
+- Your hook must return `consent: true`, or every client needs `skipConsent: true`.
+- Any absolute URI used to be accepted as `resource`. Set `resources`, or every
+  such request fails. Codes and refresh tokens already bound to an unlisted
+  resource stop working.
 
 Want route-level control? `oauth2Handlers(server)` returns the per-endpoint
 handlers to mount yourself (with your own paths / middleware) — the same factory
@@ -174,7 +225,8 @@ A few of those are deliberately strict:
 - **Token exchange** only accepts a subject token issued to the exchanging
   client, naming it in `aud`, or permitting it via `may_act`; a DPoP- or
   certificate-bound subject token needs the same key; and the target must be
-  listed in `tokenExchange: { audiences: [...] }`.
+  listed in `tokenExchange: { audiences: [...] }`. A `resource` target must also
+  be in `resources`.
 - **`tls_client_auth`** requires a chain the TLS layer verified. The express /
   fastify adapters pass `socket.authorized` through; on a bare `node:http`
   listener set `clientCertificateAuthorized: socket.authorized` on the request
@@ -266,7 +318,7 @@ const server = createServer({
   issuer: 'https://as.example.com',
   clients,
   tokens: jwtIssuer({ signingKey, alg: 'ES256' }),
-  authenticateUser: req => resolveLoggedInUser(req), // may return { subject, authTime }
+  authenticateUser: req => resolveLoggedInUser(req), // may return { subject, consent, authTime }
   oidc: { idToken: { signingKey, alg: 'ES256' } }, // → OpenID Provider
 });
 ```

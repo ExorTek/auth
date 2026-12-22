@@ -32,7 +32,7 @@ function setup() {
     ],
     authenticateUser: (_req, ctx) => {
       seen.push(ctx.maxAge);
-      return { subject: 'user-1', authTime: Math.floor(Date.now() / 1000) };
+      return { subject: 'user-1', consent: true, authTime: Math.floor(Date.now() / 1000) };
     },
   });
   return { server, seen };

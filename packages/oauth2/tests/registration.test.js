@@ -18,7 +18,7 @@ function buildRegistrationServer(registration) {
     issuer: ISSUER,
     clients: createClientRegistry([]), // empty, dynamic
     tokens: jwtIssuer({ signingKey: asKp.privateKey, verificationKey: asKp.publicKey, alg: 'ES256' }),
-    authenticateUser: () => ({ subject: 'user-1' }),
+    authenticateUser: () => ({ subject: 'user-1', consent: true }),
     scopes: ['read', 'write'],
     registration,
   });
@@ -36,7 +36,7 @@ test('registration is disabled unless configured', async () => {
     issuer: ISSUER,
     clients: createClientRegistry([]),
     tokens: jwtIssuer({ signingKey: asKp.privateKey, alg: 'ES256' }),
-    authenticateUser: () => ({ subject: 'u' }),
+    authenticateUser: () => ({ subject: 'u', consent: true }),
   });
   assert.equal(server._config.registrationEnabled, false);
   assert.equal(body(server.metadata()).registration_endpoint, undefined);
@@ -194,7 +194,7 @@ function customRegistryServer(register) {
     issuer: ISSUER,
     clients: { getClient: async () => undefined, register },
     tokens: jwtIssuer({ signingKey: asKp.privateKey, verificationKey: asKp.publicKey, alg: 'ES256' }),
-    authenticateUser: () => ({ subject: 'user-1' }),
+    authenticateUser: () => ({ subject: 'user-1', consent: true }),
     registration: { open: true },
   });
 }

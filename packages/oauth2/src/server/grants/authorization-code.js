@@ -103,7 +103,7 @@ export async function authorizationCodeGrant(req, ctx) {
   }
   const dpopJkt = ctx.dpopJkt ?? record.dpopJkt;
 
-  const audience = resolveTokenAudience(req.form.resource, record.resource, config);
+  const audience = resolveTokenAudience(req.form.resource, record.resource, config, client);
 
   const body = await buildAccessResponse(config, {
     subject: record.subject,
