@@ -259,8 +259,18 @@ export function createTokenPair(binding) {
           if (isString(meta.familyId)) {
             // Tombstone first, so a concurrent rotation that is still minting
             // its child token sees the revoked family and discards it.
-            await refresh.store.add(tombstoneKey(meta.familyId), tombstoneExpiry(refresh), { revoked: true });
+            const addTombstone = async () =>
+              refresh.store.add(tombstoneKey(meta.familyId), tombstoneExpiry(refresh), { revoked: true });
+            // A store with no room for the tombstone must not keep the family
+            // alive: revoke it first, which frees room, then write it again.
+            const marked = await addTombstone().then(
+              () => true,
+              () => false,
+            );
             await refresh.store.deleteAll({ familyId: meta.familyId });
+            if (!marked) {
+              await addTombstone();
+            }
           } else {
             await refresh.store.delete(storeKey);
           }
