@@ -13,10 +13,10 @@
  * (no encapsulation) without a hard dependency on the npm package.
  */
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
+import { pathOf } from '@exortek/shared/http';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 
 import { errorResponse } from '../response.js';
-import { pathOf } from './path-of.js';
 
 /**
  * @typedef {Object} OAuth2ServerPluginOptions

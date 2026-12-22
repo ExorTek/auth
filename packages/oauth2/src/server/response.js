@@ -7,7 +7,8 @@
  * and the two error shapes — a token/introspection/revocation JSON body
  * vs. an authorization-endpoint redirect that echoes `state` and `iss`.
  */
-import { isNonEmptyString, isObject } from '@exortek/shared/predicates';
+import { lowerCaseHeaderNames } from '@exortek/shared/http';
+import { isNonEmptyString } from '@exortek/shared/predicates';
 import { isStoreFull } from '@exortek/shared/bounded-map';
 
 import { ProtocolError, ServerError } from './errors.js';
@@ -47,7 +48,7 @@ export function errorBehind(response) {
 export function json(status, payload, headers = {}) {
   return {
     status,
-    headers: { ...NO_STORE, ...lower(headers), 'content-type': 'application/json' },
+    headers: { ...NO_STORE, ...lowerCaseHeaderNames(headers), 'content-type': 'application/json' },
     body: JSON.stringify(payload),
   };
 }
@@ -65,7 +66,7 @@ export function json(status, payload, headers = {}) {
 export function redirect(location, params = {}, headers = {}) {
   return {
     status: 302,
-    headers: { ...NO_STORE, ...lower(headers), location: appendQuery(location, params) },
+    headers: { ...NO_STORE, ...lowerCaseHeaderNames(headers), location: appendQuery(location, params) },
     body: '',
   };
 }
@@ -167,17 +168,4 @@ function appendQuery(location, params) {
     }
   }
   return url.href;
-}
-
-/** @param {Record<string, string>} headers @returns {Record<string, string>} */
-function lower(headers) {
-  if (!isObject(headers)) {
-    return {};
-  }
-  /** @type {Record<string, string>} */
-  const out = {};
-  for (const [name, value] of Object.entries(headers)) {
-    out[name.toLowerCase()] = value;
-  }
-  return out;
 }

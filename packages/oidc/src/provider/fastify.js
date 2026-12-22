@@ -15,8 +15,9 @@
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 
+import { pathOf } from '@exortek/shared/http';
 import { serverError } from '../internal/http-io.js';
-import { pathOf, providerRoutes } from './routes.js';
+import { providerRoutes } from './routes.js';
 
 /**
  * Adapt a framework-agnostic provider handler to a Fastify route handler.
