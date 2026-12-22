@@ -103,7 +103,9 @@ export function serialiseCookie(name, value, options = {}) {
   }
   // `__Host-` prefix: cookie is only sent to the domain that set it,
   // requires Secure, Path=/, and NO Domain attribute.
-  if (name.startsWith('__Host-')) {
+  // Browsers match both prefixes case-insensitively (RFC 6265bis).
+  const prefixed = name.toLowerCase();
+  if (prefixed.startsWith('__host-')) {
     if (!secure) {
       throw new Error(`serialiseCookie: cookie name '${name}' uses the __Host- prefix — Secure is mandatory`);
     }
@@ -113,7 +115,7 @@ export function serialiseCookie(name, value, options = {}) {
     if (options.path && options.path !== '/') {
       throw new Error(`serialiseCookie: cookie name '${name}' uses the __Host- prefix — Path must be '/'`);
     }
-  } else if (name.startsWith('__Secure-') && !secure) {
+  } else if (prefixed.startsWith('__secure-') && !secure) {
     throw new Error(`serialiseCookie: cookie name '${name}' uses the __Secure- prefix — Secure is mandatory`);
   }
   // Attribute values are emitted verbatim — a `;`, comma, or control

@@ -127,3 +127,17 @@ test('serialiseCookie: rejects attribute injection via path/domain', () => {
     err => err instanceof SessionError && err.code === ErrorCode.INVALID_ARGUMENT,
   );
 });
+
+test('serialiseCookie: __Host- / __Secure- rules apply to any casing', () => {
+  const invalid = err => err instanceof SessionError && err.code === ErrorCode.INVALID_ARGUMENT;
+  for (const name of ['__host-sid', '__HOST-sid', '__Host-sid']) {
+    assert.throws(() => serialiseCookie(name, 'abc', { secure: false }), invalid, name);
+    assert.throws(() => serialiseCookie(name, 'abc', { domain: 'example.com' }), invalid, name);
+    assert.throws(() => serialiseCookie(name, 'abc', { path: '/api' }), invalid, name);
+  }
+  for (const name of ['__secure-sid', '__SECURE-sid']) {
+    assert.throws(() => serialiseCookie(name, 'abc', { secure: false }), invalid, name);
+  }
+  // The name itself is emitted as given.
+  assert.match(serialiseCookie('__host-sid', 'abc'), /^__host-sid=abc; /);
+});
