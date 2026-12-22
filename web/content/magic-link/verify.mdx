@@ -37,6 +37,14 @@ if (!res.valid) return reply.code(401).send({ error: res.reason });
 reply.redirect(res.redirectTo ?? '/');
 ```
 
+## `mlink_v1` links
+
+Links issued before `mlink_v2` keep working until they expire, with
+the default prefix or the same custom prefix they were minted with. No
+store migration is needed. New links are always `mlink_v2`, which
+older releases cannot verify, so expect failures on not-yet-upgraded
+instances during a rolling deploy.
+
 ## Two-phase (preview → confirm)
 
 Sometimes you want the click on the email to open a preview page
