@@ -52,15 +52,14 @@ import {
   COSE_RSA,
   EC_CURVE,
 } from '../cose/key.js';
-import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
+import { parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, decodeOid, TAG } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { parsePubArea, parseCertInfo, computeName } from './tpm-structs.js';
 import { readTpmVendor } from './tpm-san.js';
-import { readCertAaguid } from './aaguid.js';
-import { isArray } from '@exortek/shared/predicates';
 import { attestationInvalid } from '../internal/guards.js';
+import { assertAttStmtMap, readAlgAndSig, readX5c, assertCertAaguidMatches, resolveTrustPath } from './_common.js';
 
 const AIK_EKU_OID = '2.23.133.8.3';
 
@@ -190,33 +189,16 @@ export function verifyTpm({
   allowCriticalExtensions,
   allowWeakCertAlgorithms,
 }) {
-  if (!(attStmt instanceof Map)) {
-    throw attestationInvalid('tpm: attStmt is not a CBOR map');
-  }
+  assertAttStmtMap(attStmt, 'tpm');
   const ver = attStmt.get('ver');
-  const alg = attStmt.get('alg');
-  const sig = attStmt.get('sig');
-  const x5cRaw = attStmt.get('x5c');
   const pubArea = attStmt.get('pubArea');
   const certInfo = attStmt.get('certInfo');
 
   if (ver !== '2.0') {
     throw attestationInvalid(`tpm: attStmt.ver must be "2.0" (got "${ver}")`);
   }
-  if (typeof alg !== 'number') {
-    throw attestationInvalid('tpm: attStmt.alg missing or not an integer');
-  }
-  if (!(sig instanceof Uint8Array) || sig.byteLength === 0) {
-    throw attestationInvalid('tpm: attStmt.sig missing or empty');
-  }
-  if (!isArray(x5cRaw) || x5cRaw.length === 0) {
-    throw attestationInvalid('tpm: attStmt.x5c must be a non-empty array');
-  }
-  for (const c of x5cRaw) {
-    if (!(c instanceof Uint8Array)) {
-      throw attestationInvalid('tpm: attStmt.x5c entries must be byte strings');
-    }
-  }
+  const { alg, sig } = readAlgAndSig(attStmt, 'tpm');
+  const x5cRaw = readX5c(attStmt, 'tpm');
   if (!(pubArea instanceof Uint8Array) || !(certInfo instanceof Uint8Array)) {
     throw attestationInvalid('tpm: attStmt.pubArea and attStmt.certInfo must be byte strings');
   }
@@ -259,28 +241,10 @@ export function verifyTpm({
   // 6. AIK cert profile.
   assertAikProfile(leaf, x5cRaw[0]);
 
-  // WebAuthn L3 §8.3: an AIK certificate carrying the FIDO AAGUID
-  // extension must name the same authenticator model as authData.
-  const certAaguid = readCertAaguid(x5cRaw[0]);
-  if (certAaguid !== null && !bytesEqual(certAaguid, attestedCredentialData.aaguid)) {
-    throw attestationInvalid('tpm: AIK cert AAGUID extension does not match authData AAGUID');
-  }
+  assertCertAaguidMatches(x5cRaw[0], attestedCredentialData.aaguid, 'tpm');
 
   // 7. Chain verification.
-  let trustPath = 'no-anchor';
-  if (trustAnchors && trustAnchors.length > 0) {
-    try {
-      verifyChain({
-        x5c: chain,
-        trustAnchors: toCertificates(trustAnchors),
-        allowCriticalExtensions,
-        allowWeakCertAlgorithms,
-      });
-      trustPath = 'trust-anchor';
-    } catch (err) {
-      throw chainFailure('tpm', err);
-    }
-  }
+  const trustPath = resolveTrustPath({ chain, trustAnchors, allowCriticalExtensions, allowWeakCertAlgorithms }, 'tpm');
 
   const vendor = readTpmVendor(x5cRaw[0]);
   return { format: 'tpm', trustPath, certChain: chain, ...(vendor && { tpm: vendor }) };

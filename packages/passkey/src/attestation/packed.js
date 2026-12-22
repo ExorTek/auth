@@ -17,16 +17,16 @@
  */
 
 import { importCoseKey, algorithmForId, verifyCoseSignature, COSE_LABEL } from '../cose/key.js';
-import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
-import { bytesEqual, concat } from '../internal/bytes.js';
+import { parseCert } from '../x509/chain.js';
+import { concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
-import { readCertAaguid } from './aaguid.js';
 import { listExtensions } from '../asn1/der.js';
 
 const AAGUID_EXTENSION_OID = '1.3.6.1.4.1.45724.1.1.4';
 import { hasSubjectAttribute, parseSubject } from '../x509/subject.js';
-import { isArray, isBoolean } from '@exortek/shared/predicates';
+import { isBoolean } from '@exortek/shared/predicates';
 import { invalidArgument, attestationInvalid } from '../internal/guards.js';
+import { assertAttStmtMap, readAlgAndSig, readX5c, assertCertAaguidMatches, resolveTrustPath } from './_common.js';
 
 /**
  * @param {object} params
@@ -52,24 +52,14 @@ export function verifyPacked({
   allowWeakCertAlgorithms,
   requireSubjectFields = true,
 }) {
-  if (!(attStmt instanceof Map)) {
-    throw attestationInvalid('packed attestation: attStmt is not a CBOR map');
-  }
-  const alg = attStmt.get('alg');
-  const sig = attStmt.get('sig');
-  const x5cRaw = attStmt.get('x5c');
-
-  if (typeof alg !== 'number') {
-    throw attestationInvalid('packed attestation: attStmt.alg missing or not an integer');
-  }
-  if (!(sig instanceof Uint8Array) || sig.byteLength === 0) {
-    throw attestationInvalid('packed attestation: attStmt.sig missing or empty');
-  }
+  assertAttStmtMap(attStmt, 'packed attestation');
+  const { alg, sig } = readAlgAndSig(attStmt, 'packed attestation');
+  const x5cValue = attStmt.get('x5c');
 
   const algParams = algorithmForId(alg);
   const signed = concat(authDataBytes, clientDataHash);
 
-  if (x5cRaw === undefined) {
+  if (x5cValue === undefined) {
     // Self attestation.
     // alg MUST match credentialPublicKey.alg (WebAuthn L3 §8.2 step 3.1).
     const credAlg = attestedCredentialData.credentialPublicKey.get(COSE_LABEL.ALG);
@@ -89,14 +79,7 @@ export function verifyPacked({
   }
 
   // Full attestation with x5c.
-  if (!isArray(x5cRaw) || x5cRaw.length === 0) {
-    throw attestationInvalid('packed attestation: attStmt.x5c must be a non-empty array');
-  }
-  for (const c of x5cRaw) {
-    if (!(c instanceof Uint8Array)) {
-      throw attestationInvalid('packed attestation: x5c entries must be byte strings');
-    }
-  }
+  const x5cRaw = readX5c(attStmt, 'packed attestation');
   const chain = x5cRaw.map(der => parseCert(der, 'packed'));
   const leaf = chain[0];
 
@@ -123,15 +106,7 @@ export function verifyPacked({
     throw attestationInvalid('packed attestation: the AAGUID extension must not be marked critical (§8.2.1)');
   }
 
-  // AAGUID extension: if present, must match authData.aaguid.
-  const certAaguid = readCertAaguid(x5cRaw[0]);
-  let aaguidExtensionOk;
-  if (certAaguid !== null) {
-    aaguidExtensionOk = bytesEqual(certAaguid, attestedCredentialData.aaguid);
-    if (!aaguidExtensionOk) {
-      throw attestationInvalid('packed attestation: cert AAGUID extension does not match authData AAGUID');
-    }
-  }
+  const aaguidExtensionOk = assertCertAaguidMatches(x5cRaw[0], attestedCredentialData.aaguid, 'packed attestation');
 
   // Basic packed leaf-cert sanity per WebAuthn L3 §8.2 step 2.3:
   //   version=3, subject-OU="Authenticator Attestation", subject-CN/O
@@ -163,21 +138,10 @@ export function verifyPacked({
     throw attestationInvalid('packed attestation: leaf basicConstraints CA must be FALSE (§8.2 step 2.3)');
   }
 
-  // Chain verification against RP-supplied anchors.
-  let trustPath = 'no-anchor';
-  if (trustAnchors && trustAnchors.length > 0) {
-    try {
-      verifyChain({
-        x5c: chain,
-        trustAnchors: toCertificates(trustAnchors),
-        allowCriticalExtensions,
-        allowWeakCertAlgorithms,
-      });
-      trustPath = 'trust-anchor';
-    } catch (err) {
-      throw chainFailure('packed attestation', err);
-    }
-  }
+  const trustPath = resolveTrustPath(
+    { chain, trustAnchors, allowCriticalExtensions, allowWeakCertAlgorithms },
+    'packed attestation',
+  );
 
   return { format: 'packed', trustPath, certChain: chain, aaguidExtensionOk };
 }

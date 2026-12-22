@@ -5,6 +5,7 @@
  */
 
 import { attestationInvalid } from '../internal/guards.js';
+import { assertAttStmtMap } from './_common.js';
 
 /**
  * @param {object} params
@@ -12,9 +13,7 @@ import { attestationInvalid } from '../internal/guards.js';
  * @returns {{ format: 'none', trustPath: 'no-anchor' }}
  */
 export function verifyNone({ attStmt }) {
-  if (!(attStmt instanceof Map)) {
-    throw attestationInvalid('none attestation: attStmt is not a CBOR map');
-  }
+  assertAttStmtMap(attStmt, 'none attestation');
   if (attStmt.size !== 0) {
     throw attestationInvalid(`none attestation: attStmt must be empty, got ${attStmt.size} field(s)`);
   }
