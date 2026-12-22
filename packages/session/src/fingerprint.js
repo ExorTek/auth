@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 
-import { isArray, isFunction, isString } from '@exortek/shared/predicates';
+import { isArray, isString } from '@exortek/shared/predicates';
+
+import { readHeader } from './internal/request.js';
 
 /**
  * Read the client IP from a request. Honours the "trust proxy" contract
@@ -34,11 +36,7 @@ export function readIp(req) {
  * @returns {string | undefined}
  */
 export function readUserAgent(req) {
-  const headers = req?.headers;
-  if (!headers) {
-    return undefined;
-  }
-  const raw = isFunction(headers.get) ? headers.get('user-agent') : headers['user-agent'];
+  const raw = readHeader(req, 'user-agent');
   if (!isString(raw) || raw.length === 0) {
     return undefined;
   }

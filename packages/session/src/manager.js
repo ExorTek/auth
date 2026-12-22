@@ -1,5 +1,6 @@
 import { any, array, boolean, duration, number, object, oneOf, optional } from '@exortek/shared/validate';
 import { isArray, isBytes, isFunction, isObject, isString } from '@exortek/shared/predicates';
+import { createKeyMutex } from '@exortek/shared/mutex';
 
 import { SessionError, ErrorCode } from './errors.js';
 import { assertNonEmptyString, invalidArgument, parse } from './internal/guards.js';
@@ -7,10 +8,10 @@ import { assertSecretLength } from './internal/secret.js';
 import { generateSessionId, encodeToken, decodeToken } from './token.js';
 import { memoryStore } from './stores/memory.js';
 import { parseDuration } from './internal/duration.js';
-import { parseCookies, serialiseCookie, serialiseDeleteCookie } from './cookie.js';
+import { serialiseCookie, serialiseDeleteCookie } from './cookie.js';
 import { computeFingerprint, readIp, readUserAgent } from './fingerprint.js';
 import { deriveDeviceLabel } from './device-label.js';
-import { createKeyMutex } from './internal/mutex.js';
+import { readCookie, splitCookieConfig } from './internal/request.js';
 
 const SessionManagerConfigSchema = object({
   // `secret` and `store` are structural — normalisation and duck-typing
@@ -149,9 +150,7 @@ export function createSessionManager(config) {
       `createSessionManager: idleTtl (${idleTtlMs}ms) cannot exceed ttl (${ttlMs}ms)`,
     );
   }
-  const cookieName = config.cookie?.name ?? '__Host-sid';
-  const cookieOptions = { ...config.cookie };
-  delete cookieOptions.name;
+  const { name: cookieName, options: cookieOptions } = splitCookieConfig(config.cookie, '__Host-sid');
   const store = config.store ?? memoryStore();
   const anonymousAllowed = config.anonymous === true;
   // Rolling-touch sampling: writing lastSeenAt on every request is one
@@ -916,16 +915,7 @@ export function createSessionManager(config) {
   }
 
   function extractToken(req) {
-    const headers = req?.headers;
-    if (!headers) {
-      return undefined;
-    }
-    const cookieHeader = isFunction(headers.get) ? headers.get('cookie') : (headers.cookie ?? headers.Cookie);
-    if (!cookieHeader) {
-      return undefined;
-    }
-    const cookies = parseCookies(cookieHeader);
-    return cookies[cookieName];
+    return readCookie(req, cookieName);
   }
 
   return {
