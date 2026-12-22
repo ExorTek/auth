@@ -193,7 +193,7 @@ Limiters can share one store. Every storage key carries a namespace, so they do 
 - by default it is derived from the algorithm and its parameters (`fixed` 100/1h and `fixed` 5/1h are separate);
 - `name: 'login'` pins a stable namespace. Use it when two limiters have identical settings, or when you want the
   Redis keys to survive a change of limits;
-- `name: false` keeps the old unprefixed keys (`f:<key>:<bucket>`, `tb:<key>`).
+- `name: false` keeps the old unprefixed keys (`f:<key>:<bucket>`, `tb:<key>`, `sd:<key>:<bucket>`).
 
 ```js
 const login = rateLimit.sliding({ requests: 5, window: '15m', store, name: 'login' });

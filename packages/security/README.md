@@ -165,7 +165,8 @@ Codes: `INVALID_ARGUMENT`, `PATH_TRAVERSAL`, `BODY_TOO_LARGE`, `REQUEST_TIMEOUT`
   `rateLimit.onDenied(req, res, result)` runs on every denial and the request ends afterwards: if it sent no response,
   the default `429` goes out. Return exactly `false` to let the request continue (log-only / shadow mode).
 - **Namespaced limiters.** Storage keys carry a namespace derived from the algorithm and its parameters (or your
-  `name`), so limiters sharing a store do not share counters.
+  `name`), so limiters sharing a store do not share counters. `slowDown` follows the same rule; `name: false` keeps
+  its unprefixed keys.
 - **Async CORS predicates.** `origin: async (o) => db.hasOrigin(o)` — `check()` stays sync for static allowlists,
   becomes async only when it needs to.
 - **`safeRedirect(next, { allowedHosts })`.** Catches every classic open-redirect vector: `//evil.com`, `javascript:`,

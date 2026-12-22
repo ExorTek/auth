@@ -573,6 +573,32 @@ test('slowDown: reset points at the window boundary', async () => {
   }
 });
 
+test('slowDown: store keys carry a namespace; name pins it, name: false keeps the old shape', async () => {
+  const realNow = Date.now;
+  Date.now = () => 60_000 * 1000;
+  const keys = [];
+  const store = {
+    async incr(key) {
+      keys.push(key);
+      return { count: 1, expiresAt: 0 };
+    },
+  };
+  const base = { store, window: '60s', delayAfter: 5, delayMs: 10 };
+  try {
+    await slowDown(base).check({ key: 'u' });
+    await slowDown({ ...base, name: 'login' }).check({ key: 'u' });
+    await slowDown({ ...base, name: false }).check({ key: 'u' });
+    assert.deepEqual(keys, ['sd:5-60000-10-20000-linear:u:1000', 'sd:login:u:1000', 'sd:u:1000']);
+    assert.equal(slowDown({ ...base, name: 'login' }).namespace, 'login:');
+    assert.throws(() => slowDown({ ...base, name: 'a:b' }), {
+      name: 'SecurityError',
+      message: /^slowDown\.config\.name/,
+    });
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 test('slowDown: rejects invalid config', () => {
   const store = rateLimit.stores.memory();
   assert.throws(() => slowDown({ store, window: '1m', delayAfter: -1, delayMs: 10 }), SecurityError);

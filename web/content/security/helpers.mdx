@@ -354,11 +354,15 @@ slowDown({
   delayMs:     number,
   maxDelayMs?: number,           // default 20_000
   growth?:     'linear' | 'exponential',  // default 'linear'
+  name?:       string | false,   // key namespace; default derived from the settings above
 }): Limiter
 ```
 
 Progressive-delay throttle — a **soft** limiter that never rejects but slows abusers down. Composable with hard limiters
 via [`rateLimit.multi(...)`](/security/rate-limit#multi).
+
+Store keys are `sd:<namespace>:<key>:<bucket>`, namespaced [like the limiters](/security/rate-limit#namespaces). Set
+`name` to keep two identical throttles apart, or `name: false` for the unprefixed `sd:<key>:<bucket>` keys.
 
 ```js
 const throttle = slowDown({
