@@ -49,7 +49,10 @@ import { JweError, ErrorCode } from './internal/errors.js';
  * @typedef {Object} DecryptResult
  * @property {Record<string, unknown>} protectedHeader  only the integrity-protected header
  * @property {Record<string, unknown>} [unprotectedHeader]  JSON serialization: shared + per-recipient unprotected members
- * @property {Record<string, unknown>} [header]  JSON serialization: the joint header the recipient was processed with
+ * @property {Record<string, unknown>} header  The header the token was processed with. Compact: same object
+ *   as `protectedHeader`. JSON serialization: the joint header, which includes unprotected members.
+ * @property {string | undefined} kid  `header.kid`. In JSON serialization it may come from an unprotected
+ *   header, so treat it as a hint.
  * @property {unknown} payload  Parsed JSON when the plaintext is JSON, else the raw `Buffer`.
  */
 
@@ -107,5 +110,5 @@ export async function decrypt(token, key, options) {
   const payload = decodePlaintext(plaintext);
   enforceExpiry(payload, options);
 
-  return { protectedHeader: header, payload };
+  return { protectedHeader: header, header, payload, kid: /** @type {string | undefined} */ (header.kid) };
 }

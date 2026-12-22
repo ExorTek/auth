@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, generateKeyPairSync } from 'node:crypto';
 
-import { encrypt, decrypt } from '../src/index.js';
+import { encrypt, decrypt, encryptJson, decryptJson } from '../src/index.js';
 
 const ENC_CEK_BYTES = {
   A128GCM: 16,
@@ -135,4 +135,14 @@ test('apu / apv bind into the ECDH-ES derivation and travel in the header', asyn
   });
   assert.equal(Buffer.from(protectedHeader.apu, 'base64url').toString('utf8'), 'Alice');
   assert.deepEqual(payload, PAYLOAD);
+});
+
+test('decrypt returns the { header, payload, kid } shape jws / jwt verify return', async () => {
+  const key = randomBytes(32);
+  const token = await encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', kid: 'k-1' });
+  const result = await decrypt(token, key, { alg: ['dir'], enc: ['A256GCM'] });
+  assert.equal(result.header, result.protectedHeader);
+  assert.equal(result.kid, 'k-1');
+  const json = await encryptJson({ a: 1 }, [{ key, alg: 'dir', kid: 'k-2' }], { enc: 'A256GCM' });
+  assert.equal((await decryptJson(json, key, { alg: ['dir'], enc: ['A256GCM'] })).kid, 'k-2');
 });

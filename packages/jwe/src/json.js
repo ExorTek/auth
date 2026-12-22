@@ -296,7 +296,13 @@ export async function decryptJson(jwe, key, options) {
   // `protectedHeader` is exactly what the tag authenticated; the
   // unprotected members are reported separately, and `header` is the
   // joint header the recipient was processed with.
-  return { protectedHeader, unprotectedHeader: matchedUnprotected, header: matchedHeader, payload };
+  return {
+    protectedHeader,
+    unprotectedHeader: matchedUnprotected,
+    header: matchedHeader,
+    payload,
+    kid: /** @type {string | undefined} */ (matchedHeader.kid),
+  };
 }
 
 /**
