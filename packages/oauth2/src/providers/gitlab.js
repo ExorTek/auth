@@ -8,7 +8,7 @@
  * import { gitlab } from '@exortek/oauth2/providers/gitlab';
  * gitlab({ clientId, clientSecret });
  */
-import { defineProvider } from './_base.js';
+import { defineProvider, mapStandardClaims, OIDC_DEFAULT_SCOPES } from './_base.js';
 
 export const gitlab = defineProvider({
   id: 'gitlab',
@@ -20,12 +20,6 @@ export const gitlab = defineProvider({
   jwksUri: 'https://gitlab.com/oauth/discovery/keys',
   issuer: 'https://gitlab.com',
   idTokenAlgs: ['RS256'],
-  defaultScopes: ['openid', 'email', 'profile'],
-  mapUser: raw => ({
-    sub: raw.sub,
-    email: raw.email,
-    emailVerified: raw.email_verified,
-    name: raw.name,
-    picture: raw.picture,
-  }),
+  defaultScopes: OIDC_DEFAULT_SCOPES,
+  mapUser: mapStandardClaims,
 });

@@ -7,7 +7,7 @@
  * import { slack } from '@exortek/oauth2/providers/slack';
  * slack({ clientId, clientSecret });
  */
-import { defineProvider } from './_base.js';
+import { defineProvider, mapStandardClaims, OIDC_DEFAULT_SCOPES } from './_base.js';
 
 export const slack = defineProvider({
   id: 'slack',
@@ -18,12 +18,6 @@ export const slack = defineProvider({
   jwksUri: 'https://slack.com/openid/connect/keys',
   issuer: 'https://slack.com',
   idTokenAlgs: ['RS256'],
-  defaultScopes: ['openid', 'email', 'profile'],
-  mapUser: raw => ({
-    sub: raw.sub,
-    email: raw.email,
-    emailVerified: raw.email_verified,
-    name: raw.name,
-    picture: raw.picture,
-  }),
+  defaultScopes: OIDC_DEFAULT_SCOPES,
+  mapUser: mapStandardClaims,
 });

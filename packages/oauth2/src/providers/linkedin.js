@@ -7,7 +7,7 @@
  * import { linkedin } from '@exortek/oauth2/providers/linkedin';
  * linkedin({ clientId, clientSecret });
  */
-import { defineProvider } from './_base.js';
+import { defineProvider, mapStandardClaims } from './_base.js';
 
 export const linkedin = defineProvider({
   id: 'linkedin',
@@ -19,11 +19,5 @@ export const linkedin = defineProvider({
   issuer: 'https://www.linkedin.com/oauth',
   idTokenAlgs: ['RS256'],
   defaultScopes: ['openid', 'profile', 'email'],
-  mapUser: raw => ({
-    sub: raw.sub,
-    email: raw.email,
-    emailVerified: raw.email_verified,
-    name: raw.name,
-    picture: raw.picture,
-  }),
+  mapUser: mapStandardClaims,
 });

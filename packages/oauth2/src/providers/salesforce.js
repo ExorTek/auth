@@ -8,7 +8,7 @@
  * import { salesforce } from '@exortek/oauth2/providers/salesforce';
  * salesforce({ clientId, clientSecret });
  */
-import { defineProvider } from './_base.js';
+import { defineProvider, mapStandardClaims, OIDC_DEFAULT_SCOPES } from './_base.js';
 
 export const salesforce = defineProvider({
   id: 'salesforce',
@@ -20,12 +20,6 @@ export const salesforce = defineProvider({
   jwksUri: 'https://login.salesforce.com/id/keys',
   issuer: 'https://login.salesforce.com',
   idTokenAlgs: ['RS256'],
-  defaultScopes: ['openid', 'email', 'profile'],
-  mapUser: raw => ({
-    sub: raw.sub,
-    email: raw.email,
-    emailVerified: raw.email_verified,
-    name: raw.name,
-    picture: raw.picture,
-  }),
+  defaultScopes: OIDC_DEFAULT_SCOPES,
+  mapUser: mapStandardClaims,
 });

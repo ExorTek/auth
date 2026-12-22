@@ -11,30 +11,21 @@
 import { isArray } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
-import { defineProvider } from './_base.js';
+import { defineProvider, OIDC_DEFAULT_SCOPES } from './_base.js';
 
 const MULTI_TENANT = new Set(['common', 'organizations', 'consumers']);
 const TENANT_ISSUER = /^https:\/\/login\.microsoftonline\.com\/[0-9a-f-]{36}\/v2\.0$/i;
 
-// The tenant-derived endpoints/issuer depend only on the tenant, not on
-// the preset id or the app credentials — memoise them so the `microsoft`
-// and `azure` presets (and repeated builds) reuse one computed bundle.
-/** @type {Map<string, { base: string, issuer: string | ((claimed: string) => boolean) }>} */
-const tenantCache = new Map();
-
 /**
+ * The endpoint base and issuer check, which depend only on the tenant.
+ *
  * @param {string} tenant
  * @returns {{ base: string, issuer: string | ((claimed: string) => boolean) }}
  */
 function tenantConfig(tenant) {
-  let cfg = tenantCache.get(tenant);
-  if (!cfg) {
-    const base = `https://login.microsoftonline.com/${encodeURIComponent(tenant)}`;
-    const issuer = MULTI_TENANT.has(tenant) ? claimed => TENANT_ISSUER.test(claimed) : `${base}/v2.0`;
-    cfg = { base, issuer };
-    tenantCache.set(tenant, cfg);
-  }
-  return cfg;
+  const base = `https://login.microsoftonline.com/${encodeURIComponent(tenant)}`;
+  const issuer = MULTI_TENANT.has(tenant) ? claimed => TENANT_ISSUER.test(claimed) : `${base}/v2.0`;
+  return { base, issuer };
 }
 
 /**
@@ -55,7 +46,7 @@ export function createEntraProvider(id, options = {}) {
     userinfoEndpoint: 'https://graph.microsoft.com/oidc/userinfo',
     issuer,
     idTokenAlgs: ['RS256'],
-    defaultScopes: ['openid', 'email', 'profile'],
+    defaultScopes: OIDC_DEFAULT_SCOPES,
     mapUser: (raw, claims) => {
       // The multi-tenant issuer check only proves "some Microsoft tenant":
       // tie it to the token's own `tid`, and let the app pin tenants.

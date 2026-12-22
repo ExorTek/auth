@@ -5,7 +5,7 @@
  * import { google } from '@exortek/oauth2/providers/google';
  * google({ clientId, clientSecret, scope: ['email', 'profile'] });
  */
-import { defineProvider } from './_base.js';
+import { defineProvider, mapStandardClaims, OIDC_DEFAULT_SCOPES } from './_base.js';
 
 export const google = defineProvider({
   id: 'google',
@@ -17,15 +17,9 @@ export const google = defineProvider({
   jwksUri: 'https://www.googleapis.com/oauth2/v3/certs',
   issuer: 'https://accounts.google.com',
   idTokenAlgs: ['RS256'],
-  defaultScopes: ['openid', 'email', 'profile'],
+  defaultScopes: OIDC_DEFAULT_SCOPES,
   // `access_type=offline` asks for a refresh token; `prompt=consent`
   // makes Google re-issue one on repeat consent.
   authorizationParams: { access_type: 'offline', prompt: 'consent' },
-  mapUser: raw => ({
-    sub: raw.sub,
-    email: raw.email,
-    emailVerified: raw.email_verified,
-    name: raw.name,
-    picture: raw.picture,
-  }),
+  mapUser: mapStandardClaims,
 });
