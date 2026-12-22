@@ -23,8 +23,11 @@
 import { createMemoryRecordStore } from '@exortek/shared/record-store';
 import { createMemoryIncrStore } from '@exortek/shared/incr-store';
 import { createSweeper } from '@exortek/shared/bounded-map';
+import { isObject, isString } from '@exortek/shared/predicates';
 
 import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
+
+const NO_EXPIRY_TTL_MS = 60_000;
 
 /**
  * Records are swept once they expire, and the store holds at most
@@ -46,11 +49,20 @@ export function memoryStore(options = {}) {
     capacity: {
       max: maxRecords,
       name: 'magic-link memoryStore',
-      isReclaimable: (record, now) => Boolean(record.consumedAt) || record.expiresAt <= now,
+      isReclaimable: (record, now) => Boolean(record.consumedAt) || isExpired(record, now),
     },
   });
+  // A record without `expiresAt` gets the same 60 s the Redis store gives it.
+  const deadlines = new WeakMap();
   const incrStore = createMemoryIncrStore({ maxKeys: maxRateKeys }, invalidArgument);
-  const sweeper = createSweeper(() => store.sweep((record, now) => record.expiresAt <= now), sweepMs);
+  const sweeper = createSweeper(() => store.sweep(isExpired), sweepMs);
+
+  function isExpired(record, now) {
+    if (record.expiresAt !== undefined) {
+      return record.expiresAt <= now;
+    }
+    return deadlines.get(record) <= now;
+  }
 
   function markConsumed(record, now) {
     if (record.consumedAt) {
@@ -61,14 +73,25 @@ export function memoryStore(options = {}) {
   }
 
   return {
-    put: record => store.put(record),
+    async put(record) {
+      if (!isObject(record) || !isString(record.id)) {
+        throw invalidArgument('memoryStore.put.record.id must be a string');
+      }
+      await store.put(record);
+      if (record.expiresAt === undefined) {
+        await store.mutate(record.id, stored => {
+          deadlines.set(stored, Date.now() + NO_EXPIRY_TTL_MS);
+          return false;
+        });
+      }
+    },
     getById: id => store.getById(id),
     listByEmail: email => store.listByIndex(email),
     consume: id => store.mutate(id, record => markConsumed(record, Date.now())),
 
     async revokeByEmail(email) {
       const now = Date.now();
-      return store.mutateByIndex(email, record => markConsumed(record, now));
+      return store.mutateByIndex(email, record => !isExpired(record, now) && markConsumed(record, now));
     },
 
     async incrRate(email, ttlMs, hint) {

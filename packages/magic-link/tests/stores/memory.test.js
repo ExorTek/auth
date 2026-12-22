@@ -163,3 +163,40 @@ test('rejects maxRecords / sweepMs that are not positive integers', () => {
     );
   }
 });
+
+// The Redis store gives a record without expiresAt a 60 s TTL, rejects one
+// without an id, and has already dropped expired records when revoking.
+test('a record put without expiresAt is swept after 60 s, like in Redis', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 });
+  const store = memoryStore({ sweepMs: 1_000 });
+  try {
+    await store.put({ id: 'id1', email: 'a@x.com', createdAt: Date.now() });
+    t.mock.timers.tick(59_000);
+    assert.ok(await store.getById('id1'));
+    t.mock.timers.tick(2_000);
+    assert.equal(await store.getById('id1'), null);
+    assert.equal(store._size(), 0);
+  } finally {
+    store._stop();
+  }
+});
+
+test('put rejects a record without a string id, like in Redis', async () => {
+  const store = memoryStore();
+  try {
+    await assert.rejects(store.put({ email: 'a@x.com' }), err => err.code === 'INVALID_ARGUMENT');
+  } finally {
+    store._stop();
+  }
+});
+
+test('revokeByEmail does not count records that already expired, like in Redis', async () => {
+  const store = memoryStore();
+  try {
+    await store.put(record('old', 'a@x.com', { expiresAt: Date.now() - 1 }));
+    await store.put(record('new', 'a@x.com'));
+    assert.equal(await store.revokeByEmail('a@x.com'), 1);
+  } finally {
+    store._stop();
+  }
+});
