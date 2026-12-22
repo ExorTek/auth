@@ -3,12 +3,14 @@
  * the framework: header writes, decoration and the response.
  */
 
+import { readRequestIp } from '@exortek/shared/ip';
 import { isArray, isString } from '@exortek/shared/predicates';
 
 import { ACCEPT_CH, parse } from '../index.js';
 import { detectBot } from '../bots.js';
 import { CH_UA, CH_UA_MOBILE, CH_UA_PLATFORM } from '../internal/constants.js';
 import { invalidArgument } from '../internal/guards.js';
+import { createCrawlerVerifier } from '../internal/verify-crawler.js';
 
 // Chromium sends these unasked, so varying on them costs a cache little.
 const LOW_ENTROPY_HINTS = [CH_UA, CH_UA_MOBILE, CH_UA_PLATFORM];
@@ -33,6 +35,8 @@ const LOW_ENTROPY_HINTS = [CH_UA, CH_UA_MOBILE, CH_UA_PLATFORM];
  * @property {string[]} [deny] — categories to block
  * @property {boolean} [denyAll=false] — block all detected bots
  * @property {number} [status=403] — HTTP status for blocked requests
+ * @property {true | import('../internal/verify-crawler.js').VerifyOptions} [verify] — check claimed search-engine
+ *   crawlers by forward-confirmed reverse DNS; impostors are blocked. Off by default
  * @property {(bot: import('../bots.js').BotInfo, req: unknown) => unknown} [onBlocked]
  * @property {(bot: import('../bots.js').BotInfo, req: unknown) => void} [onAllowed]
  */
@@ -132,6 +136,7 @@ export function normalizeBotGuardOptions(options) {
     ...opts,
     allowSet: opts.allow ? new Set(opts.allow) : null,
     denySet: opts.deny ? new Set(opts.deny) : null,
+    verifier: opts.verify === undefined || opts.verify === false ? null : createCrawlerVerifier(opts.verify),
   };
 }
 
@@ -147,6 +152,32 @@ export function runBotGuard(userAgent, opts) {
   const allowed = opts.allowSet?.has(bot.category);
   const blocked = opts.denyAll ? !allowed : Boolean(opts.denySet?.has(bot.category)) && !allowed;
   return { bot, blocked };
+}
+
+/**
+ * DNS check for a bot the category rules let through. Never rejects.
+ *
+ * @param {import('../bots.js').BotInfo} bot
+ * @param {unknown} req
+ * @param {ReturnType<typeof normalizeBotGuardOptions>} opts
+ * @returns {Promise<{ bot: import('../bots.js').BotInfo & { verification?: string }, blocked: boolean }>}
+ */
+export async function verifyClaim(bot, req, opts) {
+  const { verifier } = opts;
+  const domains = verifier.domainsFor(bot.name);
+  if (!domains) {
+    return { bot, blocked: false };
+  }
+  let ip;
+  try {
+    ip = verifier.getIp ? verifier.getIp(req) : readRequestIp(req);
+  } catch {
+    ip = undefined;
+  }
+  const verification = await verifier.verify(ip, domains);
+  const blocked = verification === 'spoofed' || (verification === 'unverified' && verifier.onError === 'block');
+  // `detectBot` results are cached and shared: annotate a copy.
+  return { bot: { ...bot, verification }, blocked };
 }
 
 /**

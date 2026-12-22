@@ -1,5 +1,5 @@
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
-import { botDeniedBody, normalizeBotGuardOptions, runBotGuard } from './core.js';
+import { botDeniedBody, normalizeBotGuardOptions, runBotGuard, verifyClaim } from './core.js';
 
 /** @typedef {import('./core.js').BotGuardOptions} BotGuardPluginOptions */
 
@@ -23,9 +23,13 @@ export const botGuardPlugin = fastifyPlugin(
     const opts = normalizeBotGuardOptions(options);
 
     fastify.addHook('onRequest', async (request, reply) => {
-      const { bot, blocked } = runBotGuard(request.headers['user-agent'], opts);
+      const decision = runBotGuard(request.headers['user-agent'], opts);
+      let { bot, blocked } = decision;
       if (!bot) {
         return;
+      }
+      if (opts.verifier && !blocked) {
+        ({ bot, blocked } = await verifyClaim(bot, request, opts));
       }
 
       if (blocked) {
@@ -33,7 +37,7 @@ export const botGuardPlugin = fastifyPlugin(
           opts.onBlocked(bot, request);
         }
         reply.code(opts.status).send(botDeniedBody(bot));
-        return;
+        return reply;
       }
 
       if (opts.onAllowed) {

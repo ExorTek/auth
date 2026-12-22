@@ -111,3 +111,30 @@ full list. Common deny-list entries:
   hook may be enough — return `true` to block. Bot guard is designed
   for declarative category policies that compose across route groups.
 </Callout>
+
+## Verifying crawlers
+
+Anyone can send a Googlebot User-Agent. With `verify`, a claimed search-engine crawler is checked by
+forward-confirmed reverse DNS: the address's PTR name must be under the vendor's domain and resolve back to it.
+Impostors get `403`, even in an allowed category.
+
+```js
+app.use(botGuard({ deny: ['ai-training'], verify: true }));
+app.use(botGuard({ verify: { onError: 'block', timeout: 1000 } }));
+```
+
+| `verify` option | Default | Description |
+| --- | --- | --- |
+| `onError` | `'allow'` | What to do when DNS fails or times out, or the address is not public: `'allow'` or `'block'` |
+| `timeout` | `2000` | Milliseconds for the whole check |
+| `cacheTtl` | `3600000` | Milliseconds a verdict is kept (failed lookups: 30 s) |
+| `cacheMax` | `1000` | Most addresses cached |
+| `getIp(req)` | `req.ip`, then socket | Client address |
+| `resolver` | `node:dns` | `{ reverse, resolve4, resolve6 }` |
+
+- Checked: Google (Googlebot, AdsBot, InspectionTool, Storebot), Bing, Applebot, Yandex. Other bots are not judged.
+- Behind a proxy, set the framework's trust-proxy option so `req.ip` is the real client. A private address is never
+  reported as a spoof.
+- The default lets a request through when DNS does not answer. An attacker who controls the PTR zone of their own
+  address can make it not answer; use `onError: 'block'` if that matters more than losing a crawl during a DNS outage.
+- `onBlocked` / `onAllowed` receive `bot.verification`: `'verified'`, `'spoofed'` or `'unverified'`.
