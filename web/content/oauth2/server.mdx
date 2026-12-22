@@ -256,7 +256,7 @@ Content-Type: application/json
   including the server **nonce challenge** (`security: { dpop: { nonce: true } }`).
 - **PAR** (RFC 9126), **resource indicators** (RFC 8707), **RAR**
   (RFC 9396), **JAR / JARM** (RFC 9101) — request objects must carry `exp`
-  and are single-use.
+  and `typ: 'oauth-authz-req+jwt'`, and are single-use.
 - **Device authorization** (RFC 8628) authenticates confidential clients;
   introspection reports `token_type: DPoP` for a sender-constrained token.
 - **Client auth** — `none` / `client_secret_basic` / `client_secret_post`

@@ -290,7 +290,7 @@ test('a request object jti survives a login round-trip and is spent by the final
       exp: Math.floor(Date.now() / 1000) + 60,
     },
     client.kp.privateKey,
-    { alg: 'ES256', header: { kid: 'k1' } },
+    { alg: 'ES256', header: { kid: 'k1', typ: 'oauth-authz-req+jwt' } },
   );
   const visit = () =>
     server.authorize({ method: 'GET', url: `/authorize?${form({ client_id: 'jarapp', request: requestObject })}` });

@@ -47,7 +47,7 @@ function requestObject(extra = {}) {
   return jwtSign(
     { ...PARAMS, client_id: 'app', aud: ISSUER, exp: Math.floor(Date.now() / 1000) + 60, jti: `r${jti++}`, ...extra },
     signer.kp.privateKey,
-    { alg: 'ES256', header: { kid: 'k1' } },
+    { alg: 'ES256', header: { kid: 'k1', typ: 'oauth-authz-req+jwt' } },
   );
 }
 
