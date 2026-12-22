@@ -1,5 +1,4 @@
-import { createHmac } from 'node:crypto';
-
+import { hmac } from '@exortek/shared/hmac';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { isArray, isBuffer, isInteger, isString } from '@exortek/shared/predicates';
 
@@ -262,7 +261,7 @@ export function webhookVerify(payload, signatureHeader, secret, options = {}) {
       `webhookVerify.options.algorithm must be 'sha256' or 'sha512'; got ${JSON.stringify(algorithm)}. Weaker hashes are deliberately rejected — request a stronger scheme from the webhook provider if you're stuck on one.`,
     );
   }
-  const expected = createHmac(algorithm, secret).update(payload).digest();
+  const expected = /** @type {Buffer} */ (hmac(algorithm, secret, payload));
 
   // Collect every plausible candidate. `sha256=<hex>,v1=<hex>` shapes are
   // common enough that a naïve equality check would miss them.
@@ -378,7 +377,7 @@ export function webhookVerifyStripe(payload, signatureHeader, secret, options = 
     isBuffer(payload) ? payload : Buffer.from(payload, 'utf8'),
   ]);
   for (const s of secrets) {
-    const expected = createHmac('sha256', s).update(signedPayload).digest();
+    const expected = /** @type {Buffer} */ (hmac('sha256', s, signedPayload));
     for (const sig of signatures) {
       let actual;
       try {

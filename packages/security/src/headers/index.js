@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import {
   buildCsp,
   buildHsts,
@@ -15,6 +14,7 @@ import {
   buildFrameguard,
   buildPermissionsPolicy,
 } from './policies.js';
+import { randomBytes } from '../util/bytes.js';
 
 /**
  * CSP directive map. Keys are camelCase; values are arrays of source
