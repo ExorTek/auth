@@ -212,3 +212,10 @@ test('redis stores refuse a missing or non-Redis client when built, not on first
     }
   }
 });
+
+test('redis refresh store: rotating an unknown token resolves false, like the memory store', async () => {
+  const store = createRedisRefreshStore(fakeClient());
+  const next = { token: 't2', familyId: 'f1', clientId: 'app', scope: [], expiresAt: Date.now() + 60_000 };
+  assert.equal(await store.rotate('missing', next), false);
+  assert.equal(await store.get('t2'), null);
+});

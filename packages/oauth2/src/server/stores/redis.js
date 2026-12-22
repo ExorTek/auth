@@ -192,7 +192,11 @@ export function createRedisRefreshStore(client, options = {}) {
       if (!won) {
         return false;
       }
-      await store.update(oldToken, { used: true });
+      // No record to rotate away (unknown or already expired): as in the
+      // memory store, nothing is issued.
+      if (!(await store.update(oldToken, { used: true }))) {
+        return false;
+      }
       await store.put(next, ttlOf(next));
       return true;
     },
