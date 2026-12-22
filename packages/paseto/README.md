@@ -133,6 +133,17 @@ const key = keyring.get(footer.kid);
 const payload = verify(token, key);
 ```
 
+The two footer shapes differ. Pick the one that matches the call:
+
+| Call | `footer` | No footer |
+| --- | --- | --- |
+| `decode(token)` | parsed object when the footer is JSON, else a string | `undefined` |
+| `decrypt` / `verify` with `complete: true` | always a string, never parsed | `''` |
+
+`decode` parses because key selection needs `footer.kid` before any key is
+available. `decrypt` / `verify` hand back the authenticated text as it was
+written; call `JSON.parse` on it yourself if you wrote JSON.
+
 Decoders reject a token larger than `maxTokenSize` (default 8192 bytes,
 `TOKEN_TOO_LARGE`) before doing any base64 / crypto work.
 

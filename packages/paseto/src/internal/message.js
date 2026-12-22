@@ -9,6 +9,7 @@ import { isString, isObject, isBytes } from '@exortek/shared/predicates';
 import { applyClaims, validateClaims } from './claims.js';
 import { invalidArgument } from './guards.js';
 import { PasetoError, ErrorCode } from './errors.js';
+import { parseMaybeJson } from './token.js';
 
 /** Coerce `undefined | string | bytes` to a Buffer. */
 export function toBuffer(value, name) {
@@ -67,15 +68,7 @@ export function serializeFooter(footer) {
 export function finalize(message, footer, options, purpose) {
   const text = message.toString('utf8');
 
-  let payload = text;
-  const trimmed = text.trimStart();
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      payload = text;
-    }
-  }
+  const payload = parseMaybeJson(text);
 
   if (isObject(payload)) {
     validateClaims(payload, options);

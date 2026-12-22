@@ -18,10 +18,12 @@ import { blake2b } from './blake2b.js';
 import { xchacha20 } from './xchacha20.js';
 import { pae } from './pae.js';
 import * as b64 from './base64url.js';
+import { splitToken } from './token.js';
+import { V4_LOCAL } from './versions.js';
 import { symmetricKey } from './keys.js';
 import { PasetoError, ErrorCode } from './errors.js';
 
-export const HEADER = 'v4.local.';
+export const HEADER = `${V4_LOCAL}.`;
 
 const ENCRYPTION_KEY_DOMAIN = Buffer.from('paseto-encryption-key');
 const AUTH_KEY_DOMAIN = Buffer.from('paseto-auth-key-for-aead');
@@ -83,21 +85,12 @@ export function encryptRaw({ message, key, footer = Buffer.alloc(0), implicit = 
 export function decryptRaw({ token, key, implicit = Buffer.alloc(0) }) {
   const k = symmetricKey(key);
 
-  // A compact PASETO token is exactly `version.purpose.payload[.footer]`;
-  // base64url never contains '.', so anything outside 3–4 segments is
-  // malformed.
-  const parts = token.split('.');
-  if (parts.length < 3 || parts.length > 4 || `${parts[0]}.${parts[1]}.` !== HEADER) {
+  const { header, body, footer } = splitToken(token, 'not a v4.local token');
+  if (header !== HEADER) {
     throw new PasetoError(ErrorCode.INVALID_TOKEN, 'not a v4.local token');
   }
-  // An empty fourth segment (`…payload.`) is not "no footer": accepting it
-  // would give one token two valid spellings.
-  if (parts.length === 4 && parts[3].length === 0) {
-    throw new PasetoError(ErrorCode.INVALID_TOKEN, 'token has an empty footer segment');
-  }
-  const footer = parts.length === 4 ? b64.decode(parts[3]) : Buffer.alloc(0);
 
-  const raw = b64.decode(parts[2]);
+  const raw = b64.decode(body);
   if (raw.length < 32 + 32) {
     throw new PasetoError(ErrorCode.INVALID_TOKEN, 'v4.local body is too short');
   }
