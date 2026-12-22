@@ -1,17 +1,15 @@
 import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
-import { assertBytesOrString, assertOptionalObject, invalidArgument } from '../internal/guards.js';
-import { hkdf } from '../kdf/hkdf.js';
-import { toBuffer } from '../internal/bytes.js';
-import { parseDuration } from '@exortek/shared/duration';
+import { assertOptionalObject, invalidArgument } from '../internal/guards.js';
 import { GCM_IV_BYTES, GCM_TAG_BYTES, gcmDecrypt, gcmEncrypt } from '../internal/aes-gcm.js';
 import { decodeToken } from '../internal/strict-decode.js';
-import { isArray, isBoolean, isBuffer, isObject, isString, isUndefined } from '@exortek/shared/predicates';
+import { VERSION, assertContext, assertSealSecret, deriveKey } from '../internal/seal-key.js';
+import { resolveTtlMs } from '../internal/seal-ttl.js';
+import { describeValue } from '../internal/describe.js';
+import { isArray, isString } from '@exortek/shared/predicates';
 
-const VERSION = 0x01;
 const EXP_LEN = 8;
 const HEADER_LEN = 1 + GCM_IV_BYTES + EXP_LEN;
-const HKDF_INFO = Buffer.from('exortek-crypto-seal-v1', 'utf8');
 
 /**
  * @typedef {object} SealOptions
@@ -54,26 +52,6 @@ const HKDF_INFO = Buffer.from('exortek-crypto-seal-v1', 'utf8');
  * @property {any}    payload      The deserialised payload.
  * @property {number} expiresAt    Millisecond Unix timestamp.
  */
-
-const MIN_SECRET_BYTES = 32;
-
-/**
- * A seal secret is the HKDF input key: an empty string or a short
- * password-like value gives no real protection (`seal(x, '')` used to
- * work). Require at least 32 bytes — `crypto.randomBytes(32)` or 32+
- * characters of a high-entropy string.
- *
- * @param {unknown} secret
- */
-function assertSealSecret(secret) {
-  assertBytesOrString(secret, 'secret');
-  const length = isString(secret) ? Buffer.byteLength(secret, 'utf8') : /** @type {Uint8Array} */ (secret).length;
-  if (length < MIN_SECRET_BYTES) {
-    throw invalidArgument(
-      `secret must be at least ${MIN_SECRET_BYTES} bytes; got ${length}. Generate one with crypto.randomBytes(32).`,
-    );
-  }
-}
 
 /**
  * Encrypt and time-stamp an arbitrary JSON-serialisable payload into a short
@@ -118,10 +96,12 @@ function assertSealSecret(secret) {
 export function seal(payload, secret, options) {
   assertSealSecret(secret);
   assertOptionalObject(options, 'options');
-  const ttlMs = _resolveTtlMs(options);
+  const ttlMs = resolveTtlMs(options);
   const now = options.now ?? Date.now();
   if (!Number.isFinite(now) || now < 0) {
-    throw invalidArgument(`options.now must be a non-negative finite number (ms since epoch); got ${_describe(now)}`);
+    throw invalidArgument(
+      `options.now must be a non-negative finite number (ms since epoch); got ${describeValue(now)}`,
+    );
   }
   const expiresAt = now + ttlMs;
   if (!Number.isSafeInteger(expiresAt)) {
@@ -129,9 +109,9 @@ export function seal(payload, secret, options) {
       `expiry (now + ttl) exceeds Number.MAX_SAFE_INTEGER — pick a shorter ttl or a smaller now (got ${now} + ${ttlMs})`,
     );
   }
-  const context = _assertContext(options.context);
+  const context = assertContext(options.context);
   const plaintext = _serialise(payload);
-  const key = _deriveKey(secret, context);
+  const key = deriveKey(secret, context);
   const iv = crypto.randomBytes(GCM_IV_BYTES);
   const header = Buffer.alloc(HEADER_LEN);
   header[0] = VERSION;
@@ -184,7 +164,7 @@ export function unseal(token, secret, options) {
   if (!isString(token)) {
     throw new CryptoError(
       ErrorCode.TOKEN_MALFORMED,
-      `token must be a string (base64url from seal()); got ${_describe(token)}`,
+      `token must be a string (base64url from seal()); got ${describeValue(token)}`,
     );
   }
   const secrets = isArray(secret) ? secret : [secret];
@@ -195,7 +175,7 @@ export function unseal(token, secret, options) {
     assertSealSecret(s);
   }
   assertOptionalObject(options, 'options');
-  const context = _assertContext(options?.context);
+  const context = assertContext(options?.context);
   const bytes = decodeToken(token, ErrorCode.TOKEN_MALFORMED);
   if (bytes.length < HEADER_LEN + GCM_TAG_BYTES) {
     throw new CryptoError(
@@ -218,7 +198,7 @@ export function unseal(token, secret, options) {
   let plaintext = null;
   let lastCause;
   for (const s of secrets) {
-    const key = _deriveKey(s, context);
+    const key = deriveKey(s, context);
     try {
       plaintext = gcmDecrypt(key, iv, ciphertext, tag, header);
       break;
@@ -239,13 +219,15 @@ export function unseal(token, secret, options) {
   // A NaN / string / -Infinity `now` makes `now > expiresAt` false for every
   // token, so expiry would silently stop being enforced.
   if (typeof now !== 'number' || !Number.isFinite(now)) {
-    throw invalidArgument(`options.now must be a finite number of milliseconds; got ${_describe(now)}`);
+    throw invalidArgument(`options.now must be a finite number of milliseconds; got ${describeValue(now)}`);
   }
   const skew = options?.clockSkew ?? 0;
   // NaN / Infinity / negative would turn the expiry comparison into a
   // no-op (`now - NaN > exp` is always false) and never expire a token.
   if (!Number.isFinite(skew) || skew < 0) {
-    throw invalidArgument(`options.clockSkew must be a non-negative finite number of seconds; got ${_describe(skew)}`);
+    throw invalidArgument(
+      `options.clockSkew must be a non-negative finite number of seconds; got ${describeValue(skew)}`,
+    );
   }
   const skewMs = skew * 1000;
   if (now > expiresAt + skewMs) {
@@ -286,132 +268,4 @@ function _serialise(payload) {
     );
   }
   return Buffer.from(s, 'utf8');
-}
-
-/**
- * @private — cheap describe helper for arguments in error messages.
- */
-function _describe(v) {
-  if (v === null || v === undefined) {
-    return String(v);
-  }
-  if (isString(v)) {
-    return `a string of length ${v.length}`;
-  }
-  // Bare typeof for number: isNumber rejects NaN, but _describe must be
-  // able to name a NaN in a diagnostic ("number NaN") instead of falling
-  // through to the generic constructor-name fallback.
-  if (typeof v === 'number' || isBoolean(v)) {
-    return `${typeof v} ${v}`;
-  }
-  if (isBuffer(v)) {
-    return `Buffer of length ${v.length}`;
-  }
-  if (v instanceof Uint8Array) {
-    return `Uint8Array of length ${v.length}`;
-  }
-  return isObject(v) ? (v.constructor?.name ?? 'object') : typeof v;
-}
-
-// HKDF result cache. seal/unseal run on the hot path (every session
-// verify), and the secret → key derivation is fully deterministic, so
-// re-deriving per call is pure waste. Byte secrets are keyed by a SHA-256 of
-// their current contents, never by object identity: a Buffer can be mutated
-// (e.g. zeroized) after the fact, and must then miss the cache.
-const KEY_CACHE_MAX = 8;
-/** @type {Map<string, Buffer>} */
-const _keyCache = new Map();
-
-const MAX_CONTEXT_BYTES = 128;
-
-/**
- * @param {unknown} context
- * @returns {string | undefined}
- */
-function _assertContext(context) {
-  if (isUndefined(context)) {
-    return undefined;
-  }
-  if (
-    !isString(context) ||
-    Buffer.byteLength(context, 'utf8') < 1 ||
-    Buffer.byteLength(context, 'utf8') > MAX_CONTEXT_BYTES
-  ) {
-    throw invalidArgument(
-      `options.context must be a string of 1-${MAX_CONTEXT_BYTES} bytes (one label per flow, e.g. 'pw-reset'); got ${_describe(context)}`,
-    );
-  }
-  return context;
-}
-
-function _deriveKey(secret, context) {
-  const id = isString(secret) ? `s:${secret}` : `b:${crypto.hash('sha256', secret)}`;
-  // Length-prefixed context keeps (secret, context) pairs unambiguous.
-  const cacheKey = context === undefined ? `n:${id}` : `c:${context.length}:${context}:${id}`;
-  const hit = _keyCache.get(cacheKey);
-  if (hit) {
-    return hit;
-  }
-  const key = hkdf(toBuffer(secret, 'secret'), {
-    salt: Buffer.of(VERSION),
-    info: context === undefined ? HKDF_INFO : Buffer.concat([HKDF_INFO, Buffer.of(0), Buffer.from(context, 'utf8')]),
-    length: 32,
-    hash: 'sha256',
-  });
-  if (_keyCache.size >= KEY_CACHE_MAX) {
-    // Drop the oldest entry — realistic deployments hold 1-3 secrets
-    // (current + rotation tail), so eviction is a safety valve, not a
-    // steady-state path.
-    _keyCache.delete(_keyCache.keys().next().value);
-  }
-  _keyCache.set(cacheKey, key);
-  return key;
-}
-
-/**
- * @param {SealOptions | undefined} options
- * @returns {number} milliseconds
- */
-function _resolveTtlMs(options) {
-  const given = ['ttl', 'ttlSeconds', 'ttlMs'].filter(name => !isUndefined(options?.[name]));
-  if (given.length !== 1) {
-    throw invalidArgument(
-      `pass exactly one of options.ttl (duration string like '1h'), options.ttlSeconds or options.ttlMs; got ${given.length === 0 ? 'none' : given.join(' and ')}`,
-    );
-  }
-  const name = given[0];
-  const value = options[name];
-  if (name === 'ttl') {
-    return _parseTtl(value);
-  }
-  if (!Number.isSafeInteger(value) || value <= 0) {
-    throw invalidArgument(`options.${name} must be a positive integer; got ${_describe(value)}`);
-  }
-  return name === 'ttlSeconds' ? value * 1000 : value;
-}
-
-// A bare number means seconds to some callers and milliseconds to others, so
-// `ttl` only takes strings that name their unit.
-const UNITLESS_RE = /^\s*-?[\d.]+\s*$/;
-
-function _parseTtl(ttl) {
-  if (!isString(ttl) || UNITLESS_RE.test(ttl)) {
-    throw invalidArgument(
-      `options.ttl must be a duration string with a unit ('15m', '24h', '7d'); got ${_describe(ttl)}. For a plain number use options.ttlSeconds or options.ttlMs.`,
-    );
-  }
-  let ms;
-  try {
-    ms = parseDuration(ttl);
-  } catch (cause) {
-    throw invalidArgument(`options.ttl string ${JSON.stringify(ttl)} does not parse — use e.g. '15m', '1h', '7d'`, {
-      cause,
-    });
-  }
-  if (ttl.includes('.') || !Number.isSafeInteger(ms) || ms <= 0) {
-    throw invalidArgument(
-      `options.ttl must be a positive whole-number duration; got ${JSON.stringify(ttl)} (write '90m', not '1.5h')`,
-    );
-  }
-  return ms;
 }

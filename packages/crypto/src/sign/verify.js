@@ -3,7 +3,7 @@ import { assertBytesOrString, assertEncoding, assertObject } from '../internal/g
 import { assertKeyObject } from '../internal/key-object.js';
 import { toBuffer } from '../internal/bytes.js';
 import { decodeStrict } from '../internal/strict-decode.js';
-import { _resolveSpec, _keyInput, assertKeyMatchesSpec } from './sign.js';
+import { resolveSpec, keyInput as toKeyInput, assertKeyMatchesSpec } from './algorithms.js';
 import { isString } from '@exortek/shared/predicates';
 
 /**
@@ -44,7 +44,7 @@ import { isString } from '@exortek/shared/predicates';
 export function verify(data, signature, publicKey, options) {
   assertBytesOrString(data, 'data');
   assertObject(options, 'options');
-  const spec = _resolveSpec(options);
+  const spec = resolveSpec(options);
   assertKeyObject(publicKey, 'public', 'publicKey');
   assertKeyMatchesSpec(publicKey, spec, options.algo, 'publicKey');
 
@@ -55,7 +55,7 @@ export function verify(data, signature, publicKey, options) {
   const sigBuf = decodeStrict(signature, 'signature', encoding);
 
   const dataBuf = toBuffer(data, 'data');
-  const keyInput = _keyInput(publicKey, spec);
+  const keyInput = toKeyInput(publicKey, spec);
 
   // Not the canonical spelling of any signature (junk, whitespace, wrong alphabet).
   if (sigBuf === null) {

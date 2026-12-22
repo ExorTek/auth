@@ -1,50 +1,14 @@
 import crypto from 'node:crypto';
-import { assertBytesOrString, assertEncoding, assertOptionalObject, unsupportedAlgorithm } from '../internal/guards.js';
+import { assertBytesOrString } from '../internal/guards.js';
+import { resolveHashOptions } from '../internal/hash-options.js';
+
+export { SUPPORTED_HASHES } from '../internal/hash-options.js';
 import { encodeOutput } from '../internal/output.js';
 
 /**
- * @typedef {'sha256' | 'sha384' | 'sha512'
- *         | 'sha3-256' | 'sha3-384' | 'sha3-512'
- *         | 'blake2b512' | 'blake2s256'
- *         | 'sha1' | 'md5'} HashAlgorithm
+ * @typedef {import('../internal/hash-options.js').HashAlgorithm} HashAlgorithm
+ * @typedef {import('../internal/hash-options.js').HashOptions} HashOptions
  */
-
-/**
- * @typedef {object} HashOptions
- * @property {HashAlgorithm} [algo='sha256']  Digest algorithm. See {@link SUPPORTED_HASHES}.
- * @property {'hex' | 'base64' | 'base64url' | 'buffer'} [encoding='hex']
- *   Output encoding. Use `'hex'` for stored password/token hashes (developer-
- *   friendly, comparable), `'base64url'` for JWT / URL contexts, and
- *   `'buffer'` for raw digest bytes (key derivation, envelope construction,
- *   further chained hashing).
- */
-
-/**
- * Whitelist of supported hash algorithms.
- *
- * Groups:
- * - **SHA-2** (`sha256`, `sha384`, `sha512`) — the modern default.
- * - **SHA-3** (`sha3-256`, `sha3-384`, `sha3-512`) — RFC 6234 / FIPS 202.
- *   Structurally distinct from SHA-2 (Keccak sponge) — pick this if you
- *   want a hedge against future cryptanalytic advances in SHA-2.
- * - **BLAKE2** (`blake2b512`, `blake2s256`) — RFC 7693. Faster than SHA-3
- *   on modern CPUs, comparable security.
- * - **Legacy** (`sha1`, `md5`) — cryptographically broken, included only
- *   for interop with existing digests.
- */
-export const SUPPORTED_HASHES = /** @type {const} */ ([
-  'sha256',
-  'sha384',
-  'sha512',
-  'sha3-256',
-  'sha3-384',
-  'sha3-512',
-  'blake2b512',
-  'blake2s256',
-  'sha1',
-  'md5',
-]);
-const _SUPPORTED = new Set(SUPPORTED_HASHES);
 
 /**
  * Compute a cryptographic hash of `data`.
@@ -73,24 +37,6 @@ const _SUPPORTED = new Set(SUPPORTED_HASHES);
  */
 export function hash(data, options) {
   assertBytesOrString(data, 'data');
-  const { algo, encoding } = _resolveOptions(options);
+  const { algo, encoding } = resolveHashOptions(options);
   return encodeOutput(crypto.createHash(algo).update(data).digest(), encoding);
-}
-
-/**
- * @private
- * @param {HashOptions} [options]
- * @returns {{ algo: HashAlgorithm, encoding: 'hex' | 'base64' | 'base64url' | 'buffer' }}
- */
-export function _resolveOptions(options) {
-  assertOptionalObject(options, 'options');
-  const algo = options?.algo ?? 'sha256';
-  if (!_SUPPORTED.has(algo)) {
-    throw unsupportedAlgorithm(
-      `options.algo ${JSON.stringify(algo)} is not a supported hash. Expected one of: ${SUPPORTED_HASHES.join(', ')}. Prefer sha256 unless you have a reason to use another.`,
-    );
-  }
-  const encoding = options?.encoding ?? 'hex';
-  assertEncoding(encoding, 'encoding');
-  return { algo, encoding };
 }

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { assertBytesOrString } from '../internal/guards.js';
-import { _resolveOptions } from './hash.js';
+import { resolveHashOptions } from '../internal/hash-options.js';
 import { encodeOutput } from '../internal/output.js';
 
 /**
@@ -19,7 +19,7 @@ import { encodeOutput } from '../internal/output.js';
  *
  * @param {string | Buffer | Uint8Array} data
  * @param {string | Buffer | Uint8Array} secret  Key material.
- * @param {import('./hash.js').HashOptions} [options]
+ * @param {import('../internal/hash-options.js').HashOptions} [options]
  * @returns {string | Buffer}  Encoded MAC (hex string by default);
  *                             `encoding: 'buffer'` returns raw MAC bytes.
  * @throws {CryptoError} With code `INVALID_ARGUMENT` if `data` or `secret` is invalid,
@@ -32,7 +32,7 @@ import { encodeOutput } from '../internal/output.js';
 export function hmac(data, secret, options) {
   assertBytesOrString(data, 'data');
   assertBytesOrString(secret, 'secret');
-  const { algo, encoding } = _resolveOptions(options);
+  const { algo, encoding } = resolveHashOptions(options);
   const mac = crypto.createHmac(algo, secret).update(data);
   return encodeOutput(mac.digest(), encoding);
 }

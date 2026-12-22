@@ -3,7 +3,7 @@ import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { assertBytesOrString, assertEncoding } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
 import { decodeStrict } from '../internal/strict-decode.js';
-import { _resolveOptions } from './hash.js';
+import { resolveHashOptions } from '../internal/hash-options.js';
 import { isString } from '@exortek/shared/predicates';
 
 /**
@@ -22,7 +22,7 @@ import { isString } from '@exortek/shared/predicates';
  * @param {string | Buffer | Uint8Array} data      Raw payload that was signed.
  * @param {string | Buffer | Uint8Array} expected  Signature to check against.
  * @param {string | Buffer | Uint8Array} secret    HMAC key.
- * @param {import('./hash.js').HashOptions} [options]  `algo` (default sha256),
+ * @param {import('../internal/hash-options.js').HashOptions} [options]  `algo` (default sha256),
  *                                                     `encoding` for interpreting
  *                                                     a string `expected` (default 'hex').
  * @returns {boolean}
@@ -42,7 +42,7 @@ import { isString } from '@exortek/shared/predicates';
 export function verifyHmac(data, expected, secret, options) {
   assertBytesOrString(data, 'data');
   assertBytesOrString(secret, 'secret');
-  const { algo } = _resolveOptions(options);
+  const { algo } = resolveHashOptions(options);
 
   const expectedBuf = _toExpectedBuffer(expected, options);
   if (expectedBuf === null) {
@@ -55,7 +55,7 @@ export function verifyHmac(data, expected, secret, options) {
 /**
  * @private
  * @param {unknown} value
- * @param {import('./hash.js').HashOptions} [options]
+ * @param {import('../internal/hash-options.js').HashOptions} [options]
  */
 function _toExpectedBuffer(value, options) {
   const encoding = options?.encoding ?? 'hex';
