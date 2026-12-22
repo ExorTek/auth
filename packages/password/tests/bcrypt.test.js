@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import * as bcrypt from '../src/algorithms/bcrypt.js';
-import { preparePasswordForBcrypt } from '../src/algorithms/bcrypt.js';
+import { preparePasswordForBcrypt } from '../src/internal/bcrypt-input.js';
 import { PasswordError, ErrorCode } from '../src/errors.js';
 
 let available = false;

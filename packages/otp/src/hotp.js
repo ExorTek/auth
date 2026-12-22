@@ -1,16 +1,9 @@
-import { createHmac } from 'node:crypto';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { OtpError, ErrorCode } from './internal/errors.js';
 import { invalidArgument } from './internal/guards.js';
-import { truncate } from './internal/digits.js';
 import { decodeSecret } from './secret.js';
+import { assertAlgorithm, assertCounter, assertDigits, hotpFromKey, verifyHotpForward } from './internal/hotp-core.js';
 import { isArray, isString } from '@exortek/shared/predicates';
-
-// RFC 4226 / 6238 nominally specify SHA1, with 6238 explicitly opting
-// SHA256 + SHA512 in. SHA224 + SHA384 aren't in the RFCs but share the
-// exact same HMAC construction — enterprise flows using truncated SHA-2
-// variants Just Work.
-const SUPPORTED_ALGORITHMS = Object.freeze(new Set(['SHA1', 'SHA224', 'SHA256', 'SHA384', 'SHA512']));
 
 /**
  * @typedef {'SHA1' | 'SHA224' | 'SHA256' | 'SHA384' | 'SHA512'} OtpAlgorithm
@@ -52,56 +45,6 @@ const SUPPORTED_ALGORITHMS = Object.freeze(new Set(['SHA1', 'SHA224', 'SHA256', 
  *   strict single-counter verify.
  */
 
-function assertCounter(counter) {
-  if (!Number.isInteger(counter) || counter < 0) {
-    throw invalidArgument(`hotp.counter must be a non-negative integer; got ${counter}`);
-  }
-  // JavaScript's max safe integer covers ~2^53 — well beyond any realistic
-  // HOTP counter. If someone bumps a counter past this they have bigger
-  // problems, but we refuse to overflow silently.
-  if (counter > Number.MAX_SAFE_INTEGER) {
-    throw invalidArgument('hotp.counter exceeds Number.MAX_SAFE_INTEGER');
-  }
-}
-
-function assertAlgorithm(algorithm) {
-  if (!SUPPORTED_ALGORITHMS.has(algorithm)) {
-    throw new OtpError(
-      ErrorCode.UNSUPPORTED_ALGORITHM,
-      `algorithm must be one of ${[...SUPPORTED_ALGORITHMS].join(', ')}; got '${algorithm}'`,
-    );
-  }
-}
-
-function assertDigits(digits) {
-  // RFC 4226 mandates a minimum of 6; the upper bound is dictated by the
-  // 31-bit dynamic-truncation output (2^31 = 2,147,483,648). Codes with
-  // 10 digits are the widest useful width — Bitwarden / 1Password accept
-  // them. Values above 10 would emit non-uniform digits (leading digit
-  // always 0/1) and we refuse rather than produce a subtly biased code.
-  if (!Number.isInteger(digits) || digits < 6 || digits > 10) {
-    throw invalidArgument(`hotp.options.digits must be an integer in [6, 10]; got ${digits}`);
-  }
-}
-
-// The HOTP core spec (RFC 4226 §5.1): counter is a 64-bit big-endian
-// integer. JavaScript numbers cover 53 bits safely, which is more than
-// enough for time-based counters but we still write the full 8 bytes.
-function counterToBuffer(counter) {
-  const buf = Buffer.alloc(8);
-  buf.writeBigUInt64BE(BigInt(counter), 0);
-  return buf;
-}
-
-// HMAC + truncate over an ALREADY-DECODED key Buffer. The hot inner core
-// shared by hotp / verify / resync loops — callers validate digits /
-// algorithm / counter once and decode the secret once, so a 500-counter
-// resync scan doesn't re-run base32 decoding 500 times.
-function _hotpFromKey(key, counter, digits, algorithm) {
-  const mac = createHmac(algorithm.toLowerCase(), key).update(counterToBuffer(counter)).digest();
-  return truncate(mac, digits);
-}
-
 /**
  * RFC 4226 HOTP — HMAC-based one-time password.
  *
@@ -117,7 +60,7 @@ export function hotp(secret, counter, options = {}) {
   assertAlgorithm(algorithm);
   assertCounter(counter);
 
-  return _hotpFromKey(
+  return hotpFromKey(
     decodeSecret(secret, { minBytes: options.minSecretBytes, encoding: options.encoding }),
     counter,
     digits,
@@ -154,56 +97,7 @@ export function verifyHotp(code, secret, counter, options = {}) {
     throw invalidArgument(`verifyHotp.options.window must be an integer in [0, 10]; got ${window}`);
   }
 
-  return _verifyHotpForward(code, secret, counter, window, digits, algorithm, options.minSecretBytes, options.encoding);
-}
-
-/**
- * Shared forward-scan core for {@link verifyHotp} and {@link verifyTotp}.
- *
- * Validates the code shape, then timing-safely scans the counters
- * `[start, start + span]`. Deliberately has **no `span` upper bound** —
- * `verifyHotp` applies its own `[0, 10]` window guard before calling in,
- * while `verifyTotp` legitimately needs a span of up to `2 × window`
- * (its symmetric skew window mapped onto a forward-only HOTP scan). The
- * two concepts were previously coupled, which made any TOTP `window > 5`
- * throw `HOTP window must be an integer in [0, 10]`.
- *
- * @private
- * @unstable This export exists so `verifyTotp` can share the timing-safe
- * forward scan without re-implementing it. It is **not** part of the
- * public API — the underscore prefix, the `@private` tag, and this
- * note are all signals that the signature can move to `internal/`,
- * change shape, or disappear entirely in any future release with no
- * major-version bump. Do not import it from `@exortek/otp/hotp`.
- *
- * @param {string} code
- * @param {string | Buffer | Uint8Array} secret
- * @param {number} start        First counter to try (non-negative).
- * @param {number} span         How many counters past `start` to also try.
- * @param {6 | 7 | 8 | 9 | 10} digits
- * @param {OtpAlgorithm} algorithm
- * @returns {number | null}     Matched counter, or `null`.
- */
-export function _verifyHotpForward(code, secret, start, span, digits, algorithm, minSecretBytes, encoding) {
-  assertDigits(digits);
-  assertAlgorithm(algorithm);
-  // Reject obviously wrong shapes upfront — but do NOT skip the loop
-  // when the shape matches so timing doesn't leak "known length".
-  if (!isString(code) || code.length !== digits || !/^\d+$/.test(code)) {
-    return null;
-  }
-  // Decode once, outside the loop — base32 decoding per candidate would be
-  // pure waste on a wide window.
-  const key = decodeSecret(secret, { minBytes: minSecretBytes, encoding });
-  const target = Buffer.from(code, 'utf8');
-  let matched = null;
-  for (let i = 0; i <= span; i++) {
-    const candidate = Buffer.from(_hotpFromKey(key, start + i, digits, algorithm), 'utf8');
-    if (timingSafeEqual(target, candidate) && matched === null) {
-      matched = start + i;
-    }
-  }
-  return matched;
+  return verifyHotpForward(code, secret, counter, window, digits, algorithm, options.minSecretBytes, options.encoding);
 }
 
 /**
@@ -274,11 +168,11 @@ export function resynchronize(secret, codes, options = {}) {
   const t1 = Buffer.from(code1, 'utf8');
   const t2 = Buffer.from(code2, 'utf8');
   for (let i = 0; i <= maxLookAhead; i++) {
-    const c1 = Buffer.from(_hotpFromKey(key, startCounter + i, digits, algorithm), 'utf8');
+    const c1 = Buffer.from(hotpFromKey(key, startCounter + i, digits, algorithm), 'utf8');
     if (!timingSafeEqual(t1, c1)) {
       continue;
     }
-    const c2 = Buffer.from(_hotpFromKey(key, startCounter + i + 1, digits, algorithm), 'utf8');
+    const c2 = Buffer.from(hotpFromKey(key, startCounter + i + 1, digits, algorithm), 'utf8');
     if (timingSafeEqual(t2, c2)) {
       return startCounter + i + 2;
     }
