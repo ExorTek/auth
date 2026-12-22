@@ -33,8 +33,9 @@ const server = createServer({
   scopes: ['openid', 'profile'],
   tokens: jwtIssuer({ signingKey: privateKey, verificationKey: publicKey, alg: 'ES256' }),
   // Your login + consent UI decides who the user is. For the demo we
-  // pretend the request already carries an authenticated user.
-  authenticateUser: () => ({ subject: 'user-123' }),
+  // pretend the request already carries an authenticated user who approved it.
+  // A real app returns `consent: true` only after its consent screen.
+  authenticateUser: () => ({ subject: 'user-123', consent: true }),
 });
 
 const app = express();

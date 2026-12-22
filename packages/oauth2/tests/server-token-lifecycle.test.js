@@ -241,7 +241,7 @@ const LOGIN = { status: 302, headers: { location: 'https://as.example.com/login'
 /** authenticateUser that asks for a login the first `n` times, then allows. */
 function loginFirst(n) {
   let calls = 0;
-  return () => (calls++ < n ? { response: LOGIN } : { subject: 'user-1' });
+  return () => (calls++ < n ? { response: LOGIN } : { subject: 'user-1', consent: true });
 }
 
 test('a PAR request_uri survives a login round-trip and is spent by the final decision', async () => {

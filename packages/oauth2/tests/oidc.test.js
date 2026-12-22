@@ -38,7 +38,7 @@ function buildOidcServer(overrides = {}) {
         scope: ['read', 'write', 'openid'],
       },
     ],
-    authenticateUser: () => ({ subject: 'user-1', authTime: 1710000000 }),
+    authenticateUser: () => ({ subject: 'user-1', consent: true, authTime: 1710000000 }),
     jwksUri: `${ISSUER}/jwks`,
     oidc: { idToken: { signingKey: idKp.privateKey, alg: 'ES256' } },
     ...overrides,

@@ -52,7 +52,7 @@ export function buildServer(overrides = {}) {
       },
     ],
     tokens: jwtIssuer({ signingKey: asKp.privateKey, verificationKey: asKp.publicKey, alg: 'ES256' }),
-    authenticateUser: () => ({ subject: 'user-1' }),
+    authenticateUser: () => ({ subject: 'user-1', consent: true }),
     scopes: ['read', 'write', 'openid'],
     ...overrides,
   });

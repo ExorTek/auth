@@ -45,7 +45,7 @@ export const AUTH_METHODS = Object.freeze([
  * @property {string} [tokenEndpointAuthMethod]             one of {@link AUTH_METHODS}
  * @property {string[]} [scope]                             scopes the client may request (omit = server default)
  * @property {string[]} [resources]                         RFC 8707 resources this client may request, narrowing the server's `resources` (omit = the server list; `[]` = none)
- * @property {boolean} [skipConsent=false]                  the host may skip its consent screen for this client (trusted, first-party); always false for dynamically registered clients
+ * @property {boolean} [skipConsent=false]                  the hook result needs no `consent: true` for this client (trusted, first-party); always false for dynamically registered clients
  * @property {string} [jwksUri]                             for `private_key_jwt` / signed request objects
  * @property {object} [jwks]                                inline JWKS alternative to `jwksUri`
  * @property {boolean} [dpopBoundAccessTokens]              require DPoP for this client (RFC 9449 §5.2)

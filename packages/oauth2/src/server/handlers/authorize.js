@@ -10,8 +10,8 @@
  * hook: the host application owns login + consent UI and routes to this
  * handler only once the user has authenticated and approved the request.
  * A `null` result is treated as the user declining (`access_denied`). The
- * server has no consent step of its own: the hook is told what is being asked
- * for, and `skipConsent` when this client may go without a consent screen.
+ * consent screen is the host's too: the hook is told what is being asked for,
+ * and its result must carry `consent: true` unless the client may skip consent.
  */
 import { isArray, isInteger, isNonEmptyString, isNumber, isObject, isString } from '@exortek/shared/predicates';
 
@@ -99,6 +99,8 @@ export function createAuthorizeHandler(config) {
       });
 
       const oidc = scope.includes('openid') ? parseOidcParams(params, state) : undefined;
+      // `prompt=consent` asks for consent even from a client that may skip it.
+      const skipConsent = client.skipConsent === true && !splitList(params.prompt).includes('consent');
       const authn = await config.authenticateUser(req, {
         clientId: client.clientId,
         redirectUri,
@@ -106,8 +108,7 @@ export function createAuthorizeHandler(config) {
         // Copies: what the hook does with them must not change the grant.
         resource: [...resources],
         authorizationDetails: structuredClone(authorizationDetails),
-        // `prompt=consent` asks for the consent screen even from such a client.
-        skipConsent: client.skipConsent === true && !splitList(params.prompt).includes('consent'),
+        skipConsent,
         prompt: oidc?.prompt ?? [],
         maxAge: oidc?.maxAge,
         acrValues: oidc?.acrValues ?? [],
@@ -140,6 +141,13 @@ export function createAuthorizeHandler(config) {
         });
       }
       enforceMaxAge(oidc?.maxAge, authn.authTime, state);
+      // Signing in is not consenting: without an explicit `true`, no code.
+      if (!skipConsent && authn.consent !== true) {
+        throw new ServerError(ProtocolError.ACCESS_DENIED, 'the resource owner has not consented to this client', {
+          redirectable: true,
+          state,
+        });
+      }
 
       const code = randomState();
       await config.stores.authCode.save(

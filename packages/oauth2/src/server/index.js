@@ -115,6 +115,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  *
  * @typedef {Object} UserAuthn
  * @property {string} subject                      resource-owner identifier → `sub`
+ * @property {boolean} [consent]                   `true` once the user approved what this request asks for; required unless `ctx.skipConsent`
  * @property {number} [authTime]                   unix seconds of the authentication event (`auth_time`); required when the request carried `max_age`
  * @property {string} [acr]                        authentication context class reference (id_token `acr`)
  * @property {string[]} [amr]                      authentication methods references (id_token `amr`)
@@ -129,7 +130,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {string[]} scope                      requested scope
  * @property {string[]} resource                   requested RFC 8707 resources, already allowlisted (empty when none)
  * @property {Array<Record<string, unknown>>} [authorizationDetails]  requested RFC 9396 `authorization_details`, parsed and type-checked
- * @property {boolean} skipConsent                 the client is trusted to go without a consent screen; false when the request carries `prompt=consent`
+ * @property {boolean} skipConsent                 the result may omit `consent: true`; false when the request carries `prompt=consent`
  * @property {string[]} prompt                     OIDC `prompt` values (`openid` requests only)
  * @property {number} [maxAge]                     OIDC `max_age` in seconds; the server rejects an older `authTime`
  * @property {string[]} acrValues                  OIDC `acr_values`, in preference order

@@ -28,7 +28,7 @@ function build({ clientExtra, ...overrides } = {}) {
     authorizationDetailsTypes: ['payment_initiation'],
     authenticateUser: (req, ctx) => {
       seen.push(ctx);
-      return { subject: 'u' };
+      return { subject: 'u', consent: true };
     },
     ...overrides,
   });
@@ -57,7 +57,7 @@ test('a hook that mutates the resource list does not change the grant', async ()
   const { server } = build({
     authenticateUser: (req, ctx) => {
       ctx.resource.push('https://evil.example.com');
-      return { subject: 'u' };
+      return { subject: 'u', consent: true };
     },
   });
   const { code, pkce } = await getAuthorizationCode(server, { extra: { resource: API } });
@@ -131,4 +131,54 @@ test('registration.defaults.resources narrows dynamically registered clients', a
   });
   assert.ok(!code);
   assert.equal(new URL(redirected.headers.location).searchParams.get('error'), 'invalid_target');
+});
+
+// ENFORCEMENT
+
+const errorOf = res => new URL(res.headers.location).searchParams.get('error');
+const hook = result => ({ authenticateUser: () => result });
+
+test('without consent: true a client that may not skip consent gets access_denied', async () => {
+  for (const consent of [undefined, false, 'true', 1]) {
+    const { server } = build(hook({ subject: 'u', consent }));
+    const { res, code } = await getAuthorizationCode(server, { extra: { state: 'xyz' } });
+    assert.ok(!code, `consent: ${JSON.stringify(consent)}`);
+    assert.equal(res.status, 302);
+    assert.ok(res.headers.location.startsWith(`${CB}?`));
+    assert.equal(errorOf(res), 'access_denied');
+    assert.equal(new URL(res.headers.location).searchParams.get('state'), 'xyz');
+  }
+});
+
+test('consent: true issues a code', async () => {
+  const { server } = build(hook({ subject: 'u', consent: true }));
+  assert.ok((await getAuthorizationCode(server)).code);
+});
+
+test('skipConsent: true needs no consent, except under prompt=consent', async () => {
+  const { server } = build({ clientExtra: { skipConsent: true }, ...hook({ subject: 'u' }) });
+  assert.ok((await getAuthorizationCode(server)).code);
+  for (const scope of ['read', 'openid']) {
+    const { res, code } = await getAuthorizationCode(server, { scope, extra: { prompt: 'consent' } });
+    assert.ok(!code);
+    assert.equal(errorOf(res), 'access_denied');
+  }
+  const consented = build({ clientExtra: { skipConsent: true }, ...hook({ subject: 'u', consent: true }) });
+  assert.ok((await getAuthorizationCode(consented.server, { extra: { prompt: 'consent' } })).code);
+});
+
+test('a self-registered client gets no code without consent', async () => {
+  const { server } = build({
+    clients: createClientRegistry([]),
+    registration: { open: true, defaults: { skipConsent: true } },
+    ...hook({ subject: 'u' }),
+  });
+  const res = await server.register({
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ redirect_uris: [CB], skipConsent: true }),
+  });
+  const redirected = await getAuthorizationCode(server, { clientId: body(res).client_id });
+  assert.ok(!redirected.code);
+  assert.equal(errorOf(redirected.res), 'access_denied');
 });
