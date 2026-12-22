@@ -10,7 +10,9 @@
  *
  * The first `incr` of a key returns 1; anything higher is a replay.
  */
-import { isFunction, isNumber, isObject } from '@exortek/shared/predicates';
+import { isNumber } from '@exortek/shared/predicates';
+
+import { isStoreShaped } from '../../internal/store-shape.js';
 
 import { createReplayCache } from './replay-cache.js';
 
@@ -41,7 +43,7 @@ export function clientJtiKey(clientId, jti) {
  * @returns {value is ReplayStore}
  */
 export function isReplayStore(value) {
-  return isObject(value) && isFunction(/** @type {Record<string, unknown>} */ (value).incr);
+  return isStoreShaped(value, ['incr']);
 }
 
 /**
