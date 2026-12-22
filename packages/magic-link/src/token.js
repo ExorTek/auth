@@ -34,27 +34,24 @@
  * create and verify time or verification returns `reason: 'malformed'`.
  */
 
-import { createHmac, randomBytes } from 'node:crypto';
 import * as b64u from '@exortek/shared/base64url';
-import { isObject, isString } from '@exortek/shared/predicates';
-import { timingSafeEqual } from '@exortek/shared/timing-safe';
+import { isString } from '@exortek/shared/predicates';
+import {
+  assertPrefix as assertTokenPrefix,
+  decodeToken,
+  hmacSha256,
+  newTokenId,
+  signToken,
+} from '@exortek/shared/signed-token';
 
 export const DEFAULT_PREFIX = 'mlink_v2';
 /** Default prefix of the raw-secret format. Verified, never issued. */
 export const LEGACY_PREFIX = 'mlink_v1';
-const HMAC_ALG = 'sha256';
 
 // Domain-separation labels. Part of the wire format: changing one
 // invalidates every outstanding token.
 const SIG_LABEL = 'exortek/magic-link/v2/sig';
 const EMAIL_LABEL = 'exortek/magic-link/v2/email';
-
-const hmac = (/** @type {Buffer | string} */ key, /** @type {Buffer | string} */ data) =>
-  createHmac(HMAC_ALG, key).update(data).digest();
-
-// Printable ASCII, no `.` (delimiter), no whitespace. Length capped so
-// a misused prefix can't grow the token unboundedly.
-const PREFIX_RE = /^[A-Za-z0-9_-]{1,32}$/;
 
 /**
  * @param {string} prefix
@@ -63,12 +60,7 @@ const PREFIX_RE = /^[A-Za-z0-9_-]{1,32}$/;
  * @returns {string}
  */
 export function assertPrefix(prefix, name, invalidArg) {
-  if (!isString(prefix) || !PREFIX_RE.test(prefix)) {
-    throw invalidArg(
-      `${name} must match /^[A-Za-z0-9_-]{1,32}$/ (letters, digits, '_' or '-', 1-32 chars — no '.' since it's the token delimiter); got ${JSON.stringify(prefix)}`,
-    );
-  }
-  return prefix;
+  return assertTokenPrefix(prefix, name, invalidArg);
 }
 
 /**
@@ -79,7 +71,7 @@ export function assertPrefix(prefix, name, invalidArg) {
  * @returns {string}
  */
 export function newId() {
-  return b64u.encode(randomBytes(16));
+  return newTokenId();
 }
 
 /**
@@ -89,7 +81,7 @@ export function newId() {
  * @returns {{ sig: Buffer, email: Buffer }}
  */
 export function deriveKeys(secret) {
-  return { sig: hmac(secret, SIG_LABEL), email: hmac(secret, EMAIL_LABEL) };
+  return { sig: hmacSha256(secret, SIG_LABEL), email: hmacSha256(secret, EMAIL_LABEL) };
 }
 
 /**
@@ -103,7 +95,7 @@ export function deriveKeys(secret) {
  * @returns {string}
  */
 export function emailDigest(key, email) {
-  return b64u.encode(hmac(key, email));
+  return b64u.encode(hmacSha256(key, email));
 }
 
 /**
@@ -129,9 +121,7 @@ export function hashEmailValue(secret, email) {
  * @returns {string}
  */
 export function sign(payload, key, prefix = DEFAULT_PREFIX) {
-  const body = `${prefix}.${b64u.encodeJson(payload)}`;
-  const tag = hmac(key, body);
-  return `${body}.${b64u.encode(tag)}`;
+  return signToken(payload, key, prefix);
 }
 
 /**
@@ -144,34 +134,7 @@ export function sign(payload, key, prefix = DEFAULT_PREFIX) {
  * @returns {{ payload: object } | { reason: 'malformed' | 'bad_signature' }}
  */
 export function decode(token, key, prefix = DEFAULT_PREFIX) {
-  if (!isString(token) || token.length === 0) {
-    return { reason: 'malformed' };
-  }
-  const parts = token.split('.');
-  if (parts.length !== 3 || parts[0] !== prefix) {
-    return { reason: 'malformed' };
-  }
-  const [, encodedPayload, encodedTag] = parts;
-  let tag;
-  try {
-    tag = b64u.decode(encodedTag);
-  } catch {
-    return { reason: 'malformed' };
-  }
-  const expected = hmac(key, `${prefix}.${encodedPayload}`);
-  if (!timingSafeEqual(tag, expected)) {
-    return { reason: 'bad_signature' };
-  }
-  let payload;
-  try {
-    payload = b64u.decodeJson(encodedPayload);
-  } catch {
-    return { reason: 'malformed' };
-  }
-  if (!isObject(payload)) {
-    return { reason: 'malformed' };
-  }
-  return { payload };
+  return decodeToken(token, key, prefix);
 }
 
 /**

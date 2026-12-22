@@ -35,7 +35,7 @@ export const parseDuration = makeParseDuration(wrap);
  * Secret coercion bound to ChallengeError: a short secret raises `INVALID_SECRET`,
  * a value of the wrong type raises `INVALID_ARGUMENT`.
  */
-export const coerceSecret = makeCoerceSecret({
+const coerceSecret = makeCoerceSecret({
   tooShort: message => new ChallengeError(ErrorCode.INVALID_SECRET, message),
   wrongType: message => wrap(message),
   hint: "Generate one with: node -e \"console.log(require('crypto').randomBytes(32).toString('base64url'))\"",

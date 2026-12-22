@@ -18,17 +18,9 @@
  * accepted under another even by the same secret.
  */
 
-import { createHmac, randomBytes } from 'node:crypto';
-import * as b64u from '@exortek/shared/base64url';
-import { isArray, isObject, isString } from '@exortek/shared/predicates';
-import { timingSafeEqual } from '@exortek/shared/timing-safe';
+import { assertPrefix as assertTokenPrefix, decodeToken, newTokenId, signToken } from '@exortek/shared/signed-token';
 
 export const DEFAULT_PREFIX = 'chall_v1';
-const HMAC_ALG = 'sha256';
-
-// Printable ASCII, no `.` (delimiter), no whitespace. Length capped so a
-// misused prefix can't grow the token unboundedly.
-const PREFIX_RE = /^[A-Za-z0-9_-]{1,32}$/;
 
 /**
  * Assert a prefix is well-shaped. Throws via the caller's `invalidArg`
@@ -42,12 +34,7 @@ const PREFIX_RE = /^[A-Za-z0-9_-]{1,32}$/;
  * @returns {string}
  */
 export function assertPrefix(prefix, name, invalidArg) {
-  if (!isString(prefix) || !PREFIX_RE.test(prefix)) {
-    throw invalidArg(
-      `${name} must match /^[A-Za-z0-9_-]{1,32}$/ (letters, digits, '_' or '-', 1-32 chars — no '.' since it's the token delimiter); got ${JSON.stringify(prefix)}`,
-    );
-  }
-  return prefix;
+  return assertTokenPrefix(prefix, name, invalidArg);
 }
 
 /**
@@ -58,7 +45,7 @@ export function assertPrefix(prefix, name, invalidArg) {
  * @returns {string}
  */
 export function newJti() {
-  return b64u.encode(randomBytes(16));
+  return newTokenId();
 }
 
 /**
@@ -70,9 +57,7 @@ export function newJti() {
  * @returns {string}
  */
 export function sign(payload, secret, prefix = DEFAULT_PREFIX) {
-  const body = `${prefix}.${b64u.encodeJson(payload)}`;
-  const tag = createHmac(HMAC_ALG, secret).update(body).digest();
-  return `${body}.${b64u.encode(tag)}`;
+  return signToken(payload, secret, prefix);
 }
 
 /**
@@ -86,37 +71,5 @@ export function sign(payload, secret, prefix = DEFAULT_PREFIX) {
  * @returns {{ payload: object } | { reason: 'malformed' | 'bad_signature' }}
  */
 export function decode(token, secret, prefix = DEFAULT_PREFIX) {
-  if (!isString(token) || token.length === 0) {
-    return { reason: 'malformed' };
-  }
-  const parts = token.split('.');
-  if (parts.length !== 3 || parts[0] !== prefix) {
-    return { reason: 'malformed' };
-  }
-  const [, encodedPayload, encodedTag] = parts;
-  let tag;
-  try {
-    tag = b64u.decode(encodedTag);
-  } catch {
-    return { reason: 'malformed' };
-  }
-  // Every secret is tried, so timing does not tell which one signed the token.
-  let matched = false;
-  for (const candidate of isArray(secret) ? secret : [secret]) {
-    const expected = createHmac(HMAC_ALG, candidate).update(`${prefix}.${encodedPayload}`).digest();
-    matched = timingSafeEqual(tag, expected) || matched;
-  }
-  if (!matched) {
-    return { reason: 'bad_signature' };
-  }
-  let payload;
-  try {
-    payload = b64u.decodeJson(encodedPayload);
-  } catch {
-    return { reason: 'malformed' };
-  }
-  if (!isObject(payload)) {
-    return { reason: 'malformed' };
-  }
-  return { payload };
+  return decodeToken(token, secret, prefix);
 }
