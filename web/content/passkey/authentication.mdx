@@ -27,7 +27,9 @@ credential picker (resident keys). Passing an array narrows it.
 
 `conditional: true` emits `mediation: 'conditional'` on the options
 object — modern browsers use it to show passkey suggestions inside
-the username field's autofill dropdown.
+the username field's autofill dropdown. `allowCredentials` is then sent empty,
+whatever you passed, and the field needs
+`<input autocomplete="username webauthn">`.
 
 ## `authentication.finish(params)`
 

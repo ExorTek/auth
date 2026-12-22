@@ -190,6 +190,7 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
  *     transports?: string[],
  *   },
  *   userHandle: string | undefined,
+ *   residentKey: boolean | undefined,
  *   aaguid: string,
  *   deviceType: 'singleDevice' | 'multiDevice',
  *   backedUp: boolean,
@@ -407,6 +408,13 @@ export async function finish(params) {
     );
   }
 
+  const result = ceremonyResult({
+    authData,
+    clientData,
+    clientExtensionResults: response.clientExtensionResults,
+    rpId,
+  });
+
   return {
     credential: {
       id: base64url.encode(authData.attestedCredentialData.credentialId),
@@ -429,6 +437,9 @@ export async function finish(params) {
     // `verified` is true only when a caller-supplied trust anchor vouched for
     // the authenticator; `none`, self and unanchored attestation prove nothing.
     attestation: { ...attestationReport, verified: attestationReport.trustPath === 'trust-anchor' },
-    ...ceremonyResult({ authData, clientData, clientExtensionResults: response.clientExtensionResults, rpId }),
+    // `credProps.rk`, as the client reports it: whether this is a discoverable
+    // credential. Unsigned; use it for UI, not for policy.
+    residentKey: /** @type {any} */ (result.extensionResults.client).credProps?.rk,
+    ...result,
   };
 }

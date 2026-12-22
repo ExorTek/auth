@@ -29,6 +29,9 @@ const UV_VALUES = new Set(['required', 'preferred', 'discouraged']);
  * @param {number} [params.timeoutMs=60_000]
  * @param {object} [params.extensions]
  * @param {boolean} [params.conditional]
+ *   Autofill (conditional mediation). `allowCredentials` is sent empty so the
+ *   browser can offer any discoverable passkey; mark the input
+ *   `autocomplete="username webauthn"`.
  * @param {string} [params.userId]
  * @param {string | number} [params.challengeExpiresIn='5m']
  * @param {string} [params.challengePrefix]
@@ -70,7 +73,7 @@ export async function begin(params) {
     challenge: challengeBase64Url,
     timeout,
     rpId: primaryRpId,
-    allowCredentials: toCredentialDescriptors(params.allowCredentials),
+    allowCredentials: params.conditional === true ? [] : toCredentialDescriptors(params.allowCredentials),
     userVerification: params.userVerification ?? 'preferred',
   };
   if (params.hints !== undefined) {
