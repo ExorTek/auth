@@ -42,12 +42,9 @@ app.post('/login', async (req, reply) => {
     reply.code(400);
     return { error: 'userId required' };
   }
-  const result = await req.sessions.issue({
-    userId,
-    metadata: { via: 'demo' },
-  });
+  const result = await req.sessions.issue({ userId });
   reply.setSessionCookie(result.cookie);
-  return { ok: true, sid: result.session.sid, userId };
+  return { ok: true, sessionId: result.session.id, userId };
 });
 
 app.get('/whoami', async req => {
@@ -55,8 +52,8 @@ app.get('/whoami', async req => {
   return {
     signedIn: true,
     userId: req.session.userId,
-    sid: req.session.sid,
-    createdAt: req.session.createdAt,
+    sessionId: req.session.id,
+    issuedAt: req.session.issuedAt,
     lastSeenAt: req.session.lastSeenAt,
   };
 });
