@@ -107,7 +107,7 @@ export function createTrustedDeviceCookie(config) {
         exp: now + ttlMs,
         typ: TRUSTED_DEVICE_TYP,
       };
-      const token = seal(payload, secret[0], { ttl: sealTtlSeconds(ttlMs), now });
+      const token = seal(payload, secret[0], { ttlSeconds: sealTtlSeconds(ttlMs), now });
       return serialiseCookie(cookieName, token, {
         ...cookieOptions,
         maxAge: Math.floor(ttlMs / 1000),

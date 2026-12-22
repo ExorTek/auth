@@ -3,6 +3,7 @@ import { CryptoError, ErrorCode } from '../errors.js';
 import { assertBytesOrString, assertOptionalObject, invalidArgument } from '../internal/guards.js';
 import { hkdf } from '../kdf/hkdf.js';
 import { toBuffer } from '../internal/bytes.js';
+import { parseDuration } from '@exortek/shared/duration';
 import { decodeStrict } from '../internal/token-encoding.js';
 import { isArray, isBoolean, isBuffer, isObject, isString, isUndefined } from '@exortek/shared/predicates';
 
@@ -13,15 +14,17 @@ const TAG_LEN = 16;
 const HEADER_LEN = 1 + IV_LEN + EXP_LEN;
 const HKDF_INFO = Buffer.from('exortek-crypto-seal-v1', 'utf8');
 
-const DURATION_UNITS = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
-const DURATION_RE = /^(\d+)(ms|s|m|h|d|w)$/;
-
 /**
  * @typedef {object} SealOptions
- * @property {number | string} ttl
- *   Time-to-live. Either a positive number of seconds, or a duration string
- *   with a unit suffix: `ms`, `s`, `m`, `h`, `d`, `w`. Examples: `900`,
- *   `'15m'`, `'1h'`, `'30d'`.
+ * @property {string} [ttl]
+ *   Time-to-live as a duration string with a unit: `'500ms'`, `'15m'`,
+ *   `'2 hours'`, `'30d'`, `'1y'`. Whole numbers only. Bare numbers are
+ *   refused; use `ttlSeconds` or `ttlMs` for those. Exactly one of `ttl`,
+ *   `ttlSeconds` and `ttlMs` is required.
+ * @property {number} [ttlSeconds]
+ *   Time-to-live as a positive integer of seconds.
+ * @property {number} [ttlMs]
+ *   Time-to-live as a positive integer of milliseconds.
  * @property {number} [now=Date.now()]
  *   Injectable clock for tests. Milliseconds since Unix epoch.
  * @property {string} [context]
@@ -101,7 +104,7 @@ function assertSealSecret(secret) {
  * @returns {string}                                base64url token.
  * @throws {CryptoError}   With code:
  *   - `INVALID_ARGUMENT` if `payload` is not JSON-serialisable, `secret` /
- *     `options.ttl` are invalid, or the derived expiry overflows the token's
+ *     the TTL option are invalid, or the derived expiry overflows the token's
  *     8-byte timestamp field
  *
  * @example
@@ -116,12 +119,7 @@ function assertSealSecret(secret) {
 export function seal(payload, secret, options) {
   assertSealSecret(secret);
   assertOptionalObject(options, 'options');
-  if (isUndefined(options) || isUndefined(options.ttl)) {
-    throw invalidArgument(
-      "options.ttl is required — pass either a positive integer of seconds or a duration string like '1h' / '15m' / '7d'",
-    );
-  }
-  const ttlMs = _parseTtl(options.ttl);
+  const ttlMs = _resolveTtlMs(options);
   const now = options.now ?? Date.now();
   if (!Number.isFinite(now) || now < 0) {
     throw invalidArgument(`options.now must be a non-negative finite number (ms since epoch); got ${_describe(now)}`);
@@ -387,33 +385,50 @@ function _deriveKey(secret, context) {
   return key;
 }
 
+/**
+ * @param {SealOptions | undefined} options
+ * @returns {number} milliseconds
+ */
+function _resolveTtlMs(options) {
+  const given = ['ttl', 'ttlSeconds', 'ttlMs'].filter(name => !isUndefined(options?.[name]));
+  if (given.length !== 1) {
+    throw invalidArgument(
+      `pass exactly one of options.ttl (duration string like '1h'), options.ttlSeconds or options.ttlMs; got ${given.length === 0 ? 'none' : given.join(' and ')}`,
+    );
+  }
+  const name = given[0];
+  const value = options[name];
+  if (name === 'ttl') {
+    return _parseTtl(value);
+  }
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw invalidArgument(`options.${name} must be a positive integer; got ${_describe(value)}`);
+  }
+  return name === 'ttlSeconds' ? value * 1000 : value;
+}
+
+// A bare number means seconds to some callers and milliseconds to others, so
+// `ttl` only takes strings that name their unit.
+const UNITLESS_RE = /^\s*-?[\d.]+\s*$/;
+
 function _parseTtl(ttl) {
-  // Bare typeof: isNumber excludes NaN/Infinity, but the branch below
-  // catches them via `!Number.isFinite` so the specific "got NaN" error
-  // fires instead of falling through to the generic "must be number or
-  // duration string" message.
-  if (typeof ttl === 'number') {
-    if (!Number.isFinite(ttl) || ttl <= 0 || !Number.isSafeInteger(ttl)) {
-      throw invalidArgument(
-        `options.ttl (number) must be a positive integer of seconds; got ${ttl}. For sub-second granularity use a duration string like '500ms'.`,
-      );
-    }
-    return ttl * 1000;
+  if (!isString(ttl) || UNITLESS_RE.test(ttl)) {
+    throw invalidArgument(
+      `options.ttl must be a duration string with a unit ('15m', '24h', '7d'); got ${_describe(ttl)}. For a plain number use options.ttlSeconds or options.ttlMs.`,
+    );
   }
-  if (isString(ttl)) {
-    const m = DURATION_RE.exec(ttl);
-    if (!m) {
-      throw invalidArgument(
-        `options.ttl string ${JSON.stringify(ttl)} does not parse — use '<number><ms|s|m|h|d|w>' (e.g. '500ms', '15m', '1h', '24h', '7d', '2w'). No spaces, no fractional numbers, unit is required.`,
-      );
-    }
-    const n = Number(m[1]);
-    if (n <= 0) {
-      throw invalidArgument(`options.ttl duration must be positive; got ${ttl}`);
-    }
-    return n * DURATION_UNITS[m[2]];
+  let ms;
+  try {
+    ms = parseDuration(ttl);
+  } catch (cause) {
+    throw invalidArgument(`options.ttl string ${JSON.stringify(ttl)} does not parse — use e.g. '15m', '1h', '7d'`, {
+      cause,
+    });
   }
-  throw invalidArgument(
-    `options.ttl must be a positive number of seconds or a duration string ('1h', '24h', '7d'); got ${_describe(ttl)}`,
-  );
+  if (ttl.includes('.') || !Number.isSafeInteger(ms) || ms <= 0) {
+    throw invalidArgument(
+      `options.ttl must be a positive whole-number duration; got ${JSON.stringify(ttl)} (write '90m', not '1.5h')`,
+    );
+  }
+  return ms;
 }

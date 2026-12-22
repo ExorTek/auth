@@ -55,7 +55,7 @@ export function encodeToken(payload, secret, options = {}) {
       `encodeToken: payload.exp must be in the future; got ${payload.exp} for now=${now}`,
     );
   }
-  return seal({ ...payload, typ: SESSION_TYP }, secret, { ttl: sealTtlSeconds(ttlMs), now });
+  return seal({ ...payload, typ: SESSION_TYP }, secret, { ttlSeconds: sealTtlSeconds(ttlMs), now });
 }
 
 /**
