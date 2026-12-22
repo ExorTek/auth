@@ -1,4 +1,5 @@
 import { invalidArgument } from '../internal/guards.js';
+import { hostMatches, isValidHostname } from '../internal/hosts.js';
 import { compileOriginMatcher } from '../internal/patterns.js';
 import { isArray, isFunction, isNull, isNumber, isString, isUndefined } from '@exortek/shared/predicates';
 
@@ -22,6 +23,10 @@ import { isArray, isFunction, isNull, isNumber, isString, isUndefined } from '@e
  *   - Function → sync or async predicate; return true (or resolve to true) to allow.
  *     When the predicate is async, `check()` returns a Promise<CorsDecision>;
  *     for sync predicates it stays sync so consumers pay no async cost.
+ * @property {string[] | string} [originHosts]
+ *   Allowed hostnames, matched against the parsed `Origin`: `app.example.com`,
+ *   or `*.example.com` for subdomains (not the apex). `https` only, any port.
+ *   Adds to `origin`; with `origin` omitted it is the whole allowlist.
  * @property {string[] | string} [methods]
  *   Comma-separated string or array. Default:
  *   `['GET','HEAD','PUT','PATCH','POST','DELETE']`. Sent as
@@ -93,7 +98,7 @@ function compileOriginCheck(origin) {
 
 function assertOptions(options) {
   if (options.credentials === true) {
-    if (options.origin === true || options.origin === undefined) {
+    if (options.origin === true || (options.origin === undefined && options.originHosts === undefined)) {
       throw invalidArgument(
         'cors: `credentials: true` requires an explicit allowlist for `origin` — you cannot combine credentials with `*` / reflect-any-origin (browsers reject it).',
       );
@@ -116,6 +121,9 @@ function assertOptions(options) {
       );
     }
   }
+  if (options.originHosts !== undefined && options.origin === true) {
+    throw invalidArgument('cors.originHosts cannot be combined with `origin: true`, which already allows every origin');
+  }
   if (options.maxAge !== undefined) {
     if (!Number.isFinite(options.maxAge) || options.maxAge < 0) {
       throw invalidArgument(`cors: maxAge must be a non-negative number of seconds; got ${options.maxAge}`);
@@ -127,6 +135,43 @@ function assertOptions(options) {
       throw invalidArgument(`cors.options.optionsSuccessStatus must be a 2xx integer; got ${s}`);
     }
   }
+}
+
+function compileHostCheck(originHosts) {
+  const patterns = (isArray(originHosts) ? originHosts : [originHosts]).map(entry => {
+    const pattern = isString(entry) ? entry.toLowerCase() : '';
+    if (!isValidHostname(pattern.startsWith('*.') ? pattern.slice(2) : pattern)) {
+      throw invalidArgument(
+        `cors.originHosts entries must be a hostname or *.hostname; got ${JSON.stringify(entry) ?? String(entry)}`,
+      );
+    }
+    return pattern;
+  });
+  if (patterns.length === 0) {
+    throw invalidArgument('cors.originHosts must not be empty');
+  }
+  return origin => {
+    if (!isString(origin)) {
+      return false;
+    }
+    let url;
+    try {
+      url = new URL(origin);
+    } catch {
+      return false;
+    }
+    // Only a serialised origin is accepted: no path, userinfo or default port.
+    return url.protocol === 'https:' && url.origin === origin && patterns.some(p => hostMatches(url.hostname, p));
+  };
+}
+
+function combineChecks(options) {
+  if (options.originHosts === undefined) {
+    return compileOriginCheck(options.origin);
+  }
+  const hostAllowed = compileHostCheck(options.originHosts);
+  const otherwise = compileOriginCheck(options.origin ?? false);
+  return origin => hostAllowed(origin) || otherwise(origin);
 }
 
 /**
@@ -155,7 +200,7 @@ function assertOptions(options) {
  */
 export function cors(options = {}) {
   assertOptions(options);
-  const isAllowed = compileOriginCheck(options.origin);
+  const isAllowed = combineChecks(options);
   const methods = toList(options.methods) ?? DEFAULT_METHODS;
   const exposedHeaders = toList(options.exposedHeaders);
   const allowedHeadersOpt = options.allowedHeaders;
@@ -163,7 +208,7 @@ export function cors(options = {}) {
   const credentials = options.credentials === true;
   const maxAge = options.maxAge;
   const preflightStatus = options.optionsSuccessStatus ?? 204;
-  const reflectAny = options.origin === true || options.origin === undefined;
+  const reflectAny = options.origin === true || (options.origin === undefined && options.originHosts === undefined);
 
   // Assemble the response given a resolved allow/deny decision. Kept as
   // an inner closure so both the sync path and the async .then() path can
