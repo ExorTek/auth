@@ -7,6 +7,7 @@
  *   - **`web`** (server-rendered browser apps) — `GET` redirects; the flow
  *     session (`state` / PKCE `codeVerifier` / `nonce`) rides in an
  *     HMAC-signed httpOnly cookie, or in `createOAuth`'s server `store`.
+ *     A `form_post` provider (Apple) answers with a POST instead of a GET.
  *   - **`api`** (mobile / SPA / CLI / desktop / TV) — JSON in, JSON out;
  *     the client holds the opaque flow session (like it already holds the
  *     PKCE verifier, RFC 8252 / AppAuth) and echoes it back on callback.
@@ -23,7 +24,7 @@ import { encrypt as jweEncrypt, decrypt as jweDecrypt } from '@exortek/jwe';
 import { hmac } from '@exortek/shared/hmac';
 import { encode as base64urlEncode } from '@exortek/shared/base64url';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
-import { isFunction, isInteger, isNonEmptyString, isObject } from '@exortek/shared/predicates';
+import { isFunction, isInteger, isNonEmptyString, isObject, isString } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 
@@ -161,16 +162,13 @@ export async function startLogin(config, provider, options = {}) {
     sessionBinding: binding,
   });
   const carried = await protectSession(config, session);
+  const cookieOptions = flowCookieOptions(config, provider);
 
   let setCookie = null;
   if (config.cookieMode) {
-    setCookie = { name: config.cookieName, value: carried, options: { ...config.cookieOptions, httpOnly: true } };
+    setCookie = { name: config.cookieName, value: carried, options: cookieOptions };
   } else if (binding) {
-    setCookie = {
-      name: config.bindingCookieName,
-      value: binding,
-      options: { ...config.cookieOptions, httpOnly: true },
-    };
+    setCookie = { name: config.bindingCookieName, value: binding, options: cookieOptions };
   }
 
   return { authorizeUrl: url, session: carried, warnings, setCookie };
@@ -184,10 +182,14 @@ export async function startLogin(config, provider, options = {}) {
  * @param {ReturnType<typeof normalizeLoginConfig>} config
  * @param {string} provider
  * @param {Record<string, unknown>} query    the callback params (`code`, `state`, `iss`, …)
- * @param {{ cookieValue?: string, bindingValue?: string, session?: string }} [carrier]
+ * @param {{ cookieValue?: string, bindingValue?: string, session?: string, method?: string }} [carrier]
+ *   `method` is the HTTP method a web-mode callback arrived on; it must be the provider's.
  * @returns {Promise<{ result: object, clearCookie: string | null }>}
  */
 export async function completeLogin(config, provider, query, carrier = {}) {
+  if (carrier.method !== undefined && (carrier.method === 'POST') !== usesFormPost(config, provider)) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `${provider} does not deliver its callback by ${carrier.method}`);
+  }
   const raw = config.cookieMode ? carrier.cookieValue : carrier.session;
   let session;
   if (isNonEmptyString(raw)) {
@@ -213,6 +215,99 @@ export async function completeLogin(config, provider, query, carrier = {}) {
     clearCookie = config.bindingCookieName;
   }
   return { result: { ...result, provider }, clearCookie };
+}
+
+// FORM_POST CALLBACK (Sign in with Apple)
+
+const FORM_CONTENT_TYPE = 'application/x-www-form-urlencoded';
+export const MAX_FORM_BODY_BYTES = 16 * 1024;
+
+/**
+ * Whether any provider on the hub answers by POST, i.e. whether the callback
+ * path needs a POST route next to the GET one.
+ *
+ * @param {LoginConfig} config @returns {boolean}
+ */
+export function needsPostCallback(config) {
+  const { oauth } = config;
+  return config.mode !== 'api' && (oauth.providers ?? []).some(name => usesFormPost(config, name));
+}
+
+/**
+ * The fields of a `form_post` callback. Uses the body an app-wide parser
+ * already produced, otherwise reads the request stream, so no body parser is
+ * needed. Any other content type is refused.
+ *
+ * @param {any} req  the Node request, or an object with its `headers` and a parsed `body`
+ * @returns {Promise<Record<string, unknown>>}
+ */
+export async function readFormBody(req) {
+  const type = String(req.headers['content-type'] ?? '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  if (type !== FORM_CONTENT_TYPE) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `a POST callback must be ${FORM_CONTENT_TYPE}`);
+  }
+  let { body } = req;
+  // Some parsers leave `{}` behind for a type they skipped, with the stream unread.
+  const parsed = isObject(body) && !Buffer.isBuffer(body) && Object.keys(body).length > 0;
+  if (parsed) {
+    return body;
+  }
+  if (!isString(body) && !Buffer.isBuffer(body)) {
+    body = req.readableEnded === false ? await readCapped(req) : '';
+  }
+  return Object.fromEntries(new URLSearchParams(String(body)));
+}
+
+/** @param {AsyncIterable<Buffer>} stream @returns {Promise<string>} */
+async function readCapped(stream) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    size += chunk.length;
+    // Past the cap, drain without keeping: leaving the loop early would
+    // destroy the socket before the error response is written.
+    if (size <= MAX_FORM_BODY_BYTES) {
+      chunks.push(chunk);
+    }
+  }
+  if (size > MAX_FORM_BODY_BYTES) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'the callback body is too large');
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/** @param {{ oauth: any }} config @param {string} provider @returns {boolean} */
+function usesFormPost(config, provider) {
+  return isFunction(config.oauth.callbackMethod) && config.oauth.callbackMethod(provider) === 'POST';
+}
+
+/**
+ * Attributes of the flow / binding cookie for one provider.
+ *
+ * A `form_post` callback is a cross-site POST, on which browsers send only
+ * `SameSite=None; Secure` cookies. Giving up `Lax` does not open the flow to
+ * CSRF: a forged POST still needs the `state` held by this browser's cookie
+ * (or its binding), and the code is exchanged with that flow's PKCE verifier
+ * and checked against its nonce. The cookie stays HttpOnly, short-lived and,
+ * with the `__Host-` name, unplantable by a sibling subdomain.
+ *
+ * @param {ReturnType<typeof normalizeLoginConfig>} config @param {string} provider
+ */
+function flowCookieOptions(config, provider) {
+  const options = { ...config.cookieOptions, httpOnly: true };
+  if (!usesFormPost(config, provider)) {
+    return options;
+  }
+  if (!options.secure) {
+    throw new OAuth2Error(
+      ErrorCode.INVALID_ARGUMENT,
+      `${provider} answers with a cross-site POST, which needs a SameSite=None; Secure cookie: leave cookie.secure on`,
+    );
+  }
+  return { ...options, sameSite: /** @type {const} */ ('none') };
 }
 
 // SESSION SIGNING (tamper-evidence wherever the client can see the value)
