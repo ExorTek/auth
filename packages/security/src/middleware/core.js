@@ -89,13 +89,16 @@ export function normalizeCsrf(options) {
       { code: 'EXORTEK_SECURITY_CSRF_COOKIE_PREFIX' },
     );
   }
+  const cookieOptions = { ...CSRF_DEFAULT_COOKIE_FLAGS, ...(options.cookieOptions ?? {}) };
+  // Serialise once and discard: a bad name or attribute throws at boot, not on the first request.
+  serializeCookie(cookieName, '', cookieOptions);
   return {
     secret: options.secret,
-    cookieName: options.cookieName ?? '__Host-csrf',
+    cookieName,
     headerName: (options.headerName ?? 'x-csrf-token').toLowerCase(),
     formField: options.formField ?? options.cookieName ?? '__Host-csrf',
     ignoreMethods: new Set((options.ignoreMethods ?? ['GET', 'HEAD', 'OPTIONS']).map(m => m.toUpperCase())),
-    cookieOptions: { ...CSRF_DEFAULT_COOKIE_FLAGS, ...(options.cookieOptions ?? {}) },
+    cookieOptions,
     tokenFromRequest: options.tokenFromRequest,
   };
 }
