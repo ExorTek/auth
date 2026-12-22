@@ -56,7 +56,7 @@ fingerprints. Everything a non-encrypting checksum-shaped primitive can be.
 hash(data: string | Buffer | Uint8Array, options?: HashOptions): string | Buffer
 
 interface HashOptions {
-  algo?:     'sha256' | 'sha384' | 'sha512'
+  hash?:     'sha256' | 'sha384' | 'sha512'
            | 'sha3-256' | 'sha3-384' | 'sha3-512'
            | 'blake2b512' | 'blake2s256'
            | 'sha1' | 'md5'                       // legacy interop only
@@ -68,7 +68,7 @@ Compute a cryptographic hash. SHA-256 by default.
 
 ```js
 hash('hello world'); // sha256 hex
-hash(fileBuf, { algo: 'sha512' }); // sha512 hex
+hash(fileBuf, { hash: 'sha512' }); // sha512 hex
 hash(buf, { encoding: 'base64url' }); // sha256 URL-safe
 hash(buf, { encoding: 'buffer' }); // raw digest bytes for chaining
 ```
@@ -79,7 +79,7 @@ hash(buf, { encoding: 'buffer' }); // raw digest bytes for chaining
 import { readFile } from 'node:fs/promises';
 import { hash } from '@exortek/crypto';
 
-const digest = hash(await readFile('/downloads/app.tar.gz'), { algo: 'sha256' });
+const digest = hash(await readFile('/downloads/app.tar.gz'), { hash: 'sha256' });
 console.log('sha256:', digest); // '5a0d7f...'
 // compare to publisher's advertised digest to verify no corruption
 ```
@@ -102,7 +102,7 @@ console.log('sha256:', digest); // '5a0d7f...'
 
 - `INVALID_ARGUMENT` — `data` is not a string / Buffer, or `options.encoding` is not one of `hex` / `base64` /
   `base64url` / `buffer`.
-- `UNSUPPORTED_ALGORITHM` — `algo` is not in the supported list. Error message enumerates every supported name.
+- `UNSUPPORTED_ALGORITHM` — `hash` is not in the supported list. Error message enumerates every supported name.
 
 ---
 
@@ -119,7 +119,7 @@ Same options shape as [`hash`](#hash).
 
 ```js
 hmac('user:42', COOKIE_SECRET); // sha256 hex
-hmac(webhookBody, WHSEC, { algo: 'sha256' }); // Stripe / GitHub style
+hmac(webhookBody, WHSEC, { hash: 'sha256' }); // Stripe / GitHub style
 hmac(data, key, { encoding: 'base64url' }); // JOSE / URL contexts
 ```
 
@@ -228,7 +228,7 @@ your webhook provider uses — Stripe is hex, GitHub is hex, Slack is hex, Shopi
 **Errors:**
 
 - `INVALID_ARGUMENT` — bad type on any input.
-- `UNSUPPORTED_ALGORITHM` — unknown `options.algo`.
+- `UNSUPPORTED_ALGORITHM` — unknown `options.hash`.
 
 ---
 
@@ -301,7 +301,7 @@ interface Pbkdf2Options {
   salt:         string | Buffer | Uint8Array  // REQUIRED, ≥ 16 bytes
   iterations?:  number                        // OWASP 2023 default per digest
   keyLength?:   number                        // default 32
-  digest?:      'sha256' | 'sha384' | 'sha512'  // default 'sha512'
+  hash?:      'sha256' | 'sha384' | 'sha512'  // default 'sha512'
   encoding?:    'hex' | 'base64' | 'base64url' | 'buffer'   // default 'buffer'
 }
 ```
@@ -325,7 +325,7 @@ const key = await pbkdf2('secret', {
   salt,
   iterations: 600_000,
   keyLength: 64,
-  digest: 'sha512',
+  hash: 'sha512',
 });
 ```
 
@@ -386,11 +386,11 @@ const key = await scrypt('user passphrase', {
 ```ts
 signValue(value:  string,
           secret: string | Buffer | Uint8Array,
-          options?: { algo?: 'sha256' | 'sha384' | 'sha512' }): string
+          options?: { hash?: 'sha256' | 'sha384' | 'sha512' }): string
 
 unsignValue(signed: string,
             secret: string | Buffer | Uint8Array,
-            options?: { algo?: 'sha256' | 'sha384' | 'sha512' }): string | null
+            options?: { hash?: 'sha256' | 'sha384' | 'sha512' }): string | null
 ```
 
 Sign an opaque string value with a secret, producing a self-verifying string you can round-trip through a cookie,
@@ -452,7 +452,7 @@ if (value === null) return res.status(401).end();
 **Errors:**
 
 - `INVALID_ARGUMENT` — `value` is not a string or contains `.`.
-- `UNSUPPORTED_ALGORITHM` — `options.algo` not in sha256/384/512.
+- `UNSUPPORTED_ALGORITHM` — `options.hash` not in sha256/384/512.
 
 ---
 
@@ -473,7 +473,7 @@ support) and then hashes.
 ```js
 fingerprint({ b: 2, a: 1 }) === fingerprint({ a: 1, b: 2 }); // true
 fingerprint({ items: [{ id: 2 }, { id: 1 }] }); // stable across Node versions
-fingerprint(payload, { algo: 'sha512', encoding: 'base64url' });
+fingerprint(payload, { hash: 'sha512', encoding: 'base64url' });
 ```
 
 **Real-world — HTTP ETag on a dynamic endpoint:**

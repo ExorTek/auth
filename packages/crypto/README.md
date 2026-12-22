@@ -117,6 +117,24 @@ import { base64url as randomBase64url } from '@exortek/crypto/random'; // the ge
 import { base64url } from '@exortek/crypto/encode'; // the codec
 ```
 
+## Choosing the digest
+
+One option name selects the digest everywhere: `hash`. The older spellings still work as deprecated aliases and will be
+removed in the next major. Passing `hash` and an alias with different values throws `INVALID_ARGUMENT`.
+
+| Functions                                                  | Option | Deprecated alias | Default  | Output length option |
+| ---------------------------------------------------------- | ------ | ---------------- | -------- | -------------------- |
+| `hash`, `hmac`, `verifyHmac`, `fingerprint`                | `hash` | `algo`           | `sha256` | —                    |
+| `signValue`, `unsignValue`                                 | `hash` | `algo`           | `sha256` | —                    |
+| `pbkdf2`                                                   | `hash` | `digest`         | `sha512` | `keyLength`          |
+| `encryptWithPassphrase`, `decryptWithPassphrase`           | `hash` | `kdf`            | `sha512` | —                    |
+| `hkdf`                                                     | `hash` | —                | `sha256` | `length`             |
+| `thumbprint`, `deriveSharedSecret`                         | `hash` | —                | `sha256` | —                    |
+| `scrypt`                                                   | —      | —                | —        | `keyLength`          |
+
+`options.algo` on `sign`, `verify` and the cipher functions names a signature or cipher algorithm, not a digest, and is
+unchanged.
+
 ## Error handling
 
 Every entry point throws `CryptoError` with a stable, machine-readable `code`. Branch on the code — never on the

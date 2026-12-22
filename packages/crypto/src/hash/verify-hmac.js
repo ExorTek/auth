@@ -22,12 +22,12 @@ import { isString } from '@exortek/shared/predicates';
  * @param {string | Buffer | Uint8Array} data      Raw payload that was signed.
  * @param {string | Buffer | Uint8Array} expected  Signature to check against.
  * @param {string | Buffer | Uint8Array} secret    HMAC key.
- * @param {import('../internal/hash-options.js').HashOptions} [options]  `algo` (default sha256),
+ * @param {import('../internal/hash-options.js').HashOptions} [options]  `hash` (default sha256),
  *                                                     `encoding` for interpreting
  *                                                     a string `expected` (default 'hex').
  * @returns {boolean}
  * @throws {CryptoError} `INVALID_ARGUMENT` on invalid input types;
- *                       `UNSUPPORTED_ALGORITHM` if `options.algo` is unknown.
+ *                       `UNSUPPORTED_ALGORITHM` if `options.hash` is unknown.
  *
  * @example
  * // Express webhook handler:
@@ -42,13 +42,13 @@ import { isString } from '@exortek/shared/predicates';
 export function verifyHmac(data, expected, secret, options) {
   assertBytesOrString(data, 'data');
   assertBytesOrString(secret, 'secret');
-  const { algo } = resolveHashOptions(options);
+  const { hash } = resolveHashOptions(options);
 
   const expectedBuf = _toExpectedBuffer(expected, options);
   if (expectedBuf === null) {
     return false;
   }
-  const actualBuf = crypto.createHmac(algo, secret).update(toBuffer(data, 'data')).digest();
+  const actualBuf = crypto.createHmac(hash, secret).update(toBuffer(data, 'data')).digest();
   return timingSafeEqual(expectedBuf, actualBuf);
 }
 

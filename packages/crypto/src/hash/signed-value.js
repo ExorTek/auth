@@ -8,10 +8,12 @@ import {
   unsupportedAlgorithm,
 } from '../internal/guards.js';
 import { isSha2Digest } from '../internal/digests.js';
+import { hashName } from '../internal/hash-name.js';
 
 /**
  * @typedef {object} SignedValueOptions
- * @property {'sha256' | 'sha384' | 'sha512'} [algo='sha256']
+ * @property {'sha256' | 'sha384' | 'sha512'} [algo]  Deprecated alias of `hash`.
+ * @property {'sha256' | 'sha384' | 'sha512'} [hash='sha256']
  *   HMAC hash. `sha256` is the sensible default; `sha512` gives a longer MAC
  *   at negligible speed cost on 64-bit CPUs.
  */
@@ -43,7 +45,7 @@ const SEPARATOR = '.';
  * @returns {string}                      `<value>.<mac>`
  * @throws {CryptoError} With code:
  *   - `INVALID_ARGUMENT` if `value` is not a string or contains `.`
- *   - `UNSUPPORTED_ALGORITHM` if `options.algo` is not one of sha256/384/512
+ *   - `UNSUPPORTED_ALGORITHM` if `options.hash` is not one of sha256/384/512
  *
  * @example
  * // Session cookie value
@@ -64,13 +66,13 @@ export function signValue(value, secret, options) {
       "value must not contain '.' (used as the value/mac separator). If value is arbitrary binary or contains dots, encode as base64url first: signValue(base64url.encode(v), secret).",
     );
   }
-  const algo = options?.algo ?? 'sha256';
-  if (!isSha2Digest(algo)) {
+  const hash = hashName(options, 'algo') ?? 'sha256';
+  if (!isSha2Digest(hash)) {
     throw unsupportedAlgorithm(
-      `signValue algo must be 'sha256', 'sha384', or 'sha512'; got ${JSON.stringify(algo)}. sha256 is the sensible default.`,
+      `signValue hash must be 'sha256', 'sha384', or 'sha512'; got ${JSON.stringify(hash)}. sha256 is the sensible default.`,
     );
   }
-  const mac = crypto.createHmac(algo, secret).update(value).digest('base64url');
+  const mac = crypto.createHmac(hash, secret).update(value).digest('base64url');
   return `${value}${SEPARATOR}${mac}`;
 }
 
@@ -86,7 +88,7 @@ export function signValue(value, secret, options) {
  *
  * @param {string}                       signed   Output of {@link signValue}.
  * @param {string | Buffer | Uint8Array} secret   Same HMAC key used to sign.
- * @param {SignedValueOptions}           [options]  Must match the sign-time algo.
+ * @param {SignedValueOptions}           [options]  Must match the sign-time hash.
  * @returns {string | null}
  *
  * @example
@@ -97,8 +99,8 @@ export function unsignValue(signed, secret, options) {
   assertString(signed, 'signed');
   assertBytesOrString(secret, 'secret');
   assertOptionalObject(options, 'options');
-  const algo = options?.algo ?? 'sha256';
-  if (!isSha2Digest(algo)) {
+  const hash = hashName(options, 'algo') ?? 'sha256';
+  if (!isSha2Digest(hash)) {
     return null;
   }
   const i = signed.lastIndexOf(SEPARATOR);
@@ -107,6 +109,6 @@ export function unsignValue(signed, secret, options) {
   }
   const value = signed.slice(0, i);
   const provided = signed.slice(i + 1);
-  const expected = crypto.createHmac(algo, secret).update(value).digest('base64url');
+  const expected = crypto.createHmac(hash, secret).update(value).digest('base64url');
   return timingSafeEqual(Buffer.from(provided), Buffer.from(expected)) ? value : null;
 }

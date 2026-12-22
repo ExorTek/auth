@@ -1,4 +1,5 @@
 import { assertEncoding, assertOptionalObject, unsupportedAlgorithm } from './guards.js';
+import { hashName } from './hash-name.js';
 
 /**
  * @typedef {'sha256' | 'sha384' | 'sha512'
@@ -9,7 +10,8 @@ import { assertEncoding, assertOptionalObject, unsupportedAlgorithm } from './gu
 
 /**
  * @typedef {object} HashOptions
- * @property {HashAlgorithm} [algo='sha256']  Digest algorithm. See {@link SUPPORTED_HASHES}.
+ * @property {HashAlgorithm} [hash='sha256']  Digest algorithm. See {@link SUPPORTED_HASHES}.
+ * @property {HashAlgorithm} [algo]           Deprecated alias of `hash`.
  * @property {'hex' | 'base64' | 'base64url' | 'buffer'} [encoding='hex']
  *   Output encoding. Use `'hex'` for stored password/token hashes (developer-
  *   friendly, comparable), `'base64url'` for JWT / URL contexts, and
@@ -46,17 +48,17 @@ const _SUPPORTED = new Set(SUPPORTED_HASHES);
 
 /**
  * @param {HashOptions} [options]
- * @returns {{ algo: HashAlgorithm, encoding: 'hex' | 'base64' | 'base64url' | 'buffer' }}
+ * @returns {{ hash: HashAlgorithm, encoding: 'hex' | 'base64' | 'base64url' | 'buffer' }}
  */
 export function resolveHashOptions(options) {
   assertOptionalObject(options, 'options');
-  const algo = options?.algo ?? 'sha256';
-  if (!_SUPPORTED.has(algo)) {
+  const hash = hashName(options, 'algo') ?? 'sha256';
+  if (!_SUPPORTED.has(hash)) {
     throw unsupportedAlgorithm(
-      `options.algo ${JSON.stringify(algo)} is not a supported hash. Expected one of: ${SUPPORTED_HASHES.join(', ')}. Prefer sha256 unless you have a reason to use another.`,
+      `options.hash ${JSON.stringify(hash)} is not a supported hash. Expected one of: ${SUPPORTED_HASHES.join(', ')}. Prefer sha256 unless you have a reason to use another.`,
     );
   }
   const encoding = options?.encoding ?? 'hex';
   assertEncoding(encoding, 'encoding');
-  return { algo, encoding };
+  return { hash, encoding };
 }

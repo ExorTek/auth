@@ -217,7 +217,7 @@ export function uuid5(namespace, name) {
   const nameBytes = toBuffer(name, 'name');
   const digest = /** @type {Buffer} */ (
     hash(Buffer.concat([namespaceBytes, nameBytes]), {
-      algo: 'sha1',
+      hash: 'sha1',
       encoding: 'buffer',
     })
   );

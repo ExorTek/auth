@@ -214,7 +214,7 @@ const code = random.pin(6);
 await sms.send(user.phone, `Your code: ${code}`);
 await db.otp.insert({
   userId: user.id,
-  hash: hash(code, { algo: 'sha256' }),
+  hash: hash(code, { hash: 'sha256' }),
   expiresAt: Date.now() + 5 * 60_000,
   attempts: 0,
 });
@@ -225,7 +225,7 @@ if (!record || record.attempts >= 5 || record.expiresAt < Date.now()) {
   return respond(401);
 }
 await db.otp.increment(record.id, { attempts: 1 });
-if (!compare(hash(inputCode, { algo: 'sha256' }), record.hash)) {
+if (!compare(hash(inputCode, { hash: 'sha256' }), record.hash)) {
   return respond(401);
 }
 await db.otp.delete(record.id); // single-use
@@ -340,12 +340,12 @@ random.token(16, { encoding: 'base58', prefix: 'wallet' });
 ```js
 // Mint
 const raw = random.token(32, { prefix: 'sk_live' });
-const digest = hash(raw, { algo: 'sha256' });
+const digest = hash(raw, { hash: 'sha256' });
 await db.apiKeys.insert({ userId, digest, createdAt: Date.now() });
 res.json({ key: raw, warning: 'Save this — it will not be shown again.' });
 
 // Verify (on every request)
-const digest = hash(req.headers.authorization.slice(7), { algo: 'sha256' });
+const digest = hash(req.headers.authorization.slice(7), { hash: 'sha256' });
 const key = await db.apiKeys.findOne({ digest });
 if (!key) return res.status(401).end();
 ```
