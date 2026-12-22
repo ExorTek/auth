@@ -34,11 +34,12 @@ versions, codes never do.
 
 ## `ErrorCode`
 
-`@exortek/opaque` throws exactly one code.
+`@exortek/opaque` throws two codes.
 
 | Code               | Meaning                                                             |
 | ------------------ | ---------------------------------------------------------------------- |
 | `INVALID_ARGUMENT`  | Options object is missing, misshapen, or violates an invariant (bad `format`, missing `store`, unknown `generator`, a `customStore(impl)` missing a required method, …). |
+| `STORE_ERROR`       | A Redis store command failed (HTTP `500`); the driver error is on `err.cause`. |
 
 Expected verify failures do NOT throw — they surface as
 `{ valid: false, reason }`. See [`verify(token, options)`](/opaque/create-verify#verifytoken-options).

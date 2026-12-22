@@ -1,8 +1,15 @@
 import { isArray, isString } from '@exortek/shared/predicates';
 import { assertRedisClient } from '@exortek/shared/redis-guard';
 import { createRedisHelpers } from '@exortek/shared/redis-helpers';
+import { runStoreOp } from '@exortek/shared/store-error';
 
+import { ErrorCode, SessionError } from '../errors.js';
 import { invalidArgument } from '../internal/guards.js';
+
+const storeError = (message, extra) => new SessionError(ErrorCode.STORE_ERROR, message, extra);
+
+// Every command goes through this, so no driver error leaves the store raw.
+const guard = (label, operation) => runStoreOp(label, storeError, operation);
 
 /**
  * @typedef {import('./memory.js').SessionStore} SessionStore
@@ -30,6 +37,10 @@ import { invalidArgument } from '../internal/guards.js';
  * `ioredis` and `node-redis@4+`. The store never uses Lua scripts, so
  * `@upstash/redis` (HTTP client) also works. MGET / PEXPIRE are used
  * when the client supports them and gracefully skipped otherwise.
+ *
+ * A failed command rejects with `SessionError` `STORE_ERROR` (driver error
+ * on `cause`). The index-TTL bump and `PUBLISH` are best-effort and never
+ * fail a write.
  *
  * Layout:
  *   `<prefix><sid>`          — JSON blob of the session record
@@ -78,17 +89,21 @@ export function redisStore(client, options = {}) {
   }
 
   async function readRecord(sid) {
-    const [rawRecord, rawTombstone] = await helpers.mget([sidKey(sid), revKey(sid)]);
+    const [rawRecord, rawTombstone] = await guard('redisStore.get: MGET', () =>
+      helpers.mget([sidKey(sid), revKey(sid)]),
+    );
     const record = helpers.parseRecord(rawRecord);
     return record ? applyTombstone(record, rawTombstone) : null;
   }
 
   async function writeRecord(record, ttlMs) {
-    await helpers.setWithTTL(sidKey(record.sid), JSON.stringify(record), ttlMs);
+    const value = JSON.stringify(record);
+    await guard('redisStore.write: SET', () => helpers.setWithTTL(sidKey(record.sid), value, ttlMs));
   }
 
   async function writeTombstone(sid, reason, ttlMs) {
-    await helpers.setWithTTL(revKey(sid), JSON.stringify({ reason: reason ?? null, at: Date.now() }), ttlMs);
+    const value = JSON.stringify({ reason: reason ?? null, at: Date.now() });
+    await guard('redisStore.revoke: SET', () => helpers.setWithTTL(revKey(sid), value, ttlMs));
   }
 
   /**
@@ -128,12 +143,12 @@ export function redisStore(client, options = {}) {
   }
 
   async function indexAdd(uid, sid, ttlMs) {
-    await helpers.sadd(userKey(uid), sid);
+    await guard('redisStore.index: SADD', () => helpers.sadd(userKey(uid), sid));
     await bumpIndexTtl(uid, ttlMs);
   }
 
   async function indexRemove(uid, sid) {
-    await helpers.srem(userKey(uid), sid);
+    await guard('redisStore.index: SREM', () => helpers.srem(userKey(uid), sid));
   }
 
   async function publish(sid, reason) {
@@ -148,11 +163,13 @@ export function redisStore(client, options = {}) {
   }
 
   async function fetchUserRecords(uid) {
-    const sids = await helpers.smembers(userKey(uid));
+    const sids = await guard('redisStore.listByUser: SMEMBERS', () => helpers.smembers(userKey(uid)));
     if (!isArray(sids) || sids.length === 0) {
       return [];
     }
-    const raw = await helpers.mget([...sids.map(sidKey), ...sids.map(revKey)]);
+    const raw = await guard('redisStore.listByUser: MGET', () =>
+      helpers.mget([...sids.map(sidKey), ...sids.map(revKey)]),
+    );
     const out = [];
     const pruneOps = [];
     for (let i = 0; i < sids.length; i++) {
@@ -249,10 +266,9 @@ export function redisStore(client, options = {}) {
         return false;
       }
       const ttlMs = Math.max(1, existing.expiresAt - Date.now());
-      const claimed = await helpers.setIfAbsent(
-        revKey(sid),
-        JSON.stringify({ reason: reason ?? null, at: Date.now() }),
-        ttlMs,
+      const tombstone = JSON.stringify({ reason: reason ?? null, at: Date.now() });
+      const claimed = await guard('redisStore.consume: SET NX', () =>
+        helpers.setIfAbsent(revKey(sid), tombstone, ttlMs),
       );
       if (!claimed) {
         return false;

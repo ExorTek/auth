@@ -155,8 +155,8 @@ test('memoryStore: reset clears a key', async () => {
 });
 
 test('memoryStore: rejects invalid maxKeys/sweepMs', () => {
-  assert.throws(() => rateLimit.stores.memory({ maxKeys: 0 }), TypeError);
-  assert.throws(() => rateLimit.stores.memory({ sweepMs: 100 }), TypeError);
+  assert.throws(() => rateLimit.stores.memory({ maxKeys: 0 }), { code: 'INVALID_ARGUMENT' });
+  assert.throws(() => rateLimit.stores.memory({ sweepMs: 100 }), { code: 'INVALID_ARGUMENT' });
 });
 
 test('customStore: validates required methods', () => {

@@ -353,7 +353,7 @@ try {
 }
 ```
 
-Codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `EXPIRED`, `SESSION_NOT_FOUND`.
+Codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `EXPIRED`, `SESSION_NOT_FOUND`, `STORE_ERROR` (a Redis command failed; the driver error is on `err.cause`).
 
 ## Compliance
 

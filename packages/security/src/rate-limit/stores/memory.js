@@ -34,15 +34,17 @@
 import { createBoundedMap } from '@exortek/shared/bounded-map';
 import { isFunction, isNumber } from '@exortek/shared/predicates';
 
+import { invalidArgument } from '../../internal/guards.js';
+
 export function memoryStore(options = {}) {
   const maxKeys = options.maxKeys ?? 10_000;
   const sweepMs = options.sweepMs ?? 60_000;
 
   if (!Number.isInteger(maxKeys) || maxKeys < 1) {
-    throw new TypeError(`memoryStore: maxKeys must be a positive integer; got ${maxKeys}`);
+    throw invalidArgument(`memoryStore: maxKeys must be a positive integer; got ${maxKeys}`);
   }
   if (!Number.isInteger(sweepMs) || sweepMs < 1000) {
-    throw new TypeError(`memoryStore: sweepMs must be an integer >= 1000; got ${sweepMs}`);
+    throw invalidArgument(`memoryStore: sweepMs must be an integer >= 1000; got ${sweepMs}`);
   }
 
   // maxKeys validation is above; the bounded map re-checks it too.

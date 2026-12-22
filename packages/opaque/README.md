@@ -222,6 +222,7 @@ import { OpaqueError, ErrorCode } from '@exortek/opaque';
 | Code               | HTTP | Raised when                                                       |
 | ------------------ | ---- | --------------------------------------------------------------------- |
 | `INVALID_ARGUMENT` | 400  | Options object is missing, misshapen, or violates an invariant.  |
+| `STORE_ERROR`      | 500  | A Redis store command failed; the driver error is on `err.cause`. |
 
 Expected verify failures do NOT throw — they surface as `{ valid: false, reason }`. See [`verify(token, options)`](#verifytoken-options).
 

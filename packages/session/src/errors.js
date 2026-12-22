@@ -13,6 +13,8 @@ export const ErrorCode = Object.freeze({
   // The caller is authenticated but not allowed to do this (e.g. an
   // impersonation the authorize hook refused).
   FORBIDDEN: 'FORBIDDEN',
+  // A Redis store command failed at run time.
+  STORE_ERROR: 'STORE_ERROR',
 });
 
 /**
@@ -38,6 +40,7 @@ export class SessionError extends BaseError {
     [ErrorCode.EXPIRED]: 401,
     [ErrorCode.SESSION_NOT_FOUND]: 401,
     [ErrorCode.FORBIDDEN]: 403,
+    [ErrorCode.STORE_ERROR]: 500,
   };
   static defaultStatus = 500;
 }

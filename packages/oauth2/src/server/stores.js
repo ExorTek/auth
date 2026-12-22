@@ -22,6 +22,8 @@ import { createMemoryRecordStore } from '@exortek/shared/record-store';
 import { isFunction, isNumber, isObject } from '@exortek/shared/predicates';
 import { createBoundedMap } from '@exortek/shared/bounded-map';
 
+import { invalidArgument } from '../internal/guards.js';
+
 const DEFAULT_MAX_KEYS = 100_000;
 
 // TTL PRIMITIVE
@@ -49,11 +51,14 @@ function createTtlMap({ sweepIntervalMs = 60_000, maxKeys = DEFAULT_MAX_KEYS } =
   // Every live entry is protected (a pending code / PAR record / device
   // grant): when the map is full of unexpired entries a NEW key is refused
   // with a StoreFullError instead of evicting someone else's grant.
-  const map = createBoundedMap({
-    name: 'oauth2 store',
-    maxKeys,
-    isExpired: (entry, now) => entry.expiresAt <= now,
-  });
+  const map = createBoundedMap(
+    {
+      name: 'oauth2 store',
+      maxKeys,
+      isExpired: (entry, now) => entry.expiresAt <= now,
+    },
+    invalidArgument,
+  );
 
   const sweep = setInterval(() => map.sweep(), sweepIntervalMs);
   // Do not let the sweep timer hold the event loop open.

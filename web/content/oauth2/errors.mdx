@@ -35,7 +35,8 @@ Callback-validation failures (`STATE_MISMATCH`, `ISSUER_MISMATCH`,
 talking to the provider (`TOKEN_EXCHANGE_FAILED`, `USERINFO_FAILED`,
 `DISCOVERY_FAILED`, `NETWORK_ERROR`) map to `502`.
 
-The Redis refresh and replay stores (`createRedisRefreshStore`,
+The Redis stores (`createRedisAuthCodeStore`, `createRedisRefreshStore`,
+`createRedisParStore`, `createRedisDeviceStore`, `createRedisRevocationStore`,
 `createRedisReplayStore`) reject with `STORE_ERROR` (`500`) when a Redis
 command fails; the driver error is on `err.cause`.
 
