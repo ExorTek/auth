@@ -5,20 +5,17 @@
  * See the README for the full API and worked examples.
  */
 
-import { parseDuration } from '@exortek/shared/duration';
-import {
-  isArray,
-  isBytes,
-  isBuffer,
-  isFunction,
-  isNumber,
-  isObject,
-  isString,
-  isUndefined,
-} from '@exortek/shared/predicates';
+import { isArray, isBytes, isBuffer, isNumber, isObject, isString, isUndefined } from '@exortek/shared/predicates';
 
 import { ApiKeyError, ErrorCode } from './errors.js';
-import { invalidArgument, assertNonEmptyString, assertOptionalString } from './internal/guards.js';
+import {
+  invalidArgument,
+  assertNonEmptyString,
+  assertOptionalString,
+  assertStore,
+  assertStringArray,
+  parseDuration,
+} from './internal/guards.js';
 import { hasAll } from './scopes.js';
 import { assertPrefix, candidateHashesFor, hashesMatch, mask, mint, parseApiKey as parseKey } from './token.js';
 
@@ -33,6 +30,7 @@ export { parseApiKey, mask } from './token.js';
 const invalidPrefix = msg => new ApiKeyError(ErrorCode.INVALID_PREFIX, msg);
 
 const MIN_PEPPER_BYTES = 16;
+const STORE_METHODS = ['put', 'getById', 'update', 'revoke', 'revokeAllForUser', 'listByUser'];
 
 /**
  * @typedef {object} ApiKeyRecord
@@ -130,8 +128,9 @@ export async function createApiKey(options) {
   const prefix = assertPrefix(options.prefix, 'createApiKey.options.prefix', invalidPrefix);
   assertNonEmptyString(options.userId, 'createApiKey.options.userId');
   const userId = options.userId;
-  const scopes = _requireStringArray(options.scopes, 'createApiKey.options.scopes');
-  _assertStore(options.store, 'createApiKey.options.store');
+  assertStringArray(options.scopes, 'createApiKey.options.scopes');
+  const scopes = options.scopes;
+  assertStore(options.store, 'createApiKey.options.store', STORE_METHODS);
   assertOptionalString(options.name, 'createApiKey.options.name');
   assertOptionalString(options.environment, 'createApiKey.options.environment');
   if (!isUndefined(options.metadata) && !isObject(options.metadata)) {
@@ -141,16 +140,7 @@ export async function createApiKey(options) {
   const now = _now(options.now);
   let expiresAt;
   if (!isUndefined(options.expiresIn)) {
-    let ttlMs;
-    try {
-      ttlMs = parseDuration(options.expiresIn);
-    } catch (err) {
-      throw invalidArgument(`createApiKey.options.expiresIn: ${err.message}`, { cause: err });
-    }
-    if (!isNumber(ttlMs) || ttlMs <= 0) {
-      throw invalidArgument(`createApiKey.options.expiresIn must resolve to a positive duration; got ${ttlMs}ms`);
-    }
-    expiresAt = now + ttlMs;
+    expiresAt = now + parseDuration(options.expiresIn, 'createApiKey.options.expiresIn');
   }
 
   const newestPepper = peppers && peppers.length > 0 ? peppers[0] : null;
@@ -208,7 +198,7 @@ export async function verifyApiKey(rawKey, options) {
   if (!isObject(options)) {
     throw invalidArgument('verifyApiKey.options must be an object');
   }
-  _assertStore(options.store, 'verifyApiKey.options.store');
+  assertStore(options.store, 'verifyApiKey.options.store', STORE_METHODS);
   const peppers = _normalizePeppers(options.peppers, 'verifyApiKey.options.peppers');
   const requiredScopes = options.requiredScopes;
   if (!isUndefined(requiredScopes) && !_isStringArray(requiredScopes)) {
@@ -316,7 +306,7 @@ export async function revokeApiKey(keyOrId, options) {
   if (!isObject(options)) {
     throw invalidArgument('revokeApiKey.options must be an object');
   }
-  _assertStore(options.store, 'revokeApiKey.options.store');
+  assertStore(options.store, 'revokeApiKey.options.store', STORE_METHODS);
   const id = _asId(keyOrId);
   if (!id) {
     return false;
@@ -337,7 +327,7 @@ export async function revokeAllForUser(userId, options) {
   if (!isObject(options)) {
     throw invalidArgument('revokeAllForUser.options must be an object');
   }
-  _assertStore(options.store, 'revokeAllForUser.options.store');
+  assertStore(options.store, 'revokeAllForUser.options.store', STORE_METHODS);
   assertNonEmptyString(userId, 'revokeAllForUser.userId');
   return options.store.revokeAllForUser(userId, options.reason);
 }
@@ -356,7 +346,7 @@ export async function listApiKeys(userId, options) {
   if (!isObject(options)) {
     throw invalidArgument('listApiKeys.options must be an object');
   }
-  _assertStore(options.store, 'listApiKeys.options.store');
+  assertStore(options.store, 'listApiKeys.options.store', STORE_METHODS);
   assertNonEmptyString(userId, 'listApiKeys.userId');
   const rows = await options.store.listByUser(userId);
   if (!isArray(rows)) {
@@ -379,7 +369,7 @@ export async function rehashApiKey(rawKey, options) {
   if (!isObject(options)) {
     throw invalidArgument('rehashApiKey.options must be an object');
   }
-  _assertStore(options.store, 'rehashApiKey.options.store');
+  assertStore(options.store, 'rehashApiKey.options.store', STORE_METHODS);
   const peppers = _normalizePeppers(options.peppers, 'rehashApiKey.options.peppers');
   if (!peppers || peppers.length === 0) {
     throw invalidArgument('rehashApiKey.options.peppers must be a non-empty array');
@@ -432,29 +422,6 @@ function _isStringArray(v) {
     }
   }
   return true;
-}
-
-function _requireStringArray(v, name) {
-  if (!_isStringArray(v) || v.length === 0) {
-    throw invalidArgument(`${name} must be a non-empty string[]`);
-  }
-  return v;
-}
-
-function _assertStore(v, name) {
-  if (
-    !isObject(v) ||
-    !isFunction(v.put) ||
-    !isFunction(v.getById) ||
-    !isFunction(v.update) ||
-    !isFunction(v.revoke) ||
-    !isFunction(v.revokeAllForUser) ||
-    !isFunction(v.listByUser)
-  ) {
-    throw invalidArgument(
-      `${name} must be an object with put / getById / update / revoke / revokeAllForUser / listByUser methods`,
-    );
-  }
 }
 
 function _normalizePeppers(input, name) {

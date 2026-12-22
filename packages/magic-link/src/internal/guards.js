@@ -3,7 +3,13 @@
  * of `@exortek/shared/asserts`.
  */
 
-import { makeInvalidArgument, makeAssertNonEmptyString, makeAssertPositiveInt } from '@exortek/shared/asserts';
+import {
+  makeInvalidArgument,
+  makeAssertNonEmptyString,
+  makeAssertPositiveInt,
+  makeAssertStore,
+  makeParseDuration,
+} from '@exortek/shared/asserts';
 import { makeCoerceSecret } from '@exortek/shared/secret';
 import { MagicLinkError, ErrorCode } from '../errors.js';
 
@@ -18,6 +24,8 @@ const wrap = (message, extra) => new MagicLinkError(ErrorCode.INVALID_ARGUMENT, 
 export const invalidArgument = makeInvalidArgument(wrap);
 export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 export const assertPositiveInt = makeAssertPositiveInt(wrap);
+export const assertStore = makeAssertStore(wrap);
+export const parseDuration = makeParseDuration(wrap);
 
 /**
  * Secret coercion bound to MagicLinkError: a short secret raises `INVALID_SECRET`,

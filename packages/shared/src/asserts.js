@@ -40,6 +40,8 @@
  * encryptSymmetric()"), not for restating the field.
  */
 
+import { parseDuration } from './duration.js';
+
 /**
  * @typedef {{ cause?: unknown }} WrapExtra
  *   Extra options forwarded to the wrap function, so `invalidArgument`
@@ -87,6 +89,44 @@ function guard(predicate, description) {
     }
   };
 }
+
+/**
+ * Assert that `value` is a non-empty array of strings.
+ */
+export const makeAssertStringArray = guard(
+  v => Array.isArray(v) && v.length > 0 && v.every(item => typeof item === 'string'),
+  'a non-empty string[]',
+);
+
+/**
+ * Assert that `store` is an object exposing every method in `methods`.
+ *
+ * @type {(wrap: WrapFn) => (store: unknown, name: string, methods: readonly string[], opts?: AssertOptions) => void}
+ */
+export const makeAssertStore = wrap => (store, name, methods, opts) => {
+  if (!isPlainObject(store) || !methods.every(m => typeof (/** @type {any} */ (store)[m]) === 'function')) {
+    throw wrap(message(name, `an object with ${methods.join(' / ')} methods`, opts?.hint));
+  }
+};
+
+/**
+ * Parse a duration (`'15m'`, or a number of milliseconds) that must be
+ * positive, and return it in milliseconds.
+ *
+ * @type {(wrap: WrapFn) => (input: unknown, name: string) => number}
+ */
+export const makeParseDuration = wrap => (input, name) => {
+  let ms;
+  try {
+    ms = parseDuration(/** @type {string | number} */ (input));
+  } catch (err) {
+    throw wrap(`${name}: ${/** @type {Error} */ (err).message}`, { cause: err });
+  }
+  if (!Number.isFinite(ms) || ms <= 0) {
+    throw wrap(`${name} must resolve to a positive duration; got ${ms}ms`);
+  }
+  return ms;
+};
 
 const ENCODINGS = new Set(['hex', 'base64', 'base64url']);
 

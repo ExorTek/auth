@@ -14,14 +14,15 @@
  */
 
 import { isStoreFull } from '@exortek/shared/bounded-map';
-import { parseDuration } from '@exortek/shared/duration';
-import { isFiniteNumber, isFunction, isNumber, isObject, isString, isUndefined } from '@exortek/shared/predicates';
+import { isNumber, isObject, isString, isUndefined } from '@exortek/shared/predicates';
 
 import {
   coerceSecret,
   invalidArgument,
   assertOptionalString,
   assertOptionalNonEmptyString,
+  assertStore,
+  parseDuration,
 } from './internal/guards.js';
 import { DEFAULT_PREFIX, assertPrefix, decode, newJti, sign } from './token.js';
 
@@ -143,15 +144,7 @@ export async function createChallenge(options) {
     throw invalidArgument('createChallenge.options must be an object');
   }
   const secret = coerceSecret(options.secret, 'createChallenge.options.secret');
-  let ttlMs;
-  try {
-    ttlMs = parseDuration(options.expiresIn);
-  } catch (err) {
-    throw invalidArgument(`createChallenge.options.expiresIn: ${err.message}`, { cause: err });
-  }
-  if (!isFiniteNumber(ttlMs) || ttlMs <= 0) {
-    throw invalidArgument(`createChallenge.options.expiresIn must resolve to a positive duration; got ${ttlMs}ms`);
-  }
+  const ttlMs = parseDuration(options.expiresIn, 'createChallenge.options.expiresIn');
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
     : assertPrefix(options.prefix, 'createChallenge.options.prefix', invalidArgument);
@@ -166,10 +159,10 @@ export async function createChallenge(options) {
   const singleUse = options.singleUse === true;
   const ipBinding = options.ipBinding === true;
 
-  if (singleUse && !_isStore(options.store)) {
-    throw invalidArgument(
-      'createChallenge.options.store is required when singleUse: true — pass an object exposing incr(key, ttlMs) → { count }',
-    );
+  if (singleUse) {
+    assertStore(options.store, 'createChallenge.options.store', ['incr'], {
+      hint: 'required when singleUse: true; pass an object exposing incr(key, ttlMs) → { count }',
+    });
   }
   if (ipBinding && !isString(options.ip)) {
     throw invalidArgument('createChallenge.options.ip must be a string when ipBinding: true');
@@ -240,10 +233,10 @@ export async function verifyChallenge(token, options) {
   }
   const secret = coerceSecret(options.secret, 'verifyChallenge.options.secret');
   const consume = options.consume === true;
-  if (consume && !_isStore(options.store)) {
-    throw invalidArgument(
-      'verifyChallenge.options.store is required when consume: true — pass the same store used at create time',
-    );
+  if (consume) {
+    assertStore(options.store, 'verifyChallenge.options.store', ['incr'], {
+      hint: 'required when consume: true; pass the same store used at create time',
+    });
   }
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
@@ -315,10 +308,6 @@ export async function verifyChallenge(token, options) {
   // Strip internal fields so callers see only their own payload.
   const { su: _su, ...clean } = payload;
   return { valid: true, payload: clean };
-}
-
-function _isStore(v) {
-  return isObject(v) && isFunction(v.incr);
 }
 
 function _now(override) {

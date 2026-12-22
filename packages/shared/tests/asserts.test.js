@@ -237,3 +237,27 @@ test('optional string guards accept undefined and name the failure', () => {
   assert.throws(() => optional(1, 'a'), { message: 'a must be a string when provided' });
   assert.throws(() => optionalNonEmpty('', 'a'), { message: 'a must be a non-empty string when provided' });
 });
+
+test('makeAssertStringArray / makeAssertStore / makeParseDuration throw the bound error', () => {
+  const wrap = (message, extra) => Object.assign(new Error(message, extra), { bound: true });
+  const bound = err => err.bound === true;
+
+  const stringArray = A.makeAssertStringArray(wrap);
+  stringArray(['a'], 'x');
+  for (const value of [[], [1], 'a', undefined]) {
+    assert.throws(() => stringArray(value, 'x'), bound);
+  }
+
+  const store = A.makeAssertStore(wrap);
+  store({ get() {}, put() {} }, 'x', ['get', 'put']);
+  for (const value of [{ get() {} }, null, 'store']) {
+    assert.throws(() => store(value, 'x', ['get', 'put']), bound);
+  }
+
+  const duration = A.makeParseDuration(wrap);
+  assert.equal(duration('2s', 'x'), 2000);
+  assert.equal(duration(5, 'x'), 5);
+  for (const value of ['nope', 0, -1, undefined]) {
+    assert.throws(() => duration(value, 'x'), bound);
+  }
+});
