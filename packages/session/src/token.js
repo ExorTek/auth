@@ -3,6 +3,7 @@ import { seal, unseal } from '@exortek/crypto';
 import { CryptoError, ErrorCode as CryptoErrorCode } from '@exortek/crypto';
 import { SessionError, ErrorCode } from './errors.js';
 import { sealTtlSeconds } from './internal/duration.js';
+import { invalidArgument } from './internal/guards.js';
 
 /**
  * The sealed cookie carries only what `verify()` reads back — the sid
@@ -50,10 +51,7 @@ export function encodeToken(payload, secret, options = {}) {
   const now = options.now ?? Date.now();
   const ttlMs = payload.exp - now;
   if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
-    throw new SessionError(
-      ErrorCode.INVALID_ARGUMENT,
-      `encodeToken: payload.exp must be in the future; got ${payload.exp} for now=${now}`,
-    );
+    throw invalidArgument(`encodeToken: payload.exp must be in the future; got ${payload.exp} for now=${now}`);
   }
   return seal({ ...payload, typ: SESSION_TYP }, secret, { ttlSeconds: sealTtlSeconds(ttlMs), now });
 }

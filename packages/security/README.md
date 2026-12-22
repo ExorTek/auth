@@ -115,6 +115,9 @@ Do not enable it on routes another site must `POST` to, such as an OAuth `form_p
 `csrfMiddleware({ secret, mode: 'session', getSessionId: req => req.session.id })` derives the token from the session id,
 so there is no CSRF cookie. Register the session middleware first; `getSessionId` is synchronous.
 
+`@exortek/session` ships its own session-bound helpers (`deriveCsrfToken` / `verifyCsrfToken`). The two token formats are
+**not interchangeable**: verify a token with the package that made it.
+
 ### `originHosts`
 
 `cors({ originHosts: ['app.example.com', '*.preview.example.com'] })` matches the hostname of the parsed `Origin`
