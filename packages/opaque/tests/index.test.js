@@ -159,7 +159,9 @@ describe('introspectionHandler — store failure', () => {
     const result = await handler({ body: { token: 'anything' } });
     assert.equal(result.status, 200);
     assert.deepEqual(result.body, { active: false });
-    assert.deepEqual(seen, [err]);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].code, 'STORE_ERROR');
+    assert.equal(seen[0].cause, err);
   });
 });
 

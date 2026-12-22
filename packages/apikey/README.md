@@ -307,7 +307,7 @@ import { ApiKeyError, ErrorCode } from '@exortek/apikey';
 | `INVALID_ARGUMENT`  | 400  | Options object is missing, misshapen, or violates an invariant. |
 | `INVALID_PREFIX`    | 400  | Prefix doesn't match the Stripe-style grammar. |
 | `INVALID_PEPPER`    | 400  | Pepper is missing / under 16 bytes / wrong type. |
-| `STORE_ERROR`       | 500  | `store.put` threw at create time, or a Redis store command failed (usually a DB outage). |
+| `STORE_ERROR`       | 500  | A store call failed (usually a DB outage); the store's error is on `err.cause`. `verifyApiKey` reports it as `store_unavailable`. |
 
 Expected verify failures do NOT throw — they surface as `{ valid: false, reason }`. See the failure-reasons table above.
 

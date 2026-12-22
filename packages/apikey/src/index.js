@@ -16,6 +16,7 @@ import {
   assertStringArray,
   parseDuration,
 } from './internal/guards.js';
+import { callStore } from './internal/store-call.js';
 import { hasAll } from './scopes.js';
 import { assertPrefix, candidateHashesFor, hashesMatch, mask, mint, parseApiKey as parseKey } from './token.js';
 
@@ -171,11 +172,7 @@ export async function createApiKey(options) {
     record.pepperVersion = 0;
   }
 
-  try {
-    await options.store.put(record);
-  } catch (err) {
-    throw new ApiKeyError(ErrorCode.STORE_ERROR, `createApiKey.store.put failed: ${err.message}`, { cause: err });
-  }
+  await callStore('createApiKey.store.put', () => options.store.put(record));
   return { key, id, record };
 }
 
@@ -311,7 +308,7 @@ export async function revokeApiKey(keyOrId, options) {
   if (!id) {
     return false;
   }
-  return options.store.revoke(id, options.reason);
+  return callStore('revokeApiKey.store.revoke', () => options.store.revoke(id, options.reason));
 }
 
 /**
@@ -329,7 +326,9 @@ export async function revokeAllForUser(userId, options) {
   }
   assertStore(options.store, 'revokeAllForUser.options.store', STORE_METHODS);
   assertNonEmptyString(userId, 'revokeAllForUser.userId');
-  return options.store.revokeAllForUser(userId, options.reason);
+  return callStore('revokeAllForUser.store.revokeAllForUser', () =>
+    options.store.revokeAllForUser(userId, options.reason),
+  );
 }
 
 /**
@@ -348,7 +347,7 @@ export async function listApiKeys(userId, options) {
   }
   assertStore(options.store, 'listApiKeys.options.store', STORE_METHODS);
   assertNonEmptyString(userId, 'listApiKeys.userId');
-  const rows = await options.store.listByUser(userId);
+  const rows = await callStore('listApiKeys.store.listByUser', () => options.store.listByUser(userId));
   if (!isArray(rows)) {
     return [];
   }
@@ -381,7 +380,7 @@ export async function rehashApiKey(rawKey, options) {
   // Prove the caller holds the real secret before replacing its hash —
   // otherwise anyone who knows a key id (it is in every masked key) could
   // overwrite that key's hash with one for a secret of their choosing.
-  const record = await options.store.getById(parsed.id);
+  const record = await callStore('rehashApiKey.store.getById', () => options.store.getById(parsed.id));
   if (!record) {
     return false;
   }
@@ -391,7 +390,9 @@ export async function rehashApiKey(rawKey, options) {
   }
   const { candidateHashes } = candidateHashesFor(parsed.secret, [peppers[0]]);
   const newHash = candidateHashes[0];
-  const updated = await options.store.update(parsed.id, { hash: newHash, pepperVersion: 0 });
+  const updated = await callStore('rehashApiKey.store.update', () =>
+    options.store.update(parsed.id, { hash: newHash, pepperVersion: 0 }),
+  );
   return Boolean(updated);
 }
 

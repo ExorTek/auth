@@ -115,11 +115,11 @@ verify(token: string, {
   hashAlgo?: HashAlgorithm,
 }): Promise<
   | { valid: true, metadata: Record<string, unknown> }
-  | { valid: false, reason: 'not_found' }
+  | { valid: false, reason: 'not_found' | 'store_unavailable' }
 >
 ```
 
-Never throws for a bad token — unknown, malformed, expired, and revoked all collapse to `{ valid: false, reason: 'not_found' }` (`create` records the expiry inside the stored record and `verify` enforces it, so a store that ignores `expiresIn` cannot resurrect an expired token).
+Never throws for a bad token — unknown, malformed, expired, and revoked all collapse to `{ valid: false, reason: 'not_found' }` (`create` records the expiry inside the stored record and `verify` enforces it, so a store that ignores `expiresIn` cannot resurrect an expired token). A store that fails is `reason: 'store_unavailable'`, not a throw.
 
 ### `revoke(token, options)`
 
@@ -188,7 +188,7 @@ app.post(
 | `store`      | —          | Required.                                |
 | `hashAlgo`   | `'sha256'` |                                           |
 | `tokenField` | `'token'`  | Field read off the parsed request body.  |
-| `onError`    | —          | `(err) => void` called if `store.get`/`store.delete` throws. The handler still replies with the no-oracle default. |
+| `onError`    | —          | `(err) => void` called with the `OpaqueError` if `store.get`/`store.delete` fails. The handler still replies with the no-oracle default. |
 | `authorize`  | —          | `(req) => boolean \| Promise<boolean>` — authenticates the caller. **Required** for `introspectionHandler`; optional for `revocationHandler`. |
 
 Metadata is echoed verbatim by introspection, and the response's `active` field is always ours — a `metadata.active` you stored gets shadowed.
@@ -222,7 +222,8 @@ import { OpaqueError, ErrorCode } from '@exortek/opaque';
 | Code               | HTTP | Raised when                                                       |
 | ------------------ | ---- | --------------------------------------------------------------------- |
 | `INVALID_ARGUMENT` | 400  | Options object is missing, misshapen, or violates an invariant.  |
-| `STORE_ERROR`      | 500  | A Redis store command failed; the driver error is on `err.cause`. |
+| `STORE_ERROR`      | 500  | `create` / `revoke` could not reach the store; its error is on `err.cause`. |
+| `STORE_FULL`       | 503  | `create` hit a store at capacity. |
 
 Expected verify failures do NOT throw — they surface as `{ valid: false, reason }`. See [`verify(token, options)`](#verifytoken-options).
 
