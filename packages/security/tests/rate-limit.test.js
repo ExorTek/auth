@@ -967,3 +967,23 @@ test('withBan: a store missing incr/set is rejected at construction', () => {
     SecurityError,
   );
 });
+
+test('leakyBucket and tokenBucket agree on a shared schedule, each keeping its own state encoding', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const store = rateLimit.stores.memory();
+  const token = rateLimit.tokenBucket({ capacity: 5, refillRate: 2, store });
+  const leaky = rateLimit.leakyBucket({ capacity: 5, leakRate: 2, store });
+  const gaps = [0, 0, 0, 0, 0, 0, 100, 400, 500, 0, 2000, 0, 0, 250, 250, 10_000, 0, 0, 0, 0, 0, 0, 750];
+  for (const [step, gap] of gaps.entries()) {
+    t.mock.timers.tick(gap);
+    assert.deepEqual(await leaky.check({ key: 'u' }), await token.check({ key: 'u' }), `step ${step}`);
+  }
+
+  // Stored state from earlier releases stays readable: tokens left for
+  // tokenBucket, fill level for leakyBucket, both in thousandths.
+  await token.check({ key: 'v' });
+  await leaky.check({ key: 'v' });
+  assert.equal((await store.get(`tb:${token.namespace}v`)).count, `4000|${Date.now()}`);
+  assert.equal((await store.get(`lb:${leaky.namespace}v`)).count, `1000|${Date.now()}`);
+  store._stop();
+});
