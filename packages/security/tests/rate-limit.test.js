@@ -1007,3 +1007,27 @@ test('redisStore: an ioredis-shaped wrapper without defineCommand gets positiona
     [1, 'rl:k', '__absent__', '1|2', '1000'],
   ]);
 });
+
+test('presets.login allows 5 attempts per 15 minutes under the "login" namespace', async () => {
+  const store = rateLimit.stores.memory();
+  const limiter = rateLimit.presets.login({ store });
+  assert.equal(limiter.namespace, 'login:');
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await limiter.check({ key: 'u' })).allowed, true);
+  }
+  const denied = await limiter.check({ key: 'u' });
+  assert.equal(denied.allowed, false);
+  assert.equal(denied.limit, 5);
+  assert.equal(denied.window, 900);
+  store._stop();
+});
+
+test('presets.login takes overrides and still needs a store', async () => {
+  const store = rateLimit.stores.memory();
+  const limiter = rateLimit.presets.login({ store, requests: 1, window: '1m', name: 'otp' });
+  assert.equal(limiter.namespace, 'otp:');
+  assert.equal((await limiter.check({ key: 'u' })).allowed, true);
+  assert.equal((await limiter.check({ key: 'u' })).allowed, false);
+  assert.throws(() => rateLimit.presets.login(), SecurityError);
+  store._stop();
+});

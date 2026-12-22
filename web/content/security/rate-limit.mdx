@@ -138,6 +138,20 @@ const limiter = rateLimit.leakyBucket({
 });
 ```
 
+## `presets.login`
+
+```ts
+rateLimit.presets.login({ store, requests?, window?, name? }): Limiter
+```
+
+A `sliding` limiter for password and one-time-code endpoints: 5 attempts per 15 minutes, in the `login` namespace. Key it
+by the account being tried as well as by client IP.
+
+```js
+const limiter = rateLimit.presets.login({ store: rateLimit.stores.memory() });
+await limiter.check({ key: `${ip}:${email}` });
+```
+
 ## `multi`
 
 ```ts

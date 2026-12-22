@@ -178,6 +178,10 @@ Codes: `INVALID_ARGUMENT`, `PATH_TRAVERSAL`, `BODY_TOO_LARGE`, `REQUEST_TIMEOUT`
   that resolves empty falls back to `onMissingKey` (`'shared'` bucket by default, or `'deny'`), never unlimited.
   `rateLimit.onDenied(req, res, result)` runs on every denial and the request ends afterwards: if it sent no response,
   the default `429` goes out. Return exactly `false` to let the request continue (log-only / shadow mode).
+- **Standard rate-limit headers.** `headers: 'draft-8'` sends `RateLimit` / `RateLimit-Policy` structured fields
+  (draft-ietf-httpapi-ratelimit-headers-08); `'draft'` keeps the draft-06 `RateLimit-*` names; the default stays
+  `X-RateLimit-*`.
+- **`rateLimit.presets.login({ store })`.** 5 attempts per 15 minutes, sliding window.
 - **Namespaced limiters.** Storage keys carry a namespace derived from the algorithm and its parameters (or your
   `name`), so limiters sharing a store do not share counters. `slowDown` follows the same rule; `name: false` keeps
   its unprefixed keys.

@@ -53,7 +53,7 @@ import { assertLimiter } from '../rate-limit/options.js';
  *   What to do when no key can be derived (no client IP, or `keyGenerator`
  *   returned nothing). `'shared'` counts every such request against one
  *   common bucket; `'deny'` answers 429. Never unlimited.
- * @property {false | 'legacy' | 'draft' | RateLimitHeaderNames} [headers='legacy']
+ * @property {false | 'legacy' | 'draft' | 'draft-8' | RateLimitHeaderNames} [headers='legacy']
  *   Which rate-limit response headers to send.
  * @property {number} [ipv6Subnet=64]
  *   The default key groups IPv6 clients by this prefix length — one host
@@ -188,6 +188,17 @@ const HEADER_PRESETS = Object.freeze({
     resetDelta: true,
     retryAfter: 'Retry-After',
   },
+  // draft-ietf-httpapi-ratelimit-headers-08: two structured fields, `RateLimit`
+  // and `RateLimit-Policy`. Later drafts rename `r`/`t`, so the preset is
+  // pinned to the draft number.
+  'draft-8': {
+    limit: false,
+    remaining: false,
+    reset: false,
+    resetDelta: false,
+    retryAfter: 'Retry-After',
+    structured: true,
+  },
 });
 
 /**
@@ -197,6 +208,7 @@ const HEADER_PRESETS = Object.freeze({
  *   - `false`                 — emit nothing (privacy / info-leak posture)
  *   - `'legacy'` (default)    — `X-RateLimit-*` + `Retry-After`
  *   - `'draft'`               — `RateLimit-*` per draft-ietf-httpapi-ratelimit-headers-06
+ *   - `'draft-8'`             — `RateLimit` + `RateLimit-Policy` per draft-08
  *   - object                  — override individual names / disable individually
  */
 function normalizeRateLimitHeaders(input) {
@@ -206,7 +218,7 @@ function normalizeRateLimitHeaders(input) {
   if (isString(input)) {
     const preset = HEADER_PRESETS[input];
     if (!preset) {
-      throw invalidArgument(`rateLimit.headers preset must be 'legacy' or 'draft'; got '${input}'`);
+      throw invalidArgument(`rateLimit.headers preset must be 'legacy', 'draft' or 'draft-8'; got '${input}'`);
     }
     return { ...preset };
   }
@@ -221,7 +233,7 @@ function normalizeRateLimitHeaders(input) {
       retryAfter: input.retryAfter ?? HEADER_PRESETS.legacy.retryAfter,
     };
   }
-  throw invalidArgument("rateLimit.headers must be false, 'legacy', 'draft', or an object mapping");
+  throw invalidArgument("rateLimit.headers must be false, 'legacy', 'draft', 'draft-8', or an object mapping");
 }
 
 /**
@@ -479,6 +491,23 @@ function expandIpv6(addr) {
   return [...left, ...fill, ...right].map(h => Number.parseInt(h, 16));
 }
 
+const secondsUntil = date => Math.max(0, Math.ceil((date.getTime() - Date.now()) / 1000));
+
+/**
+ * @param {AdapterContext} ctx
+ * @param {import('../rate-limit/index.js').LimiterResult} result
+ */
+function setStructuredRateLimit(ctx, result) {
+  // A limiter that does not report its quota (an active ban, a custom limiter)
+  // has no policy to state. Structured-field integers: no fractions.
+  if (result.limit !== undefined) {
+    const window = result.window === undefined ? '' : `;w=${Math.max(1, Math.ceil(result.window))}`;
+    ctx.setHeader('RateLimit-Policy', `"default";q=${result.limit}${window}`);
+  }
+  const reset = result.reset instanceof Date ? `;t=${secondsUntil(result.reset)}` : '';
+  ctx.setHeader('RateLimit', `"default";r=${Math.max(0, Math.floor(result.remaining))}${reset}`);
+}
+
 /**
  * @param {ReturnType<typeof normalizeRateLimit>} rateLimit
  * @param {AdapterContext} ctx
@@ -518,10 +547,10 @@ export async function runRateLimit(rateLimit, ctx) {
   }
   if (hn.reset && result.reset instanceof Date) {
     const resetMs = result.reset.getTime();
-    ctx.setHeader(
-      hn.reset,
-      String(hn.resetDelta ? Math.max(0, Math.ceil((resetMs - Date.now()) / 1000)) : Math.floor(resetMs / 1000)),
-    );
+    ctx.setHeader(hn.reset, String(hn.resetDelta ? secondsUntil(result.reset) : Math.floor(resetMs / 1000)));
+  }
+  if (hn.structured) {
+    setStructuredRateLimit(ctx, result);
   }
   if (result.allowed) {
     return null;

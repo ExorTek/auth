@@ -7,6 +7,7 @@ import { memoryStore } from './stores/memory.js';
 import { customStore } from './stores/custom.js';
 import { redisStore } from './stores/redis.js';
 import { withBan } from './with-ban.js';
+import { presets } from './presets.js';
 
 /**
  * A store entry snapshot returned by `get` / `read` / `incr`.
@@ -106,6 +107,7 @@ import { withBan } from './with-ban.js';
  *   - `tokenBucket({ capacity, refillRate, store })`   controlled burst
  *   - `leakyBucket({ capacity, leakRate, store })`     same policy as tokenBucket, as a fill level
  *   - `multi({ limiters })`                        layered quotas (AND)
+ *   - `presets.login({ store })`                   5 attempts per 15 minutes
  *
  * Stores:
  *   - `stores.memory({ maxKeys, sweepMs })`        in-process, single node
@@ -119,6 +121,7 @@ export const rateLimit = {
   leakyBucket,
   multi,
   withBan,
+  presets,
   stores: {
     memory: memoryStore,
     custom: customStore,
@@ -126,5 +129,5 @@ export const rateLimit = {
   },
 };
 
-export { fixed, sliding, tokenBucket, leakyBucket, multi, withBan };
+export { fixed, sliding, tokenBucket, leakyBucket, multi, withBan, presets };
 export { memoryStore, customStore, redisStore };

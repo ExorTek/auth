@@ -134,7 +134,7 @@ Both adapters accept the same `securityMiddleware(options)` shape:
     onMissingKey?: 'shared' | 'deny',              // default 'shared' — never unlimited
     ipv6Subnet?:   number,                         // default 64 — IPv6 clients keyed by prefix
     onDenied?:     (req, res, result) => unknown,  // denial always ends the request; return false to continue
-    headers?:      'legacy' | 'draft' | false | {  // default 'legacy'
+    headers?:      'legacy' | 'draft' | 'draft-8' | false | {  // default 'legacy'
       limit?:      string | false,                 // default false ('RateLimit-Limit' with 'draft')
       remaining?:  string | false,                 // default 'X-RateLimit-Remaining'
       reset?:      string | false,                 // default 'X-RateLimit-Reset'
@@ -162,6 +162,9 @@ Regardless of adapter, on a successful (non-denied) request:
 | `Content-Security-Policy`, `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, … | Headers                                                |
 | `Set-Cookie: __Host-csrf=...`                                                                                             | CSRF (only on safe methods when there's no cookie yet) |
 | `X-RateLimit-Remaining`, `X-RateLimit-Reset`                                                                              | Rate-limit                                             |
+
+With `headers: 'draft-8'` the rate-limit row is replaced by `RateLimit: "default";r=<remaining>;t=<seconds>` and
+`RateLimit-Policy: "default";q=<limit>;w=<window>` (draft-ietf-httpapi-ratelimit-headers-08).
 
 On denial:
 
