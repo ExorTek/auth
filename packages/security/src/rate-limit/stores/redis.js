@@ -1,6 +1,6 @@
 import { INCR_SCRIPT } from '@exortek/shared/incr-store';
 import { assertRedisClient } from '@exortek/shared/redis-guard';
-import { createRedisHelpers } from '@exortek/shared/redis-helpers';
+import { createRedisHelpers, evalScript } from '@exortek/shared/redis-helpers';
 import { isArray, isFunction } from '@exortek/shared/predicates';
 import { runStoreOp } from '@exortek/shared/store-error';
 
@@ -70,9 +70,7 @@ return 1
 
 /**
  * Redis-compatible store. Works with any client that exposes:
- *   - `eval(script, numkeys, ...args)`  → number | string
- *   - `pttl(key)`                       → number (ms; -2 missing, -1 no ttl)
- *   - `get(key)`                        → string | null
+ *   - `eval` (ioredis positional or node-redis `{ keys, arguments }` form)
  *   - `set(key, value, 'PX', ms)`       → 'OK'
  *   - `del(key)`                        → number
  *
@@ -87,7 +85,7 @@ return 1
  *     even under contention.
  *
  * Optimization: when the client is `ioredis` (detected via `defineCommand`),
- * both scripts are registered once as named commands. Subsequent calls go
+ * the scripts are registered once as named commands. Subsequent calls go
  * out as `EVALSHA`, saving the script body on every request.
  *
  * Errors: a failed command rejects with `SecurityError` `STORE_ERROR` (driver
@@ -101,7 +99,7 @@ return 1
  * @returns {import('../index.js').RateLimitStore}
  */
 export function redisStore(client, options = {}) {
-  assertRedisClient(client, ['eval', 'get', 'set', 'del'], msg => invalidArgument(`redisStore.client: ${msg}`));
+  assertRedisClient(client, ['eval', 'set', 'del'], msg => invalidArgument(`redisStore.client: ${msg}`));
 
   const prefix = options.prefix ?? 'rl:';
   const k = key => `${prefix}${key}`;
@@ -127,24 +125,22 @@ export function redisStore(client, options = {}) {
     }
   }
 
+  // TTLs are rounded up: Redis rejects a fractional or zero PEXPIRE.
+  const toMs = ttlMs => Math.max(1, Math.ceil(ttlMs));
+
   function run(command, script, key, args) {
     if (useDefined) {
       return client[command](key, ...args);
     }
-    // node-redis v4 / Upstash: options-object EVAL. ioredis without
-    // defineCommand support (shouldn't happen, but fall through cleanly)
-    // uses positional args.
-    if (client.eval.length >= 2 && !client.sendCommand) {
-      return client.eval(script, 1, key, ...args);
-    }
-    return client.eval(script, { keys: [key], arguments: args.map(String) });
+    return evalScript(client, script, [key], args.map(String), helpers.dialect);
   }
 
-  const runIncr = (key, ttlMs) => guard('redisStore.incr: EVAL', () => run('exortekRlIncr', INCR_SCRIPT, key, [ttlMs]));
+  const runIncr = (key, ttlMs) =>
+    guard('redisStore.incr: EVAL', () => run('exortekRlIncr', INCR_SCRIPT, key, [toMs(ttlMs)]));
   const runRead = key => guard('redisStore.read: EVAL', () => run('exortekRlRead', READ_SCRIPT, key, []));
   const runDecr = key => guard('redisStore.decr: EVAL', () => run('exortekRlDecr', DECR_SCRIPT, key, []));
   const runCas = (key, expected, value, ttlMs) =>
-    guard('redisStore.compareAndSet: EVAL', () => run('exortekRlCas', CAS_SCRIPT, key, [expected, value, ttlMs]));
+    guard('redisStore.compareAndSet: EVAL', () => run('exortekRlCas', CAS_SCRIPT, key, [expected, value, toMs(ttlMs)]));
   const del = key => guard('redisStore.delete: DEL', () => client.del(k(key)));
 
   function parsePair(raw) {
