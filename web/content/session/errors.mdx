@@ -50,6 +50,7 @@ suspicious activity) is a **denial or an event**, not a throw. See
 | `EXPIRED`           | 401  | Absolute TTL passed — thrown only from `decodeToken` directly; the higher-level `verify(req)` returns `null` instead. |
 | `SESSION_NOT_FOUND` | 401  | Concurrent rotate already consumed the sid, or a store dropout.                             |
 | `FORBIDDEN`         | 403  | `impersonationAuthorize` refused the impersonation.                                          |
+| `STORE_ERROR`       | 500  | A Redis store command failed; the driver error is on `err.cause`. |
 
 ## `status` field
 
