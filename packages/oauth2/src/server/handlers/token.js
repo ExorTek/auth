@@ -43,7 +43,7 @@ export function createTokenHandler(config) {
       if (!isNonEmptyString(grantType)) {
         throw new ServerError(ProtocolError.INVALID_REQUEST, 'missing grant_type');
       }
-      const grant = GRANTS[grantType];
+      const grant = GRANTS[/** @type {keyof typeof GRANTS} */ (grantType)];
       if (!grant || !config.grantTypes.includes(grantType)) {
         throw new ServerError(
           ProtocolError.UNSUPPORTED_GRANT_TYPE,

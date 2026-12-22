@@ -18,7 +18,7 @@ export const DEFAULT_DEVICE_INTERVAL_SEC = 5;
 
 /**
  * @param {import('../request.js').ServerRequest} req
- * @param {{ config: import('../config.js').ResolvedServerConfig, client: import('../clients.js').Client, dpopJkt?: string }} ctx
+ * @param {{ config: import('../config.js').ResolvedServerConfig, client: import('../clients.js').Client, dpopJkt?: string, confirmation?: Record<string, string> }} ctx
  * @returns {Promise<Record<string, unknown>>}
  */
 export async function deviceCodeGrant(req, ctx) {

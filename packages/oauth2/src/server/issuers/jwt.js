@@ -51,17 +51,17 @@ const ASYMMETRIC_ALGS = Object.freeze([
  * @param {string} name  which option is being checked, for the message
  */
 function assertKeyFitsAlg(alg, key, name) {
-  const hmacMin = HMAC_MIN_BYTES[alg];
+  const hmacMin = HMAC_MIN_BYTES[/** @type {keyof typeof HMAC_MIN_BYTES} */ (alg)];
   if (hmacMin === undefined && !ASYMMETRIC_ALGS.includes(alg)) {
     throw invalidArgument(`jwtIssuer.alg ${JSON.stringify(alg)} is not a supported JWS algorithm`);
   }
-  const isKeyObject = typeof key === 'object' && key !== null && typeof key.type === 'string';
+  const isKeyObject = typeof key === 'object' && key !== null && typeof (/** @type {any} */ (key).type) === 'string';
   if (hmacMin !== undefined) {
-    if (isKeyObject && key.type !== 'secret') {
+    if (isKeyObject && /** @type {import('node:crypto').KeyObject} */ (key).type !== 'secret') {
       throw invalidArgument(`jwtIssuer.${name} must be a secret key for ${alg}`);
     }
     const bytes = isKeyObject
-      ? key.symmetricKeySize
+      ? /** @type {import('node:crypto').KeyObject} */ (key).symmetricKeySize
       : typeof key === 'string'
         ? Buffer.byteLength(key)
         : key instanceof Uint8Array
@@ -70,7 +70,7 @@ function assertKeyFitsAlg(alg, key, name) {
     if (bytes !== undefined && bytes < hmacMin) {
       throw invalidArgument(`jwtIssuer.${name} is ${bytes} bytes; ${alg} needs at least ${hmacMin}`);
     }
-  } else if (isKeyObject && key.type === 'secret') {
+  } else if (isKeyObject && /** @type {import('node:crypto').KeyObject} */ (key).type === 'secret') {
     throw invalidArgument(`jwtIssuer.${name} must be an asymmetric key for ${alg}`);
   }
 }
@@ -117,17 +117,19 @@ export function jwtIssuer(config) {
       // RFC 9068 §3 mandates iss, exp, aud, sub, client_id, iat, jti.
       const claims = buildAccessClaims(grant);
       const audience = resolveAudience(grant);
-      const token = await sign(claims, signingKey, {
-        alg,
-        typ: ACCESS_TOKEN_TYP,
-        issuer: ctx.issuer,
-        subject: grant.subject,
-        audience,
-        expiresIn: expiresInSec,
-        jwtId: true,
-        ...(isNonEmptyString(kid) ? { kid } : {}),
-        returnMetadata: true,
-      });
+      const token = /** @type {{ token: string, jti: string }} */ (
+        await sign(claims, signingKey, {
+          alg,
+          typ: ACCESS_TOKEN_TYP,
+          issuer: ctx.issuer,
+          subject: grant.subject,
+          audience,
+          expiresIn: expiresInSec,
+          jwtId: true,
+          ...(isNonEmptyString(kid) ? { kid } : {}),
+          returnMetadata: true,
+        })
+      );
 
       return {
         accessToken: token.token,

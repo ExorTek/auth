@@ -348,8 +348,9 @@ export function createDeviceStore(options) {
   // user_code → device_code, on the same TTL as the record it points at.
   const userToDevice = createTtlMap(options);
 
-  const getByDeviceCode = deviceCode => /** @type {DeviceRecord | undefined} */ (byDeviceCode.get(deviceCode));
-  const update = (deviceCode, patch) => {
+  const getByDeviceCode = (/** @type {string} */ deviceCode) =>
+    /** @type {DeviceRecord | undefined} */ (byDeviceCode.get(deviceCode));
+  const update = (/** @type {string} */ deviceCode, /** @type {Partial<DeviceRecord>} */ patch) => {
     const existing = getByDeviceCode(deviceCode);
     if (!existing) {
       return;

@@ -63,7 +63,7 @@ export function createDpopNonces(secret) {
       throw invalidArgument('security.dpop.nonceSecret must be at least 32 bytes');
     }
   }
-  const mac = window => {
+  const mac = (/** @type {number} */ window) => {
     const w = Buffer.alloc(4);
     w.writeUInt32BE(window);
     return Buffer.concat([w, createHmac('sha256', key).update(w).digest().subarray(0, NONCE_MAC_BYTES)]);
@@ -193,7 +193,9 @@ async function verifyDpopProof(proof, binding) {
 
   let payload;
   try {
-    ({ payload } = await jwsVerify(proof, key, { alg: [header.alg] }));
+    ({ payload } = /** @type {{ payload: Record<string, any> }} */ (
+      await jwsVerify(proof, key, { alg: [header.alg] })
+    ));
   } catch {
     throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof signature is invalid');
   }

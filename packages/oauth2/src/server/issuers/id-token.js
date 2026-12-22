@@ -106,14 +106,16 @@ export function createIdTokenSigner(config) {
       if (isNonEmptyString(input.accessToken)) {
         claims.at_hash = tokenHash(input.accessToken, alg);
       }
-      return sign(claims, signingKey, {
-        alg,
-        issuer: input.issuer,
-        subject: input.subject,
-        audience: input.clientId,
-        expiresIn: expiresInSec,
-        ...(isNonEmptyString(kid) ? { kid } : {}),
-      });
+      return /** @type {Promise<string>} */ (
+        sign(claims, signingKey, {
+          alg,
+          issuer: input.issuer,
+          subject: input.subject,
+          audience: input.clientId,
+          expiresIn: expiresInSec,
+          ...(isNonEmptyString(kid) ? { kid } : {}),
+        })
+      );
     },
   };
 }

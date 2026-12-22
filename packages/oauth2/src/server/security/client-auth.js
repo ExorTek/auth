@@ -200,7 +200,12 @@ async function authenticateAssertion(req, config, assertionType) {
   }
 
   const { client, payload } = await asClientFailure(async () =>
-    verifyAssertion(config, assertion, unverified.header?.alg, await findClient(config, clientId)),
+    verifyAssertion(
+      config,
+      assertion,
+      /** @type {string | undefined} */ (unverified.header?.alg),
+      await findClient(config, clientId),
+    ),
   );
 
   // Past this point the caller has proved it holds the client's key, so a
@@ -237,7 +242,7 @@ async function verifyAssertion(config, assertion, alg, client) {
     if (alg !== 'HS256') {
       throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_secret_jwt requires HS256');
     }
-    keyish = Buffer.from(client.clientSecret, 'utf8');
+    keyish = Buffer.from(/** @type {string} */ (client.clientSecret), 'utf8');
   } else if (method === 'private_key_jwt') {
     if (!isNonEmptyString(alg) || !CLIENT_JWS_ALGS.has(alg)) {
       throw new ServerError(

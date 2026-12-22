@@ -15,7 +15,7 @@ import { buildAccessResponse, revokeFamilyTokens, withFamilyClaim } from './_iss
 
 /**
  * @param {import('../request.js').ServerRequest} req
- * @param {{ config: import('../config.js').ResolvedServerConfig, client: import('../clients.js').Client, dpopJkt?: string }} ctx
+ * @param {{ config: import('../config.js').ResolvedServerConfig, client: import('../clients.js').Client, dpopJkt?: string, confirmation?: Record<string, string> }} ctx
  * @returns {Promise<Record<string, unknown>>}
  */
 export async function refreshTokenGrant(req, ctx) {
@@ -87,7 +87,7 @@ export async function refreshTokenGrant(req, ctx) {
   }
 
   const body = await buildAccessResponse(config, {
-    subject: record.subject,
+    subject: /** @type {string} */ (record.subject),
     clientId: client.clientId,
     scope,
     audience,

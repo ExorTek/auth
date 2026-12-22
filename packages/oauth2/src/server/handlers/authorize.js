@@ -107,7 +107,9 @@ export function createAuthorizeHandler(config) {
         scope,
         // Copies: what the hook does with them must not change the grant.
         resource: [...resources],
-        authorizationDetails: structuredClone(authorizationDetails),
+        authorizationDetails: /** @type {Array<Record<string, unknown>> | undefined} */ (
+          structuredClone(authorizationDetails)
+        ),
         skipConsent,
         prompt: oidc?.prompt ?? [],
         maxAge: oidc?.maxAge,
@@ -206,7 +208,8 @@ const MAX_AGE_LIMIT = 9_999_999_999;
  * @param {string | undefined} state
  */
 function parseOidcParams(params, state) {
-  const fail = message => new ServerError(ProtocolError.INVALID_REQUEST, message, { redirectable: true, state });
+  const fail = (/** @type {string} */ message) =>
+    new ServerError(ProtocolError.INVALID_REQUEST, message, { redirectable: true, state });
   const prompt = isNonEmptyString(params.prompt) ? params.prompt.split(' ').filter(Boolean) : [];
   if (prompt.includes('none') && prompt.length > 1) {
     throw fail('prompt=none must not be combined with another prompt value');

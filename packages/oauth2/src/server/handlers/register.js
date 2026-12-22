@@ -184,7 +184,7 @@ function buildClientConfig(meta, reg, config) {
   }
   const responseTypes = toArray(meta.response_types) ?? defaults.responseTypes;
   // This server is code-only (metadata `response_types_supported`).
-  if (responseTypes && responseTypes.some(t => t !== 'code')) {
+  if (responseTypes && responseTypes.some((/** @type {string} */ t) => t !== 'code')) {
     throw new ServerError(
       ProtocolError.INVALID_CLIENT_METADATA,
       'response_types: only "code" is supported by this server',

@@ -98,7 +98,7 @@ export function resolveServerConfig(config) {
   const registry = resolveRegistry(config.clients);
   const security = isObject(config.security) ? config.security : {};
   // At the top level it would be ignored, leaving the requirement silently off.
-  if (config.requireSignedRequestObject !== undefined) {
+  if (/** @type {any} */ (config).requireSignedRequestObject !== undefined) {
     throw invalidArgument('requireSignedRequestObject belongs under security');
   }
   if (security.requireSignedRequestObject !== undefined && !isBoolean(security.requireSignedRequestObject)) {

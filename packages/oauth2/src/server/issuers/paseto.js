@@ -93,7 +93,9 @@ export function pasetoIssuer(config) {
         return { active: false };
       }
       try {
-        const { payload, footer } = verify(token, publicKey, { issuer: ctx.issuer, complete: true });
+        const { payload, footer } = /** @type {{ payload: unknown, footer: string }} */ (
+          verify(token, publicKey, { issuer: ctx.issuer, complete: true })
+        );
         if (footer !== ACCESS_TOKEN_TYP) {
           return { active: false };
         }
