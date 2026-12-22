@@ -6,7 +6,7 @@ import { PasswordError, ErrorCode } from '../errors.js';
 import { normalizePassword } from '../internal/normalize.js';
 import { parseHash } from '../phc.js';
 import { invalidArgument } from '../internal/guards.js';
-import { resolveVerifyLimits } from '../internal/limits.js';
+import { assertCost, bcryptViolation, resolveVerifyLimits } from '../internal/limits.js';
 
 // OWASP Password Storage Cheat Sheet (2024): bcrypt is acceptable if
 // argon2id / scrypt are unavailable. Work factor ≥ 10 is the floor;
@@ -55,6 +55,9 @@ const PREHASH_V2_KEY = 'exortek-password-bcrypt-prehash-v1';
  *   How to handle passwords longer than 72 bytes — see module notes.
  *   Default `'prehash-v2'` makes every byte contribute without making a
  *   plain SHA-256 digest of the password usable as the password.
+ * @property {import('../internal/limits.js').VerifyLimits} [limits]
+ *   Ceilings `rounds` must stay within (same shape as verify's); pass the
+ *   same ones to verify().
  */
 
 /**
@@ -153,6 +156,7 @@ export async function hash(password, options = {}) {
   const rounds = options.rounds ?? DEFAULTS.rounds;
   const mode = options.mode ?? DEFAULTS.mode;
   assertRounds(rounds);
+  assertCost(bcryptViolation({ rounds }, resolveVerifyLimits(options.limits, 'bcrypt.options.limits')), 'bcrypt');
   const pwBytes = normalizePassword(password);
   const prepared = preparePasswordForBcrypt(pwBytes, mode);
   const impl = await loadBcrypt();
@@ -202,9 +206,9 @@ export async function verifyDetailed(password, bcryptHash, options = {}) {
   // computed synchronously in pure-JS bcryptjs — a single poisoned
   // stored hash can hang the process indefinitely. The default ceiling
   // (16) is 16x the cost of the modern default of 12; see `limits`.
-  const { bcryptRounds } = resolveVerifyLimits(options.limits);
+  const limits = resolveVerifyLimits(options.limits);
   const gotRounds = Number(record.params.rounds);
-  if (!Number.isInteger(gotRounds) || gotRounds < 4 || gotRounds > bcryptRounds) {
+  if (!Number.isInteger(gotRounds) || gotRounds < 4 || bcryptViolation({ rounds: gotRounds }, limits)) {
     return miss;
   }
   let pwBytes;

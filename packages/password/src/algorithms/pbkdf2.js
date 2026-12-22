@@ -5,7 +5,13 @@ import { PasswordError, ErrorCode } from '../errors.js';
 import { assertPositiveInt } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
 import { parseHash, serialiseHash } from '../phc.js';
-import { assertHashLength, isSaneHashLength, resolveVerifyLimits } from '../internal/limits.js';
+import {
+  assertCost,
+  assertHashLength,
+  isSaneHashLength,
+  pbkdf2Violation,
+  resolveVerifyLimits,
+} from '../internal/limits.js';
 
 const pbkdf2Async = promisify(pbkdf2Cb);
 
@@ -39,6 +45,9 @@ const SUPPORTED_HASHES = new Set(['sha256', 'sha512']);
  * @property {number} [keyLength=32]         Output length in bytes, 16–64.
  * @property {number} [saltLength=16]        Random salt length. 16 bytes = 128 bits.
  * @property {Buffer} [salt]                 Pre-generated salt (KAT vectors only).
+ * @property {import('../internal/limits.js').VerifyLimits} [limits]
+ *                                          Ceilings the cost must stay within (same shape as
+ *                                          verify's); pass the same ones to verify().
  */
 
 /**
@@ -76,6 +85,8 @@ export async function hash(password, options = {}) {
   assertPositiveInt(keyLength, 'pbkdf2.options.keyLength');
   assertHashLength(keyLength, 'pbkdf2.options.keyLength');
   assertPositiveInt(saltLength, 'pbkdf2.options.saltLength');
+  const limits = resolveVerifyLimits(options.limits, 'pbkdf2.options.limits');
+  assertCost(pbkdf2Violation({ hash: hashName, iterations }, limits), 'pbkdf2');
 
   const pwBytes = normalizePassword(password);
   const salt = options.salt ?? randomBytes(saltLength);
@@ -111,8 +122,7 @@ export async function verify(password, phcHash, options = {}) {
   // Ceiling on iterations read back from a stored hash: a poisoned row with
   // i=10^9 would otherwise turn every login attempt into a CPU DoS.
   const limits = resolveVerifyLimits(options.limits);
-  const maxIterations = hashName === 'sha256' ? limits.pbkdf2Sha256Iterations : limits.pbkdf2Sha512Iterations;
-  if (!Number.isInteger(iterations) || iterations < 1 || iterations > maxIterations) {
+  if (!Number.isInteger(iterations) || iterations < 1 || pbkdf2Violation({ hash: hashName, iterations }, limits)) {
     return false;
   }
   // Each extra output block repeats all `iterations` rounds, so an
