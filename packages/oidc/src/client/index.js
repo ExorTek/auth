@@ -44,7 +44,7 @@ const AUTH_PARAM_NAMES = {
  * @property {string|number} [clockTolerance]  Leeway for `exp`/`nbf`/`iat` (and `auth_time` against `maxAge`).
  * @property {number}   [maxAge]       Default `max_age` (seconds) for every authorization request; enforced on `auth_time` at the callback.
  * @property {string}   [acrValues]    Default `acr_values` for every authorization request; the returned `acr` must be one of them.
- * @property {import('@exortek/jwks').RemoteJWKSOptions} [jwksOptions]  Forwarded to the id_token JWKS resolver.
+ * @property {import('@exortek/jwks/remote').RemoteJWKSOptions} [jwksOptions]  Forwarded to the id_token JWKS resolver.
  * @property {string} [endSessionEndpoint]  RP-Initiated Logout endpoint; auto-discovered from OP metadata when omitted.
  * @property {typeof fetch} [fetch]          Override used only for the logout-endpoint metadata fetch (tests / proxies).
  * @property {{ set: Function, get: Function, delete: Function }} [store]  Flow-session store keyed by `state`. To complete a callback from the store (no `session`),
