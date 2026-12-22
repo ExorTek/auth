@@ -15,6 +15,7 @@ import { parseDuration } from '@exortek/shared/duration';
 import { ErrorCode, OAuth2Error } from './errors.js';
 import { getJson } from './http.js';
 import { isLoopbackHost } from './redirect-uri.js';
+import { invalidArgument } from './guards.js';
 
 const WELL_KNOWN = '/.well-known/openid-configuration';
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000; // 24h
@@ -50,7 +51,7 @@ const inflight = new Map();
  */
 export async function discover(issuer, options = {}) {
   if (!isNonEmptyString(issuer)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'issuer must be a non-empty string');
+    throw invalidArgument('issuer must be a non-empty string');
   }
 
   const ttl = !isUndefined(options.ttl) ? parseDuration(options.ttl) : DEFAULT_TTL_MS;

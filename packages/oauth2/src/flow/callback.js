@@ -13,6 +13,7 @@ import { WarningCode } from '../providers/_base.js';
 import { resolveEndpoints } from './endpoints.js';
 import { resolveScopes, narrowedScopes } from './scopes.js';
 import { tokenEndpointRequest } from './client-auth.js';
+import { invalidArgument } from '../internal/guards.js';
 
 /**
  * @typedef {import('../providers/_base.js').ResolvedProvider} ResolvedProvider
@@ -203,7 +204,7 @@ async function verifyIdentity(provider, ep, tokens, { query, session, clockToler
     throw new OAuth2Error(ErrorCode.ID_TOKEN_INVALID, `${provider.id} did not return an id_token`);
   }
   if (!isNonEmptyString(ep.jwksUri)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `provider ${provider.id} is OIDC but has no jwks_uri`);
+    throw invalidArgument(`provider ${provider.id} is OIDC but has no jwks_uri`);
   }
   // The nonce is minted at flow start; a session without one was tampered
   // with or came from a client-held store, so replay protection is gone.

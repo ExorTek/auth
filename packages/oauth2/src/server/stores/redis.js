@@ -49,8 +49,7 @@ const CLAIM_FALLBACK_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 function requireGetDel(client) {
   const getDel = resolveGetDel(client);
   if (!getDel) {
-    throw new OAuth2Error(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       'the Redis client must expose GETDEL (Redis >= 6.2) or EVAL — single-use codes cannot be redeemed atomically otherwise',
     );
   }

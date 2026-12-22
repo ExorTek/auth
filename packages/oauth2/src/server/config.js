@@ -5,8 +5,7 @@
 import { parseDuration } from '@exortek/shared/duration';
 import { isArray, isBoolean, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
-import { ErrorCode, OAuth2Error } from '../internal/errors.js';
-import { requireNonEmptyString } from '../internal/guards.js';
+import { requireNonEmptyString, invalidArgument } from '../internal/guards.js';
 import { isLoopbackHost } from '../internal/redirect-uri.js';
 import { resolveRegistry, AUTH_METHODS } from './clients.js';
 import { assertResourceList } from './security/resource.js';
@@ -90,35 +89,31 @@ export function resolveServerConfig(config) {
   assertHttpsIssuer(issuer);
 
   if (!isObject(config.tokens) || !isFunction(config.tokens.issue) || !isFunction(config.tokens.introspect)) {
-    throw new OAuth2Error(
-      ErrorCode.INVALID_ARGUMENT,
-      'createServer requires a tokens issuer (jwtIssuer / pasetoIssuer)',
-    );
+    throw invalidArgument('createServer requires a tokens issuer (jwtIssuer / pasetoIssuer)');
   }
   if (!isFunction(config.authenticateUser)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'createServer requires an authenticateUser(req) hook');
+    throw invalidArgument('createServer requires an authenticateUser(req) hook');
   }
 
   const registry = resolveRegistry(config.clients);
   const security = isObject(config.security) ? config.security : {};
   // At the top level it would be ignored, leaving the requirement silently off.
   if (config.requireSignedRequestObject !== undefined) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'requireSignedRequestObject belongs under security');
+    throw invalidArgument('requireSignedRequestObject belongs under security');
   }
   if (security.requireSignedRequestObject !== undefined && !isBoolean(security.requireSignedRequestObject)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'security.requireSignedRequestObject must be a boolean');
+    throw invalidArgument('security.requireSignedRequestObject must be a boolean');
   }
   if (security.allowUntypedRequestObject !== undefined && !isBoolean(security.allowUntypedRequestObject)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'security.allowUntypedRequestObject must be a boolean');
+    throw invalidArgument('security.allowUntypedRequestObject must be a boolean');
   }
   if (config.grants !== undefined && !isArray(config.grants)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'createServer grants must be an array of grant type names');
+    throw invalidArgument('createServer grants must be an array of grant type names');
   }
   const grantTypes = config.grants ?? DEFAULT_GRANTS;
   for (const grant of grantTypes) {
     if (!KNOWN_GRANTS.includes(grant)) {
-      throw new OAuth2Error(
-        ErrorCode.INVALID_ARGUMENT,
+      throw invalidArgument(
         `createServer grants contains unknown grant ${JSON.stringify(grant)}; known: ${KNOWN_GRANTS.join(', ')}`,
       );
     }
@@ -149,7 +144,7 @@ export function resolveServerConfig(config) {
 
   const replayStore = config.stores?.replay;
   if (replayStore !== undefined && !isReplayStore(replayStore)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'stores.replay must implement incr(key, ttlMs)');
+    throw invalidArgument('stores.replay must implement incr(key, ttlMs)');
   }
 
   // FAPI 2.0 tightens several defaults at once.
@@ -163,8 +158,7 @@ export function resolveServerConfig(config) {
   const idTokenSigner = isObject(oidc?.idToken) ? createIdTokenSigner(oidc.idToken) : undefined;
   // OIDC Discovery §3: `jwks_uri` is REQUIRED for an OpenID Provider.
   if (idTokenSigner !== undefined && !isNonEmptyString(config.jwksUri)) {
-    throw new OAuth2Error(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       'an OpenID Provider (oidc.idToken) requires jwksUri: the URL where the id_token signing keys are published',
     );
   }
@@ -247,7 +241,7 @@ function resolveStore(injected, makeDefault, name, methods) {
     return makeDefault();
   }
   if (!isStoreShaped(injected, methods)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `stores.${name} must implement ${methods.join(' / ')}`);
+    throw invalidArgument(`stores.${name} must implement ${methods.join(' / ')}`);
   }
   return injected;
 }
@@ -266,7 +260,7 @@ function resolveAttemptLimit(option) {
   const o = isObject(option) ? option : {};
   const max = o.max ?? 5;
   if (!Number.isInteger(max) || max < 1) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'device.attemptLimit.max must be a positive integer');
+    throw invalidArgument('device.attemptLimit.max must be a positive integer');
   }
   return { max, windowMs: parseDuration(o.window ?? '15m') };
 }
@@ -334,12 +328,12 @@ function assertHttpsIssuer(issuer) {
   try {
     url = new URL(issuer);
   } catch {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `issuer ${JSON.stringify(issuer)} is not a valid URL`);
+    throw invalidArgument(`issuer ${JSON.stringify(issuer)} is not a valid URL`);
   }
   if (url.protocol !== 'https:' && !isLoopbackHost(url.hostname)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'issuer must be an https URL (localhost exempt)');
+    throw invalidArgument('issuer must be an https URL (localhost exempt)');
   }
   if (isNonEmptyString(url.search) || isNonEmptyString(url.hash)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'issuer must not contain a query or fragment');
+    throw invalidArgument('issuer must not contain a query or fragment');
   }
 }

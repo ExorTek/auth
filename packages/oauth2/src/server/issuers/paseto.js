@@ -13,7 +13,6 @@ import { sign, verify, PasetoError, PasetoKey } from '@exortek/paseto';
 import { parseDuration } from '@exortek/shared/duration';
 import { isArray, isNonEmptyString, isNullish, isObject } from '@exortek/shared/predicates';
 
-import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
 import { randomToken } from '../../internal/state.js';
 import {
   ACCESS_TOKEN_TYP,
@@ -22,6 +21,7 @@ import {
   resolveAudience,
   tokenTypeFor,
 } from './_claims.js';
+import { invalidArgument } from '../../internal/guards.js';
 
 /**
  * @typedef {Object} PasetoIssuerConfig
@@ -35,16 +35,15 @@ import {
  */
 export function pasetoIssuer(config) {
   if (!isObject(config)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'pasetoIssuer requires a config object');
+    throw invalidArgument('pasetoIssuer requires a config object');
   }
   if (isNullish(config.secretKey) || isNullish(config.publicKey)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'pasetoIssuer requires secretKey and publicKey');
+    throw invalidArgument('pasetoIssuer requires secretKey and publicKey');
   }
   // Typed keys (algorithm lucidity): refuse raw buffers and swapped
   // purposes at configuration time rather than on the first token.
   if (!isPasetoKey(config.secretKey, 'secret') || !isPasetoKey(config.publicKey, 'public')) {
-    throw new OAuth2Error(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       'pasetoIssuer requires a v4 secret and a v4 public PasetoKey (generateKeyPair() or keys.secret / keys.public)',
     );
   }

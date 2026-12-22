@@ -1,28 +1,28 @@
 /**
- * Small argument guards shared across the flow helpers. They throw
- * {@link OAuth2Error} with `INVALID_ARGUMENT` so a caller passing a bad
- * option gets a stable, branchable failure instead of a downstream
- * `TypeError` from deep inside the crypto layer.
+ * The shared assert factories bound to {@link OAuth2Error} `INVALID_ARGUMENT`,
+ * so a caller passing a bad option gets a stable, branchable failure instead of
+ * a downstream `TypeError` from deep inside the crypto layer.
  */
-import { makeInvalidArgument } from '@exortek/shared/asserts';
-import { isInteger, isNonEmptyString } from '@exortek/shared/predicates';
+import { makeAssertNonEmptyString, makeInvalidArgument } from '@exortek/shared/asserts';
+import { isInteger } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from './errors.js';
 
-export const invalidArgument = makeInvalidArgument(
-  (message, extra) => new OAuth2Error(ErrorCode.INVALID_ARGUMENT, message, extra),
-);
+const wrap = (message, extra) => new OAuth2Error(ErrorCode.INVALID_ARGUMENT, message, extra);
+
+export const invalidArgument = makeInvalidArgument(wrap);
+export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 
 /**
+ * {@link assertNonEmptyString} that hands the value back.
+ *
  * @param {unknown} value
  * @param {string} label  identifier used in the error message
  * @returns {string}
  */
 export function requireNonEmptyString(value, label) {
-  if (!isNonEmptyString(value)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `${label} must be a non-empty string`);
-  }
-  return value;
+  assertNonEmptyString(value, label);
+  return /** @type {string} */ (value);
 }
 
 /**
@@ -33,7 +33,7 @@ export function requireNonEmptyString(value, label) {
  */
 export function requireIntegerAtLeast(value, label, min) {
   if (!isInteger(value) || value < min) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `${label} must be an integer >= ${min}`);
+    throw invalidArgument(`${label} must be an integer >= ${min}`);
   }
   return value;
 }

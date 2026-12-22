@@ -4,12 +4,12 @@
  */
 import { isNonEmptyString } from '@exortek/shared/predicates';
 
-import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { createPkcePair } from '../internal/pkce.js';
 import { randomState, randomNonce } from '../internal/state.js';
 import { WarningCode } from '../providers/_base.js';
 import { resolveEndpoints } from './endpoints.js';
 import { resolveScopes } from './scopes.js';
+import { invalidArgument } from '../internal/guards.js';
 
 /**
  * @typedef {import('../providers/_base.js').ResolvedProvider} ResolvedProvider
@@ -86,10 +86,7 @@ export async function buildAuthorization(provider, opts) {
       // These carry the flow's security bindings — overriding `state`,
       // `nonce`, `redirect_uri` or the PKCE challenge from caller input
       // would silently detach the request from the session that checks it.
-      throw new OAuth2Error(
-        ErrorCode.INVALID_ARGUMENT,
-        `authorize params must not set ${JSON.stringify(k)}; it is managed by the flow`,
-      );
+      throw invalidArgument(`authorize params must not set ${JSON.stringify(k)}; it is managed by the flow`);
     }
     params.set(k, v);
   }

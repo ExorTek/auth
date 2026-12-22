@@ -3,8 +3,8 @@
  */
 import { isNonEmptyString } from '@exortek/shared/predicates';
 
-import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { discover } from '../internal/discovery.js';
+import { invalidArgument } from '../internal/guards.js';
 
 /** @typedef {import('../providers/_base.js').ResolvedProvider} ResolvedProvider */
 
@@ -37,7 +37,7 @@ export async function resolveEndpoints(provider) {
   let ep;
   if (def.discover) {
     if (!isNonEmptyString(def.issuer)) {
-      throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `provider ${provider.id} sets discover but has no issuer`);
+      throw invalidArgument(`provider ${provider.id} sets discover but has no issuer`);
     }
     const d = await discover(def.issuer);
     ep = {
@@ -52,7 +52,7 @@ export async function resolveEndpoints(provider) {
     };
   } else {
     if (!isNonEmptyString(def.authorizationEndpoint) || !isNonEmptyString(def.tokenEndpoint)) {
-      throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `provider ${provider.id} is missing its endpoints`);
+      throw invalidArgument(`provider ${provider.id} is missing its endpoints`);
     }
     ep = {
       authorizationEndpoint: def.authorizationEndpoint,

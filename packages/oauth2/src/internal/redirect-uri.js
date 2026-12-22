@@ -13,7 +13,7 @@
  */
 import { isNonEmptyString } from '@exortek/shared/predicates';
 
-import { ErrorCode, OAuth2Error } from './errors.js';
+import { invalidArgument } from './guards.js';
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
@@ -38,10 +38,10 @@ export function resolveRedirectUri(baseUrl, callbackTemplate, providerId, overri
   }
 
   if (!isNonEmptyString(baseUrl)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'baseUrl must be a non-empty string');
+    throw invalidArgument('baseUrl must be a non-empty string');
   }
   if (!isNonEmptyString(callbackTemplate)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'callback must be a non-empty string');
+    throw invalidArgument('callback must be a non-empty string');
   }
 
   const path = callbackTemplate.replace('{provider}', encodeURIComponent(providerId));
@@ -63,7 +63,7 @@ function parseUrl(input, base, message) {
   try {
     return new URL(input, base);
   } catch (err) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, message, { cause: err });
+    throw invalidArgument(message, { cause: err });
   }
 }
 
@@ -74,8 +74,7 @@ function parseUrl(input, base, message) {
 function assertSecure(url) {
   const isLoopback = isLoopbackHost(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopback)) {
-    throw new OAuth2Error(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       `redirect_uri must use https (got ${url.protocol}//${url.host}); http is only allowed for loopback`,
     );
   }

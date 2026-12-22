@@ -28,6 +28,7 @@ import { timingSafeEqualString } from '@exortek/shared/timing-safe';
 import { isFunction, isInteger, isNonEmptyString, isNumber, isObject, isString } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
+import { invalidArgument } from '../internal/guards.js';
 
 // The flow session is sealed with `dir` + A256GCM under a key derived
 // from the caller's secret — a full JWE (RFC 7516), symmetric.
@@ -69,7 +70,7 @@ const MIN_SECRET_BYTES = 32;
  */
 export function normalizeLoginConfig(config) {
   if (!isObject(config) || !isObject(config.oauth) || !isFunction(config.oauth.authorize)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'RP login middleware requires an { oauth } from createOAuth');
+    throw invalidArgument('RP login middleware requires an { oauth } from createOAuth');
   }
   const mode = config.mode === 'api' ? 'api' : 'web';
   const cookie = isObject(config.cookie) ? config.cookie : {};
@@ -80,19 +81,16 @@ export function normalizeLoginConfig(config) {
   // a secret.
   const seal = config.seal === 'jwe' ? 'jwe' : 'sign';
   if (seal === 'jwe' && !isNonEmptyString(secret)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, "seal: 'jwe' requires a secret");
+    throw invalidArgument("seal: 'jwe' requires a secret");
   }
   // api mode hands the flow session (PKCE verifier, nonce, state,
   // createdAt) to the client to bring back — unsigned, the client could
   // rewrite any of it, including the createdAt the freshness check trusts.
   if (mode === 'api' && !isNonEmptyString(secret)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, "mode: 'api' requires a secret to sign the flow session");
+    throw invalidArgument("mode: 'api' requires a secret to sign the flow session");
   }
   if (isNonEmptyString(secret) && Buffer.byteLength(secret, 'utf8') < MIN_SECRET_BYTES) {
-    throw new OAuth2Error(
-      ErrorCode.INVALID_ARGUMENT,
-      `the flow-session secret must be at least ${MIN_SECRET_BYTES} bytes`,
-    );
+    throw invalidArgument(`the flow-session secret must be at least ${MIN_SECRET_BYTES} bytes`);
   }
 
   const cookieMode = mode === 'web' && isNonEmptyString(secret);
@@ -196,7 +194,7 @@ export async function startLogin(config, provider, options = {}) {
  */
 export async function completeLogin(config, provider, query, carrier = {}) {
   if (carrier.method !== undefined && (carrier.method === 'POST') !== usesFormPost(config, provider)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `${provider} does not deliver its callback by ${carrier.method}`);
+    throw invalidArgument(`${provider} does not deliver its callback by ${carrier.method}`);
   }
   const raw = config.cookieMode ? carrier.cookieValue : carrier.session;
   let session;
@@ -255,7 +253,7 @@ export async function readFormBody(req) {
     .trim()
     .toLowerCase();
   if (type !== FORM_CONTENT_TYPE) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `a POST callback must be ${FORM_CONTENT_TYPE}`);
+    throw invalidArgument(`a POST callback must be ${FORM_CONTENT_TYPE}`);
   }
   let { body } = req;
   // Some parsers leave `{}` behind for a type they skipped, with the stream unread.
@@ -282,7 +280,7 @@ async function readCapped(stream) {
     }
   }
   if (size > MAX_FORM_BODY_BYTES) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'the callback body is too large');
+    throw invalidArgument('the callback body is too large');
   }
   return Buffer.concat(chunks).toString('utf8');
 }
@@ -310,8 +308,7 @@ function flowCookieOptions(config, provider) {
     return options;
   }
   if (!options.secure) {
-    throw new OAuth2Error(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       `${provider} answers with a cross-site POST, which needs a SameSite=None; Secure cookie: leave cookie.secure on`,
     );
   }
@@ -422,13 +419,10 @@ export function openFlowSession(raw, options) {
 /** @param {{ secret: string, seal?: string }} options */
 function flowProtection(options) {
   if (!isObject(options) || !isNonEmptyString(options.secret)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'a flow-session secret is required');
+    throw invalidArgument('a flow-session secret is required');
   }
   if (Buffer.byteLength(options.secret, 'utf8') < MIN_SECRET_BYTES) {
-    throw new OAuth2Error(
-      ErrorCode.INVALID_ARGUMENT,
-      `the flow-session secret must be at least ${MIN_SECRET_BYTES} bytes`,
-    );
+    throw invalidArgument(`the flow-session secret must be at least ${MIN_SECRET_BYTES} bytes`);
   }
   return { secret: options.secret, seal: options.seal === 'jwe' ? 'jwe' : 'sign', signed: true };
 }

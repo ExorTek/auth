@@ -22,6 +22,7 @@ import { json } from '../response.js';
 import { postEndpoint } from './_endpoint.js';
 import { packResources, requestedResources } from '../security/resource.js';
 import { assertWithinCeiling, parseScope, scopeCeiling } from '../security/scope.js';
+import { invalidArgument } from '../../internal/guards.js';
 
 const DEFAULT_TTL_MS = 600_000; // 10 minutes
 const USER_CODE_ATTEMPTS = 5;
@@ -129,10 +130,10 @@ export function createDeviceApproval(config) {
     async approve(userCode, approval, options) {
       const record = await this.getByUserCode(userCode, options);
       if (!record || record.status !== 'pending') {
-        throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'no pending device request for this user_code');
+        throw invalidArgument('no pending device request for this user_code');
       }
       if (!isNonEmptyString(approval?.subject)) {
-        throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'approve requires a subject');
+        throw invalidArgument('approve requires a subject');
       }
       await config.stores.device.update(record.deviceCode, { status: 'approved', subject: approval.subject });
     },

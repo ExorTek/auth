@@ -13,7 +13,6 @@
  */
 import { isFunction, isObject } from '@exortek/shared/predicates';
 
-import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { resolveServerConfig } from './config.js';
 import { createMetadataHandler, buildMetadata } from './handlers/metadata.js';
 import { createAuthorizeHandler } from './handlers/authorize.js';
@@ -30,6 +29,7 @@ export { pasetoIssuer } from './issuers/paseto.js';
 export { createIdTokenSigner } from './issuers/id-token.js';
 import { ServerError, ProtocolError } from './errors.js';
 import { errorBehind, jsonError } from './response.js';
+import { invalidArgument } from '../internal/guards.js';
 export { ServerError, ProtocolError };
 export { verifyDpopForResource } from './security/dpop.js';
 export {
@@ -146,18 +146,18 @@ export {
  */
 export function createServer(config) {
   if (!isObject(config)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'createServer requires a config object');
+    throw invalidArgument('createServer requires a config object');
   }
   const resolved = resolveServerConfig(config);
   const { onError } = config;
   if (onError !== undefined && !isFunction(onError)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'createServer onError must be a function');
+    throw invalidArgument('createServer onError must be a function');
   }
 
   // Host-supplied gate in front of every endpoint except discovery metadata.
   const rateLimit = config.security?.rateLimit;
   if (rateLimit !== undefined && !isFunction(rateLimit)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'security.rateLimit must be a function');
+    throw invalidArgument('security.rateLimit must be a function');
   }
   const guard = (endpoint, handler) => {
     const limited = rateLimit === undefined ? handler : createRateLimited(rateLimit, endpoint, handler);

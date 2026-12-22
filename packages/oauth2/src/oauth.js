@@ -18,6 +18,7 @@ import { resolveEndpoints } from './flow/endpoints.js';
 import { buildAuthorization } from './flow/authorize.js';
 import { handleCallback } from './flow/callback.js';
 import { tokenEndpointRequest } from './flow/client-auth.js';
+import { invalidArgument } from './internal/guards.js';
 
 const DEFAULT_MAX_AUTH_AGE = '10m';
 
@@ -51,15 +52,15 @@ const DEFAULT_MAX_AUTH_AGE = '10m';
  */
 export function createOAuth(config) {
   if (!isObject(config)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'createOAuth requires a config object');
+    throw invalidArgument('createOAuth requires a config object');
   }
   const { baseUrl, callback, store, security = {}, providers } = config;
 
   if (!isArray(providers) || providers.length === 0) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'createOAuth requires a non-empty providers array');
+    throw invalidArgument('createOAuth requires a non-empty providers array');
   }
   if (store !== undefined && !isStoreShaped(store, ['set', 'get', 'delete'])) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'store must expose set / get / delete');
+    throw invalidArgument('store must expose set / get / delete');
   }
 
   const maxAuthAgeMs = parseDuration(security.maxAuthAge ?? DEFAULT_MAX_AUTH_AGE);
@@ -67,8 +68,7 @@ export function createOAuth(config) {
   const allowUnboundStore = security.allowUnboundStore === true;
   const unverifiedEmail = security.unverifiedEmail ?? 'omit';
   if (!['omit', 'warn', 'reject'].includes(unverifiedEmail)) {
-    throw new OAuth2Error(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       `security.unverifiedEmail must be 'omit', 'warn' or 'reject'; got ${JSON.stringify(unverifiedEmail)}`,
     );
   }
@@ -77,11 +77,10 @@ export function createOAuth(config) {
   const registry = new Map();
   for (const provider of providers) {
     if (!isObject(provider) || provider.__oauth2Provider !== true) {
-      throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'every entry in providers must come from a provider preset');
+      throw invalidArgument('every entry in providers must come from a provider preset');
     }
     if (registry.has(provider.id)) {
-      throw new OAuth2Error(
-        ErrorCode.INVALID_ARGUMENT,
+      throw invalidArgument(
         `duplicate provider id ${JSON.stringify(provider.id)} — pass an { id } override to disambiguate`,
       );
     }
@@ -98,7 +97,7 @@ export function createOAuth(config) {
   function getProvider(name) {
     const provider = registry.get(name);
     if (!provider) {
-      throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `unknown provider ${JSON.stringify(name)}`);
+      throw invalidArgument(`unknown provider ${JSON.stringify(name)}`);
     }
     return provider;
   }
@@ -167,7 +166,7 @@ export function createOAuth(config) {
      */
     async refresh(name, refreshToken) {
       if (!isNonEmptyString(refreshToken)) {
-        throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'refresh requires a refresh token');
+        throw invalidArgument('refresh requires a refresh token');
       }
       const provider = getProvider(name);
       const ep = await resolveEndpoints(provider);
@@ -189,12 +188,12 @@ export function createOAuth(config) {
      */
     async revoke(name, token, tokenTypeHint) {
       if (!isNonEmptyString(token)) {
-        throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'revoke requires a token');
+        throw invalidArgument('revoke requires a token');
       }
       const provider = getProvider(name);
       const ep = await resolveEndpoints(provider);
       if (!isNonEmptyString(ep.revocationEndpoint)) {
-        throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `provider ${name} has no revocation endpoint`);
+        throw invalidArgument(`provider ${name} has no revocation endpoint`);
       }
       /** @type {Record<string,string>} */
       const body = { token };
