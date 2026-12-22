@@ -12,7 +12,7 @@
  * material (Basic header, body credentials, `client_assertion`, DPoP
  * proof, client TLS cert) for `security/client-auth.js` to resolve.
  */
-import { normalizeHeaders } from '@exortek/shared/http';
+import { normalizeHeaders, queryParamsOf } from '@exortek/shared/http';
 import { isNonEmptyString, isNullish, isObject, isString } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from './errors.js';
@@ -52,7 +52,7 @@ export function normalizeRequest(raw) {
 
   const method = isNonEmptyString(raw.method) ? raw.method.toUpperCase() : 'GET';
   const headers = normalizeHeaders(raw.headers);
-  const query = raw.query !== undefined ? flattenParams(raw.query) : queryFromUrl(raw.url);
+  const query = raw.query !== undefined ? flattenParams(raw.query) : searchParamsToObject(queryParamsOf(raw.url));
   const form = parseBody(raw.body, headers['content-type']);
 
   return {
@@ -72,21 +72,6 @@ export function normalizeRequest(raw) {
 }
 
 // QUERY / BODY
-
-/**
- * @param {string | undefined} url
- * @returns {Record<string, string>}
- */
-function queryFromUrl(url) {
-  if (!isNonEmptyString(url)) {
-    return {};
-  }
-  const q = url.indexOf('?');
-  if (q === -1) {
-    return {};
-  }
-  return searchParamsToObject(new URLSearchParams(url.slice(q + 1)));
-}
 
 /**
  * Parse a request body into flat string params. A framework may hand us

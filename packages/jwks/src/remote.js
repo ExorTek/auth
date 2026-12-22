@@ -8,7 +8,7 @@
 import { importJWK } from '@exortek/jwk/import';
 import { validate } from '@exortek/jwk/validate';
 import { parseDuration } from '@exortek/shared/duration';
-import { fetchCapped, redactUrl } from '@exortek/shared/fetch-capped';
+import { fetchJsonCapped, redactUrl } from '@exortek/shared/fetch-capped';
 import { isString, isFunction, isObject } from '@exortek/shared/predicates';
 import { JwksError, ErrorCode } from './errors.js';
 import { assertNonEmptyString, invalidArgument } from './internal/guards.js';
@@ -133,7 +133,11 @@ export function createRemoteJWKS(uri, options = {}) {
     }
 
     async function doFetch() {
-      const { response: res, text } = await fetchCapped(
+      const {
+        response: res,
+        body,
+        invalidJson,
+      } = await fetchJsonCapped(
         uri,
         { headers: { accept: 'application/json', ...extraHeaders } },
         { timeoutMs: timeout, maxBytes: maxResponseSize, signal: externalSignal, fail: fetchFailure },
@@ -143,11 +147,7 @@ export function createRemoteJWKS(uri, options = {}) {
         throw new JwksError(ErrorCode.FETCH_FAILED, `JWKS fetch failed: ${safeUri} responded with ${res.status}`);
       }
 
-      /** @type {unknown} */
-      let body;
-      try {
-        body = JSON.parse(text);
-      } catch {
+      if (invalidJson || body === undefined) {
         throw new JwksError(ErrorCode.FETCH_FAILED, `JWKS response from ${safeUri} is not valid JSON`);
       }
       if (!isObject(body) || !Array.isArray(body.keys)) {
