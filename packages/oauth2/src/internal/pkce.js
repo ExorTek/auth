@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 
 import { encode as base64urlEncode } from '@exortek/shared/base64url';
 import { randomBuffer } from '@exortek/shared/random';
-import { timingSafeEqual } from '@exortek/shared/timing-safe';
+import { timingSafeEqualString } from '@exortek/shared/timing-safe';
 
 import { requireNonEmptyString } from './guards.js';
 
@@ -66,8 +66,5 @@ export function createPkcePair() {
 export function verifyChallenge(codeVerifier, codeChallenge) {
   requireNonEmptyString(codeChallenge, 'codeChallenge');
   // Both operands are ASCII base64url; compare as bytes in constant time.
-  return timingSafeEqual(
-    Buffer.from(challengeFromVerifier(codeVerifier), 'ascii'),
-    Buffer.from(codeChallenge, 'ascii'),
-  );
+  return timingSafeEqualString(challengeFromVerifier(codeVerifier), codeChallenge);
 }

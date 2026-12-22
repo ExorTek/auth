@@ -12,7 +12,7 @@
  * registration can never produce a malformed or downgraded client.
  */
 import { parseBearer } from '@exortek/shared/http';
-import { timingSafeEqual } from '@exortek/shared/timing-safe';
+import { timingSafeEqualString } from '@exortek/shared/timing-safe';
 import { isArray, isBoolean, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from '../errors.js';
@@ -111,7 +111,7 @@ async function authorizeRegistration(req, reg) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'dynamic registration requires an initial access token');
   }
   const presented = parseBearer(req.header('authorization'));
-  if (!isNonEmptyString(presented) || !constantEquals(presented, reg.initialAccessToken)) {
+  if (!isNonEmptyString(presented) || !timingSafeEqualString(presented, reg.initialAccessToken)) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'a valid initial access token is required to register');
   }
 }
@@ -274,11 +274,4 @@ function toArray(value) {
     return value.split(/\s+/).filter(Boolean);
   }
   return undefined;
-}
-
-/** @param {string} a @param {string} b @returns {boolean} */
-function constantEquals(a, b) {
-  const x = Buffer.from(a, 'utf8');
-  const y = Buffer.from(b, 'utf8');
-  return x.length === y.length && timingSafeEqual(x, y);
 }

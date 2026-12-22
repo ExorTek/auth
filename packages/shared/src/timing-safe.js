@@ -30,3 +30,14 @@ export function timingSafeEqual(a, b) {
   }
   return nodeTimingSafeEqual(aBuf, bBuf);
 }
+
+/**
+ * {@link timingSafeEqual} over the UTF-8 bytes of two strings.
+ *
+ * @param {string} a
+ * @param {string} b
+ * @returns {boolean}
+ */
+export function timingSafeEqualString(a, b) {
+  return timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
