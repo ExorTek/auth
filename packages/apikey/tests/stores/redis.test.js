@@ -1,70 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { createFakeRedis } from '@exortek/shared/test-helpers/fake-redis';
 import { redisStore } from '../../src/stores/redis.js';
 import { ApiKeyError, ErrorCode } from '../../src/index.js';
-
-/**
- * Minimal in-memory fake of ioredis's contract. Covers just what the
- * apikey redisStore actually calls: get / set / del / sadd / srem /
- * smembers / mget. Uses lowercase method names — the node-redis v4
- * camelCase fallback branch is exercised by {@link fakeCamelClient}.
- */
-function fakeClient() {
-  const kv = new Map();
-  const sets = new Map();
-  return {
-    kv,
-    sets,
-    async get(k) {
-      return kv.has(k) ? kv.get(k) : null;
-    },
-    async set(k, v) {
-      kv.set(k, v);
-    },
-    async del(k) {
-      kv.delete(k);
-    },
-    async sadd(k, v) {
-      let s = sets.get(k);
-      if (!s) {
-        s = new Set();
-        sets.set(k, s);
-      }
-      s.add(v);
-    },
-    async srem(k, v) {
-      const s = sets.get(k);
-      if (s) s.delete(v);
-    },
-    async smembers(k) {
-      const s = sets.get(k);
-      return s ? [...s] : [];
-    },
-    async mget(...keys) {
-      return keys.map(k => (kv.has(k) ? kv.get(k) : null));
-    },
-  };
-}
-
-/**
- * Same behaviour, camelCase methods (mimics node-redis v4). Exercises
- * the sAdd / sRem / sMembers / mGet fallback branches in redisStore.
- */
-function fakeCamelClient() {
-  const c = fakeClient();
-  return {
-    ...c,
-    sadd: undefined,
-    srem: undefined,
-    smembers: undefined,
-    mget: undefined,
-    sAdd: c.sadd,
-    sRem: c.srem,
-    sMembers: c.smembers,
-    mGet: async keys => c.mget(...keys),
-  };
-}
 
 function newRecord(id, userId, extras = {}) {
   return {
@@ -86,7 +25,7 @@ test('rejects a client that lacks the required methods', () => {
 });
 
 test('put + getById round-trip against a fake ioredis client', async () => {
-  const client = fakeClient();
+  const client = createFakeRedis();
   const store = redisStore(client);
   await store.put(newRecord('id1', 'u1'));
   const back = await store.getById('id1');
@@ -95,19 +34,19 @@ test('put + getById round-trip against a fake ioredis client', async () => {
 });
 
 test('getById: unknown → null', async () => {
-  const store = redisStore(fakeClient());
+  const store = redisStore(createFakeRedis());
   assert.equal(await store.getById('missing'), null);
 });
 
 test('getById: JSON parse errors → null', async () => {
-  const client = fakeClient();
+  const client = createFakeRedis();
   await client.set('apikey:corrupt', '{not-json');
   const store = redisStore(client);
   assert.equal(await store.getById('corrupt'), null);
 });
 
 test('update: patches fields, returns updated record', async () => {
-  const store = redisStore(fakeClient());
+  const store = redisStore(createFakeRedis());
   await store.put(newRecord('id1', 'u1'));
   const updated = await store.update('id1', { name: 'Prod', lastUsedAt: 12345 });
   assert.equal(updated.name, 'Prod');
@@ -115,7 +54,7 @@ test('update: patches fields, returns updated record', async () => {
 });
 
 test('update: userId change reshuffles the reverse index', async () => {
-  const client = fakeClient();
+  const client = createFakeRedis();
   const store = redisStore(client);
   await store.put(newRecord('id1', 'u1'));
   await store.update('id1', { userId: 'u2' });
@@ -124,7 +63,7 @@ test('update: userId change reshuffles the reverse index', async () => {
 });
 
 test('revoke: flips revokedAt; second call is a no-op', async () => {
-  const store = redisStore(fakeClient());
+  const store = redisStore(createFakeRedis());
   await store.put(newRecord('id1', 'u1'));
   assert.equal(await store.revoke('id1', 'why'), true);
   const after = await store.getById('id1');
@@ -134,7 +73,7 @@ test('revoke: flips revokedAt; second call is a no-op', async () => {
 });
 
 test('revokeAllForUser: revokes every non-revoked record for the user', async () => {
-  const store = redisStore(fakeClient());
+  const store = redisStore(createFakeRedis());
   await store.put(newRecord('a', 'u'));
   await store.put(newRecord('b', 'u'));
   await store.put(newRecord('c', 'u2'));
@@ -143,7 +82,7 @@ test('revokeAllForUser: revokes every non-revoked record for the user', async ()
 });
 
 test('listByUser: returns every record for the user', async () => {
-  const store = redisStore(fakeClient());
+  const store = redisStore(createFakeRedis());
   await store.put(newRecord('a', 'u'));
   await store.put(newRecord('b', 'u'));
   const rows = await store.listByUser('u');
@@ -152,7 +91,7 @@ test('listByUser: returns every record for the user', async () => {
 });
 
 test('listByUser: prunes dead-index references', async () => {
-  const client = fakeClient();
+  const client = createFakeRedis();
   const store = redisStore(client);
   await store.put(newRecord('alive', 'u'));
   // Force a dead reference: the set has "ghost" but no record blob.
@@ -166,7 +105,7 @@ test('listByUser: prunes dead-index references', async () => {
 });
 
 test('camelCase fallback: works with node-redis v4 style sAdd / sMembers / mGet', async () => {
-  const store = redisStore(fakeCamelClient());
+  const store = redisStore(createFakeRedis({ dialect: 'node-redis' }));
   await store.put(newRecord('id1', 'u1'));
   const back = await store.getById('id1');
   assert.equal(back.id, 'id1');
@@ -175,7 +114,7 @@ test('camelCase fallback: works with node-redis v4 style sAdd / sMembers / mGet'
 });
 
 test('keyPrefix override: prepended everywhere', async () => {
-  const client = fakeClient();
+  const client = createFakeRedis();
   const store = redisStore(client, { keyPrefix: 'myapp:apikey:' });
   await store.put(newRecord('id1', 'u1'));
   assert.ok(client.kv.has('myapp:apikey:id1'));
@@ -183,12 +122,12 @@ test('keyPrefix override: prepended everywhere', async () => {
 });
 
 test('revoke: unknown id → false, without touching the store', async () => {
-  const store = redisStore(fakeClient());
+  const store = redisStore(createFakeRedis());
   assert.equal(await store.revoke('missing'), false);
 });
 
 test('revoke: a record lost to a stale update reports the tombstone time, not the read time', async t => {
-  const client = fakeClient();
+  const client = createFakeRedis();
   const store = redisStore(client);
   await store.put(newRecord('k1', 'u1'));
   const stale = client.kv.get('apikey:k1');
@@ -210,7 +149,7 @@ test('revoke: a record lost to a stale update reports the tombstone time, not th
 });
 
 test('revokeAllForUser: record and tombstone share one timestamp', async t => {
-  const client = fakeClient();
+  const client = createFakeRedis();
   const store = redisStore(client);
   await store.put(newRecord('k1', 'u1'));
   await store.put(newRecord('k2', 'u1'));
