@@ -116,6 +116,9 @@ csrfMiddleware({
 | [`helpers`](./src/helpers)       | `getClientIp` · `bearer` · `checkOrigin` · `webhookVerify` · `webhookVerifyStripe` · `sanitizeBody` · `sanitizeParams` · `safeJoin` · `sanitizeFilename` · `freezePrototypes` · `timeout` · `bodyLimit` · `honeypot` · `slowDown` · `safeJsonParse` · `constantTimeEqual` · `parseCspReport` |
 | middleware                       | `fastify` · `express` — each with `securityMiddleware` bundle **or** per-concern middleware                                                                                                                                                                          |
 
+`tokenBucket` and `leakyBucket` have the same admission behaviour: both allow a burst of up to `capacity` requests, then
+the refill (leak) rate. Neither queues or delays requests.
+
 ## Import styles
 
 ```js
