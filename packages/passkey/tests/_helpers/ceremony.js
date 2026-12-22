@@ -21,8 +21,9 @@ const common = store => ({
  * @param {string} [options.topOrigin]
  * @param {number} [options.flags]  authenticator data flags
  * @param {object} [options.extra]  extra `registration.finish` options
+ * @param {object} [options.clientExtensionResults]  what the client reports
  */
-export async function register(store, { crossOrigin, topOrigin, flags, extra = {} } = {}) {
+export async function register(store, { crossOrigin, topOrigin, flags, clientExtensionResults, extra = {} } = {}) {
   const begin = await regBegin({
     rp: { id: RP_ID, name: 'Example' },
     user: { id: 'u_1', name: 'alice', displayName: 'Alice' },
@@ -38,7 +39,7 @@ export async function register(store, { crossOrigin, topOrigin, flags, extra = {
     flags,
   });
   const res = await regFinish({
-    response: fixture.response,
+    response: { ...fixture.response, clientExtensionResults },
     challengeToken: begin.challengeToken,
     ...common(store),
     expectedUserId: 'u_1',

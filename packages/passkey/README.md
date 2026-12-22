@@ -133,7 +133,13 @@ Two flows, two calls each. Every function throws `PasskeyError` on failure — n
 - `registration.begin({ rp, user, challengeSecret, challengeStore, ... })` → `{ options, challengeToken }`
 - `registration.finish({ response, challengeToken, expectedRpId, expectedOrigin, ... })` → `{ credential, userHandle, aaguid, deviceType, backedUp, attestation, extensionResults, rpId }`
 - `authentication.begin({ rpId, challengeSecret, challengeStore, ... })` → `{ options, challengeToken }`
-- `authentication.finish({ response, challengeToken, expectedRpId, expectedOrigin, credential, ... })` → `{ verified, newCounter, credentialId, userHandle, userHandleVerified, deviceType, backedUp, extensionResults, rpId }`
+- `authentication.finish({ response, challengeToken, expectedRpId, expectedOrigin, credential, ... })` → `{ verified, newCounter, cloneWarning, credentialId, userHandle, userHandleVerified, deviceType, backedUp, extensionResults, rpId }`
+
+- `authentication.finish({ ..., resolveCredential })` — instead of `credential`, for usernameless logins
+- `authentication.finish({ ..., resolveCredential })` — instead of `credential`, for usernameless logins
+- `relatedOrigins.wellKnown({ origins })` / `relatedOrigins.assertExpectedOrigins({ rpId, expectedOrigin, related })` — [Related Origin Requests](https://w3c.github.io/webauthn/#sctn-related-origins)
+- `signal.unknownCredential(...)` / `signal.allAcceptedCredentials(...)` / `signal.currentUserDetails(...)` — payloads for the client's `PublicKeyCredential.signal*()` calls
+- `serializeCredential(result, { userId? })` → the JSON-safe record to store; `deserializeCredential(row)` → the `credential` argument of `authentication.finish`
 
 See `web/content/passkey/*.mdx` (or [auth.memet.dev/passkey](https://auth.memet.dev/passkey)) for the full option-by-option breakdown.
 
@@ -179,10 +185,11 @@ Every code branches on `err.code` and maps to an HTTP status via `err.status`. F
 ## Highlights
 
 - All seven WebAuthn L3 attestation formats.
-- WebAuthn L3 hints, related origins (`rpId` and `expectedRpId` accept string or string[]).
-- Conditional UI mediation (`authentication.begin({ conditional: true })`).
+- WebAuthn L3 hints, Related Origin Requests (`relatedOrigins`), several RP IDs (`rpId` and `expectedRpId` accept string or string[]).
+- Conditional UI mediation (`authentication.begin({ conditional: true })`, field marked `autocomplete="username webauthn"`).
+- `registration.finish` reports `residentKey` (`credProps.rk`, request it with `extensions: { credProps: true }`).
 - Backup-state policy dials (`requireBackedUp`, `requireBackupEligible`).
-- SafetyNet CTS toggle, RSA-PSS, EdDSA/Ed25519, ES256/384/512.
+- SafetyNet CTS toggle, RSA-PSS, EdDSA/Ed25519, ES256/384/512, the RFC 9864 fully-specified ids ESP256 (-9), Ed25519 (-19) and Ed448 (-53) via `supportedAlgorithms`.
 - In-house CBOR + COSE + minimal ASN.1/DER — no `@peculiar/asn1-*`, no `cbor-x`, no transitive dep bloat.
 - Challenge lifecycle via `@exortek/challenge` (single-use, TTL, method+step binding).
 - Framework-agnostic — four functions, no HTTP handler assumptions.

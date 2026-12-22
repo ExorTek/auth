@@ -27,7 +27,7 @@ registration.begin({
   excludeCredentials?: Array<{ id, type?, transports? }>,
   extensions?: { credProps?, largeBlob?, prf?, hmacCreateSecret?, minPinLength?,
                  credentialProtectionPolicy?, appidExclude? },
-  supportedAlgorithms?: number[],                    // default [-8, -7, -257]
+  supportedAlgorithms?: number[],                    // default [-8, -7, -257]; also -9 (ESP256), -19 (Ed25519), -53 (Ed448)
   challengeExpiresIn?: string | number,              // default '5m'
 }): Promise<{ options: object, challengeToken: string }>
 ```
@@ -92,3 +92,37 @@ response's `topOrigin` must equal one of them, otherwise
 `ORIGIN_MISMATCH`; omitting `expectedTopOrigin` is `INVALID_ARGUMENT`.
 `allowAnyTopOrigin: true` skips the check and lets any page embed your RP.
 `authentication.finish` takes the same options.
+
+## Storing the credential
+
+```js
+import { serializeCredential, deserializeCredential } from '@exortek/passkey';
+
+// after registration.finish
+await db.passkeys.insert(serializeCredential(result));
+
+// before authentication.finish
+const credential = deserializeCredential(await db.passkeys.findById(req.body.id));
+```
+
+The record holds only strings, numbers, booleans and a string array: `id`,
+`userId`, `userHandle`, `publicKeyBase64Url`, `algorithm`, `counter`,
+`transports`, `aaguid`, `backupEligible`, `backedUp`.
+
+## Related origins
+
+To use one RP ID from several domains, serve the list from the RP ID's domain
+and accept the same origins at `finish`:
+
+```js
+import { relatedOrigins } from '@exortek/passkey';
+
+const related = ['https://example.co.uk', 'https://example.de'];
+app.get('/.well-known/webauthn', (req, res) => res.json(relatedOrigins.wellKnown({ origins: related })));
+
+const expectedOrigin = ['https://example.com', ...related];
+relatedOrigins.assertExpectedOrigins({ rpId: 'example.com', expectedOrigin, related });
+```
+
+Browsers only have to support five distinct domain labels, so keep the list
+short.

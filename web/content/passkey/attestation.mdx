@@ -115,15 +115,14 @@ attestation.androidSafetynet = { enforceCtsCheck: false };
 Timestamp skew tolerance defaults to ±5 minutes; override via
 `timestampWindowMs`.
 
+## TPM vendor attributes
+
+When the AIK certificate's subjectAltName names the TPM, the result carries
+`attestation.tpm = { manufacturer, model, firmwareVersion }`. Trust these only
+with `attestation.verified === true`.
+
 ## TPM caveat
 
-Deep parsing of the SAN's `tpmManufacturer` / `tpmModel` /
-`tpmVersion` directory attributes is not enforced — SAN presence is
-checked, but the internal directory-name attribute walk is left for a
-later release. Signature, name, extraData, EKU, basicConstraints, and
-subject-empty checks all run.
-
-(The DER walker _does_ handle high-tag-number context-specific tags —
-that is how `android-key` enforces the absence of Keymaster
-`allApplications [600]`; only the TPM SAN attribute walk above is
-still outstanding.)
+The SAN's vendor attributes are reported, not enforced: a certificate with a
+SAN that lacks them is still accepted. Signature, name, extraData, EKU,
+basicConstraints and subject-empty checks all run.

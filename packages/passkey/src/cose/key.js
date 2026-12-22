@@ -113,6 +113,18 @@ export const ALGORITHMS = Object.freeze({
   // Edwards-curve — Ed25519 / Ed448 verify without a separate digest.
   '-8': { name: 'EdDSA', kty: COSE_KTY.OKP, hash: null, nodeAlgorithm: null, curve: 'Ed25519', verifyOptions: {} },
 
+  // Fully-specified ids (RFC 9864): the curve is part of the algorithm.
+  '-9': {
+    name: 'ESP256',
+    kty: COSE_KTY.EC2,
+    hash: 'sha256',
+    nodeAlgorithm: 'SHA256',
+    curve: 'P-256',
+    verifyOptions: { dsaEncoding: 'der' },
+  },
+  '-19': { name: 'Ed25519', kty: COSE_KTY.OKP, hash: null, nodeAlgorithm: null, curve: 'Ed25519', verifyOptions: {} },
+  '-53': { name: 'Ed448', kty: COSE_KTY.OKP, hash: null, nodeAlgorithm: null, curve: 'Ed448', verifyOptions: {} },
+
   // RSA PKCS#1 v1.5 — RS256 is the WebAuthn common case for Windows Hello / TPM.
   '-257': { name: 'RS256', kty: COSE_KTY.RSA, hash: 'sha256', nodeAlgorithm: 'RSA-SHA256', verifyOptions: {} },
   '-258': { name: 'RS384', kty: COSE_KTY.RSA, hash: 'sha384', nodeAlgorithm: 'RSA-SHA384', verifyOptions: {} },
@@ -341,8 +353,8 @@ export function assertKeyMatchesAlgorithm(publicKey, algId) {
         publicKey.asymmetricKeyDetails?.namedCurve ? ` ${publicKey.asymmetricKeyDetails.namedCurve}` : ''
       })`,
     );
-  if (params.name === 'EdDSA') {
-    if (type !== 'ed25519') {
+  if (params.kty === COSE_KTY.OKP) {
+    if (type !== params.curve?.toLowerCase()) {
       throw mismatch();
     }
   } else if (params.curve) {

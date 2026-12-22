@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createHash, createPrivateKey, createSign, generateKeyPairSync, X509Certificate } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
 import { verifyTpm } from '../../src/attestation/tpm.js';
+import { readTpmVendor } from '../../src/attestation/tpm-san.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 import { coseRs256, hex, concat } from '../_helpers/webauthnFixture.js';
 import { HAS_OPENSSL, makeWorkDir } from '../_helpers/openssl.js';
@@ -86,7 +87,7 @@ function computeTpmName(pubArea) {
 }
 
 /** Mint an AIK RSA-2048 cert with the required TCG profile bits. */
-function mintAikCert({ aaguidExt = null } = {}) {
+function mintAikCert({ aaguidExt = null, vendorSan = false } = {}) {
   const keyPath = join(WORK, 'aik.key');
   const csrPath = join(WORK, 'aik.csr');
   const certPath = join(WORK, 'aik.pem');
@@ -107,10 +108,15 @@ function mintAikCert({ aaguidExt = null } = {}) {
       '[v3_ext]',
       'basicConstraints = critical,CA:FALSE',
       'extendedKeyUsage = 2.23.133.8.3',
-      'subjectAltName = DNS:tpm-test.example.com',
+      // TCG AIK profile: TPM vendor attributes as a directoryName SAN. openssl
+      // strips a leading "<n>." from a field name, hence the doubled prefix.
+      `subjectAltName = ${vendorSan ? 'dirName:tcg' : 'DNS:tpm-test.example.com'}`,
       // FIDO AAGUID extension: OCTET STRING wrapping the 16-byte AAGUID.
       ...(aaguidExt
         ? [`1.3.6.1.4.1.45724.1.1.4 = DER:04:10:${Buffer.from(aaguidExt).toString('hex').match(/../g).join(':')}`]
+        : []),
+      ...(vendorSan
+        ? ['[tcg]', '1.2.23.133.2.1 = id:FFFFF1D0', '2.2.23.133.2.2 = Test TPM', '3.2.23.133.2.3 = id:00020000']
         : []),
     ].join('\n'),
   );
@@ -203,7 +209,7 @@ describe('tpm attestation — happy path', { skip: !HAS_OPENSSL ? 'openssl not i
 });
 
 describe('tpm attestation — rejections', { skip: !HAS_OPENSSL ? 'openssl not installed' : false }, () => {
-  function buildFullFixture({ aaguidExt } = {}) {
+  function buildFullFixture({ aaguidExt, vendorSan } = {}) {
     const credKp = generateKeyPairSync('rsa', { modulusLength: 2048 });
     const credJwk = credKp.publicKey.export({ format: 'jwk' });
     const modulus = new Uint8Array(base64url.decode(credJwk.n));
@@ -212,7 +218,7 @@ describe('tpm attestation — rejections', { skip: !HAS_OPENSSL ? 'openssl not i
     for (const b of eBytes) exponent = (exponent << 8) | b;
 
     const pubArea = buildRsaPubArea({ modulus, exponent });
-    const aik = mintAikCert({ aaguidExt });
+    const aik = mintAikCert({ aaguidExt, vendorSan });
     const aikKey = createPrivateKey(aik.keyPem);
     const inputs = buildInputs({
       rpId: 'example.com',
@@ -341,5 +347,21 @@ describe('tpm attestation — rejections', { skip: !HAS_OPENSSL ? 'openssl not i
       ['certInfo', new Uint8Array(f.certInfo)],
     ]);
     assert.throws(() => verifyTpm({ attStmt, ...f.inputs }), /modulus does not match/);
+  });
+});
+
+describe('tpm attestation — vendor attributes', { skip: !HAS_OPENSSL ? 'openssl not installed' : false }, () => {
+  test('parses manufacturer, model and firmware version from the AIK SAN', () => {
+    const { der } = mintAikCert({ vendorSan: true });
+    assert.deepEqual(readTpmVendor(der), {
+      manufacturer: 'id:FFFFF1D0',
+      model: 'Test TPM',
+      firmwareVersion: 'id:00020000',
+    });
+  });
+
+  test('is undefined for a SAN without them or an unreadable certificate', () => {
+    assert.equal(readTpmVendor(mintAikCert().der), undefined);
+    assert.equal(readTpmVendor(new Uint8Array([0x30, 0x03, 0x01, 0x02])), undefined);
   });
 });

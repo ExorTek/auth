@@ -134,99 +134,53 @@ function decodeStoredCose(credential) {
 }
 
 /**
- * @param {object} params
- * @param {object} params.response
- * @param {string} params.challengeToken
- * @param {string | string[]} params.expectedRpId
- * @param {string | string[] | RegExp} params.expectedOrigin
- * @param {string | Buffer} params.challengeSecret
- * @param {import('@exortek/challenge').IncrStore} params.challengeStore
- * @param {{
- *   id: string,
- *   userId?: string,
- *   userHandle?: string | Uint8Array,
- *   publicKeyBase64Url?: string,
- *   publicKeyBytes?: Uint8Array,
- *   publicKeyJwk?: import('node:crypto').JsonWebKey,
- *   publicKey?: import('node:crypto').KeyObject,
- *   publicKeyCose?: Map<unknown, unknown>,
- *   algorithm?: number,
- *   counter: number,
- *   transports?: string[],
- * }} params.credential
- *   The stored credential the assertion claims to be. `id` (base64url, as
- *   returned by registration) is required and must equal the assertion's
- *   credential id. `userId` — your user id for the owner — is required
- *   with `expectedUserId`; `userHandle` (the WebAuthn user.id, returned by
- *   registration.finish) is compared with the assertion's userHandle when
- *   both are present.
- * @param {string} [params.expectedUserId]  the user this ceremony is for; the credential must belong to them
- * @param {boolean} [params.requireUserVerification=true]
- * @param {boolean} [params.requireBackupEligible=false]
- * @param {boolean} [params.requireBackedUp=false]
- * @param {boolean} [params.allowCrossOriginCeremony=false]
- * @param {string | string[]} [params.expectedTopOrigin]
- *   Pages allowed to embed your RP. Required when a cross-origin ceremony
- *   is accepted; the response's `topOrigin` must equal one of them.
- * @param {boolean} [params.allowAnyTopOrigin=false]
- *   Skip the `expectedTopOrigin` check (any page may embed your RP).
- *   Opt in to accepting `clientDataJSON.crossOrigin === true`. Off by
- *   default, matching registration.finish — the assertion is normally
- *   invoked from the top-level RP origin.
- * @param {boolean} [params.returnUnverifiedUserHandle=false]
- *   The assertion's userHandle is not signed. By default it is returned
- *   only when it matches `credential.userHandle`; set this to get the raw
- *   client-supplied value back (`userHandleVerified` stays false).
- * @param {string} [params.challengePrefix]
- * @returns {Promise<{
- *   verified: true,
- *   newCounter: number,
- *   credentialId: string,
- *   userHandle: Uint8Array | null,
- *   userHandleVerified: boolean,
- *   deviceType: 'singleDevice' | 'multiDevice',
- *   backedUp: boolean,
- *   extensionResults: { client: object, authenticator: object },
- *   clientData: { origin: string, crossOrigin: boolean, topOrigin: string | undefined },
- *   rpId: string,
- * }>}
+ * The assertion signature does not cover userHandle, so the client can put
+ * anything there. It is only trustworthy once it matches the handle stored
+ * with the credential.
+ *
+ * @param {Uint8Array | null} userHandle  from the assertion
+ * @param {string | Uint8Array | undefined} storedHandle
+ * @returns {boolean} whether there were two handles and they matched
  */
-export async function finish(params) {
-  if (!isObject(params)) {
-    throw invalidArgument('authentication.finish: options object required');
+function matchUserHandle(userHandle, storedHandle) {
+  if (!userHandle || storedHandle === undefined) {
+    return false;
   }
-  const {
-    response,
-    challengeToken,
-    expectedRpId,
-    expectedOrigin,
-    challengeSecret,
-    challengeStore,
-    credential,
-    expectedUserId,
-    requireUserVerification = true,
-    requireBackupEligible = false,
-    requireBackedUp = false,
-    allowCrossOriginCeremony = false,
-    expectedTopOrigin,
-    allowAnyTopOrigin = false,
-    returnUnverifiedUserHandle = false,
-    challengePrefix,
-  } = params;
+  let expected;
+  try {
+    expected = isString(storedHandle) ? base64url.decode(storedHandle) : Buffer.from(storedHandle);
+  } catch (err) {
+    throw invalidArgument(
+      `authentication.finish: credential.userHandle must be a base64url string or bytes (${err.message})`,
+      { cause: err },
+    );
+  }
+  if (!Buffer.from(userHandle).equals(expected)) {
+    throw new PasskeyError(
+      ErrorCode.CREDENTIAL_MISMATCH,
+      "authentication.finish: response.userHandle does not match the credential's userHandle",
+    );
+  }
+  return true;
+}
 
-  assertCredentialEnvelope(response, CALLER);
-  assertCeremonyConfig({ challengeToken, expectedRpId, expectedOrigin }, CALLER);
+/**
+ * Bind the assertion to the stored credential and that credential to the
+ * user. Without these, an app that resolves "the credential" one way and "the
+ * user" another (challenge user, userHandle) accepts an attacker's own passkey
+ * as the victim's login.
+ *
+ * @param {any} credential  the stored record
+ * @param {unknown} presentedId  the assertion's credential id
+ * @param {string | undefined} expectedUserId
+ */
+function assertStoredCredential(credential, presentedId, expectedUserId) {
   if (!isObject(credential) || typeof credential.counter !== 'number') {
     throw invalidArgument('authentication.finish: credential must include the stored counter (number)');
   }
   if (!isString(credential.id)) {
     throw invalidArgument('authentication.finish: credential.id (base64url, as returned by registration) is required');
   }
-  // Bind the assertion to the stored credential and that credential to the
-  // user. Without these, an app that resolves "the credential" one way and
-  // "the user" another (challenge user, userHandle) accepts an attacker's
-  // own passkey as the victim's login.
-  const presentedId = isString(response.rawId) ? response.rawId : response.id;
   if (presentedId !== credential.id) {
     throw new PasskeyError(
       ErrorCode.CREDENTIAL_MISMATCH,
@@ -246,6 +200,149 @@ export async function finish(params) {
       );
     }
   }
+}
+
+/**
+ * Look the credential up for a discoverable login. Without `expectedUserId`
+ * nothing has named the user yet, so WebAuthn L3 §7.2 step 6 requires the
+ * assertion's userHandle to be present and to match the stored one.
+ *
+ * @param {(credentialId: string, userHandle: string | undefined) => unknown} resolveCredential
+ * @param {string} presentedId
+ * @param {Uint8Array | null} userHandle
+ * @param {string | undefined} expectedUserId
+ * @returns {Promise<any>}
+ */
+async function lookUpCredential(resolveCredential, presentedId, userHandle, expectedUserId) {
+  if (expectedUserId === undefined && userHandle === null) {
+    throw new PasskeyError(
+      ErrorCode.CREDENTIAL_MISMATCH,
+      'authentication.finish: the assertion carries no userHandle to identify the user — pass expectedUserId',
+    );
+  }
+  const credential = /** @type {any} */ (
+    await resolveCredential(presentedId, userHandle === null ? undefined : base64url.encode(userHandle))
+  );
+  if (credential === null || credential === undefined) {
+    throw new PasskeyError(ErrorCode.CREDENTIAL_MISMATCH, 'authentication.finish: unknown credential');
+  }
+  assertStoredCredential(credential, presentedId, expectedUserId);
+  if (expectedUserId === undefined && credential.userHandle === undefined) {
+    throw invalidArgument('authentication.finish: resolveCredential must return the stored userHandle');
+  }
+  return credential;
+}
+
+/**
+ * @param {object} params
+ * @param {object} params.response
+ * @param {string} params.challengeToken
+ * @param {string | string[]} params.expectedRpId
+ * @param {string | string[] | RegExp} params.expectedOrigin
+ * @param {string | Buffer} params.challengeSecret
+ * @param {import('@exortek/challenge').IncrStore} params.challengeStore
+ * @param {{
+ *   id: string,
+ *   userId?: string,
+ *   userHandle?: string | Uint8Array,
+ *   publicKeyBase64Url?: string,
+ *   publicKeyBytes?: Uint8Array,
+ *   publicKeyJwk?: import('node:crypto').JsonWebKey,
+ *   publicKey?: import('node:crypto').KeyObject,
+ *   publicKeyCose?: Map<unknown, unknown>,
+ *   algorithm?: number,
+ *   counter: number,
+ *   transports?: string[],
+ * }} [params.credential]
+ *   The stored credential the assertion claims to be. `id` (base64url, as
+ *   returned by registration) is required and must equal the assertion's
+ *   credential id. `userId` — your user id for the owner — is required
+ *   with `expectedUserId`; `userHandle` (the WebAuthn user.id, returned by
+ *   registration.finish) is compared with the assertion's userHandle when
+ *   both are present.
+ * @param {(credentialId: string, userHandle: string | undefined) => unknown} [params.resolveCredential]
+ *   Instead of `credential`, for discoverable (usernameless) logins: return
+ *   the stored record for `credentialId`, or `null`. The record is held to the
+ *   same checks as `credential`; without `expectedUserId` the assertion's
+ *   userHandle must also be present and match its `userHandle`. The record is
+ *   returned as `result.credential`.
+ * @param {string} [params.expectedUserId]  the user this ceremony is for; the credential must belong to them
+ * @param {boolean} [params.requireUserVerification=true]
+ * @param {boolean} [params.requireBackupEligible=false]
+ * @param {boolean} [params.requireBackedUp=false]
+ * @param {boolean} [params.allowCrossOriginCeremony=false]
+ * @param {string | string[]} [params.expectedTopOrigin]
+ *   Pages allowed to embed your RP. Required when a cross-origin ceremony
+ *   is accepted; the response's `topOrigin` must equal one of them.
+ * @param {boolean} [params.allowAnyTopOrigin=false]
+ *   Skip the `expectedTopOrigin` check (any page may embed your RP).
+ *   Opt in to accepting `clientDataJSON.crossOrigin === true`. Off by
+ *   default, matching registration.finish — the assertion is normally
+ *   invoked from the top-level RP origin.
+ * @param {boolean} [params.returnUnverifiedUserHandle=false]
+ *   The assertion's userHandle is not signed. By default it is returned
+ *   only when it matches `credential.userHandle`; set this to get the raw
+ *   client-supplied value back (`userHandleVerified` stays false).
+ * @param {'throw' | 'report'} [params.onCounterRollback='throw']
+ *   What a signature counter that did not increase does (WebAuthn L3 §7.2
+ *   leaves it to the RP). `'throw'` raises `COUNTER_ROLLBACK`. `'report'`
+ *   accepts the assertion with `cloneWarning: true`, so you can apply your
+ *   own risk policy; `newCounter` then stays at the stored value.
+ * @param {string} [params.challengePrefix]
+ * @returns {Promise<{
+ *   verified: true,
+ *   newCounter: number,
+ *   cloneWarning: boolean,
+ *   credentialId: string,
+ *   userHandle: Uint8Array | null,
+ *   userHandleVerified: boolean,
+ *   deviceType: 'singleDevice' | 'multiDevice',
+ *   backedUp: boolean,
+ *   extensionResults: { client: object, authenticator: object },
+ *   clientData: { origin: string, crossOrigin: boolean, topOrigin: string | undefined },
+ *   rpId: string,
+ *   credential?: any,
+ * }>}
+ */
+export async function finish(params) {
+  if (!isObject(params)) {
+    throw invalidArgument('authentication.finish: options object required');
+  }
+  const {
+    response,
+    challengeToken,
+    expectedRpId,
+    expectedOrigin,
+    challengeSecret,
+    challengeStore,
+    credential,
+    resolveCredential,
+    expectedUserId,
+    requireUserVerification = true,
+    requireBackupEligible = false,
+    requireBackedUp = false,
+    allowCrossOriginCeremony = false,
+    expectedTopOrigin,
+    allowAnyTopOrigin = false,
+    returnUnverifiedUserHandle = false,
+    onCounterRollback = 'throw',
+    challengePrefix,
+  } = params;
+
+  assertCredentialEnvelope(response, CALLER);
+  assertCeremonyConfig({ challengeToken, expectedRpId, expectedOrigin }, CALLER);
+  if (onCounterRollback !== 'throw' && onCounterRollback !== 'report') {
+    throw invalidArgument(`${CALLER}: onCounterRollback must be 'throw' or 'report'`);
+  }
+  if (resolveCredential !== undefined && (typeof resolveCredential !== 'function' || credential !== undefined)) {
+    throw invalidArgument(`${CALLER}: pass either credential or resolveCredential (a function), not both`);
+  }
+  const presentedId = isString(response.rawId) ? response.rawId : response.id;
+  if (resolveCredential === undefined) {
+    assertStoredCredential(credential, presentedId, expectedUserId);
+  } else if (!isString(presentedId)) {
+    throw invalidArgument(`${CALLER}: response.id is required`);
+  }
 
   const clientDataJSON = decodeB64uField(response.response.clientDataJSON, 'clientDataJSON', CALLER);
   const authDataBytes = decodeB64uField(response.response.authenticatorData, 'authenticatorData', CALLER);
@@ -253,31 +350,7 @@ export async function finish(params) {
   const userHandle = response.response.userHandle
     ? decodeB64uField(response.response.userHandle, 'userHandle', CALLER)
     : null;
-  // The assertion signature does not cover userHandle, so the client can
-  // put anything there. It is only trustworthy once it matches the handle
-  // stored with the credential.
-  let userHandleVerified = false;
-  if (userHandle && credential.userHandle !== undefined) {
-    let stored;
-    try {
-      stored = isString(credential.userHandle)
-        ? base64url.decode(credential.userHandle)
-        : Buffer.from(credential.userHandle);
-    } catch (err) {
-      throw invalidArgument(
-        `authentication.finish: credential.userHandle must be a base64url string or bytes (${err.message})`,
-        { cause: err },
-      );
-    }
-    if (!Buffer.from(userHandle).equals(stored)) {
-      throw new PasskeyError(
-        ErrorCode.CREDENTIAL_MISMATCH,
-        "authentication.finish: response.userHandle does not match the credential's userHandle",
-      );
-    }
-    userHandleVerified = true;
-  }
-
+  let userHandleVerified = resolveCredential === undefined && matchUserHandle(userHandle, credential.userHandle);
   const clientData = verifyClientData(
     {
       clientDataJSON,
@@ -289,6 +362,14 @@ export async function finish(params) {
     },
     CALLER,
   );
+
+  const stored =
+    resolveCredential === undefined
+      ? credential
+      : await lookUpCredential(resolveCredential, /** @type {string} */ (presentedId), userHandle, expectedUserId);
+  if (resolveCredential !== undefined) {
+    userHandleVerified = matchUserHandle(userHandle, stored.userHandle);
+  }
 
   await consumePasskeyChallenge({
     challengeToken,
@@ -312,7 +393,7 @@ export async function finish(params) {
   // Signed input: authData || SHA-256(clientDataJSON)  — WebAuthn L3 §7.2 step 20.
   const signedInput = concat(authDataBytes, sha256(clientDataJSON));
 
-  const { publicKey, algorithm } = importCredentialKey(credential);
+  const { publicKey, algorithm } = importCredentialKey(stored);
   const algParams = algorithmForId(algorithm);
 
   if (!verifyCoseSignature(publicKey, algParams, signedInput, signature)) {
@@ -326,21 +407,23 @@ export async function finish(params) {
   // authenticators keep counter at 0 forever — that's allowed only
   // when the STORED counter is also 0; anything else must strictly
   // increase.
-  if (authData.signCount === 0 && credential.counter === 0) {
-    // OK — permitted no-counter case.
-  } else if (authData.signCount <= credential.counter) {
+  const cloneWarning = !(authData.signCount === 0 && stored.counter === 0) && authData.signCount <= stored.counter;
+  if (cloneWarning && onCounterRollback === 'throw') {
     throw new PasskeyError(
       ErrorCode.COUNTER_ROLLBACK,
-      `authentication.finish: counter did not increase (stored=${credential.counter}, received=${authData.signCount}) — possible cloned authenticator`,
+      `authentication.finish: counter did not increase (stored=${stored.counter}, received=${authData.signCount}) — possible cloned authenticator`,
     );
   }
 
   return {
     verified: true,
-    newCounter: authData.signCount,
+    // A reported rollback must not lower the stored counter.
+    newCounter: cloneWarning ? stored.counter : authData.signCount,
+    cloneWarning,
     credentialId: response.id ?? response.rawId,
     userHandle: userHandleVerified || returnUnverifiedUserHandle ? userHandle : null,
     userHandleVerified,
     ...ceremonyResult({ authData, clientData, clientExtensionResults: response.clientExtensionResults, rpId }),
+    ...(resolveCredential === undefined ? {} : { credential: stored }),
   };
 }

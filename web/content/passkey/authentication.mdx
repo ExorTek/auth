@@ -27,7 +27,9 @@ credential picker (resident keys). Passing an array narrows it.
 
 `conditional: true` emits `mediation: 'conditional'` on the options
 object — modern browsers use it to show passkey suggestions inside
-the username field's autofill dropdown.
+the username field's autofill dropdown. `allowCredentials` is then sent empty,
+whatever you passed, and the field needs
+`<input autocomplete="username webauthn">`.
 
 ## `authentication.finish(params)`
 
@@ -86,3 +88,65 @@ Counter monotonicity: `newCounter > stored.counter` is required
 UNLESS both are 0 (spec-permitted for authenticators that don't
 count). A rollback raises `ErrorCode.COUNTER_ROLLBACK` — flag the
 credential as potentially cloned.
+
+## Counter policy
+
+A signature counter that does not increase can mean a cloned authenticator.
+By default `finish` raises `COUNTER_ROLLBACK`. Pass
+`onCounterRollback: 'report'` to accept the assertion with
+`cloneWarning: true` and decide yourself; `newCounter` then keeps the stored
+value.
+
+## Discoverable (usernameless) login
+
+Let the library do the lookup and the owner binding:
+
+```js
+const { credential } = await authentication.finish({
+  response: req.body,
+  challengeToken,
+  expectedRpId,
+  expectedOrigin,
+  challengeSecret,
+  challengeStore,
+  resolveCredential: async (credentialId, userHandle) => db.passkeys.findById(credentialId),
+});
+req.session.userId = credential.userId;
+```
+
+Without `expectedUserId`, the assertion must carry a `userHandle` that matches
+the stored one.
+
+## Discoverable (usernameless) login
+
+Let the library do the lookup and the owner binding:
+
+```js
+const { credential } = await authentication.finish({
+  response: req.body,
+  challengeToken,
+  expectedRpId,
+  expectedOrigin,
+  challengeSecret,
+  challengeStore,
+  resolveCredential: async credentialId => db.passkeys.findById(credentialId),
+});
+req.session.userId = credential.userId;
+```
+
+Without `expectedUserId`, the assertion must carry a `userHandle` that matches
+the stored one.
+
+## Keeping the passkey provider in sync
+
+`signal` builds the payloads of the WebAuthn L3 Signal API. Return them to your
+client, which passes each to the matching browser method.
+
+| Server                                                          | Browser                                              |
+| --------------------------------------------------------------- | ---------------------------------------------------- |
+| `signal.unknownCredential({ rpId, credentialId })`              | `PublicKeyCredential.signalUnknownCredential()`      |
+| `signal.allAcceptedCredentials({ rpId, userId, credentialIds })` | `PublicKeyCredential.signalAllAcceptedCredentials()` |
+| `signal.currentUserDetails({ rpId, userId, name, displayName })` | `PublicKeyCredential.signalCurrentUserDetails()`     |
+
+Send `allAcceptedCredentials` only to the signed-in user, and only with their
+complete list: the provider may delete what is missing.

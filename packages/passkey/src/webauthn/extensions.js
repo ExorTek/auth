@@ -284,8 +284,33 @@ export function readClientExtensionResults(results) {
     out.appidExclude = results.appidExclude;
   }
 
-  out.raw = results;
+  out.raw = withoutPrfResults(results);
   return out;
+}
+
+let warnedAboutPrfResults = false;
+
+/**
+ * PRF outputs are secrets for client-side encryption (WebAuthn L3 §10.1.4);
+ * a client that posts them has handed the server the key. Keep them out of
+ * `raw`, which callers tend to log or store, and say so once.
+ *
+ * @param {Record<string, unknown>} results
+ * @returns {Record<string, unknown>}
+ */
+function withoutPrfResults(results) {
+  if (!isObject(results.prf) || /** @type {any} */ (results.prf).results === undefined) {
+    return results;
+  }
+  if (!warnedAboutPrfResults) {
+    warnedAboutPrfResults = true;
+    process.emitWarning(
+      'clientExtensionResults.prf.results reached the server. PRF outputs are secrets: delete them in the client before posting the response.',
+      { code: 'PASSKEY_PRF_RESULTS_ON_SERVER' },
+    );
+  }
+  const { results: _secret, ...prf } = /** @type {Record<string, unknown>} */ (results.prf);
+  return { ...results, prf };
 }
 
 /**
