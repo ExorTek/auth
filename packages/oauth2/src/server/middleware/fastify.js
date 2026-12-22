@@ -9,14 +9,15 @@
  *   await app.register(oauth2ServerPlugin, { server: createServer({ ... }) });
  *
  * `fastify-plugin` is an OPTIONAL peer — pulled from `@exortek/shared`'s
- * bundled `fastifyPlugin` so the routes register at the app's top level
+ * bundled `definePlugin` so the routes register at the app's top level
  * (no encapsulation) without a hard dependency on the npm package.
  */
-import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
+import { definePlugin, toRawRequest } from '@exortek/shared/fastify-adapter';
 import { pathOf, sendFastifyResponse } from '@exortek/shared/http';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 
 import { errorResponse } from '../response.js';
+import { peerCertificateOf } from './peer-certificate.js';
 
 /**
  * @typedef {Object} OAuth2ServerPluginOptions
@@ -138,16 +139,7 @@ function adapt(handler) {
     // rather than surfaced to Fastify's default error serializer.
     let out;
     try {
-      out = await handler({
-        method: request.method,
-        url: request.url,
-        headers: request.headers,
-        ip: request.ip,
-        query: request.query,
-        body: request.body,
-        clientCertificate: /** @type {Record<string, unknown> | undefined} */ (readPeerCertificate(request)),
-        clientCertificateAuthorized: peerCertificateAuthorized(request),
-      });
+      out = await handler({ ...toRawRequest(request), ...peerCertificateOf(request.socket ?? request.raw?.socket) });
     } catch (err) {
       out = errorResponse(err);
     }
@@ -157,34 +149,4 @@ function adapt(handler) {
   };
 }
 
-/**
- * @param {any} request
- * @returns {object | undefined}
- */
-function readPeerCertificate(request) {
-  const socket = request.socket ?? request.raw?.socket;
-  if (socket && isFunction(socket.getPeerCertificate)) {
-    const cert = socket.getPeerCertificate(true);
-    return cert && Object.keys(cert).length > 0 ? cert : undefined;
-  }
-  return undefined;
-}
-
-/**
- * Whether the TLS layer verified the client certificate against the
- * server's trusted CAs. A listener run with `rejectUnauthorized: false`
- * (needed for `self_signed_tls_client_auth`) still accepts unverified
- * certificates, so `tls_client_auth` must not trust the subject DN alone.
- *
- * @param {any} request
- * @returns {boolean}
- */
-function peerCertificateAuthorized(request) {
-  const socket = request.socket ?? request.raw?.socket;
-  return socket?.authorized === true;
-}
-
-export const oauth2ServerPlugin = fastifyPlugin(oauth2ServerPluginFn, {
-  fastify: '>=4',
-  name: '@exortek/oauth2-server',
-});
+export const oauth2ServerPlugin = definePlugin(oauth2ServerPluginFn, '@exortek/oauth2-server');

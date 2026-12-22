@@ -15,10 +15,11 @@
  * `{ status, headers, body }` response. This adapter only translates
  * to/from Express's native `req`/`res`.
  */
+import { toRawRequest } from '@exortek/shared/express-adapter';
 import { pathOf, sendExpressResponse } from '@exortek/shared/http';
-import { isFunction } from '@exortek/shared/predicates';
 
 import { errorResponse } from '../response.js';
+import { peerCertificateOf } from './peer-certificate.js';
 
 /**
  * Wrap a single server handler as an Express `(req, res)` handler.
@@ -33,7 +34,7 @@ export function expressHandler(handler) {
     // a stack trace in development).
     let out;
     try {
-      out = await handler(toRawRequest(req));
+      out = await handler({ ...toRawRequest(req), ...peerCertificateOf(req.socket ?? req.connection) });
     } catch (err) {
       out = errorResponse(err);
     }
@@ -136,53 +137,4 @@ export function endpointPaths(server) {
     out[key] = pathOf(url);
   }
   return out;
-}
-
-/**
- * @param {any} req
- * @returns {import('../request.js').RawRequest}
- */
-function toRawRequest(req) {
-  return {
-    method: req.method,
-    url: req.originalUrl ?? req.url,
-    headers: req.headers,
-    ip: req.ip,
-    // Express parses these when the app mounts `express.urlencoded()` /
-    // `express.json()`; the core also handles a raw string body.
-    query: req.query,
-    body: req.body,
-    clientCertificate: /** @type {Record<string, unknown> | undefined} */ (readPeerCertificate(req)),
-    clientCertificateAuthorized: peerCertificateAuthorized(req),
-  };
-}
-
-/**
- * mTLS client cert (RFC 8705). Available on a TLS socket when the server
- * was configured with `requestCert: true`.
- *
- * @param {any} req
- * @returns {object | undefined}
- */
-function readPeerCertificate(req) {
-  const socket = req.socket ?? req.connection;
-  if (socket && isFunction(socket.getPeerCertificate)) {
-    const cert = socket.getPeerCertificate(true);
-    return cert && Object.keys(cert).length > 0 ? cert : undefined;
-  }
-  return undefined;
-}
-
-/**
- * Whether the TLS layer verified the client certificate against the
- * server's trusted CAs. A listener run with `rejectUnauthorized: false`
- * (needed for `self_signed_tls_client_auth`) still accepts unverified
- * certificates, so `tls_client_auth` must not trust the subject DN alone.
- *
- * @param {any} req
- * @returns {boolean}
- */
-function peerCertificateAuthorized(req) {
-  const socket = req.socket ?? req.connection;
-  return socket?.authorized === true;
 }

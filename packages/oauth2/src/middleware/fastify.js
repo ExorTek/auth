@@ -12,7 +12,8 @@
  * is sent (never the tokens). The `callbackPath` MUST equal the `callback`
  * template given to createOAuth.
  */
-import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
+import { definePlugin } from '@exortek/shared/fastify-adapter';
+import { appendSetCookieFastify } from '@exortek/shared/http';
 import { isFunction } from '@exortek/shared/predicates';
 
 import { createLoginFlow, needsPostCallback, errorAnswer, MAX_FORM_BODY_BYTES } from './core.js';
@@ -93,7 +94,7 @@ export function oauthLogin(config) {
  */
 async function send(cfg, outcome, request, reply) {
   for (const cookie of outcome.setCookies) {
-    reply.header('set-cookie', cookie);
+    appendSetCookieFastify(reply, cookie);
   }
   if (outcome.type === 'redirect') {
     return reply.redirect(outcome.location);
@@ -130,7 +131,4 @@ function onError(cfg, request, reply, error) {
   return reply.status(status).send(body);
 }
 
-export const oauthLoginPlugin = fastifyPlugin(oauthLoginPluginFn, {
-  fastify: '>=4',
-  name: '@exortek/oauth2-login',
-});
+export const oauthLoginPlugin = definePlugin(oauthLoginPluginFn, '@exortek/oauth2-login');
