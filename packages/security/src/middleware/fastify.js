@@ -11,6 +11,7 @@ import {
   runCors,
   runRateLimit,
   runCsrf,
+  requestOrigin,
 } from './core.js';
 import { SecurityError, ErrorCode } from '../internal/errors.js';
 
@@ -51,6 +52,9 @@ function makeFastifyContext(request, reply) {
       const v = request.headers[name.toLowerCase()];
       return isArray(v) ? v[0] : v;
     },
+    // Fastify 5 has `host` (with port); on Fastify 4 `hostname` carries it.
+    // Both honour `trustProxy`.
+    ownOrigin: () => requestOrigin(request.protocol, request.host ?? request.hostname),
     cookies: () => request.cookies ?? parseCookies(request.headers.cookie),
     body: () => request.body,
     setHeader: put,

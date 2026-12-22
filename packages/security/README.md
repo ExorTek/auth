@@ -68,6 +68,16 @@ Same shape works on Express (`securityMiddleware`) — see the docs, or the runn
 [`examples/express-server.js`](./examples/express-server.js) and
 [`examples/fastify-server.js`](./examples/fastify-server.js).
 
+### Same-origin requests and `corsMiddleware`
+
+Browsers send `Origin` on same-origin `POST` / `fetch` too. `corsMiddleware`, `corsPlugin` and the bundles let a request
+whose `Origin` equals its own origin pass through without CORS headers, so you do not need to allowlist your own URL.
+
+The own origin comes from the framework's scheme and `Host`. `X-Forwarded-Proto` / `X-Forwarded-Host` count only when you
+enable trust proxy (Express `app.set('trust proxy', …)`, Fastify `trustProxy`). Behind a TLS-terminating proxy without
+it, the app sees `http://` while the browser sends `https://`, and the request is judged by the allowlist. The low-level
+`cors()` function never sees the host, so it applies the allowlist only.
+
 ## Modules
 
 | Module                           | Purpose                                                                                                                                                                                                                                                              |

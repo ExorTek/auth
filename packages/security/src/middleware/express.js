@@ -13,6 +13,7 @@ import {
   runCors,
   runRateLimit,
   runCsrf,
+  requestOrigin,
 } from './core.js';
 
 /*
@@ -24,6 +25,20 @@ import {
  * Enable `app.set('trust proxy', true)` if you sit behind a load balancer,
  * otherwise `req.ip` reports the proxy IP and rate-limit buckets collapse.
  */
+
+/**
+ * `Host` including its port, preferring `X-Forwarded-Host` only when the app's
+ * `trust proxy` setting trusts the peer. This is Express 5's `req.host`;
+ * Express 4's drops the port, which an origin comparison needs.
+ *
+ * @param {any} req
+ * @returns {string | undefined}
+ */
+function expressHost(req) {
+  const trust = req.app?.get('trust proxy fn');
+  const forwarded = trust?.(req.socket.remoteAddress, 0) ? req.headers['x-forwarded-host'] : undefined;
+  return forwarded ? String(forwarded).split(',')[0].trim() : (req.headers.host ?? req.headers[':authority']);
+}
 
 /**
  * Build the framework-neutral `AdapterContext` from Express's
@@ -55,6 +70,7 @@ function makeExpressContext(req, res) {
       const v = req.headers[name.toLowerCase()];
       return isArray(v) ? v[0] : v;
     },
+    ownOrigin: () => requestOrigin(req.protocol, expressHost(req)),
     cookies: () => req.cookies ?? parseCookies(req.headers.cookie),
     body: () => req.body,
     setHeader: put,

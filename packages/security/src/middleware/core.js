@@ -6,6 +6,7 @@ import { isBuffer, isFunction, isInteger, isObject, isString } from '@exortek/sh
 import { isStoreFull } from '@exortek/shared/bounded-map';
 import { cors as buildCorsCheck } from '../cors/index.js';
 import { headers as buildHeaders } from '../headers/index.js';
+import { isSameOrigin } from '../redirect/index.js';
 import { generate as csrfGenerate, verify as csrfVerify } from '../csrf/index.js';
 import { SecurityError, ErrorCode } from '../internal/errors.js';
 import { invalidArgument } from '../internal/guards.js';
@@ -301,6 +302,10 @@ export { buildCorsCheck, buildHeaders };
  *   Case-insensitive header lookup on the request.
  * @property {() => Record<string, string>} cookies
  *   Parsed request cookies.
+ * @property {() => string | undefined} ownOrigin
+ *   The origin this request was addressed to (`scheme://host[:port]`), built
+ *   by {@link requestOrigin} from the framework's view of scheme and host, so
+ *   `X-Forwarded-*` counts only when the framework's trust-proxy setting says so.
  * @property {() => unknown} body
  *   Parsed request body (or undefined) — used by the CSRF form-field
  *   fallback when a token isn't in the header.
@@ -363,6 +368,27 @@ export async function runHeaders(entries, ctx) {
 }
 
 /**
+ * Join the framework's scheme and host into an origin. A host that carries
+ * anything beyond `host[:port]` (userinfo, path, query) yields `undefined`, so
+ * it can never compare equal to an `Origin` header.
+ *
+ * @param {string | undefined} protocol
+ * @param {string | undefined} host
+ * @returns {string | undefined}
+ */
+export function requestOrigin(protocol, host) {
+  if (!isString(protocol) || !isString(host) || /[\s/\\?#@]/.test(host)) {
+    return undefined;
+  }
+  return `${protocol}://${host}`;
+}
+
+/**
+ * A request whose `Origin` is the server's own origin is not cross-origin: it
+ * passes through with no CORS headers, whatever the allowlist says. Browsers
+ * send `Origin` on same-origin POST / `fetch`, so the allowlist alone would
+ * refuse the app's own pages.
+ *
  * @param {ReturnType<typeof buildCorsCheck>} corsCheck
  * @param {AdapterContext} ctx
  * @param {ReadonlyArray<[string, string]> | null} [staticHeaders]
@@ -371,9 +397,16 @@ export async function runHeaders(entries, ctx) {
  * @returns {Promise<unknown>}   Response value (truthy → terminated) or null.
  */
 export async function runCors(corsCheck, ctx, staticHeaders = null) {
+  const origin = ctx.getHeader('origin');
+  if (origin && isSameOrigin(origin, ctx.ownOrigin())) {
+    // Still keyed on Origin: a shared cache must not replay this CORS-less
+    // response to a cross-origin caller.
+    ctx.setHeader('Vary', 'Origin');
+    return null;
+  }
   const verdict = corsCheck({
     method: ctx.method(),
-    origin: ctx.getHeader('origin'),
+    origin,
     requestMethod: ctx.getHeader('access-control-request-method'),
     requestHeaders: ctx.getHeader('access-control-request-headers'),
   });
@@ -390,7 +423,7 @@ export async function runCors(corsCheck, ctx, staticHeaders = null) {
   for (const [k, v] of Object.entries(d.headers)) {
     ctx.setHeader(k, v);
   }
-  if (!d.allowed && ctx.getHeader('origin')) {
+  if (!d.allowed && origin) {
     return ctx.json(403, { error: 'ForbiddenOrigin' });
   }
   return null;
