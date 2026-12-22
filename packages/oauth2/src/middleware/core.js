@@ -522,14 +522,14 @@ export function createLoginFlow(config) {
 }
 
 /**
- * The `api` mode answer to a failed flow. Only a client-side {@link OAuth2Error}
+ * The JSON answer to a failed flow, when the adapter writes one itself. Only a client-side {@link OAuth2Error}
  * is described; any other message may carry internals (a driver error thrown
  * by `onSuccess`, an upstream failure), so it never reaches the response.
  *
  * @param {unknown} error
  * @returns {{ status: number, body: { error: string, error_description: string } }}
  */
-export function apiErrorResponse(error) {
+export function errorAnswer(error) {
   const known = error instanceof OAuth2Error;
   const status = known && isInteger(error.status) ? error.status : 500;
   if (known && status < 500) {

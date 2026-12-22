@@ -28,7 +28,7 @@
 import { appendSetCookieExpress } from '@exortek/shared/http';
 import { isFunction } from '@exortek/shared/predicates';
 
-import { createLoginFlow, needsPostCallback, apiErrorResponse } from './core.js';
+import { createLoginFlow, needsPostCallback, errorAnswer } from './core.js';
 
 /**
  * Build the `{ start, callback }` Express handlers for the login flow —
@@ -126,6 +126,6 @@ function onError(cfg, req, res, err, next) {
     return next(err);
   }
   // An api client expects JSON; the same body the Fastify adapter sends.
-  const { status, body } = apiErrorResponse(err);
+  const { status, body } = errorAnswer(err);
   return res.status(status).json(body);
 }

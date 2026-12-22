@@ -13,9 +13,9 @@
  * template given to createOAuth.
  */
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
-import { isFunction, isInteger } from '@exortek/shared/predicates';
+import { isFunction } from '@exortek/shared/predicates';
 
-import { createLoginFlow, needsPostCallback, apiErrorResponse, MAX_FORM_BODY_BYTES } from './core.js';
+import { createLoginFlow, needsPostCallback, errorAnswer, MAX_FORM_BODY_BYTES } from './core.js';
 
 /**
  * @param {any} fastify
@@ -117,16 +117,12 @@ function onError(cfg, request, reply, error) {
   if (isFunction(cfg.onError)) {
     return cfg.onError({ request, reply, error });
   }
-  if (cfg.mode === 'api') {
-    const { status, body } = apiErrorResponse(error);
-    if (status >= 500) {
-      // The response no longer says what failed, so the server log has to.
-      request.log?.error({ err: error }, 'oauth2 login failed');
-    }
-    return reply.status(status).send(body);
+  const { status, body } = errorAnswer(error);
+  if (status >= 500) {
+    // The response no longer says what failed, so the server log has to.
+    request.log?.error({ err: error }, 'oauth2 login failed');
   }
-  const status = isInteger(error.status) ? error.status : 500;
-  return reply.status(status).send({ error: error.code ?? 'oauth_error', error_description: error.message });
+  return reply.status(status).send(body);
 }
 
 export const oauthLoginPlugin = fastifyPlugin(oauthLoginPluginFn, {

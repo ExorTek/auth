@@ -195,3 +195,42 @@ for (const [name, build] of [
     assert.deepEqual(JSON.parse(res.text), generic);
   });
 }
+
+const webCallback = async (build, t, options) => {
+  const send = await build(t, { cookie: { secret: SECRET }, ...options });
+  const cookie = (await send({ url: '/auth/google' })).cookies[0].split(';')[0];
+  return send({ url: '/auth/google/callback?state=s&code=c', headers: { cookie } });
+};
+
+test('fastify: a web answer never echoes the message of an unexpected or server-side error', async t => {
+  const generic = { error: 'server_error', error_description: 'the server could not complete the request' };
+  const thrown = await webCallback(fastifyApp, t, {
+    onSuccess: () => {
+      throw Object.assign(new Error(SECRET_MESSAGE), { status: 403, code: 'E_DB' });
+    },
+  });
+  assert.equal(thrown.status, 500);
+  assert.deepEqual(JSON.parse(thrown.text), generic);
+
+  const upstream = await webCallback(fastifyApp, t, {
+    oauth: {
+      ...fakeOauth(),
+      callback: async () => {
+        throw new OAuth2Error(ErrorCode.TOKEN_EXCHANGE_FAILED, SECRET_MESSAGE);
+      },
+    },
+  });
+  assert.equal(upstream.status, 502);
+  assert.deepEqual(JSON.parse(upstream.text), generic);
+});
+
+test('express: a web failure writes no body of its own, the app error handler gets the error', async t => {
+  const thrown = await webCallback(expressApp, t, {
+    onSuccess: () => {
+      throw Object.assign(new Error(SECRET_MESSAGE), { code: 'E_DB' });
+    },
+  });
+  // The test app's handler answers with `err.code` only.
+  assert.equal(thrown.status, 419);
+  assert.equal(thrown.text, 'E_DB');
+});
