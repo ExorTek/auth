@@ -188,7 +188,7 @@ generate({
   allowShort?: false,  // permits length 1-7
 }): string
 
-passphrase({ words?: 6, separator?: '-', capitalize?: false, wordList?: string[] }): string
+passphrase({ words?: 8, separator?: '-', capitalize?: false, wordList?: string[] }): string
 ```
 
 CSPRNG rejection-sampling generator (no modulo bias) and a diceware-style passphrase producer. Default alphabet is

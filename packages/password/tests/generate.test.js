@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generate, passphrase, alphabets } from '../src/generate.js';
+import { DEFAULT_WORDS } from '../src/internal/passphrase-words.js';
 
 test('generate: default length 24', () => {
   const pw = generate();
@@ -60,6 +61,14 @@ test('alphabets object is frozen', () => {
 test('passphrase: default 8 words separated by - (64 bits from the 256-word list)', () => {
   const p = passphrase();
   assert.equal(p.split('-').length, 8);
+});
+
+test('passphrase: default list has exactly 256 unique lowercase words, so each carries 8 bits', () => {
+  assert.equal(DEFAULT_WORDS.length, 256);
+  assert.equal(new Set(DEFAULT_WORDS).size, DEFAULT_WORDS.length);
+  for (const word of DEFAULT_WORDS) {
+    assert.match(word, /^[a-z]+$/);
+  }
 });
 
 test('passphrase: custom separator + words', () => {

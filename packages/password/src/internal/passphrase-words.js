@@ -263,4 +263,5 @@ export const DEFAULT_WORDS = [
   'luck',
   'made',
   'mail',
+  'main',
 ];
