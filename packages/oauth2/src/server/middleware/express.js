@@ -15,9 +15,10 @@
  * `{ status, headers, body }` response. This adapter only translates
  * to/from Express's native `req`/`res`.
  */
-import { isFunction, isString } from '@exortek/shared/predicates';
+import { isFunction } from '@exortek/shared/predicates';
 
 import { errorResponse } from '../response.js';
+import { pathOf } from './path-of.js';
 
 /**
  * Wrap a single server handler as an Express `(req, res)` handler.
@@ -137,21 +138,6 @@ export function endpointPaths(server) {
     out[key] = pathOf(url);
   }
   return out;
-}
-
-/**
- * @param {unknown} url
- * @returns {string}
- */
-function pathOf(url) {
-  if (!isString(url)) {
-    return '/';
-  }
-  try {
-    return new URL(url).pathname;
-  } catch {
-    return url.startsWith('/') ? url : `/${url}`;
-  }
 }
 
 /**
