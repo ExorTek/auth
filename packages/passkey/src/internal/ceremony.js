@@ -1,0 +1,223 @@
+/**
+ * The steps `registration` and `authentication` share (WebAuthn L3 §7.1 /
+ * §7.2), so both flows apply the same checks in the same words.
+ *
+ * `caller` is the public function name used as the message prefix
+ * (`registration.finish`, `authentication.begin`, …).
+ */
+
+import { createHash } from 'node:crypto';
+import * as base64url from './base64url.js';
+import { invalidArgument } from './guards.js';
+import { PasskeyError, ErrorCode } from '../errors.js';
+import { parseClientData } from '../webauthn/client-data.js';
+import { assertTopOrigin, matchesOrigin } from '../webauthn/origin-check.js';
+import { matchRpId } from '../webauthn/rp-id-match.js';
+import { enforceFlags, deviceTypeFromFlags } from '../webauthn/flags.js';
+import { readClientExtensionResults, readAuthenticatorExtensions } from '../webauthn/extensions.js';
+import { isString, isArray, isObject, isFunction, isInteger } from '@exortek/shared/predicates';
+
+const HINT_VALUES = new Set(['security-key', 'client-device', 'hybrid']);
+const DEFAULT_TIMEOUT_MS = 60_000;
+export const DEFAULT_CHALLENGE_TTL = '5m';
+
+/** @param {Uint8Array} bytes */
+export function sha256(bytes) {
+  return new Uint8Array(createHash('sha256').update(bytes).digest());
+}
+
+/**
+ * @param {unknown} value
+ * @param {string} field  path under `response`
+ * @param {string} caller
+ * @returns {Uint8Array}
+ */
+export function decodeB64uField(value, field, caller) {
+  if (!isString(value) || value.length === 0) {
+    throw invalidArgument(`${caller}: response.${field} must be a base64url string`);
+  }
+  try {
+    return new Uint8Array(base64url.decode(value));
+  } catch (err) {
+    throw invalidArgument(`${caller}: response.${field} is not valid base64url (${err.message})`, { cause: err });
+  }
+}
+
+/**
+ * @param {any} response  the `PublicKeyCredential` JSON
+ * @param {string} caller
+ */
+export function assertCredentialEnvelope(response, caller) {
+  if (!isObject(response) || !response.response) {
+    throw invalidArgument(`${caller}: response must be a WebAuthn PublicKeyCredential-shaped object`);
+  }
+  if (response.type !== undefined && response.type !== 'public-key') {
+    throw invalidArgument(`${caller}: response.type must be 'public-key' (got "${response.type}")`);
+  }
+  // `id` is the base64url of `rawId`; reject a client that disagrees with
+  // itself (matches SimpleWebAuthn). Only when both are present.
+  if (isString(response.id) && isString(response.rawId) && response.id !== response.rawId) {
+    throw invalidArgument(`${caller}: response.id must equal response.rawId (base64url mismatch)`);
+  }
+}
+
+/**
+ * Server configuration every `finish` needs. Checked before the single-use
+ * challenge is consumed.
+ *
+ * @param {{ challengeToken: unknown, expectedRpId: unknown, expectedOrigin: unknown }} config
+ * @param {string} caller
+ */
+export function assertCeremonyConfig({ challengeToken, expectedRpId, expectedOrigin }, caller) {
+  if (!isString(challengeToken) || challengeToken.length === 0) {
+    throw invalidArgument(`${caller}: challengeToken is required`);
+  }
+  if (!expectedRpId) {
+    throw invalidArgument(`${caller}: expectedRpId is required`);
+  }
+  if (!expectedOrigin) {
+    throw invalidArgument(`${caller}: expectedOrigin is required`);
+  }
+}
+
+/**
+ * Parse `clientDataJSON` and check type, origin and embedding policy. The
+ * challenge itself is checked by the caller, which consumes it.
+ *
+ * @param {object} params
+ * @param {Uint8Array} params.clientDataJSON
+ * @param {'webauthn.create' | 'webauthn.get'} params.expectedType
+ * @param {string | string[] | RegExp} params.expectedOrigin
+ * @param {boolean} params.allowCrossOriginCeremony
+ * @param {string | string[]} [params.expectedTopOrigin]
+ * @param {boolean} params.allowAnyTopOrigin
+ * @param {string} caller
+ * @returns {import('../webauthn/client-data.js').ParsedClientData}
+ */
+export function verifyClientData(params, caller) {
+  const { clientDataJSON, expectedType, expectedOrigin, allowCrossOriginCeremony } = params;
+  let clientData;
+  try {
+    clientData = parseClientData(clientDataJSON);
+  } catch (err) {
+    throw new PasskeyError(ErrorCode.CLIENT_DATA_INVALID, `${caller}: ${err.message}`, { cause: err });
+  }
+  if (clientData.type !== expectedType) {
+    throw new PasskeyError(
+      ErrorCode.CLIENT_DATA_INVALID,
+      `${caller}: clientData.type must be "${expectedType}" (got "${clientData.type}")`,
+    );
+  }
+  if (!matchesOrigin(clientData.origin, expectedOrigin)) {
+    throw new PasskeyError(ErrorCode.ORIGIN_MISMATCH, `${caller}: origin "${clientData.origin}" not in expectedOrigin`);
+  }
+  if (clientData.crossOrigin && !allowCrossOriginCeremony) {
+    throw new PasskeyError(
+      ErrorCode.CLIENT_DATA_INVALID,
+      `${caller}: clientDataJSON.crossOrigin=true — set allowCrossOriginCeremony to accept cross-origin ceremonies`,
+    );
+  }
+  const { expectedTopOrigin, allowAnyTopOrigin } = params;
+  assertTopOrigin(clientData, { expectedTopOrigin, allowAnyTopOrigin }, caller);
+  return clientData;
+}
+
+/**
+ * RP ID hash and flag policy on parsed authenticator data.
+ *
+ * @param {import('../webauthn/auth-data.js').ParsedAuthData} authData
+ * @param {string | string[]} expectedRpId
+ * @param {{ requireUserVerification: boolean, requireBackupEligible: boolean, requireBackedUp: boolean }} policy
+ * @param {string} caller
+ * @returns {string} the RP ID that matched
+ */
+export function verifyRpAndFlags(authData, expectedRpId, policy, caller) {
+  const match = matchRpId(authData.rpIdHash, expectedRpId);
+  if (!match) {
+    throw new PasskeyError(ErrorCode.RP_ID_MISMATCH, `${caller}: rpIdHash does not match any expected RP ID`);
+  }
+  // enforceFlags throws the specific code (USER_VERIFICATION_REQUIRED, …).
+  enforceFlags(authData.flags, policy);
+  return match.matched;
+}
+
+/**
+ * The part of the result both ceremonies return.
+ *
+ * @param {object} params
+ * @param {import('../webauthn/auth-data.js').ParsedAuthData} params.authData
+ * @param {import('../webauthn/client-data.js').ParsedClientData} params.clientData
+ * @param {unknown} params.clientExtensionResults
+ * @param {string} params.rpId
+ */
+export function ceremonyResult({ authData, clientData, clientExtensionResults, rpId }) {
+  return {
+    deviceType: deviceTypeFromFlags(authData.flags),
+    backedUp: authData.flags.bs,
+    extensionResults: {
+      client: readClientExtensionResults(/** @type {Record<string, unknown>} */ (clientExtensionResults)),
+      authenticator: readAuthenticatorExtensions(authData.extensions),
+    },
+    clientData: { origin: clientData.origin, crossOrigin: clientData.crossOrigin, topOrigin: clientData.topOrigin },
+    rpId,
+  };
+}
+
+/**
+ * Checks on the `begin` parameters both ceremonies take.
+ *
+ * @param {{ challengeSecret?: unknown, challengeStore?: any }} params
+ * @param {string} caller
+ */
+export function assertChallengeConfig({ challengeSecret, challengeStore }, caller) {
+  if (!challengeSecret) {
+    throw invalidArgument(`${caller}: challengeSecret is required`);
+  }
+  if (!challengeStore || !isFunction(challengeStore.incr)) {
+    throw invalidArgument(`${caller}: challengeStore (an IncrStore) is required`);
+  }
+}
+
+/**
+ * @param {unknown} hints
+ * @param {string} caller
+ */
+export function assertHints(hints, caller) {
+  if (hints === undefined) {
+    return;
+  }
+  if (!isArray(hints)) {
+    throw invalidArgument(`${caller}: hints must be an array`);
+  }
+  for (const hint of hints) {
+    if (!HINT_VALUES.has(hint)) {
+      throw invalidArgument(`${caller}: hint "${hint}" is not one of security-key | client-device | hybrid`);
+    }
+  }
+}
+
+/**
+ * @param {unknown} timeoutMs
+ * @param {string} caller
+ * @returns {number}
+ */
+export function resolveTimeout(timeoutMs, caller) {
+  const timeout = timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  if (!isInteger(timeout) || timeout <= 0) {
+    throw invalidArgument(`${caller}: timeoutMs must be a positive integer`);
+  }
+  return /** @type {number} */ (timeout);
+}
+
+/**
+ * `excludeCredentials` / `allowCredentials` as the options JSON wants them.
+ *
+ * @param {Array<{ id: string | Uint8Array, type?: string, transports?: string[] }>} [list]
+ */
+export function toCredentialDescriptors(list = []) {
+  return list.map(c => ({
+    type: c.type ?? 'public-key',
+    id: c.id instanceof Uint8Array ? base64url.encode(c.id) : c.id,
+    transports: c.transports,
+  }));
+}

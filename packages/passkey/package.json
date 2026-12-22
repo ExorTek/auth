@@ -63,8 +63,7 @@
     "url": "https://github.com/ExorTek/auth/issues"
   },
   "dependencies": {
-    "@exortek/challenge": "workspace:^",
-    "@exortek/crypto": "workspace:^"
+    "@exortek/challenge": "workspace:^"
   },
   "engines": {
     "node": ">=22.0.0"

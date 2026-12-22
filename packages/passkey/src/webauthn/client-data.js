@@ -20,7 +20,7 @@
  * both flows without turning it into a soup of optional params.
  */
 
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../internal/base64url.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isString, isBoolean, isObject } from '@exortek/shared/predicates';
 

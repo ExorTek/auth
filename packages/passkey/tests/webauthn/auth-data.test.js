@@ -2,7 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
-import { formatAaguid, parseAuthData } from '../../src/webauthn/authData.js';
+import { formatAaguid, parseAuthData } from '../../src/webauthn/auth-data.js';
 
 function concat(...chunks) {
   const total = chunks.reduce((n, c) => n + c.byteLength, 0);

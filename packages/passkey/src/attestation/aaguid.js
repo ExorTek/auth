@@ -6,7 +6,7 @@
  */
 
 import { findExtension, readTlv, TAG } from '../asn1/der.js';
-import { PasskeyError, ErrorCode } from '../errors.js';
+import { attestationInvalid } from '../internal/guards.js';
 
 const AAGUID_OID = '1.3.6.1.4.1.45724.1.1.4';
 
@@ -25,10 +25,7 @@ export function readCertAaguid(certDer) {
   }
   const inner = readTlv(outer);
   if (inner.tag !== TAG.OCTET_STRING || inner.contents.byteLength !== 16) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'attestation: AAGUID extension is not a 16-byte OCTET STRING',
-    );
+    throw attestationInvalid('attestation: AAGUID extension is not a 16-byte OCTET STRING');
   }
   return inner.contents;
 }

@@ -46,6 +46,7 @@ import { findExtension, readTlv, readChildren, TAG } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isArray, isBoolean } from '@exortek/shared/predicates';
+import { invalidArgument, attestationInvalid } from '../internal/guards.js';
 
 const ANDROID_KEY_OID = '1.3.6.1.4.1.11129.2.1.17';
 
@@ -72,22 +73,16 @@ const KM_ORIGIN_GENERATED = 0;
 function readKeyDescriptionFields(certDer) {
   const raw = findExtension(certDer, ANDROID_KEY_OID);
   if (raw === null) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `android-key: leaf missing attestation extension (OID ${ANDROID_KEY_OID})`,
-    );
+    throw attestationInvalid(`android-key: leaf missing attestation extension (OID ${ANDROID_KEY_OID})`);
   }
   const outer = readTlv(raw);
   if (outer.tag !== TAG.SEQUENCE) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'android-key: KeyDescription extension is not a SEQUENCE');
+    throw attestationInvalid('android-key: KeyDescription extension is not a SEQUENCE');
   }
   const fields = readChildren(outer.contents);
   // Positions 0..7 per KeyDescription. Guard against short inputs.
   if (fields.length < 8) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `android-key: KeyDescription has ${fields.length} fields, expected at least 8`,
-    );
+    throw attestationInvalid(`android-key: KeyDescription has ${fields.length} fields, expected at least 8`);
   }
   return fields;
 }
@@ -101,10 +96,7 @@ function readKeyDescriptionFields(certDer) {
 function readAttestationChallenge(fields) {
   const challenge = fields[4];
   if (challenge.tag !== TAG.OCTET_STRING) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'android-key: KeyDescription attestationChallenge is not an OCTET STRING',
-    );
+    throw attestationInvalid('android-key: KeyDescription attestationChallenge is not an OCTET STRING');
   }
   return challenge.contents;
 }
@@ -120,15 +112,11 @@ function assertNoAllApplications(fields) {
   for (const idx of [6, 7]) {
     const list = fields[idx];
     if (list.tag !== TAG.SEQUENCE) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
-        `android-key: KeyDescription AuthorizationList at index ${idx} is not a SEQUENCE`,
-      );
+      throw attestationInvalid(`android-key: KeyDescription AuthorizationList at index ${idx} is not a SEQUENCE`);
     }
     for (const entry of readChildren(list.contents)) {
       if (entry.tagClass === CONTEXT_CLASS && entry.tagNumber === KM_TAG_ALL_APPLICATIONS) {
-        throw new PasskeyError(
-          ErrorCode.ATTESTATION_INVALID,
+        throw attestationInvalid(
           'android-key: KeyDescription must not contain allApplications [600] — the key is not RP-scoped',
         );
       }
@@ -187,16 +175,10 @@ function assertKeyScope(fields, requireHardware) {
   }
   const where = requireHardware ? 'teeEnforced (requireHardware)' : 'the AuthorizationLists';
   if (origins.length === 0 || origins.some(o => o !== KM_ORIGIN_GENERATED)) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `android-key: KeyDescription origin in ${where} must be KM_ORIGIN_GENERATED (0)`,
-    );
+    throw attestationInvalid(`android-key: KeyDescription origin in ${where} must be KM_ORIGIN_GENERATED (0)`);
   }
   if (!purposes.includes(KM_PURPOSE_SIGN)) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `android-key: KeyDescription purpose in ${where} must include KM_PURPOSE_SIGN (2)`,
-    );
+    throw attestationInvalid(`android-key: KeyDescription purpose in ${where} must include KM_PURPOSE_SIGN (2)`);
   }
 }
 
@@ -221,7 +203,7 @@ function spkiDer(keyObject) {
  * @param {Map<unknown, unknown>} params.attStmt
  * @param {Uint8Array} params.authDataBytes
  * @param {Uint8Array} params.clientDataHash
- * @param {import('../webauthn/authData.js').AttestedCredentialData} params.attestedCredentialData
+ * @param {import('../webauthn/auth-data.js').AttestedCredentialData} params.attestedCredentialData
  * @param {Array<unknown>} [params.trustAnchors]
  * @returns {{
  *   format: 'android-key',
@@ -240,28 +222,28 @@ export function verifyAndroidKey({
   requireHardware = false,
 }) {
   if (!(attStmt instanceof Map)) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'android-key: attStmt is not a CBOR map');
+    throw attestationInvalid('android-key: attStmt is not a CBOR map');
   }
   const alg = attStmt.get('alg');
   const sig = attStmt.get('sig');
   const x5cRaw = attStmt.get('x5c');
   if (typeof alg !== 'number') {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'android-key: attStmt.alg missing or not an integer');
+    throw attestationInvalid('android-key: attStmt.alg missing or not an integer');
   }
   if (!(sig instanceof Uint8Array) || sig.byteLength === 0) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'android-key: attStmt.sig missing or empty');
+    throw attestationInvalid('android-key: attStmt.sig missing or empty');
   }
   if (!isArray(x5cRaw) || x5cRaw.length === 0) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'android-key: attStmt.x5c must be a non-empty array');
+    throw attestationInvalid('android-key: attStmt.x5c must be a non-empty array');
   }
   for (const c of x5cRaw) {
     if (!(c instanceof Uint8Array)) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'android-key: attStmt.x5c entries must be byte strings');
+      throw attestationInvalid('android-key: attStmt.x5c entries must be byte strings');
     }
   }
 
   if (!isBoolean(requireHardware)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'android-key: requireHardware must be a boolean');
+    throw invalidArgument('android-key: requireHardware must be a boolean');
   }
   const algParams = algorithmForId(alg);
   const chain = x5cRaw.map(der => parseCert(der, 'android-key'));
@@ -279,10 +261,7 @@ export function verifyAndroidKey({
   // 2. Leaf public key MUST byte-equal the credentialPublicKey (SPKI DER).
   const credKey = importCoseKey(attestedCredentialData.credentialPublicKey);
   if (!bytesEqual(new Uint8Array(spkiDer(leaf.publicKey)), new Uint8Array(spkiDer(credKey.publicKey)))) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'android-key: leaf public key does not match credentialPublicKey (SPKI mismatch)',
-    );
+    throw attestationInvalid('android-key: leaf public key does not match credentialPublicKey (SPKI mismatch)');
   }
 
   // 3. attestationChallenge in the extension MUST equal clientDataHash,
@@ -290,10 +269,7 @@ export function verifyAndroidKey({
   const keyDescription = readKeyDescriptionFields(x5cRaw[0]);
   const challenge = readAttestationChallenge(keyDescription);
   if (!bytesEqual(challenge, clientDataHash)) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'android-key: attestationChallenge in KeyDescription does not equal clientDataHash',
-    );
+    throw attestationInvalid('android-key: attestationChallenge in KeyDescription does not equal clientDataHash');
   }
   assertNoAllApplications(keyDescription);
   assertKeyScope(keyDescription, requireHardware);

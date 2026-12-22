@@ -51,174 +51,17 @@ import {
   COSE_LABEL,
   COSE_RSA,
   EC_CURVE,
-  MIN_RSA_MODULUS_BYTES,
 } from '../cose/key.js';
 import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, decodeOid, TAG } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
-import { ByteReader } from '../internal/byte-reader.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
+import { parsePubArea, parseCertInfo, computeName } from './tpm-structs.js';
 import { readCertAaguid } from './aaguid.js';
 import { isArray } from '@exortek/shared/predicates';
-
-const TPM_GENERATED_VALUE = 0xff544347;
-const TPM_ST_ATTEST_CERTIFY = 0x8017;
-const TPM_ALG_RSA = 0x0001;
-const TPM_ALG_ECC = 0x0023;
-const TPM_ALG_NULL = 0x0010;
-
-const TPM_ECC_CURVE = /** @type {const} */ ({
-  0x0003: 'P-256',
-  0x0004: 'P-384',
-  0x0005: 'P-521',
-});
-
-// TPM hash algs → node digest name (+ output length in bytes).
-const TPM_HASH_ALG = /** @type {const} */ ({
-  0x0004: { node: 'sha1', length: 20 },
-  0x000b: { node: 'sha256', length: 32 },
-  0x000c: { node: 'sha384', length: 48 },
-  0x000d: { node: 'sha512', length: 64 },
-});
+import { attestationInvalid } from '../internal/guards.js';
 
 const AIK_EKU_OID = '2.23.133.8.3';
-
-const tpmReader = bytes =>
-  new ByteReader(
-    bytes,
-    (n, offset) =>
-      new PasskeyError(ErrorCode.ATTESTATION_INVALID, `tpm: TPM struct truncated (need ${n} at offset ${offset})`),
-  );
-
-/** Read a TPM2B: 2-byte length + `length` bytes. */
-const readTpm2b = r => r.view(r.u16());
-
-/**
- * Parse a TPMT_PUBLIC blob. Returns the algorithm identifier and the
- * key material in a shape ready to compare against a COSE key.
- */
-function parsePubArea(bytes) {
-  const r = tpmReader(bytes);
-  const type = r.u16();
-  const nameAlgTpm = r.u16();
-  const nameAlg = TPM_HASH_ALG[nameAlgTpm];
-  if (!nameAlg) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `tpm: pubArea nameAlg 0x${nameAlgTpm.toString(16)} not supported`,
-    );
-  }
-  r.u32(); // objectAttributes — we don't use it beyond parsing
-  readTpm2b(r); // authPolicy
-
-  let key;
-  if (type === TPM_ALG_RSA) {
-    // TPMS_RSA_PARMS
-    if (r.u16() !== TPM_ALG_NULL) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: pubArea RSA symmetric alg must be TPM_ALG_NULL');
-    }
-    if (r.u16() !== TPM_ALG_NULL) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: pubArea RSA scheme must be TPM_ALG_NULL');
-    }
-    const keyBits = r.u16();
-    let exponent = r.u32();
-    if (exponent === 0) {
-      exponent = 65537; // TPM 2.0 default when field is zero
-    }
-    const modulus = readTpm2b(r);
-    if (modulus.byteLength * 8 !== keyBits) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
-        `tpm: pubArea RSA keyBits (${keyBits}) does not match modulus length (${modulus.byteLength * 8})`,
-      );
-    }
-    if (modulus.byteLength < MIN_RSA_MODULUS_BYTES) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
-        `tpm: pubArea RSA modulus is ${modulus.byteLength * 8} bits, minimum ${MIN_RSA_MODULUS_BYTES * 8}`,
-      );
-    }
-    key = { kind: 'rsa', modulus, exponent };
-  } else if (type === TPM_ALG_ECC) {
-    if (r.u16() !== TPM_ALG_NULL) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: pubArea ECC symmetric alg must be TPM_ALG_NULL');
-    }
-    if (r.u16() !== TPM_ALG_NULL) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: pubArea ECC scheme must be TPM_ALG_NULL');
-    }
-    const curveId = r.u16();
-    const curveName = TPM_ECC_CURVE[curveId];
-    if (!curveName) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
-        `tpm: pubArea ECC curveID 0x${curveId.toString(16)} not supported`,
-      );
-    }
-    if (r.u16() !== TPM_ALG_NULL) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: pubArea ECC KDF scheme must be TPM_ALG_NULL');
-    }
-    const x = readTpm2b(r);
-    const y = readTpm2b(r);
-    key = { kind: 'ec', curve: curveName, x, y };
-  } else {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `tpm: pubArea type 0x${type.toString(16)} not supported (want RSA 0x0001 or ECC 0x0023)`,
-    );
-  }
-
-  if (r.remaining() !== 0) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, `tpm: pubArea has ${r.remaining()} trailing byte(s)`);
-  }
-
-  return { type, nameAlgTpm, nameAlg, key };
-}
-
-/**
- * Parse a TPMS_ATTEST (certInfo). We only support TPM_ST_ATTEST_CERTIFY.
- */
-function parseCertInfo(bytes) {
-  const r = tpmReader(bytes);
-  const magic = r.u32();
-  if (magic !== TPM_GENERATED_VALUE) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `tpm: certInfo magic must be TPM_GENERATED_VALUE (0xff544347), got 0x${magic.toString(16)}`,
-    );
-  }
-  const type = r.u16();
-  if (type !== TPM_ST_ATTEST_CERTIFY) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `tpm: certInfo type must be TPM_ST_ATTEST_CERTIFY (0x8017), got 0x${type.toString(16)}`,
-    );
-  }
-  const qualifiedSigner = readTpm2b(r);
-  const extraData = readTpm2b(r);
-  // TPMS_CLOCK_INFO: clock (u64) + resetCount (u32) + restartCount (u32) + safe (u8)
-  r.skip(8 + 4 + 4 + 1);
-  r.skip(8); // firmwareVersion (u64)
-  // TPMS_CERTIFY_INFO: name + qualifiedName (both TPM2B_NAME)
-  const name = readTpm2b(r);
-  const qualifiedName = readTpm2b(r);
-  if (r.remaining() !== 0) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, `tpm: certInfo has ${r.remaining()} trailing byte(s)`);
-  }
-  return { magic, type, qualifiedSigner, extraData, name, qualifiedName };
-}
-
-/**
- * Compute the TPM "name" of a public area:
- *   name = nameAlg (2 bytes big-endian) || Hash_nameAlg(pubArea)
- */
-function computeName(pubAreaBytes, nameAlg, nameAlgTpm) {
-  const digest = createHash(nameAlg.node).update(pubAreaBytes).digest();
-  const out = new Uint8Array(2 + digest.byteLength);
-  out[0] = (nameAlgTpm >> 8) & 0xff;
-  out[1] = nameAlgTpm & 0xff;
-  out.set(digest, 2);
-  return out;
-}
 
 /**
  * Compare a parsed pubArea key against the COSE credentialPublicKey.
@@ -228,21 +71,15 @@ function comparePubAreaToCose(pubKey, coseKey) {
   const kty = coseKey.get(COSE_LABEL.KTY);
   if (pubKey.kind === 'rsa') {
     if (kty !== COSE_KTY.RSA) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
-        'tpm: pubArea is RSA but credentialPublicKey is not (COSE kty != 3)',
-      );
+      throw attestationInvalid('tpm: pubArea is RSA but credentialPublicKey is not (COSE kty != 3)');
     }
     const n = coseKey.get(COSE_RSA.N);
     const e = coseKey.get(COSE_RSA.E);
     if (!(n instanceof Uint8Array) || !(e instanceof Uint8Array)) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: credentialPublicKey RSA n/e must be byte strings');
+      throw attestationInvalid('tpm: credentialPublicKey RSA n/e must be byte strings');
     }
     if (!bytesEqual(n, pubKey.modulus)) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
-        'tpm: pubArea RSA modulus does not match credentialPublicKey',
-      );
+      throw attestationInvalid('tpm: pubArea RSA modulus does not match credentialPublicKey');
     }
     // COSE exponent is big-endian bytes; TPM parsed exponent as u32. Strip
     // leading zeros, refuse anything wider than 32 bits (a longer value can
@@ -253,40 +90,30 @@ function comparePubAreaToCose(pubKey, coseKey) {
       start += 1;
     }
     if (e.byteLength - start > 4) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
-        'tpm: credentialPublicKey RSA exponent is wider than 32 bits and cannot match pubArea',
-      );
+      throw attestationInvalid('tpm: credentialPublicKey RSA exponent is wider than 32 bits and cannot match pubArea');
     }
     let coseExp = 0;
     for (let i = start; i < e.byteLength; i += 1) {
       coseExp = coseExp * 256 + e[i];
     }
     if (coseExp !== pubKey.exponent) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
+      throw attestationInvalid(
         `tpm: pubArea RSA exponent (${pubKey.exponent}) does not match credentialPublicKey (${coseExp})`,
       );
     }
   } else {
     // EC
     if (kty !== COSE_KTY.EC2) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
-        'tpm: pubArea is ECC but credentialPublicKey is not (COSE kty != 2)',
-      );
+      throw attestationInvalid('tpm: pubArea is ECC but credentialPublicKey is not (COSE kty != 2)');
     }
     const crv = EC_CURVE[coseKey.get(COSE_EC2.CRV)];
     if (crv !== pubKey.curve) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
-        `tpm: pubArea ECC curve ${pubKey.curve} does not match credentialPublicKey (${crv})`,
-      );
+      throw attestationInvalid(`tpm: pubArea ECC curve ${pubKey.curve} does not match credentialPublicKey (${crv})`);
     }
     const x = coseKey.get(COSE_EC2.X);
     const y = coseKey.get(COSE_EC2.Y);
     if (!bytesEqual(x, pubKey.x) || !bytesEqual(y, pubKey.y)) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: pubArea ECC x/y do not match credentialPublicKey');
+      throw attestationInvalid('tpm: pubArea ECC x/y do not match credentialPublicKey');
     }
   }
 }
@@ -301,7 +128,7 @@ function assertAikProfile(leaf, leafDer) {
   // basicConstraints CA:FALSE — Node exposes this via
   // `.ca` (boolean) since Node 20+.
   if (leaf.ca === true) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: AIK cert basicConstraints CA must be FALSE');
+    throw attestationInvalid('tpm: AIK cert basicConstraints CA must be FALSE');
   }
   // extendedKeyUsage MUST include TCG-KP-AIK (2.23.133.8.3).
   // Node's `.extKeyUsage` is unreliable across versions for non-
@@ -310,26 +137,22 @@ function assertAikProfile(leaf, leafDer) {
   // SEQUENCE OF OBJECT IDENTIFIER.
   const ekuExt = findExtension(leafDer, '2.5.29.37');
   if (ekuExt === null) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: AIK cert missing extendedKeyUsage extension');
+    throw attestationInvalid('tpm: AIK cert missing extendedKeyUsage extension');
   }
   const ekuSeq = readTlv(ekuExt);
   if (ekuSeq.tag !== TAG.SEQUENCE) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: AIK cert extendedKeyUsage is not a SEQUENCE');
+    throw attestationInvalid('tpm: AIK cert extendedKeyUsage is not a SEQUENCE');
   }
   const purposes = readChildren(ekuSeq.contents)
     .filter(t => t.tag === TAG.OBJECT_IDENTIFIER)
     .map(t => decodeOid(t.contents));
   if (!purposes.includes(AIK_EKU_OID)) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `tpm: AIK cert extendedKeyUsage must include ${AIK_EKU_OID} (TCG-KP-AIK)`,
-    );
+    throw attestationInvalid(`tpm: AIK cert extendedKeyUsage must include ${AIK_EKU_OID} (TCG-KP-AIK)`);
   }
   // Subject sequence MUST be empty (TCG data lives in SAN). Node's
   // .subject returns an empty string when the RDN sequence is empty.
   if (leaf.subject && leaf.subject.replace(/\s+/g, '').length > 0) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
+    throw attestationInvalid(
       `tpm: AIK cert subject must be empty per TCG profile (got "${leaf.subject.replace(/\n/g, ' ')}")`,
     );
   }
@@ -338,10 +161,7 @@ function assertAikProfile(leaf, leafDer) {
   // OID is 2.5.29.17.
   const san = findExtension(leafDer, '2.5.29.17');
   if (san === null) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'tpm: AIK cert missing subjectAlternativeName (TCG vendor info)',
-    );
+    throw attestationInvalid('tpm: AIK cert missing subjectAlternativeName (TCG vendor info)');
   }
   // Deep parse of the SAN's directoryName TCG attributes (manufacturer,
   // model, firmwareVersion) is a follow-up — we accept presence for now.
@@ -352,7 +172,7 @@ function assertAikProfile(leaf, leafDer) {
  * @param {Map<unknown, unknown>} params.attStmt
  * @param {Uint8Array} params.authDataBytes
  * @param {Uint8Array} params.clientDataHash
- * @param {import('../webauthn/authData.js').AttestedCredentialData} params.attestedCredentialData
+ * @param {import('../webauthn/auth-data.js').AttestedCredentialData} params.attestedCredentialData
  * @param {Array<unknown>} [params.trustAnchors]
  * @returns {{
  *   format: 'tpm',
@@ -370,7 +190,7 @@ export function verifyTpm({
   allowWeakCertAlgorithms,
 }) {
   if (!(attStmt instanceof Map)) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: attStmt is not a CBOR map');
+    throw attestationInvalid('tpm: attStmt is not a CBOR map');
   }
   const ver = attStmt.get('ver');
   const alg = attStmt.get('alg');
@@ -380,27 +200,24 @@ export function verifyTpm({
   const certInfo = attStmt.get('certInfo');
 
   if (ver !== '2.0') {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, `tpm: attStmt.ver must be "2.0" (got "${ver}")`);
+    throw attestationInvalid(`tpm: attStmt.ver must be "2.0" (got "${ver}")`);
   }
   if (typeof alg !== 'number') {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: attStmt.alg missing or not an integer');
+    throw attestationInvalid('tpm: attStmt.alg missing or not an integer');
   }
   if (!(sig instanceof Uint8Array) || sig.byteLength === 0) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: attStmt.sig missing or empty');
+    throw attestationInvalid('tpm: attStmt.sig missing or empty');
   }
   if (!isArray(x5cRaw) || x5cRaw.length === 0) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: attStmt.x5c must be a non-empty array');
+    throw attestationInvalid('tpm: attStmt.x5c must be a non-empty array');
   }
   for (const c of x5cRaw) {
     if (!(c instanceof Uint8Array)) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: attStmt.x5c entries must be byte strings');
+      throw attestationInvalid('tpm: attStmt.x5c entries must be byte strings');
     }
   }
   if (!(pubArea instanceof Uint8Array) || !(certInfo instanceof Uint8Array)) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'tpm: attStmt.pubArea and attStmt.certInfo must be byte strings',
-    );
+    throw attestationInvalid('tpm: attStmt.pubArea and attStmt.certInfo must be byte strings');
   }
 
   const algParams = algorithmForId(alg);
@@ -418,26 +235,17 @@ export function verifyTpm({
   const attToBeSigned = concat(authDataBytes, clientDataHash);
   const digestAlg = algParams.hash;
   if (!digestAlg) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `tpm: signature alg ${algParams.name} has no separate digest for extraData check`,
-    );
+    throw attestationInvalid(`tpm: signature alg ${algParams.name} has no separate digest for extraData check`);
   }
   const expectedExtraData = createHash(digestAlg).update(attToBeSigned).digest();
   if (!bytesEqual(new Uint8Array(expectedExtraData), parsedCert.extraData)) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'tpm: certInfo.extraData does not equal hash(authData || clientDataHash)',
-    );
+    throw attestationInvalid('tpm: certInfo.extraData does not equal hash(authData || clientDataHash)');
   }
 
   // 4. attested.name check.
   const expectedName = computeName(pubArea, parsedPub.nameAlg, parsedPub.nameAlgTpm);
   if (!bytesEqual(expectedName, parsedCert.name)) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'tpm: certInfo.attested.name does not equal nameAlg || Hash_nameAlg(pubArea)',
-    );
+    throw attestationInvalid('tpm: certInfo.attested.name does not equal nameAlg || Hash_nameAlg(pubArea)');
   }
 
   // 5. Signature verifies with AIK leaf public key over certInfo bytes.
@@ -454,10 +262,7 @@ export function verifyTpm({
   // extension must name the same authenticator model as authData.
   const certAaguid = readCertAaguid(x5cRaw[0]);
   if (certAaguid !== null && !bytesEqual(certAaguid, attestedCredentialData.aaguid)) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'tpm: AIK cert AAGUID extension does not match authData AAGUID',
-    );
+    throw attestationInvalid('tpm: AIK cert AAGUID extension does not match authData AAGUID');
   }
 
   // 7. Chain verification.

@@ -12,9 +12,10 @@
  */
 
 import { createPublicKey, createVerify, verify as verifyRaw } from 'node:crypto';
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../internal/base64url.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { EC_COORD_BYTES } from '@exortek/shared/ecdsa';
+import { invalidArgument } from '../internal/guards.js';
 
 // COSE common labels (RFC 8152 §7.1)
 export const COSE_LABEL = /** @type {const} */ ({
@@ -151,7 +152,7 @@ export const DEFAULT_SUPPORTED_ALGORITHMS = Object.freeze([-8, -7, -257]);
 
 /**
  * Convert a Node `Buffer`/`Uint8Array` to a base64url string using
- * `@exortek/crypto`'s encoder.
+ * the shared base64url codec.
  *
  * @param {Uint8Array} bytes
  */
@@ -173,14 +174,14 @@ function b64u(bytes) {
  */
 export function importCoseKey(coseKey) {
   if (!(coseKey instanceof Map)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'cose: expected a Map (decoded COSE Key)');
+    throw invalidArgument('cose: expected a Map (decoded COSE Key)');
   }
 
   const kty = coseKey.get(COSE_LABEL.KTY);
   const alg = coseKey.get(COSE_LABEL.ALG);
 
   if (typeof alg !== 'number') {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'cose: missing or non-integer alg (label 3)');
+    throw invalidArgument('cose: missing or non-integer alg (label 3)');
   }
   const params = ALGORITHMS[String(alg)];
   if (!params) {

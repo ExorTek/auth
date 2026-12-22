@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash, createPrivateKey, createSign, X509Certificate } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
-import { verifyAndroidSafetynet } from '../../src/attestation/androidSafetynet.js';
+import { verifyAndroidSafetynet } from '../../src/attestation/android-safetynet.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 import { hex } from '../_helpers/webauthnFixture.js';
 

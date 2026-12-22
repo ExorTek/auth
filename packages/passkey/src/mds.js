@@ -23,6 +23,7 @@ import { chainFailure, verifyChain, toCertificates } from './x509/chain.js';
 import { PasskeyError, ErrorCode } from './errors.js';
 import { parseCompactJwsWithX5c, verifyJwsSignature } from './internal/jws-x5c.js';
 import { isString, isArray, isObject, isInteger } from '@exortek/shared/predicates';
+import { invalidArgument } from './internal/guards.js';
 
 /**
  * Verify an MDS3 blob and return the parsed payload plus a chain
@@ -54,13 +55,13 @@ export function verifyMdsBlob(jwsCompact, options) {
     throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, 'mds: rootAnchors (non-empty array) is required');
   }
   if (options.requireFresh !== undefined && typeof options.requireFresh !== 'boolean') {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'mds: requireFresh must be a boolean');
+    throw invalidArgument('mds: requireFresh must be a boolean');
   }
   if (options.graceMs !== undefined && !(isInteger(options.graceMs) && options.graceMs >= 0)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'mds: graceMs must be a non-negative integer (milliseconds)');
+    throw invalidArgument('mds: graceMs must be a non-negative integer (milliseconds)');
   }
   if (options.minNo !== undefined && !isInteger(options.minNo)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'mds: minNo must be an integer');
+    throw invalidArgument('mds: minNo must be an integer');
   }
   const { header, payload, signature, signingInput, chain } = parseCompactJwsWithX5c(jwsCompact, {
     code: ErrorCode.MDS_BLOB_INVALID,

@@ -12,10 +12,11 @@
  * from the challenge library.
  */
 
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from './base64url.js';
 import { createChallenge, verifyChallenge, ChallengeError } from '@exortek/challenge';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isString } from '@exortek/shared/predicates';
+import { invalidArgument } from './guards.js';
 
 /**
  * An owner id is either absent or a non-empty string; the challenge library
@@ -26,7 +27,7 @@ import { isString } from '@exortek/shared/predicates';
  */
 function assertOwnerId(userId, name) {
   if (userId !== undefined && !(isString(userId) && userId.length > 0)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, `${name} must be a non-empty string when provided`);
+    throw invalidArgument(`${name} must be a non-empty string when provided`);
   }
 }
 
@@ -45,7 +46,7 @@ async function asPasskeyError(call) {
     if (!(err instanceof ChallengeError)) {
       throw err;
     }
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, `passkey: ${err.message}`, { cause: err });
+    throw invalidArgument(`passkey: ${err.message}`, { cause: err });
   }
 }
 

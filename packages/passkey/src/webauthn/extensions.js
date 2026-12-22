@@ -26,7 +26,7 @@
  *   - appid / appidExclude   WebAuthn L3 §10.1.1 / §10.1.2 (U2F migration)
  */
 
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../internal/base64url.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isString, isBoolean, isInteger, isObject } from '@exortek/shared/predicates';
 

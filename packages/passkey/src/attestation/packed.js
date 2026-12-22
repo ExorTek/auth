@@ -26,13 +26,14 @@ import { listExtensions } from '../asn1/der.js';
 const AAGUID_EXTENSION_OID = '1.3.6.1.4.1.45724.1.1.4';
 import { hasSubjectAttribute, parseSubject } from '../x509/subject.js';
 import { isArray, isBoolean } from '@exortek/shared/predicates';
+import { invalidArgument, attestationInvalid } from '../internal/guards.js';
 
 /**
  * @param {object} params
  * @param {Map<unknown, unknown>} params.attStmt
  * @param {Uint8Array} params.authDataBytes  raw authData for signature-input reassembly
  * @param {Uint8Array} params.clientDataHash SHA-256(clientDataJSON)
- * @param {import('../webauthn/authData.js').AttestedCredentialData} params.attestedCredentialData
+ * @param {import('../webauthn/auth-data.js').AttestedCredentialData} params.attestedCredentialData
  * @param {Array<import('node:crypto').X509Certificate>} [params.trustAnchors]
  * @returns {{
  *   format: 'packed',
@@ -52,17 +53,17 @@ export function verifyPacked({
   requireSubjectFields = true,
 }) {
   if (!(attStmt instanceof Map)) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'packed attestation: attStmt is not a CBOR map');
+    throw attestationInvalid('packed attestation: attStmt is not a CBOR map');
   }
   const alg = attStmt.get('alg');
   const sig = attStmt.get('sig');
   const x5cRaw = attStmt.get('x5c');
 
   if (typeof alg !== 'number') {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'packed attestation: attStmt.alg missing or not an integer');
+    throw attestationInvalid('packed attestation: attStmt.alg missing or not an integer');
   }
   if (!(sig instanceof Uint8Array) || sig.byteLength === 0) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'packed attestation: attStmt.sig missing or empty');
+    throw attestationInvalid('packed attestation: attStmt.sig missing or empty');
   }
 
   const algParams = algorithmForId(alg);
@@ -73,8 +74,7 @@ export function verifyPacked({
     // alg MUST match credentialPublicKey.alg (WebAuthn L3 §8.2 step 3.1).
     const credAlg = attestedCredentialData.credentialPublicKey.get(COSE_LABEL.ALG);
     if (credAlg !== alg) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
+      throw attestationInvalid(
         `packed self-attestation: attStmt.alg (${alg}) does not match credentialPublicKey.alg (${credAlg})`,
       );
     }
@@ -90,11 +90,11 @@ export function verifyPacked({
 
   // Full attestation with x5c.
   if (!isArray(x5cRaw) || x5cRaw.length === 0) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'packed attestation: attStmt.x5c must be a non-empty array');
+    throw attestationInvalid('packed attestation: attStmt.x5c must be a non-empty array');
   }
   for (const c of x5cRaw) {
     if (!(c instanceof Uint8Array)) {
-      throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'packed attestation: x5c entries must be byte strings');
+      throw attestationInvalid('packed attestation: x5c entries must be byte strings');
     }
   }
   const chain = x5cRaw.map(der => parseCert(der, 'packed'));
@@ -109,7 +109,7 @@ export function verifyPacked({
   }
 
   if (!isBoolean(requireSubjectFields)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'packed attestation: requireSubjectFields must be a boolean');
+    throw invalidArgument('packed attestation: requireSubjectFields must be a boolean');
   }
 
   // The AAGUID extension MUST NOT be marked critical (WebAuthn L3 §8.2.1).
@@ -117,13 +117,10 @@ export function verifyPacked({
   try {
     extensions = listExtensions(x5cRaw[0]);
   } catch (err) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, `packed attestation: ${err.message}`, { cause: err });
+    throw attestationInvalid(`packed attestation: ${err.message}`, { cause: err });
   }
   if (extensions.some(e => e.oid === AAGUID_EXTENSION_OID && e.critical)) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'packed attestation: the AAGUID extension must not be marked critical (§8.2.1)',
-    );
+    throw attestationInvalid('packed attestation: the AAGUID extension must not be marked critical (§8.2.1)');
   }
 
   // AAGUID extension: if present, must match authData.aaguid.
@@ -132,10 +129,7 @@ export function verifyPacked({
   if (certAaguid !== null) {
     aaguidExtensionOk = bytesEqual(certAaguid, attestedCredentialData.aaguid);
     if (!aaguidExtensionOk) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
-        'packed attestation: cert AAGUID extension does not match authData AAGUID',
-      );
+      throw attestationInvalid('packed attestation: cert AAGUID extension does not match authData AAGUID');
     }
   }
 
@@ -147,8 +141,7 @@ export function verifyPacked({
   // Attestation`).
   const subject = leaf.subject.replace(/\r/g, '');
   if (!hasSubjectAttribute(subject, 'OU', 'Authenticator Attestation')) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
+    throw attestationInvalid(
       `packed attestation: leaf subject missing "OU=Authenticator Attestation" per §8.2 step 2.3 (got: ${subject.replace(/\n/g, ' ')})`,
     );
   }
@@ -160,18 +153,14 @@ export function verifyPacked({
     );
     for (const field of ['C', 'O', 'CN']) {
       if (!present.has(field)) {
-        throw new PasskeyError(
-          ErrorCode.ATTESTATION_INVALID,
+        throw attestationInvalid(
           `packed attestation: leaf subject missing a non-empty ${field} per §8.2 step 2.3 (pass requireSubjectFields: false to accept it)`,
         );
       }
     }
   }
   if (leaf.ca === true) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'packed attestation: leaf basicConstraints CA must be FALSE (§8.2 step 2.3)',
-    );
+    throw attestationInvalid('packed attestation: leaf basicConstraints CA must be FALSE (§8.2 step 2.3)');
   }
 
   // Chain verification against RP-supplied anchors.
