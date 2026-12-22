@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
 import { assertBytesOrString, assertOptionalObject, assertString } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
-import { pbkdf2 } from '../hash/pbkdf2.js';
+import { pbkdf2 } from '../kdf/pbkdf2.js';
 
 // Fixed layout for the packed token:
 //   [0..15]  salt   (16 bytes)

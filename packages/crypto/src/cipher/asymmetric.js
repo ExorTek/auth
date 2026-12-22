@@ -5,7 +5,7 @@ import { isBuffer } from '@exortek/shared/predicates';
 import { CryptoError, ErrorCode } from '../errors.js';
 import { assertBytes, assertObject } from '../internal/guards.js';
 
-import { assertKeyObject } from '../internal/validate.js';
+import { assertKeyObject } from '../internal/key-object.js';
 import { toBuffer } from '../internal/bytes.js';
 import { ASYMMETRIC, ASYMMETRIC_ALGOS } from './algorithms.js';
 import { lookupOwn } from '@exortek/shared/lookup-own';

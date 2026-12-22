@@ -7,7 +7,7 @@ import { encryptWithPassphrase, decryptWithPassphrase } from './passphrase.js';
 import { seal, unseal } from './seal.js';
 import { SYMMETRIC_ALGOS, ASYMMETRIC_ALGOS, KEY_AGREEMENT_ALGOS } from './algorithms.js';
 import { invalidKey } from '../internal/guards.js';
-import { _keyProblemHint } from '../internal/validate.js';
+import { describeKeyProblem } from '../internal/key-object.js';
 import { isObject, isString } from '@exortek/shared/predicates';
 
 /**
@@ -27,7 +27,7 @@ import { isObject, isString } from '@exortek/shared/predicates';
  */
 function encrypt(data, key, options) {
   if (!key || !isObject(key) || !isString(key.type)) {
-    throw invalidKey(`key must be a KeyObject; ${_keyProblemHint(key)}`);
+    throw invalidKey(`key must be a KeyObject; ${describeKeyProblem(key)}`);
   }
   if (key.type === 'secret') {
     return encryptSymmetric(data, key, options);
@@ -55,7 +55,7 @@ function encrypt(data, key, options) {
  */
 function decrypt(ciphertext, key, options) {
   if (!key || !isObject(key) || !isString(key.type)) {
-    throw invalidKey(`key must be a KeyObject; ${_keyProblemHint(key)}`);
+    throw invalidKey(`key must be a KeyObject; ${describeKeyProblem(key)}`);
   }
   if (key.type === 'secret') {
     return decryptSymmetric(ciphertext, key, options);

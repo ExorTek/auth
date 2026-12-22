@@ -10,13 +10,13 @@ import { isBytes, isFunction, isObject, isString } from '@exortek/shared/predica
  * Human-readable hint about what a caller passed instead of a
  * `KeyObject`. Called on the failure path only — the goal is to save
  * the reader a debug session when the shape looks like a common
- * mistake.
+ * mistake. Exported for callers that run their own key-type dispatch
+ * (the polymorphic `cipher.encrypt` / `cipher.decrypt`).
  *
- * @private
  * @param {unknown} key
  * @returns {string}
  */
-function _describeKeyProblem(key) {
+export function describeKeyProblem(key) {
   if (key === null || key === undefined) {
     return `got ${key}`;
   }
@@ -56,16 +56,7 @@ export function assertKeyObject(key, expectedType, name) {
   if (!(key instanceof KeyObject) || key.type !== expectedType) {
     throw new CryptoError(
       ErrorCode.INVALID_KEY,
-      `${name} must be a ${expectedType} KeyObject; ${_describeKeyProblem(key)}`,
+      `${name} must be a ${expectedType} KeyObject; ${describeKeyProblem(key)}`,
     );
   }
-}
-
-/**
- * @private — same actionable-message helper for callers that need to
- * run their own key-type dispatch (the polymorphic `cipher.encrypt` /
- * `cipher.decrypt`, which accept multiple `KeyObject` types).
- */
-export function _keyProblemHint(key) {
-  return _describeKeyProblem(key);
 }

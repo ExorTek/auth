@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
 import { assertBytesOrString, assertOptionalObject, invalidArgument } from '../internal/guards.js';
-import { hkdf } from '../hash/hkdf.js';
+import { hkdf } from '../kdf/hkdf.js';
 import { toBuffer } from '../internal/bytes.js';
 import { decodeStrict } from '../internal/token-encoding.js';
 import { isArray, isBoolean, isBuffer, isObject, isString, isUndefined } from '@exortek/shared/predicates';

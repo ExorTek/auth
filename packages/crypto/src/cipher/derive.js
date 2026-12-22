@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import { assertOptionalObject, invalidKey } from '../internal/guards.js';
 
-import { assertKeyObject } from '../internal/validate.js';
-import { hkdf } from '../hash/hkdf.js';
+import { assertKeyObject } from '../internal/key-object.js';
+import { hkdf } from '../kdf/hkdf.js';
 
 /**
  * @typedef {import('node:crypto').KeyObject} KeyObject
