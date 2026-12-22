@@ -7,12 +7,15 @@ import { number, object, optional, string } from '@exortek/shared/validate';
 import { invalidArgument, parse, assertObject, assertNonEmptyString } from './internal/guards.js';
 import { isArray, isString } from '@exortek/shared/predicates';
 
-const NSchema = number().refine(v => Number.isInteger(v) && v >= 1 && v <= 100, 'must be an integer in [1, 100]');
+const NSchema = number().refine(
+  (/** @type {any} */ v) => Number.isInteger(v) && v >= 1 && v <= 100,
+  'must be an integer in [1, 100]',
+);
 
 // Codes are normalised by stripping whitespace and "-" and upper-casing, so
 // an alphabet containing any of those (or repeating a character) would
 // produce codes that no longer match after normalisation.
-function isBackupAlphabet(s) {
+function isBackupAlphabet(/** @type {any} */ s) {
   const chars = [...s];
   return (
     chars.length >= 8 &&
@@ -23,8 +26,15 @@ function isBackupAlphabet(s) {
 }
 
 const BackupCodesOptionsSchema = object({
-  length: optional(number().refine(v => Number.isInteger(v) && v >= 6 && v <= 32, 'must be an integer in [6, 32]')),
-  groups: optional(number().refine(v => Number.isInteger(v) && v >= 1, 'must be a positive integer')),
+  length: optional(
+    number().refine(
+      (/** @type {any} */ v) => Number.isInteger(v) && v >= 6 && v <= 32,
+      'must be an integer in [6, 32]',
+    ),
+  ),
+  groups: optional(
+    number().refine((/** @type {any} */ v) => Number.isInteger(v) && v >= 1, 'must be a positive integer'),
+  ),
   alphabet: optional(
     string().refine(isBackupAlphabet, 'must be 8-256 distinct, upper-case characters with no whitespace or "-"'),
   ),
@@ -193,7 +203,7 @@ export function compareBackupCode(candidate, stored, options) {
 const MIN_SECRET_BYTES = 32;
 const HASH_LABEL = 'exortek-otp-backup-v1\0';
 
-function backupKey(secret) {
+function backupKey(/** @type {string | Buffer | Uint8Array} */ secret) {
   const bytes = isString(secret) ? Buffer.from(secret, 'utf8') : secret;
   if (!(bytes instanceof Uint8Array) || bytes.length < MIN_SECRET_BYTES) {
     throw invalidArgument(`backup code secret must be a string or Buffer of at least ${MIN_SECRET_BYTES} bytes`);

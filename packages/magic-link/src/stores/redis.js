@@ -27,6 +27,7 @@ import { createRedisRecordStore } from '@exortek/shared/record-store';
 import { MagicLinkError, ErrorCode } from '../errors.js';
 import { invalidArgument } from '../internal/guards.js';
 
+/** @type {import('@exortek/shared/asserts').WrapFn} */
 const storeError = (message, extra) => new MagicLinkError(ErrorCode.STORE_ERROR, message, extra);
 
 // Atomic consume: only flips consumedAt if the record exists and
@@ -62,11 +63,11 @@ return 1
  * @returns {import('../index.js').MagicLinkStore}
  */
 export function redisStore(client, options = {}) {
-  const wrap = msg => invalidArgument(`redisStore.client: ${msg}`);
+  const wrap = (/** @type {string} */ msg) => invalidArgument(`redisStore.client: ${msg}`);
   assertRedisClient(client, ['eval', 'get', 'set', 'del'], wrap);
 
   const keyPrefix = options.keyPrefix ?? 'mlink:';
-  const rk = id => `${keyPrefix}${id}`;
+  const rk = (/** @type {string} */ id) => `${keyPrefix}${id}`;
 
   const recordStore = createRedisRecordStore(client, {
     idField: 'id',
@@ -82,7 +83,7 @@ export function redisStore(client, options = {}) {
 
   // Local functions, not `this.x`, so methods work when destructured.
   // `consume` runs its own script, outside the shared stores.
-  async function consume(id) {
+  async function consume(/** @type {string} */ id) {
     const raw = await runStoreOp('magic-link.consume: EVAL', storeError, () =>
       evalScript(client, CONSUME_SCRIPT, [rk(id)], [String(Date.now())]),
     );
@@ -100,13 +101,13 @@ export function redisStore(client, options = {}) {
     },
 
     async getById(id) {
-      return recordStore.getById(id);
+      return /** @type {Promise<import('../index.js').MagicLinkRecord | null>} */ (recordStore.getById(id));
     },
 
     consume,
 
     async listByEmail(email) {
-      return recordStore.listByIndex(email);
+      return /** @type {Promise<import('../index.js').MagicLinkRecord[]>} */ (recordStore.listByIndex(email));
     },
 
     async revokeByEmail(email) {

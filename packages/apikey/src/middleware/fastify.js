@@ -25,14 +25,14 @@ import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
 import { normalizeOptions, runApiKey } from './core.js';
 
 export const apiKeyPlugin = fastifyPlugin(
-  async function apiKeyPluginFn(app, options) {
+  async function apiKeyPluginFn(/** @type {any} */ app, /** @type {any} */ options) {
     const config = normalizeOptions(options);
 
     app.decorateRequest(config.attach, null);
 
-    app.addHook('preHandler', async (req, reply) => {
+    app.addHook('preHandler', async (/** @type {any} */ req, /** @type {any} */ reply) => {
       const ctx = {
-        getHeader: name => req.headers?.[name],
+        getHeader: (/** @type {string} */ name) => req.headers?.[name],
         method: req.method,
         ip: req.ip,
         query: req.query,

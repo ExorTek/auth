@@ -58,14 +58,14 @@ export function memoryStore(options = {}) {
   const sweeper = createSweeper(() => store.sweep(isExpired), sweepMs);
   sweeper.start();
 
-  function isExpired(record, now) {
+  function isExpired(/** @type {any} */ record, /** @type {number} */ now) {
     if (record.expiresAt !== undefined) {
       return record.expiresAt <= now;
     }
     return deadlines.get(record) <= now;
   }
 
-  function markConsumed(record, now) {
+  function markConsumed(/** @type {any} */ record, /** @type {number} */ now) {
     if (record.consumedAt) {
       return false;
     }
@@ -86,8 +86,8 @@ export function memoryStore(options = {}) {
         });
       }
     },
-    getById: id => store.getById(id),
-    listByEmail: email => store.listByIndex(email),
+    getById: id => /** @type {Promise<import('../index.js').MagicLinkRecord | null>} */ (store.getById(id)),
+    listByEmail: email => /** @type {Promise<import('../index.js').MagicLinkRecord[]>} */ (store.listByIndex(email)),
     consume: id => store.mutate(id, record => markConsumed(record, Date.now())),
 
     async revokeByEmail(email) {

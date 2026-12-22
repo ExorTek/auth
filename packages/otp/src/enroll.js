@@ -62,7 +62,7 @@ export function enroll(options) {
   const type = options.type ?? 'totp';
   const backupCodeCount = options.backupCodeCount ?? 10;
 
-  const secret = generateSecret(options.secretOptions);
+  const secret = /** @type {string} */ (generateSecret(options.secretOptions));
   const uri = provisioningUri({
     label: options.label,
     secret,
@@ -71,7 +71,7 @@ export function enroll(options) {
     digits: options.digits,
     period: options.period,
     counter: type === 'hotp' ? (options.counter ?? 0) : undefined,
-    algorithm: options.algorithm,
+    algorithm: /** @type {'SHA1' | 'SHA256' | 'SHA512' | undefined} */ (options.algorithm),
   });
   const codes = backupCodeCount > 0 ? backupCodes(backupCodeCount, options.backupCodeOptions) : [];
 

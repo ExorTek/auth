@@ -31,7 +31,7 @@ export { DEFAULT_PREFIX, hashEmailValue } from './token.js';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const STORE_METHODS = ['put', 'getById', 'consume'];
-const invalidPrefix = msg => new MagicLinkError(ErrorCode.INVALID_PREFIX, msg);
+const invalidPrefix = (/** @type {string} */ msg) => new MagicLinkError(ErrorCode.INVALID_PREFIX, msg);
 
 /**
  * @typedef {object} MagicLinkRecord
@@ -195,7 +195,7 @@ export async function createMagicLink(options) {
   assertStore(options.store, 'createMagicLink.options.store', STORE_METHODS);
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
-    : assertPrefix(options.prefix, 'createMagicLink.options.prefix', invalidPrefix);
+    : assertPrefix(/** @type {string} */ (options.prefix), 'createMagicLink.options.prefix', invalidPrefix);
   _assertRedirectTo(options.redirectTo, options.allowedRedirectOrigins);
   if (!isUndefined(options.metadata) && !isObject(options.metadata)) {
     throw invalidArgument('createMagicLink.options.metadata must be a plain object when provided');
@@ -218,6 +218,7 @@ export async function createMagicLink(options) {
   const now = _now(options.now);
   const id = newId();
   const keys = deriveKeys(secret);
+  /** @type {{ id: string, iat: number, exp: number, eh?: string }} */
   const payload = {
     id,
     iat: Math.floor(now / 1000),
@@ -271,7 +272,7 @@ export async function verifyMagicLink(token, options) {
   assertStore(options.store, 'verifyMagicLink.options.store', STORE_METHODS);
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
-    : assertPrefix(options.prefix, 'verifyMagicLink.options.prefix', invalidPrefix);
+    : assertPrefix(/** @type {string} */ (options.prefix), 'verifyMagicLink.options.prefix', invalidPrefix);
   const consume = options.consume !== false; // default true
 
   const parsed = decodeVersioned(token, secret, prefix);
@@ -322,7 +323,10 @@ export async function verifyMagicLink(token, options) {
   if (isString(payload.eh) && !_sameDigest(emailDigest(parsed.emailKey, record.email), payload.eh)) {
     return { valid: false, reason: 'email_binding_mismatch' };
   }
-  if (!isUndefined(options.expectedEmail) && record.email !== normalizeEmail(options.expectedEmail)) {
+  if (
+    !isUndefined(options.expectedEmail) &&
+    record.email !== normalizeEmail(/** @type {string} */ (options.expectedEmail))
+  ) {
     return { valid: false, reason: 'email_mismatch' };
   }
 
@@ -369,7 +373,9 @@ export async function listPendingForEmail(email, options) {
   }
   const now = _now(options.now);
   const rows =
-    (await callStore('listPendingForEmail.store.listByEmail', () => options.store.listByEmail(normalized))) ?? [];
+    (await callStore('listPendingForEmail.store.listByEmail', () =>
+      /** @type {Required<MagicLinkStore>} */ (options.store).listByEmail(normalized),
+    )) ?? [];
   return rows.filter(r => !r.consumedAt && r.expiresAt > now);
 }
 
@@ -391,17 +397,19 @@ export async function revokeAllForEmail(email, options) {
   if (!isFunction(options.store.revokeByEmail)) {
     throw invalidArgument('revokeAllForEmail requires store.revokeByEmail — the memory + Redis stores support it');
   }
-  return callStore('revokeAllForEmail.store.revokeByEmail', () => options.store.revokeByEmail(normalized));
+  return callStore('revokeAllForEmail.store.revokeByEmail', () =>
+    /** @type {Required<MagicLinkStore>} */ (options.store).revokeByEmail(normalized),
+  );
 }
 
 // ---------------------------------------------------------------------
 // internals
 
-function _now(override) {
+function _now(/** @type {number | undefined} */ override) {
   return isNumber(override) ? override : Date.now();
 }
 
-function _requireEmail(v, name) {
+function _requireEmail(/** @type {unknown} */ v, /** @type {string} */ name) {
   // Reject over-long input before the regex (RFC 5321 caps an address at 254
   // chars) so no pathological string can reach EMAIL_RE at all.
   if (!isString(v) || v.length > 254 || !EMAIL_RE.test(v.trim())) {
@@ -425,15 +433,27 @@ function normalizeEmail(email) {
 }
 
 // Revoke the oldest pending links for an email beyond `cap`.
-async function _trimPending(store, email, cap, now) {
+async function _trimPending(
+  /** @type {any} */ store,
+  /** @type {string} */ email,
+  /** @type {any} */ cap,
+  /** @type {number} */ now,
+) {
   const rows = (await store.listByEmail(email)) ?? [];
-  const pending = rows.filter(r => !r.consumedAt && r.expiresAt > now).sort((a, b) => a.createdAt - b.createdAt);
+  const pending = rows
+    .filter((/** @type {MagicLinkRecord} */ r) => !r.consumedAt && r.expiresAt > now)
+    .sort((/** @type {MagicLinkRecord} */ a, /** @type {MagicLinkRecord} */ b) => a.createdAt - b.createdAt);
   for (const stale of pending.slice(0, Math.max(0, pending.length - cap))) {
     await store.consume(stale.id);
   }
 }
 
-async function _applyRateLimit(config, email, store, name) {
+async function _applyRateLimit(
+  /** @type {any} */ config,
+  /** @type {string} */ email,
+  /** @type {any} */ store,
+  /** @type {string} */ name,
+) {
   if (!isObject(config) || !isNumber(config.count) || config.count <= 0) {
     throw invalidArgument(`${name}.count must be a positive number`);
   }
@@ -461,11 +481,11 @@ async function _applyRateLimit(config, email, store, name) {
 const DEFAULT_MAX_EXPIRES_IN = '24h';
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-function _sameDigest(a, b) {
+function _sameDigest(/** @type {string} */ a, /** @type {string} */ b) {
   return timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
 }
 
-function _requireBaseUrl(input, allowInsecure) {
+function _requireBaseUrl(/** @type {any} */ input, /** @type {boolean} */ allowInsecure) {
   assertNonEmptyString(input, 'createMagicLink.options.baseUrl');
   const baseUrl = input;
   let url;
@@ -489,7 +509,7 @@ function _requireBaseUrl(input, allowInsecure) {
 // and "/\tevil.example" both escape a naive "starts with a single slash" check.
 const UNSAFE_REDIRECT_CHARS = /[\u0000-\u001f\u007f\\]/;
 
-function _assertRedirectTo(redirectTo, allowedOrigins) {
+function _assertRedirectTo(/** @type {any} */ redirectTo, /** @type {any} */ allowedOrigins) {
   if (isUndefined(redirectTo)) {
     if (!isUndefined(allowedOrigins)) {
       _requireOrigins(allowedOrigins);
@@ -519,7 +539,7 @@ function _assertRedirectTo(redirectTo, allowedOrigins) {
   );
 }
 
-function _requireOrigins(list) {
+function _requireOrigins(/** @type {unknown} */ list) {
   if (!isArray(list)) {
     throw invalidArgument('createMagicLink.options.allowedRedirectOrigins must be an array of origins');
   }
@@ -539,7 +559,7 @@ function _requireOrigins(list) {
   });
 }
 
-function _appendTokenParam(baseUrl, token) {
+function _appendTokenParam(/** @type {string} */ baseUrl, /** @type {string} */ token) {
   const hashIdx = baseUrl.indexOf('#');
   const base = hashIdx === -1 ? baseUrl : baseUrl.slice(0, hashIdx);
   const sep = base.includes('?') ? '&' : '?';

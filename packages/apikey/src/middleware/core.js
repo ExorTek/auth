@@ -201,19 +201,19 @@ export async function runApiKey(ctx, config) {
 
 // A 503 means the store is down, which tells a caller nothing about any key,
 // so its reason stays in the body; every key-dependent reason is hidden.
-function _body(config, error, reason) {
+function _body(/** @type {any} */ config, /** @type {string} */ error, /** @type {string | undefined} */ reason) {
   return config.exposeReason || reason === 'store_unavailable' ? { error, reason } : { error };
 }
 
 // RFC 6750 section 3 challenge. Only for the bearer scheme: a custom header
 // such as X-API-Key has no registered challenge.
-function _withChallenge(config, response, challenge) {
+function _withChallenge(/** @type {any} */ config, /** @type {any} */ response, /** @type {string} */ challenge) {
   return config.scheme === 'bearer' && !config.tokenFromRequest
     ? { ...response, headers: { 'www-authenticate': challenge } }
     : response;
 }
 
-async function _notify(config, ctx, verifyResult) {
+async function _notify(/** @type {any} */ config, /** @type {any} */ ctx, /** @type {any} */ verifyResult) {
   if (!config.onFailure) {
     return;
   }
@@ -224,7 +224,7 @@ async function _notify(config, ctx, verifyResult) {
   }
 }
 
-function _statusFor(reason) {
+function _statusFor(/** @type {string | undefined} */ reason) {
   switch (reason) {
     case 'missing_scope':
       return 403;

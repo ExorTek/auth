@@ -8,7 +8,7 @@ import { decodeSecret } from '../secret.js';
 // The HOTP core spec (RFC 4226 §5.1): counter is a 64-bit big-endian
 // integer. JavaScript numbers cover 53 bits safely, which is more than
 // enough for time-based counters but we still write the full 8 bytes.
-function counterToBuffer(counter) {
+function counterToBuffer(/** @type {number | bigint} */ counter) {
   const buf = Buffer.alloc(8);
   buf.writeBigUInt64BE(BigInt(counter), 0);
   return buf;
@@ -18,7 +18,12 @@ function counterToBuffer(counter) {
 // shared by hotp / verify / resync loops — callers validate digits /
 // algorithm / counter once and decode the secret once, so a 500-counter
 // resync scan doesn't re-run base32 decoding 500 times.
-export function hotpFromKey(key, counter, digits, algorithm) {
+export function hotpFromKey(
+  /** @type {Buffer} */ key,
+  /** @type {number | bigint} */ counter,
+  /** @type {number} */ digits,
+  /** @type {import('../hotp.js').OtpAlgorithm} */ algorithm,
+) {
   const mac = createHmac(algorithm.toLowerCase(), key).update(counterToBuffer(counter)).digest();
   return truncate(mac, digits);
 }
@@ -39,10 +44,19 @@ export function hotpFromKey(key, counter, digits, algorithm) {
  * @param {number} start        First counter to try (non-negative).
  * @param {number} span         How many counters past `start` to also try.
  * @param {6 | 7 | 8 | 9 | 10} digits
- * @param {OtpAlgorithm} algorithm
+ * @param {import('../hotp.js').OtpAlgorithm} algorithm
  * @returns {number | null}     Matched counter, or `null`.
  */
-export function verifyHotpForward(code, secret, start, span, digits, algorithm, minSecretBytes, encoding) {
+export function verifyHotpForward(
+  code,
+  secret,
+  start,
+  span,
+  digits,
+  algorithm,
+  /** @type {number | undefined} */ minSecretBytes,
+  /** @type {any} */ encoding,
+) {
   assertDigits(digits);
   assertAlgorithm(algorithm);
   // Reject obviously wrong shapes upfront — but do NOT skip the loop
