@@ -17,7 +17,7 @@ import { isArray, isBoolean, isFunction, isNonEmptyString, isObject } from '@exo
 
 import { ProtocolError, ServerError } from '../errors.js';
 import { OAuth2Error } from '../../internal/errors.js';
-import { randomState } from '../../internal/state.js';
+import { randomToken } from '../../internal/state.js';
 import { json } from '../response.js';
 import { postEndpoint } from './_endpoint.js';
 
@@ -39,7 +39,7 @@ export const DEFAULT_ALLOWED_AUTH_METHODS = [
 ];
 
 /**
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {(raw: import('../request.js').RawRequest) => Promise<import('../response.js').ServerResponse>}
  */
 export function createRegisterHandler(config) {
@@ -127,7 +127,7 @@ async function authorizeRegistration(req, reg) {
  *
  * @param {Record<string, any>} meta
  * @param {Record<string, any>} reg
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {import('../clients.js').ClientConfig}
  */
 function buildClientConfig(meta, reg, config) {
@@ -168,7 +168,7 @@ function buildClientConfig(meta, reg, config) {
 
   /** @type {import('../clients.js').ClientConfig} */
   const cfg = {
-    clientId: randomState(),
+    clientId: randomToken(),
     redirectUris: isArray(redirectUris) ? redirectUris : [],
     tokenEndpointAuthMethod: authMethod,
     grantTypes,
@@ -180,7 +180,7 @@ function buildClientConfig(meta, reg, config) {
     cfg.resources = defaults.resources;
   }
   if (SECRET_BASED.has(authMethod)) {
-    cfg.clientSecret = randomState(48);
+    cfg.clientSecret = randomToken(48);
   }
   const responseTypes = toArray(meta.response_types) ?? defaults.responseTypes;
   // This server is code-only (metadata `response_types_supported`).

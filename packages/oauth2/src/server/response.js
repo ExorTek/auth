@@ -137,13 +137,15 @@ export function redirectError(redirectUri, err, context = {}) {
  * its wire shape; anything else is an internal fault masked as
  * `server_error` (never leak an internal message to the client).
  *
+ * Redirects back to a client are built by the authorize handler, which is the
+ * only place that holds a trusted `redirect_uri`.
+ *
  * @param {unknown} err
- * @param {{ redirectUri?: string, issuer?: string }} [context]
  * @returns {ServerResponse}
  */
-export function errorResponse(err, context = {}) {
+export function errorResponse(err) {
   if (err instanceof ServerError) {
-    return err.redirectable ? redirectError(context.redirectUri, err, context) : jsonError(err);
+    return jsonError(err);
   }
   // A full in-memory store refuses the new key, not the whole server —
   // tell the caller to retry rather than masking it as a fault.

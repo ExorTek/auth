@@ -24,7 +24,7 @@ const CHALLENGE_RE = /^[A-Za-z0-9\-_]{43}$/;
  * challenge to bind to the authorization code.
  *
  * @param {Record<string, any>} params
- * @param {{ required: boolean, redirectableState?: string }} options
+ * @param {{ redirectableState?: string }} options
  * @returns {{ codeChallenge: string }}
  */
 export function resolvePkceChallenge(params, options) {
@@ -32,11 +32,9 @@ export function resolvePkceChallenge(params, options) {
   const method = params.code_challenge_method;
   const opts = { redirectable: true, state: options.redirectableState };
 
+  // Mandatory (OAuth 2.1): there is no off-switch.
   if (!isNonEmptyString(challenge)) {
-    if (options.required) {
-      throw new ServerError(ProtocolError.INVALID_REQUEST, 'code_challenge is required (PKCE)', opts);
-    }
-    return { codeChallenge: '' };
+    throw new ServerError(ProtocolError.INVALID_REQUEST, 'code_challenge is required (PKCE)', opts);
   }
   // `plain` and any non-S256 method are refused outright.
   if (isNonEmptyString(method) && method !== CODE_CHALLENGE_METHOD) {
@@ -62,19 +60,14 @@ export function resolvePkceChallenge(params, options) {
  * token endpoint. Throws `invalid_grant` on any mismatch (RFC 7636 §4.6).
  *
  * @param {string | undefined} codeVerifier
- * @param {string} boundChallenge   the challenge stored with the auth code (empty = none was bound)
+ * @param {string} boundChallenge   the challenge stored with the auth code
  */
 export function verifyCodeVerifier(codeVerifier, boundChallenge) {
-  const hadChallenge = isNonEmptyString(boundChallenge);
-  if (!hadChallenge) {
-    // No challenge was bound (a provider genuinely without PKCE). Nothing
-    // to verify; the loud warning was emitted at the authorize step.
-    return;
-  }
   if (!isNonEmptyString(codeVerifier) || !VERIFIER_RE.test(codeVerifier)) {
     throw new ServerError(ProtocolError.INVALID_GRANT, 'missing or malformed code_verifier');
   }
-  if (!verifyChallenge(codeVerifier, boundChallenge)) {
+  // A record that somehow holds no challenge fails here: never skip PKCE.
+  if (!isNonEmptyString(boundChallenge) || !verifyChallenge(codeVerifier, boundChallenge)) {
     throw new ServerError(ProtocolError.INVALID_GRANT, 'code_verifier does not match the code_challenge');
   }
 }

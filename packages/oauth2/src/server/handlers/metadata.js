@@ -17,7 +17,7 @@ const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
  * capabilities the server actually offers are advertised — an absent
  * endpoint (e.g. no device grant) is omitted, not sent empty.
  *
- * @param {import('../index.js').ResolvedServerConfig} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {Record<string, unknown>}
  */
 export function buildMetadata(config) {
@@ -125,7 +125,7 @@ function withOpenid(scopes) {
  * Build the cacheable metadata handler. The document is computed once at
  * server-construction time.
  *
- * @param {import('../index.js').ResolvedServerConfig} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {() => import('../response.js').ServerResponse}
  */
 export function createMetadataHandler(config) {

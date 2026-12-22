@@ -13,11 +13,12 @@ import { ProtocolError, ServerError } from '../errors.js';
 import { resolveTokenAudience } from '../security/resource.js';
 import { buildAccessResponse, refreshAllowed, mintRefreshToken, maybeIssueIdToken } from './_issue.js';
 
-const DEFAULT_INTERVAL_MS = 5000;
+/** Poll interval advertised when `device.interval` is unset (RFC 8628 §3.2). */
+export const DEFAULT_DEVICE_INTERVAL_SEC = 5;
 
 /**
  * @param {import('../request.js').ServerRequest} req
- * @param {{ config: Record<string, any>, client: import('../clients.js').Client, dpopJkt?: string }} ctx
+ * @param {{ config: import('../config.js').ResolvedServerConfig, client: import('../clients.js').Client, dpopJkt?: string }} ctx
  * @returns {Promise<Record<string, unknown>>}
  */
 export async function deviceCodeGrant(req, ctx) {
@@ -46,7 +47,7 @@ export async function deviceCodeGrant(req, ctx) {
   // Rate-limit polling: a device that polls faster than the interval gets
   // `slow_down` and must add 5s to its interval (RFC 8628 §3.5).
   const now = Date.now();
-  const intervalMs = isNumber(config.deviceInterval) ? config.deviceInterval * 1000 : DEFAULT_INTERVAL_MS;
+  const intervalMs = (isNumber(config.deviceInterval) ? config.deviceInterval : DEFAULT_DEVICE_INTERVAL_SEC) * 1000;
   if (isNumber(record.lastPolledAt) && now - record.lastPolledAt < intervalMs) {
     await config.stores.device.update(storeKey, { lastPolledAt: now });
     throw new ServerError(ProtocolError.SLOW_DOWN, 'polling too fast; increase the interval by 5 seconds');

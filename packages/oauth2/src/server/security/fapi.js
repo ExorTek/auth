@@ -20,15 +20,12 @@
  * applying the FAPI profile when enabled.
  *
  * @param {{ fapi?: boolean, par?: { required?: boolean }, dpop?: { required?: boolean } }} security
- * @returns {{ fapi: boolean, requirePkce: boolean, requirePar: boolean, dpopRequired: boolean }}
+ * @returns {{ fapi: boolean, requirePar: boolean, dpopRequired: boolean }}
  */
 export function applyFapiProfile(security = {}) {
   const fapi = security.fapi === true;
   return {
     fapi,
-    // PKCE S256 is mandatory on the code grant (OAuth 2.1) —
-    // there is no off-switch, so it is always on regardless of config.
-    requirePkce: true,
     requirePar: fapi || security.par?.required === true,
     dpopRequired: fapi || security.dpop?.required === true,
   };

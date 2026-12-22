@@ -19,16 +19,11 @@ const DEFAULT_BYTES = 32;
  * @param {number} [bytes]  entropy in bytes (default 32 → 256 bits)
  * @returns {string} base64url-encoded random value
  */
-export function randomState(bytes = DEFAULT_BYTES) {
+export function randomToken(bytes = DEFAULT_BYTES) {
   requireIntegerAtLeast(bytes, 'bytes', 16);
   return base64urlEncode(randomBuffer(bytes));
 }
 
-/**
- * @param {number} [bytes]  entropy in bytes (default 32 → 256 bits)
- * @returns {string} base64url-encoded random value
- */
-export function randomNonce(bytes = DEFAULT_BYTES) {
-  requireIntegerAtLeast(bytes, 'bytes', 16);
-  return base64urlEncode(randomBuffer(bytes));
-}
+// The two names the authorization request uses.
+export const randomState = randomToken;
+export const randomNonce = randomToken;

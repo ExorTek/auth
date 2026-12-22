@@ -8,7 +8,7 @@
  */
 import { isArray, isNonEmptyString } from '@exortek/shared/predicates';
 
-import { randomState } from '../../internal/state.js';
+import { randomToken } from '../../internal/state.js';
 
 /**
  * @typedef {import('../issuers/_claims.js').AccessGrant & {
@@ -20,7 +20,7 @@ import { randomState } from '../../internal/state.js';
 /**
  * Mint the access token and build the RFC 6749 §5.1 token response body.
  *
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {GrantSubject} grant
  * @returns {Promise<Record<string, unknown>>}
  */
@@ -76,7 +76,7 @@ export function withFamilyClaim(familyId, extra) {
  * `/introspect`. The deny-list entry lives as long as a refresh token could
  * (an access token never outlives the grant it came from).
  *
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {string} familyId
  * @returns {Promise<void>}
  */
@@ -88,7 +88,7 @@ export async function revokeFamilyTokens(config, familyId) {
 /**
  * Whether an access token's `jti` or family has been revoked.
  *
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {Record<string, any>} claims
  * @returns {Promise<boolean>}
  */
@@ -103,7 +103,7 @@ export async function isAccessRevoked(config, claims) {
 /**
  * Whether this client+server pair issues refresh tokens for the grant.
  *
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {import('../clients.js').Client} client
  * @returns {boolean}
  */
@@ -116,7 +116,7 @@ export function refreshAllowed(config, client) {
  * is an OpenID Provider (`oidc` configured) AND the grant carried the
  * `openid` scope. A no-op otherwise, so a plain OAuth 2.1 AS is unaffected.
  *
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {Record<string, unknown>} body            the token response being assembled (mutated on issue)
  * @param {{ subject: string, clientId: string, scope: string[], nonce?: string, authTime?: number, acr?: string, amr?: string[], sid?: string }} grant
  * @returns {Promise<void>}
@@ -142,13 +142,13 @@ export async function maybeIssueIdToken(config, body, grant) {
  * Create and persist a new refresh token. `familyId` is supplied to keep
  * a rotation within its family, or omitted to start a new one.
  *
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {GrantSubject & { familyId?: string }} grant
  * @returns {Promise<string>} the opaque refresh token
  */
 export async function mintRefreshToken(config, grant) {
-  const token = randomState();
-  const familyId = isNonEmptyString(grant.familyId) ? grant.familyId : randomState();
+  const token = randomToken();
+  const familyId = isNonEmptyString(grant.familyId) ? grant.familyId : randomToken();
   await config.stores.refresh.save({
     token,
     familyId,

@@ -14,7 +14,7 @@
 import { isNonEmptyString } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from '../errors.js';
-import { randomState } from '../../internal/state.js';
+import { randomToken } from '../../internal/state.js';
 import { json } from '../response.js';
 import { postEndpoint } from './_endpoint.js';
 import { resolveDpopBinding } from '../security/dpop.js';
@@ -29,7 +29,7 @@ const REQUEST_URI_PREFIX = 'urn:ietf:params:oauth:request_uri:';
 const CLIENT_AUTH_PARAMS = new Set(['client_secret', 'client_assertion', 'client_assertion_type']);
 
 /**
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {(raw: import('../request.js').RawRequest) => Promise<import('../response.js').ServerResponse>}
  */
 export function createParHandler(config) {
@@ -68,7 +68,7 @@ export function createParHandler(config) {
     if (signed) {
       params[SIGNED_REQUEST_PARAM] = true;
     }
-    const requestUri = REQUEST_URI_PREFIX + randomState();
+    const requestUri = REQUEST_URI_PREFIX + randomToken();
     await config.stores.par.save(requestUri, params, config.parTtlMs);
 
     return json(201, {

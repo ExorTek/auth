@@ -13,7 +13,7 @@ import { buildAccessResponse } from './_issue.js';
 
 /**
  * @param {import('../request.js').ServerRequest} req
- * @param {{ config: Record<string, any>, client: import('../clients.js').Client, dpopJkt?: string }} ctx
+ * @param {{ config: import('../config.js').ResolvedServerConfig, client: import('../clients.js').Client, dpopJkt?: string }} ctx
  * @returns {Promise<Record<string, unknown>>}
  */
 export async function clientCredentialsGrant(req, ctx) {
@@ -49,7 +49,7 @@ export async function clientCredentialsGrant(req, ctx) {
  *
  * @param {string | undefined} requested
  * @param {import('../clients.js').Client} client
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @returns {string[]}
  */
 function resolveScope(requested, client, config) {

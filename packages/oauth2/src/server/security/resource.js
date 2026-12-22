@@ -74,7 +74,7 @@ function readResources(raw) {
  * client cannot choose the audience of the tokens it receives.
  *
  * @param {string[]} resources
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {import('../clients.js').Client} client
  */
 function assertAllowed(resources, config, client) {
@@ -90,7 +90,7 @@ function assertAllowed(resources, config, client) {
  * The validated, allowlisted `resource` values of a request.
  *
  * @param {unknown} raw
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {import('../clients.js').Client} client
  * @returns {string[]}
  */
@@ -118,7 +118,7 @@ export function packResources(resources) {
  *
  * @param {unknown} raw                              `resource` on the token request
  * @param {string | string[] | undefined} bound      resources captured with the code / family
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {import('../clients.js').Client} client
  * @returns {string | string[] | undefined}          the audience, or undefined when none applies
  */

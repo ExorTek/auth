@@ -12,7 +12,7 @@ export const SIGNED_REQUEST_PARAM = 'signed_request_object';
 /**
  * Either side can require it; a client cannot relax a server-wide `true`.
  *
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {import('../clients.js').Client} client
  * @returns {boolean}
  */

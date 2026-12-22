@@ -25,7 +25,7 @@ const ACCESS_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token';
 
 /**
  * @param {import('../request.js').ServerRequest} req
- * @param {{ config: Record<string, any>, client: import('../clients.js').Client, dpopJkt?: string }} ctx
+ * @param {{ config: import('../config.js').ResolvedServerConfig, client: import('../clients.js').Client, dpopJkt?: string }} ctx
  * @returns {Promise<Record<string, unknown>>}
  */
 export async function tokenExchangeGrant(req, ctx) {
@@ -139,7 +139,7 @@ function assertHolderOfKey(claims, ctx) {
  *
  * @param {unknown} resource
  * @param {string | undefined} audience
- * @param {Record<string, any>} config
+ * @param {import('../config.js').ResolvedServerConfig} config
  * @param {import('../clients.js').Client} client
  * @returns {string | string[] | undefined}
  */

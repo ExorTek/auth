@@ -21,7 +21,7 @@ import {
 
 /**
  * @param {import('../request.js').ServerRequest} req
- * @param {{ config: Record<string, any>, client: import('../clients.js').Client, dpopJkt?: string }} ctx
+ * @param {{ config: import('../config.js').ResolvedServerConfig, client: import('../clients.js').Client, dpopJkt?: string }} ctx
  * @returns {Promise<Record<string, unknown>>}
  */
 export async function authorizationCodeGrant(req, ctx) {
