@@ -49,7 +49,7 @@ export { jwtIssuer } from './issuers/jwt.js';
 export { pasetoIssuer } from './issuers/paseto.js';
 export { createIdTokenSigner } from './issuers/id-token.js';
 import { ServerError, ProtocolError } from './errors.js';
-import { jsonError } from './response.js';
+import { errorBehind, jsonError } from './response.js';
 export { ServerError, ProtocolError };
 export { verifyDpopForResource } from './security/dpop.js';
 export {
@@ -94,6 +94,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {OidcConfig} [oidc]                   make this an OpenID Provider (issue id_token on the `openid` scope)
  * @property {RegistrationConfig} [registration]   enable RFC 7591 dynamic client registration (opt-in)
  * @property {{ audiences?: string[] }} [tokenExchange]  RFC 8693: the `resource` / `audience` values a token may be exchanged for (default: none)
+ * @property {(err: unknown, info: { endpoint: string }) => void} [onError]  observe every failed request, once: `err` is the `ServerError` behind the response (`err.detail`, when set, holds the precise reason) or the unexpected error that becomes `server_error`. `endpoint` is one of authorize, token, revoke, introspect, par, deviceAuthorization, register. It cannot change the response; its return value and errors are ignored. Error messages may contain driver text
  *
  * @typedef {Object} RegistrationConfig
  * @property {string} [initialAccessToken]         bearer required to register (secure default; omit only with `open`)
@@ -180,6 +181,11 @@ export function createServer(config) {
   }
   if (!isFunction(config.authenticateUser)) {
     throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'createServer requires an authenticateUser(req) hook');
+  }
+
+  const { onError } = config;
+  if (onError !== undefined && !isFunction(onError)) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'createServer onError must be a function');
   }
 
   const registry = resolveRegistry(config.clients);
@@ -310,8 +316,10 @@ export function createServer(config) {
   if (rateLimit !== undefined && !isFunction(rateLimit)) {
     throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'security.rateLimit must be a function');
   }
-  const guard = (endpoint, handler) =>
-    rateLimit === undefined ? handler : createRateLimited(rateLimit, endpoint, handler);
+  const guard = (endpoint, handler) => {
+    const limited = rateLimit === undefined ? handler : createRateLimited(rateLimit, endpoint, handler);
+    return onError === undefined ? limited : createObserved(onError, endpoint, limited);
+  };
 
   return {
     /** RFC 8414 authorization-server metadata document. */
@@ -425,6 +433,42 @@ function createRateLimited(rateLimit, endpoint, handler) {
           Number.isFinite(retryAfter) && retryAfter >= 0 ? { 'retry-after': String(Math.ceil(retryAfter)) } : undefined,
       }),
     );
+  };
+}
+
+/**
+ * Report a failed request to `onError`, whether `handler` answered with an
+ * error response or threw. The response and the thrown value pass through.
+ *
+ * @param {(err: unknown, info: { endpoint: string }) => void} onError
+ * @param {string} endpoint
+ * @param {(raw: import('./request.js').RawRequest) => Promise<import('./response.js').ServerResponse>} handler
+ */
+function createObserved(onError, endpoint, handler) {
+  const report = err => {
+    try {
+      const result = /** @type {any} */ (onError(err, { endpoint }));
+      // An async hook that rejects must not become an unhandled rejection.
+      if (isFunction(result?.then)) {
+        result.then(undefined, () => {});
+      }
+    } catch {
+      // The hook observes; it never decides the outcome.
+    }
+  };
+  return async function observedHandler(raw) {
+    let response;
+    try {
+      response = await handler(raw);
+    } catch (err) {
+      report(err);
+      throw err;
+    }
+    const failure = errorBehind(response);
+    if (failure !== undefined) {
+      report(failure);
+    }
+    return response;
   };
 }
 

@@ -228,6 +228,32 @@ the `redirect_uri` is not validated yet. A hook that throws is not swallowed.
 your framework's trust-proxy setting. Set that correctly behind a proxy, or
 every client shares the proxy's address.
 
+## Seeing why a request failed
+
+Error responses are deliberately terse. Pass `onError` to see each failure on
+the server side:
+
+```js
+createServer({
+  /* … */
+  onError: (err, { endpoint }) => {
+    // endpoint: authorize | token | revoke | introspect | par | deviceAuthorization | register
+    logger.warn({ endpoint, reason: err.detail ?? err.message, err });
+  },
+});
+```
+
+- It runs once per failed request: a `ServerError` behind an error response
+  (including rate-limit denials), or an unexpected error that the adapters
+  answer with `server_error`.
+- `err.detail`, when present, holds the precise reason. Error messages may
+  contain database or Redis driver text, so treat the log as sensitive.
+- Expected answers such as `authorization_pending` and `use_dpop_nonce` reach it
+  too. Filter on `err.code` if they are noise.
+- It cannot change the response. It is not awaited, and its return value and
+  anything it throws or rejects with are ignored.
+- The request is not passed in, since it can carry secrets.
+
 ## Resource-server helper
 
 The protected resource verifies a DPoP-bound token with

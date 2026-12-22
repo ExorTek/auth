@@ -24,6 +24,18 @@ const NO_STORE = Object.freeze({
   pragma: 'no-cache',
 });
 
+// The error behind an error response, so `onError` can see it: handlers turn a
+// ServerError into a response themselves and the object would otherwise be lost.
+const RESPONSE_ERRORS = new WeakMap();
+
+/**
+ * @param {ServerResponse} response
+ * @returns {ServerError | undefined} the error `response` was rendered from
+ */
+export function errorBehind(response) {
+  return RESPONSE_ERRORS.get(response);
+}
+
 /**
  * A JSON response with the token-endpoint no-store headers.
  *
@@ -81,7 +93,9 @@ export function jsonError(err) {
   if (err.code === ProtocolError.INVALID_CLIENT && !hasHeader(headers, 'www-authenticate')) {
     headers = { ...headers, 'www-authenticate': 'Basic realm="oauth2"' };
   }
-  return json(err.status ?? 400, payload, headers);
+  const response = json(err.status ?? 400, payload, headers);
+  RESPONSE_ERRORS.set(response, err);
+  return response;
 }
 
 /** @param {Record<string, string>} headers @param {string} name @returns {boolean} */
@@ -106,13 +120,15 @@ export function redirectError(redirectUri, err, context = {}) {
   if (!isNonEmptyString(redirectUri)) {
     return jsonError(err);
   }
-  return redirect(redirectUri, {
+  const response = redirect(redirectUri, {
     error: err.code,
     error_description: isNonEmptyString(err.message) ? err.message : undefined,
     error_uri: err.errorUri,
     state: err.state,
     iss: context.issuer,
   });
+  RESPONSE_ERRORS.set(response, err);
+  return response;
 }
 
 /**
