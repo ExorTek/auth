@@ -172,3 +172,33 @@ test('configuration rejects a non-boolean requireSignedRequestObject', () => {
 test('configuration rejects the server option outside `security`', () => {
   assert.throws(() => server({ requireSignedRequestObject: true }), { code: 'INVALID_ARGUMENT' });
 });
+
+test('dynamic registration accepts require_signed_request_object', async () => {
+  const as = buildServer({ registration: { open: true } }).server;
+  const register = meta =>
+    as.register({
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none', ...meta }),
+    });
+
+  const res = await register({ require_signed_request_object: true, jwks: { keys: [signer.jwk] } });
+  assert.equal(res.status, 201);
+  assert.equal(body(res).require_signed_request_object, true);
+  const clientId = body(res).client_id;
+  assertRejected(await as.authorize(get('/authorize', { client_id: clientId, ...PARAMS })));
+
+  assert.equal(body(await register({})).require_signed_request_object, undefined);
+  assert.equal(body(await register({ require_signed_request_object: 'yes' })).error, 'invalid_client_metadata');
+});
+
+test('registration defaults can require signed request objects', async () => {
+  const as = buildServer({ registration: { open: true, defaults: { requireSignedRequestObject: true } } }).server;
+  const res = await as.register({
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    // A registrant cannot turn the deployment default off.
+    body: JSON.stringify({ redirect_uris: [REDIRECT], require_signed_request_object: false }),
+  });
+  assert.equal(body(res).require_signed_request_object, true);
+});
