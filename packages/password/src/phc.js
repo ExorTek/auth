@@ -1,5 +1,5 @@
 import { PasswordError, ErrorCode } from './errors.js';
-import { b64Encode, b64Decode } from './internal/base64.js';
+import { encode as b64Encode, decode as b64Decode } from '@exortek/shared/base64';
 import { assertObject, invalidArgument } from './internal/guards.js';
 import { isString } from '@exortek/shared/predicates';
 

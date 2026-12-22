@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { OtpError, ErrorCode } from './internal/errors.js';
-import * as base32 from './internal/base32.js';
+import * as base32 from '@exortek/shared/base32';
 import { isBuffer, isString } from '@exortek/shared/predicates';
 import { invalidArgument } from './internal/guards.js';
 

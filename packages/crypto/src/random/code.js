@@ -1,5 +1,5 @@
 import { assertString, invalidArgument } from '../internal/guards.js';
-import { biasFreeSample } from '../internal/sample.js';
+import { sampleAlphabet as biasFreeSample } from '@exortek/shared/sample';
 import { ALPHANUM, DIGITS, LOWER, UPPER } from '../internal/alphabets.js';
 
 // Cache alphabet per placeholder to avoid the switch on every character.

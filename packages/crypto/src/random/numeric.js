@@ -1,4 +1,4 @@
-import { biasFreeSample } from '../internal/sample.js';
+import { sampleAlphabet as biasFreeSample } from '@exortek/shared/sample';
 import { DIGITS } from '../internal/alphabets.js';
 import { assertPositiveInt } from '../internal/guards.js';
 
