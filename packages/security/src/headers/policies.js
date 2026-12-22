@@ -1,4 +1,4 @@
-import { isArray, isObject, isString } from '@exortek/shared/predicates';
+import { isArray, isNonEmptyString, isObject, isString } from '@exortek/shared/predicates';
 
 import { SecurityError, ErrorCode } from '../internal/errors.js';
 import { invalidArgument } from '../internal/guards.js';
@@ -28,13 +28,21 @@ function kebab(camel) {
   return camel.replace(/[A-Z]/g, m => `-${m.toLowerCase()}`);
 }
 
-// Control characters would split the header (CR / LF) or corrupt it (NUL).
-const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
+// Control characters would split the header (CR / LF) or corrupt it (NUL);
+// Node refuses to send anything above U+00FF, and the rest of non-ASCII has
+// no defined meaning in a header.
+const NOT_PRINTABLE_ASCII = /[^\x20-\x7e]/;
 const DIRECTIVE_NAME = /^[a-z][a-z0-9-]*$/;
+// A Permissions-Policy feature is an RFC 8941 dictionary key; this is the
+// narrower set that registered feature names use.
+const FEATURE_NAME = /^[a-z][a-z0-9-]*$/;
+// An origin is emitted inside a quoted string in a comma-separated list:
+// visible ASCII only, without quotes, backslashes or delimiters.
+const UNSAFE_ORIGIN_CHARS = /[^\x21-\x7e]|["\\,;]/;
 
-function assertNoControlChars(value, label) {
-  if (CONTROL_CHARS.test(value)) {
-    throw invalidArgument(`${label} contains a control character`);
+function assertPrintableAscii(value, label) {
+  if (NOT_PRINTABLE_ASCII.test(value)) {
+    throw invalidArgument(`${label} contains a control or non-ASCII character`);
   }
 }
 
@@ -52,7 +60,7 @@ function assertDirectiveValue(value, name) {
         `csp directive '${name}' entries must be strings; found ${typeof v}`,
       );
     }
-    assertNoControlChars(v, `csp source for '${name}'`);
+    assertPrintableAscii(v, `csp source for '${name}'`);
     if (v.includes(';') || v.includes(',')) {
       // Bare directive separators inside a value would silently break the
       // whole header. Reject at build time.
@@ -139,11 +147,11 @@ function staticHeader(name, defaultValue) {
       return { name, value: defaultValue };
     }
     if (isString(options)) {
-      assertNoControlChars(options, `${name} value`);
+      assertPrintableAscii(options, `${name} value`);
       return { name, value: options };
     }
     if (isObject(options) && isString(options.value)) {
-      assertNoControlChars(options.value, `${name} value`);
+      assertPrintableAscii(options.value, `${name} value`);
       return { name, value: options.value };
     }
     throw new SecurityError(
@@ -239,8 +247,17 @@ export function buildPermissionsPolicy(options) {
         `permissionsPolicy feature '${feature}' allowlist must be an array; got ${typeof allowlist}`,
       );
     }
+    const wire = kebab(feature);
+    if (!FEATURE_NAME.test(wire)) {
+      throw invalidArgument(`permissionsPolicy feature name ${JSON.stringify(wire)} must match ${FEATURE_NAME}`);
+    }
     const serialized = allowlist
       .map(origin => {
+        if (!isNonEmptyString(origin) || UNSAFE_ORIGIN_CHARS.test(origin)) {
+          throw invalidArgument(
+            `permissionsPolicy feature '${wire}' has an invalid origin: ${JSON.stringify(origin)} (visible ASCII, no quotes, backslashes, commas or semicolons)`,
+          );
+        }
         if (origin === 'self' || origin === '*') {
           return origin;
         }
@@ -248,7 +265,7 @@ export function buildPermissionsPolicy(options) {
         return `"${origin}"`;
       })
       .join(' ');
-    parts.push(`${kebab(feature)}=(${serialized})`);
+    parts.push(`${wire}=(${serialized})`);
   }
   return { name: 'Permissions-Policy', value: parts.join(', ') };
 }

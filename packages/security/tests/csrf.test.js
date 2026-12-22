@@ -143,3 +143,15 @@ test('csrf middleware warns when the cookie name drops the __Host- prefix', asyn
   process.off('warning', onWarning);
   assert.deepEqual(warnings, ['EXORTEK_SECURITY_CSRF_COOKIE_PREFIX']);
 });
+
+test('csrf middleware matches the __Host- prefix case-insensitively', async () => {
+  const { normalizeCsrf } = await import('../src/middleware/core.js');
+  const warnings = [];
+  const onWarning = w => warnings.push(w.code);
+  process.on('warning', onWarning);
+  normalizeCsrf({ secret: 'x'.repeat(32), cookieName: '__host-csrf' });
+  normalizeCsrf({ secret: 'x'.repeat(32), cookieName: '__HOST-csrf' });
+  await new Promise(r => setImmediate(r));
+  process.off('warning', onWarning);
+  assert.deepEqual(warnings, []);
+});

@@ -21,7 +21,7 @@ import { invalidArgument } from '../internal/guards.js';
  *                                          you decouple cookie naming from the
  *                                          `<input name="…">` your templates use.
  * @property {string[]} [ignoreMethods=['GET','HEAD','OPTIONS']]
- * @property {object} [cookieOptions]       Overrides for the Set-Cookie flags.
+ * @property {object} [cookieOptions]       Overrides for the Set-Cookie flags, e.g. `{ partitioned: true }` (needs secure).
  * @property {(req: unknown) => string | undefined} [tokenFromRequest]
  */
 
@@ -80,7 +80,8 @@ function assertCsrfSecret(secret) {
 export function normalizeCsrf(options) {
   assertCsrfSecret(options.secret);
   const cookieName = options.cookieName ?? '__Host-csrf';
-  if (!cookieName.startsWith('__Host-')) {
+  // Browsers match the prefix case-insensitively (RFC 6265bis).
+  if (!cookieName.toLowerCase().startsWith('__host-')) {
     // The signed double-submit token is not bound to a session; what stops
     // an attacker planting their own valid cookie+token pair is the
     // __Host- prefix (no Domain, Secure, Path=/ — unwritable from a

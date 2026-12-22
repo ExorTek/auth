@@ -125,6 +125,29 @@ describe('serialiseCookie', () => {
   });
 });
 
+describe('serialiseCookie partitioned (CHIPS)', () => {
+  test('emits Partitioned when asked', () => {
+    const header = serialiseCookie('__Host-sid', 'v', { partitioned: true, sameSite: 'none' });
+    assert.match(header, /; Partitioned$/);
+  });
+
+  test('omitted by default and when false', () => {
+    assert.doesNotMatch(serialiseCookie('sid', 'v'), /Partitioned/);
+    assert.doesNotMatch(serialiseCookie('sid', 'v', { partitioned: false }), /Partitioned/);
+  });
+
+  test('requires Secure', () => {
+    assert.throws(
+      () => serialiseCookie('sid', 'v', { partitioned: true, secure: false }),
+      /partitioned requires secure/,
+    );
+  });
+
+  test('the delete cookie carries Partitioned too', () => {
+    assert.match(serialiseDeleteCookie('sid', { partitioned: true }), /; Partitioned$/);
+  });
+});
+
 describe('serialiseDeleteCookie', () => {
   test('emits Max-Age=0 + past Expires', () => {
     const s = serialiseDeleteCookie('sid');

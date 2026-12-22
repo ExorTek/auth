@@ -25,6 +25,7 @@
  * @property {boolean} [secure=true]
  * @property {boolean} [httpOnly=true]
  * @property {'lax' | 'strict' | 'none'} [sameSite='lax']
+ * @property {boolean} [partitioned=false]  CHIPS `Partitioned` attribute. Requires `secure`.
  * @property {number} [maxAge]     Seconds.
  * @property {Date} [expires]
  */
@@ -83,7 +84,8 @@ export function parseCookies(header) {
  * @param {CookieOptions} [options]
  * @returns {string}
  * @throws {Error} on missing/invalid name, bad sameSite, __Host-/
- *                 __Secure- prefix violation, or unsafe Domain/Path.
+ *                 __Secure- prefix violation, partitioned without
+ *                 secure, or unsafe Domain/Path.
  */
 export function serialiseCookie(name, value, options = {}) {
   if (typeof name !== 'string' || name.length === 0) {
@@ -100,6 +102,9 @@ export function serialiseCookie(name, value, options = {}) {
   const httpOnly = options.httpOnly ?? true;
   if (sameSite === 'none' && !secure) {
     throw new Error("serialiseCookie: sameSite='none' requires secure=true (browsers reject it otherwise)");
+  }
+  if (options.partitioned && !secure) {
+    throw new Error('serialiseCookie: partitioned requires secure=true (browsers reject it otherwise)');
   }
   // `__Host-` prefix: cookie is only sent to the domain that set it,
   // requires Secure, Path=/, and NO Domain attribute.
@@ -155,6 +160,9 @@ export function serialiseCookie(name, value, options = {}) {
     parts.push('HttpOnly');
   }
   parts.push(`SameSite=${sameSite[0].toUpperCase()}${sameSite.slice(1)}`);
+  if (options.partitioned) {
+    parts.push('Partitioned');
+  }
   return parts.join('; ');
 }
 
