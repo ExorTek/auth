@@ -82,7 +82,7 @@ for (const [name, send] of [
   });
 
   test(`${name}: an invalid max_age is still refused`, async () => {
-    for (const value of [-1, 1.5, 2 ** 53, true, null, [300], { n: 1 }, '', '-1', '1.5', 'abc']) {
+    for (const value of [-1, 1.5, 2 ** 53, 1e10, '12345678901', true, null, [300], { n: 1 }, '', '-1', '1.5', 'abc']) {
       const { server, seen } = setup();
       const q = query(await send(server, value));
       assert.equal(q.get('error'), 'invalid_request', JSON.stringify(value));
