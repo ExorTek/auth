@@ -21,9 +21,9 @@ import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/p
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 
 import { CLIENT_JWS_ALGS } from '../../internal/algs.js';
-import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
 import { ProtocolError, ServerError } from '../errors.js';
 import { createReplayGuard } from './replay.js';
+import { invalidArgument } from '../../internal/guards.js';
 
 // RFC 9449 §4.2 — the proof `alg` must be an asymmetric JWS alg; symmetric
 // and `none` are rejected so the embedded JWK is a real public key.
@@ -60,7 +60,7 @@ export function createDpopNonces(secret) {
   } else {
     key = Buffer.from(/** @type {any} */ (secret));
     if (key.length < 32) {
-      throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'security.dpop.nonceSecret must be at least 32 bytes');
+      throw invalidArgument('security.dpop.nonceSecret must be at least 32 bytes');
     }
   }
   const mac = window => {

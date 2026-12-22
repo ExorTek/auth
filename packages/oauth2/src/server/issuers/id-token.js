@@ -15,8 +15,7 @@ import { sign } from '@exortek/jwt';
 import { parseDuration } from '@exortek/shared/duration';
 import { isArray, isNonEmptyString, isNullish, isNumber, isObject } from '@exortek/shared/predicates';
 
-import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
-import { requireNonEmptyString } from '../../internal/guards.js';
+import { requireNonEmptyString, invalidArgument } from '../../internal/guards.js';
 import { tokenHash } from '../../internal/id-token.js';
 
 const DEFAULT_EXPIRES_IN = '10m';
@@ -63,17 +62,16 @@ const ASYMMETRIC_ALGS = Object.freeze([
  */
 export function createIdTokenSigner(config) {
   if (!isObject(config)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'oidc.idToken requires a config object');
+    throw invalidArgument('oidc.idToken requires a config object');
   }
   const alg = requireNonEmptyString(config.alg, 'oidc.idToken.alg');
   if (!ASYMMETRIC_ALGS.includes(alg)) {
-    throw new OAuth2Error(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       `oidc.idToken.alg must be an asymmetric JWS algorithm (${ASYMMETRIC_ALGS.join(', ')}); got ${JSON.stringify(alg)}`,
     );
   }
   if (isNullish(config.signingKey)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'oidc.idToken requires a signingKey');
+    throw invalidArgument('oidc.idToken requires a signingKey');
   }
   const { signingKey, kid } = config;
   const expiresInSec = Math.floor(parseDuration(config.expiresIn ?? DEFAULT_EXPIRES_IN) / 1000);

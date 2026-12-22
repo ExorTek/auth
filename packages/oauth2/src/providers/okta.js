@@ -10,13 +10,13 @@
  */
 import { isNonEmptyString } from '@exortek/shared/predicates';
 
-import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { defineProvider, mapStandardClaims, OIDC_DEFAULT_SCOPES } from './_base.js';
+import { invalidArgument } from '../internal/guards.js';
 
 /** @type {(options: { clientId: string, clientSecret?: string, issuer: string, scope?: string[], redirectUri?: string, id?: string }) => import('./_base.js').ResolvedProvider} */
 export const okta = defineProvider(({ issuer } = {}) => {
   if (!isNonEmptyString(issuer)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'okta requires an issuer (your Okta authorization-server URL)');
+    throw invalidArgument('okta requires an issuer (your Okta authorization-server URL)');
   }
   return {
     id: 'okta',

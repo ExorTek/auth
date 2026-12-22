@@ -13,8 +13,7 @@
  */
 import { isArray, isBoolean, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
-import { ErrorCode, OAuth2Error } from '../internal/errors.js';
-import { requireNonEmptyString } from '../internal/guards.js';
+import { requireNonEmptyString, invalidArgument } from '../internal/guards.js';
 import { ProtocolError, ServerError } from './errors.js';
 import { isLoopbackHost } from '../internal/redirect-uri.js';
 import { assertResourceList } from './security/resource.js';
@@ -71,29 +70,23 @@ const DEFAULT_GRANT_TYPES = ['authorization_code', 'refresh_token'];
  */
 export function defineClient(config) {
   if (!isObject(config)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'defineClient requires a config object');
+    throw invalidArgument('defineClient requires a config object');
   }
   requireNonEmptyString(config.clientId, 'client.clientId');
 
   if (!isArray(config.redirectUris) || config.redirectUris.length === 0) {
-    throw new OAuth2Error(
-      ErrorCode.INVALID_ARGUMENT,
-      `client ${config.clientId} must declare at least one redirectUri`,
-    );
+    throw invalidArgument(`client ${config.clientId} must declare at least one redirectUri`);
   }
   for (const uri of config.redirectUris) {
     assertRedirectUri(uri, config.clientId);
   }
 
   if (config.requireSignedRequestObject !== undefined && !isBoolean(config.requireSignedRequestObject)) {
-    throw new OAuth2Error(
-      ErrorCode.INVALID_ARGUMENT,
-      `client ${config.clientId}: requireSignedRequestObject must be a boolean`,
-    );
+    throw invalidArgument(`client ${config.clientId}: requireSignedRequestObject must be a boolean`);
   }
 
   if (config.skipConsent !== undefined && !isBoolean(config.skipConsent)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `client ${config.clientId}: skipConsent must be a boolean`);
+    throw invalidArgument(`client ${config.clientId}: skipConsent must be a boolean`);
   }
   if (config.resources !== undefined) {
     assertResourceList(config.resources, `client ${config.clientId}: resources`);
@@ -102,10 +95,7 @@ export function defineClient(config) {
   const authMethod =
     config.tokenEndpointAuthMethod ?? (isNonEmptyString(config.clientSecret) ? 'client_secret_basic' : 'none');
   if (!AUTH_METHODS.includes(authMethod)) {
-    throw new OAuth2Error(
-      ErrorCode.INVALID_ARGUMENT,
-      `client ${config.clientId}: unknown tokenEndpointAuthMethod ${JSON.stringify(authMethod)}`,
-    );
+    throw invalidArgument(`client ${config.clientId}: unknown tokenEndpointAuthMethod ${JSON.stringify(authMethod)}`);
   }
 
   const isPublic = authMethod === 'none';
@@ -116,28 +106,16 @@ export function defineClient(config) {
       authMethod === 'client_secret_basic' || authMethod === 'client_secret_post' || authMethod === 'client_secret_jwt';
     const keyBased = authMethod === 'private_key_jwt';
     if (secretBased && !isNonEmptyString(config.clientSecret)) {
-      throw new OAuth2Error(
-        ErrorCode.INVALID_ARGUMENT,
-        `client ${config.clientId}: ${authMethod} needs a clientSecret`,
-      );
+      throw invalidArgument(`client ${config.clientId}: ${authMethod} needs a clientSecret`);
     }
     if (keyBased && !isNonEmptyString(config.jwksUri) && !isObject(config.jwks)) {
-      throw new OAuth2Error(
-        ErrorCode.INVALID_ARGUMENT,
-        `client ${config.clientId}: private_key_jwt needs jwksUri or jwks`,
-      );
+      throw invalidArgument(`client ${config.clientId}: private_key_jwt needs jwksUri or jwks`);
     }
     if (authMethod === 'tls_client_auth' && !isNonEmptyString(config.tlsClientAuthSubjectDn)) {
-      throw new OAuth2Error(
-        ErrorCode.INVALID_ARGUMENT,
-        `client ${config.clientId}: tls_client_auth needs tlsClientAuthSubjectDn`,
-      );
+      throw invalidArgument(`client ${config.clientId}: tls_client_auth needs tlsClientAuthSubjectDn`);
     }
     if (authMethod === 'self_signed_tls_client_auth' && !isNonEmptyString(config.certificateThumbprint)) {
-      throw new OAuth2Error(
-        ErrorCode.INVALID_ARGUMENT,
-        `client ${config.clientId}: self_signed_tls_client_auth needs certificateThumbprint`,
-      );
+      throw invalidArgument(`client ${config.clientId}: self_signed_tls_client_auth needs certificateThumbprint`);
     }
   }
 
@@ -168,8 +146,7 @@ const DENIED_SCHEME_ROOTS = new Set(['javascript', 'data', 'vbscript', 'file', '
  * @param {string} clientId
  */
 function assertRedirectUri(uri, clientId) {
-  const invalid = reason =>
-    new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `client ${clientId} has an invalid redirectUri: ${reason}`);
+  const invalid = reason => invalidArgument(`client ${clientId} has an invalid redirectUri: ${reason}`);
   if (!isNonEmptyString(uri)) {
     throw invalid('must be a non-empty string');
   }
@@ -214,14 +191,14 @@ function assertRedirectUri(uri, clientId) {
  */
 export function createClientRegistry(clients) {
   if (!isArray(clients)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'createServer requires a clients array (or a custom registry)');
+    throw invalidArgument('createServer requires a clients array (or a custom registry)');
   }
   /** @type {Map<string, Client>} */
   const byId = new Map();
   for (const client of clients) {
     const defined = defineClient(client);
     if (byId.has(defined.clientId)) {
-      throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `duplicate clientId ${JSON.stringify(defined.clientId)}`);
+      throw invalidArgument(`duplicate clientId ${JSON.stringify(defined.clientId)}`);
     }
     byId.set(defined.clientId, defined);
   }
@@ -241,7 +218,7 @@ export function createClientRegistry(clients) {
     register(config) {
       const defined = defineClient(config);
       if (byId.has(defined.clientId)) {
-        throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `duplicate clientId ${JSON.stringify(defined.clientId)}`);
+        throw invalidArgument(`duplicate clientId ${JSON.stringify(defined.clientId)}`);
       }
       byId.set(defined.clientId, defined);
       return defined;

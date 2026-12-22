@@ -12,8 +12,8 @@
  */
 import { isArray, isNonEmptyString, isNullish, isString } from '@exortek/shared/predicates';
 
-import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
 import { ProtocolError, ServerError } from '../errors.js';
+import { invalidArgument } from '../../internal/guards.js';
 
 /**
  * @param {unknown} value
@@ -42,7 +42,7 @@ function resourceFault(value) {
  */
 export function assertResourceList(list, name) {
   if (!isArray(list) || list.some(value => resourceFault(value) !== undefined)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `${name} must be an array of absolute URIs without a fragment`);
+    throw invalidArgument(`${name} must be an array of absolute URIs without a fragment`);
   }
 }
 

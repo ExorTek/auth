@@ -9,7 +9,7 @@
  */
 import { isArray, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
-import { ErrorCode, OAuth2Error } from '../internal/errors.js';
+import { invalidArgument } from '../internal/guards.js';
 
 /**
  * Non-fatal, degraded-but-not-blocked conditions. Surfaced in
@@ -105,7 +105,7 @@ export function defineProvider(def) {
   return function createProvider(appOptions = {}) {
     const resolved = fixed ?? checkDefinition(/** @type {Function} */ (def)(appOptions));
     if (!isNonEmptyString(appOptions.clientId)) {
-      throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `provider ${resolved.id} requires a clientId`);
+      throw invalidArgument(`provider ${resolved.id} requires a clientId`);
     }
     return {
       __oauth2Provider: true,
@@ -132,16 +132,16 @@ export function defineProvider(def) {
  */
 function checkDefinition(def) {
   if (!isObject(def) || !isNonEmptyString(def.id) || (def.kind !== 'oidc' && def.kind !== 'oauth2')) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'defineProvider requires an { id, kind } definition');
+    throw invalidArgument('defineProvider requires an { id, kind } definition');
   }
   const mapUser = def.mapUser ?? (def.kind === 'oidc' ? mapStandardClaims : undefined);
   if (!isFunction(mapUser)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `provider ${def.id} must supply a mapUser function`);
+    throw invalidArgument(`provider ${def.id} must supply a mapUser function`);
   }
   // An OIDC provider's id_token is verified against its issuer; with none
   // configured the `iss` check would silently be skipped.
   if (def.kind === 'oidc' && !isNonEmptyString(def.issuer) && !isFunction(def.issuer)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `OIDC provider ${def.id} requires an issuer`);
+    throw invalidArgument(`OIDC provider ${def.id} requires an issuer`);
   }
   return { ...def, mapUser };
 }

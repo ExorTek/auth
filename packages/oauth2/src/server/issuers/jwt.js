@@ -15,8 +15,7 @@ import { sign, verify, JwtError } from '@exortek/jwt';
 import { parseDuration } from '@exortek/shared/duration';
 import { isNonEmptyString, isNullish, isObject } from '@exortek/shared/predicates';
 
-import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
-import { requireNonEmptyString } from '../../internal/guards.js';
+import { requireNonEmptyString, invalidArgument } from '../../internal/guards.js';
 import {
   ACCESS_TOKEN_TYP,
   buildAccessClaims,
@@ -54,15 +53,12 @@ const ASYMMETRIC_ALGS = Object.freeze([
 function assertKeyFitsAlg(alg, key, name) {
   const hmacMin = HMAC_MIN_BYTES[alg];
   if (hmacMin === undefined && !ASYMMETRIC_ALGS.includes(alg)) {
-    throw new OAuth2Error(
-      ErrorCode.INVALID_ARGUMENT,
-      `jwtIssuer.alg ${JSON.stringify(alg)} is not a supported JWS algorithm`,
-    );
+    throw invalidArgument(`jwtIssuer.alg ${JSON.stringify(alg)} is not a supported JWS algorithm`);
   }
   const isKeyObject = typeof key === 'object' && key !== null && typeof key.type === 'string';
   if (hmacMin !== undefined) {
     if (isKeyObject && key.type !== 'secret') {
-      throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `jwtIssuer.${name} must be a secret key for ${alg}`);
+      throw invalidArgument(`jwtIssuer.${name} must be a secret key for ${alg}`);
     }
     const bytes = isKeyObject
       ? key.symmetricKeySize
@@ -72,13 +68,10 @@ function assertKeyFitsAlg(alg, key, name) {
           ? key.byteLength
           : undefined;
     if (bytes !== undefined && bytes < hmacMin) {
-      throw new OAuth2Error(
-        ErrorCode.INVALID_ARGUMENT,
-        `jwtIssuer.${name} is ${bytes} bytes; ${alg} needs at least ${hmacMin}`,
-      );
+      throw invalidArgument(`jwtIssuer.${name} is ${bytes} bytes; ${alg} needs at least ${hmacMin}`);
     }
   } else if (isKeyObject && key.type === 'secret') {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `jwtIssuer.${name} must be an asymmetric key for ${alg}`);
+    throw invalidArgument(`jwtIssuer.${name} must be an asymmetric key for ${alg}`);
   }
 }
 
@@ -99,11 +92,11 @@ function assertKeyFitsAlg(alg, key, name) {
  */
 export function jwtIssuer(config) {
   if (!isObject(config)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'jwtIssuer requires a config object');
+    throw invalidArgument('jwtIssuer requires a config object');
   }
   requireNonEmptyString(config.alg, 'jwtIssuer.alg');
   if (isNullish(config.signingKey)) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'jwtIssuer requires a signingKey');
+    throw invalidArgument('jwtIssuer requires a signingKey');
   }
   const { signingKey, alg, kid } = config;
   const verificationKey = config.verificationKey ?? signingKey;
