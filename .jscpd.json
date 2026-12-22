@@ -1,0 +1,7 @@
+{
+  "pattern": "*/src/**/*.js",
+  "minLines": 8,
+  "minTokens": 70,
+  "threshold": 0.25,
+  "reporters": ["console"]
+}
