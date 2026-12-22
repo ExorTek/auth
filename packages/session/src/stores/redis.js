@@ -3,6 +3,7 @@ import { createRedisRecordStore } from '@exortek/shared/record-store';
 
 import { ErrorCode, SessionError } from '../errors.js';
 import { invalidArgument } from '../internal/guards.js';
+import { markRevoked } from '../internal/revoke.js';
 
 /** @type {import('@exortek/shared/store-error').WrapRuntimeFn} */
 const storeError = (message, extra) => new SessionError(ErrorCode.STORE_ERROR, message, extra);
@@ -87,17 +88,6 @@ export function redisStore(client, options = {}) {
   });
 
   const tombstone = (/** @type {string | undefined} */ reason) => ({ reason: reason ?? null, at: Date.now() });
-
-  /**
-   * @param {Record<string, any>} record
-   * @param {string} [reason]
-   */
-  function markRevoked(record, reason) {
-    record.revoked = true;
-    if (reason) {
-      record.revokedReason = reason;
-    }
-  }
 
   /**
    * @param {string} sid

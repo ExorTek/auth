@@ -1,6 +1,7 @@
 import { isString, isUndefined } from '@exortek/shared/predicates';
 import { createSweeper } from '@exortek/shared/sweeper';
 import { invalidArgument } from '../internal/guards.js';
+import { markRevoked } from '../internal/revoke.js';
 
 /**
  * @typedef {object} SessionRecord
@@ -284,6 +285,29 @@ export function memoryStore(options = {}) {
     return !rec.revoked && rec.expiresAt > now;
   }
 
+  /**
+   * Revoke the user's live sessions, all but `keepSid` when one is given.
+   *
+   * @param {string} uid
+   * @param {string} [reason]
+   * @param {string} [keepSid]
+   * @returns {number} How many this call revoked.
+   */
+  function revokeUserSessions(uid, reason, keepSid) {
+    let count = 0;
+    for (const sid of byUser.get(uid) ?? []) {
+      if (sid === keepSid) {
+        continue;
+      }
+      const rec = map.get(sid);
+      if (rec && !rec.revoked) {
+        markRevoked(rec, reason);
+        count++;
+      }
+    }
+    return count;
+  }
+
   return {
     async get(sid) {
       const rec = map.get(sid);
@@ -342,11 +366,7 @@ export function memoryStore(options = {}) {
       if (!rec) {
         return false;
       }
-      rec.revoked = true;
-      if (reason) {
-        rec.revokedReason = reason;
-      }
-      map.set(sid, rec);
+      markRevoked(rec, reason);
       return true;
     },
 
@@ -355,52 +375,16 @@ export function memoryStore(options = {}) {
       if (!rec || rec.revoked) {
         return false;
       }
-      rec.revoked = true;
-      if (reason) {
-        rec.revokedReason = reason;
-      }
+      markRevoked(rec, reason);
       return true;
     },
 
     async revokeAllForUser(uid, reason) {
-      const set = byUser.get(uid);
-      if (!set || set.size === 0) {
-        return 0;
-      }
-      let count = 0;
-      for (const sid of set) {
-        const rec = map.get(sid);
-        if (rec && !rec.revoked) {
-          rec.revoked = true;
-          if (reason) {
-            rec.revokedReason = reason;
-          }
-          count++;
-        }
-      }
-      return count;
+      return revokeUserSessions(uid, reason);
     },
 
     async revokeAllExcept(uid, keepSid, reason) {
-      const set = byUser.get(uid);
-      if (!set || set.size === 0) {
-        return 0;
-      }
-      let count = 0;
-      for (const sid of set) {
-        if (sid === keepSid) {
-          continue;
-        }
-        const rec = map.get(sid);
-        if (rec && !rec.revoked) {
-          rec.revoked = true;
-          if (reason) {
-            rec.revokedReason = reason;
-          }
-          count++;
-        }
-      }
-      return count;
+      return revokeUserSessions(uid, reason, keepSid);
     },
 
     async listByUser(uid) {
