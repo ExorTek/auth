@@ -17,44 +17,10 @@ For which packages are currently shipped, check `README.md` (the source of
 truth for shipping status). For the full designed surface, check
 `ARCHITECTURE.md`.
 
-## Repository layout
-
-```
-/
-├── packages/<name>/      # every workspace package — see per-package layout below
-├── web/                  # Nextra docs site (auth.memet.dev)
-├── docs/                 # long-form Markdown (compliance mapping, etc.)
-├── .changeset/           # pending version bumps
-├── scripts/              # repo tooling (some entries gitignored)
-├── ARCHITECTURE.md       # design doc — source of truth for planned APIs
-├── AGENTS.md             # this file — agent-agnostic workflow guide
-├── CONTRIBUTING.md       # human contributor guide
-├── SECURITY.md           # vulnerability reporting + supported versions
-└── README.md             # public entrypoint — the ground truth for shipping status
-```
-
 ## Commands
 
-Root:
-
-```
-yarn install
-yarn build              # rollup, topological across workspaces
-yarn build:watch        # parallel watch mode
-yarn test               # node --test in each workspace
-yarn test:coverage      # node --test --experimental-test-coverage
-yarn typecheck          # tsc --noEmit per workspace
-yarn lint               # eslint packages/*/src/**/*.js
-yarn lint:fix
-yarn format             # prettier --write .
-yarn format:check       # CI uses this
-yarn clean              # rm -rf dist tsconfig.tsbuildinfo per workspace
-yarn changeset          # author a changeset (interactive)
-yarn changeset:ver      # apply pending changesets — bumps versions + CHANGELOGs
-yarn release            # LOCAL fallback publish only (login → version → build → publish → tag);
-                        #   the normal path is the release.yml Actions workflow (see "Git workflow")
-yarn verify             # typecheck + lint + format:check + test — the CI mirror
-```
+Root scripts are in `package.json`. `yarn release` is a LOCAL fallback publish only; the
+normal path is the `release.yml` Actions workflow (see "Git workflow").
 
 Per-package (from inside `packages/<name>/`):
 
@@ -179,15 +145,7 @@ packages/<name>/
 - Tests live in `tests/` — the `test` script globs `tests/**/*.test.js`. Runs via
   Node's native test runner. **No Jest / Mocha / Vitest.**
 - Packages that ship subpath exports use one rollup input/output pair per subpath.
-  Current examples:
-  - `@exortek/jwk` — `./generate`, `./import`, `./export`, `./thumbprint`, `./validate`
-  - `@exortek/jws` — `./sign`, `./verify`, `./decode`, `./json`
-  - `@exortek/jwt` — `./token-pair`, `./stores`
-  - `@exortek/jwe` — `./encrypt`, `./decrypt`, `./decode`, `./json`
-  - `@exortek/jwks` — `./local`, `./remote`
-  - `@exortek/paseto` — `./token-pair`, `./stores`
-  - `@exortek/oauth2` — `./server`, `./providers/<name>`, plus `./express` and `./fastify` adapters
-  - `@exortek/passkey` — `./mds`, `./aaguid` (no `/client`)
+  Each package's `package.json` `exports` lists its subpaths.
 - All builds externalise `node:*` plus declared deps / peerDeps via
   `rollup.config.base.js#createConfig`.
 
@@ -239,11 +197,7 @@ expected style, look at a shipping package — `packages/jwk` or
 
 ### Code style
 
-ESLint (flat config) enforces: `prefer-const`, `no-var`, `eqeqeq: always`,
-`curly: all`, `no-unused-vars` (allow `_`-prefixed), `no-console: warn`.
-Prettier: no semicolons off — semicolons **on**, single quotes, ES5 trailing
-commas, 100-char width, 2-space indent, always-parens arrows.
-
+ESLint (flat config) and Prettier configs are the source of truth.
 `yarn verify` runs all of these together — always let it pass before committing.
 
 ## Modern JOSE conventions (jwk / jws / jwt / jwe / jwks)
