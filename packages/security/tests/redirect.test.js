@@ -193,6 +193,27 @@ test('safeRedirect: IDN hostnames are matched in their punycode form', () => {
   assert.equal(r.url, 'https://xn--bcher-kva.example.com/x');
 });
 
+test('safeRedirect: relative paths that normalise to protocol-relative are rejected', () => {
+  for (const input of ['/..//evil.com', '/./..//evil.com/x', '/a/../..//evil.com']) {
+    const r = safeRedirect(input);
+    assert.equal(r.safe, false, input);
+    assert.equal(r.reason, 'protocol-relative', input);
+  }
+});
+
+test('safeRedirect: encoded slashes and backslashes in relative paths are rejected', () => {
+  for (const input of ['/%2f%2fevil.com', '/%2F%2Fevil.com', '/%5c%5cevil.com', '/x/%5Cevil.com']) {
+    const r = safeRedirect(input);
+    assert.equal(r.safe, false, input);
+    assert.equal(r.reason, 'illegal-chars', input);
+  }
+});
+
+test('safeRedirect: relative paths are returned normalised', () => {
+  assert.equal(safeRedirect('/a/./b/../c?x=1#frag').url, '/a/c?x=1#frag');
+  assert.equal(safeRedirect('/dashboard?tab=orders&page=2').url, '/dashboard?tab=orders&page=2');
+});
+
 // extractReturnUrl
 
 test('extractReturnUrl: picks the first present query param in priority order', () => {

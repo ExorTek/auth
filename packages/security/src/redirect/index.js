@@ -105,8 +105,10 @@ function unsafe(defaultTo, reason) {
  *
  * Rejected inputs (the returned `reason` codes):
  *   - `empty`               — missing / non-string
- *   - `illegal-chars`       — whitespace, control chars, backslashes
- *   - `protocol-relative`   — `//evil.com/foo` (browsers resolve to host)
+ *   - `illegal-chars`       — whitespace, control chars, backslashes, or an
+ *                             encoded `/` or `\` (`%2f`, `%5c`) in a path
+ *   - `protocol-relative`   — `//evil.com/foo` (browsers resolve to host),
+ *                             also after dot segments: `/..//evil.com`
  *   - `relative-not-allowed`— path input while `allowRelative: false`
  *   - `malformed`           — URL constructor threw
  *   - `scheme`              — scheme not in allowlist, or hard-banned
@@ -152,7 +154,21 @@ export function safeRedirect(input, options = {}) {
 
   // Same-origin relative URL — must start with a single `/`.
   if (input.startsWith('/')) {
-    return allowRelative ? { safe: true, url: input } : unsafe(defaultTo, 'relative-not-allowed');
+    if (!allowRelative) {
+      return unsafe(defaultTo, 'relative-not-allowed');
+    }
+    // Encoded `/` or `\` survive the browser but become separators once a
+    // proxy or a later `res.redirect(req.path)` decodes them.
+    if (/%(2f|5c)/i.test(input)) {
+      return unsafe(defaultTo, 'illegal-chars');
+    }
+    // Resolve dot segments the way the browser will: `/..//evil.com`
+    // collapses to the protocol-relative `//evil.com`.
+    const resolved = new URL(input, 'http://x');
+    if (resolved.pathname.startsWith('//')) {
+      return unsafe(defaultTo, 'protocol-relative');
+    }
+    return { safe: true, url: resolved.pathname + resolved.search + resolved.hash };
   }
 
   if (!isAbsoluteUrl(input)) {

@@ -60,6 +60,8 @@ res.redirect(url);
 | Input                                                                                                          | `reason`               |
 | -------------------------------------------------------------------------------------------------------------- | ---------------------- |
 | `//evil.com/pwn`                                                                                               | `protocol-relative`    |
+| `/..//evil.com` (dot segments resolve to `//evil.com`)                                                         | `protocol-relative`    |
+| `/%2f%2fevil.com`, `/%5cevil.com` (encoded `/` or `\` in a path)                                               | `illegal-chars`        |
 | `/\evil.com`, `foo\x00bar`, whitespace-prefixed input                                                          | `illegal-chars`        |
 | `javascript:alert(1)`, `data:text/html,…`, `vbscript:`, `file:`, `blob:` — even if opted into `allowedSchemes` | `scheme` (hard-banned) |
 | `https://evil.com@safe.com/`                                                                                   | `userinfo`             |
@@ -80,6 +82,8 @@ safeRedirect(input, {
 })
 ```
 
+- Accepted relative paths are returned with dot segments resolved (`/a/./b/../c` becomes `/a/c`), the form the
+  browser would request.
 - `defaultTo` **must be a same-origin path starting with `/`** — the option itself is validated at parse time so you
   can't accidentally fall back to an attacker-friendly URL.
 - `allowedHosts` supports subdomain wildcards: `*.example.com` matches `sub.example.com` but not the apex `example.com`
