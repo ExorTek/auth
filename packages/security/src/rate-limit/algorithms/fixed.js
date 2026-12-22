@@ -27,12 +27,16 @@ export function fixed(config) {
     async check(input) {
       assertKey(input);
       const { key } = input;
-      const bucketId = Math.floor(Date.now() / windowMs);
+      const now = Date.now();
+      const bucketId = Math.floor(now / windowMs);
       const storeKey = `f:${ns}${key}:${bucketId}`;
-      const { count, expiresAt } = await store.incr(storeKey, windowMs, { limit });
+      const { count } = await store.incr(storeKey, windowMs, { limit });
+      // The budget returns when the bucket id changes, not when the store
+      // entry (first hit + windowMs) expires.
+      const endsAt = (bucketId + 1) * windowMs;
 
       const remaining = Math.max(0, limit - count);
-      const reset = new Date(expiresAt);
+      const reset = new Date(endsAt);
 
       if (count > limit) {
         return {
@@ -40,7 +44,7 @@ export function fixed(config) {
           remaining: 0,
           ...quota,
           reset,
-          retryAfter: Math.max(1, Math.ceil((expiresAt - Date.now()) / 1000)),
+          retryAfter: Math.max(1, Math.ceil((endsAt - now) / 1000)),
         };
       }
 

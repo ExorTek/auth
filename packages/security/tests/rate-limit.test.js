@@ -760,6 +760,26 @@ test('memoryStore: a store full of protected keys refuses only the new key', asy
   store._stop();
 });
 
+test('fixed: reset and retryAfter point at the window boundary', async () => {
+  const realNow = Date.now;
+  const windowStart = 60_000 * 1000;
+  let now = windowStart + 30_000;
+  Date.now = () => now;
+  const store = rateLimit.stores.memory();
+  try {
+    const limiter = rateLimit.fixed({ requests: 1, window: '60s', store });
+    await limiter.check({ key: 'u' });
+    now = windowStart + 59_000;
+    const denied = await limiter.check({ key: 'u' });
+    assert.equal(denied.allowed, false);
+    assert.equal(denied.retryAfter, 1);
+    assert.equal(denied.reset.getTime(), windowStart + 60_000);
+  } finally {
+    Date.now = realNow;
+    store._stop();
+  }
+});
+
 // Namespaces: limiters sharing a store must not share counters
 
 test('namespace: fixed limiters with different limits on one store are independent', async () => {
