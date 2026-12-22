@@ -13,6 +13,8 @@
  * the surface boundary.
  */
 
+import { buildDecodeTable, decode5, encode5 } from './base32-core.js';
+
 export const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
 /**
@@ -24,32 +26,8 @@ export const UNAMBIGUOUS = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
 
 // Built by a pure call so bundles that import only an alphabet constant
 // (password's generate) can drop the table.
-const DECODE_TABLE = /* @__PURE__ */ buildDecodeTable();
-
-function buildDecodeTable() {
-  const table = new Int8Array(128).fill(-1);
-  for (let i = 0; i < ALPHABET.length; i++) {
-    table[ALPHABET.charCodeAt(i)] = i;
-    const c = ALPHABET[i];
-    if (c >= 'A' && c <= 'Z') {
-      // Lowercase alias for letters only. Digits share code point rows
-      // that would collide with the +32 shift used for uppercase.
-      table[ALPHABET.charCodeAt(i) + 32] = i;
-    }
-  }
-  // Crockford check aliases: I / L → 1, O → 0 (case-insensitive).
-  for (const [alias, canonical] of [
-    ['I', '1'],
-    ['i', '1'],
-    ['L', '1'],
-    ['l', '1'],
-    ['O', '0'],
-    ['o', '0'],
-  ]) {
-    table[alias.charCodeAt(0)] = table[canonical.charCodeAt(0)];
-  }
-  return table;
-}
+// Crockford check aliases: I / L → 1, O → 0 (case-insensitive).
+const DECODE_TABLE = /* @__PURE__ */ buildDecodeTable(ALPHABET, { I: '1', i: '1', L: '1', l: '1', O: '0', o: '0' });
 
 /**
  * Encode bytes as a Crockford base32 string.
@@ -62,26 +40,7 @@ export function encode(bytes) {
   if (!(bytes instanceof Uint8Array)) {
     throw new TypeError('encode: input must be a Buffer or Uint8Array.');
   }
-  if (bytes.length === 0) {
-    return '';
-  }
-
-  let out = '';
-  let bits = 0;
-  let value = 0;
-  for (let i = 0; i < bytes.length; i++) {
-    value = (value << 8) | bytes[i];
-    bits += 8;
-    while (bits >= 5) {
-      bits -= 5;
-      out += ALPHABET[(value >>> bits) & 0x1f];
-      value &= (1 << bits) - 1;
-    }
-  }
-  if (bits > 0) {
-    out += ALPHABET[(value << (5 - bits)) & 0x1f];
-  }
-  return out;
+  return encode5(bytes, ALPHABET);
 }
 
 /**
@@ -99,30 +58,10 @@ export function decode(input) {
   if (typeof input !== 'string') {
     throw new TypeError('decode: input must be a string.');
   }
-  if (input.length === 0) {
-    return Buffer.alloc(0);
-  }
-
-  const outLength = Math.floor((input.length * 5) / 8);
-  const out = Buffer.alloc(outLength);
-  let bits = 0;
-  let value = 0;
-  let index = 0;
-  for (let i = 0; i < input.length; i++) {
-    const code = input.charCodeAt(i);
-    const v = code < 128 ? DECODE_TABLE[code] : -1;
-    if (v === -1) {
-      throw new Error(
-        `input contains a non-Crockford character '${input[i]}' at index ${i}. Crockford base32 alphabet is 0-9 A-Z minus I L O U (case-insensitive); I/L decode as 1, O decodes as 0.`,
-      );
-    }
-    value = (value << 5) | v;
-    bits += 5;
-    if (bits >= 8) {
-      bits -= 8;
-      out[index++] = (value >>> bits) & 0xff;
-      value &= (1 << bits) - 1;
-    }
-  }
-  return out;
+  return decode5(
+    input,
+    DECODE_TABLE,
+    (ch, i) =>
+      `input contains a non-Crockford character '${ch}' at index ${i}. Crockford base32 alphabet is 0-9 A-Z minus I L O U (case-insensitive); I/L decode as 1, O decodes as 0.`,
+  ).bytes;
 }

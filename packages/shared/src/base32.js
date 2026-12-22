@@ -11,18 +11,12 @@
  * need typed errors wrap the call at their surface boundary.
  */
 
+import { buildDecodeTable, decode5, encode5 } from './base32-core.js';
+
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
-/** Reverse lookup: char → 5-bit value. Filled once at module load. */
-const DECODE_TABLE = new Int8Array(128).fill(-1);
-for (let i = 0; i < ALPHABET.length; i++) {
-  DECODE_TABLE[ALPHABET.charCodeAt(i)] = i;
-  // Case-insensitive decode for letters only — digits (`2`-`7`) at code
-  // points 50-55 would collide with letter aliases via `+32`.
-  if (i < 26) {
-    DECODE_TABLE[ALPHABET.charCodeAt(i) + 32] = i;
-  }
-}
+// Built by a pure call so bundles that only encode can drop the table.
+const DECODE_TABLE = /* @__PURE__ */ buildDecodeTable(ALPHABET);
 
 /**
  * Encode bytes as an RFC 4648 §6 Base32 string (uppercase).
@@ -39,24 +33,7 @@ export function encode(bytes, options) {
   }
   const padding = options?.padding ?? false;
 
-  // Keep `value` at ≤ 12 bits by masking after each emit — JS bitwise ops
-  // are 32-bit signed, so accumulating 40+ bits into `value` would
-  // silently drop the high bytes.
-  let out = '';
-  let bits = 0;
-  let value = 0;
-  for (let i = 0; i < bytes.length; i++) {
-    value = (value << 8) | bytes[i];
-    bits += 8;
-    while (bits >= 5) {
-      bits -= 5;
-      out += ALPHABET[(value >>> bits) & 0x1f];
-      value &= (1 << bits) - 1;
-    }
-  }
-  if (bits > 0) {
-    out += ALPHABET[(value << (5 - bits)) & 0x1f];
-  }
+  let out = encode5(bytes, ALPHABET);
 
   if (padding) {
     while (out.length % 8 !== 0) {
@@ -100,28 +77,9 @@ export function decode(input, options = {}) {
       throw new Error('invalid base32 length');
     }
   }
-  const out = Buffer.alloc(Math.floor((clean.length * 5) / 8));
-
-  // Same 32-bit masking rationale as encode.
-  let bits = 0;
-  let value = 0;
-  let written = 0;
-  for (let i = 0; i < clean.length; i++) {
-    const c = clean.charCodeAt(i);
-    const idx = c < 128 ? DECODE_TABLE[c] : -1;
-    if (idx === -1) {
-      throw new Error(`invalid base32 character '${clean[i]}' at index ${i}`);
-    }
-    value = (value << 5) | idx;
-    bits += 5;
-    if (bits >= 8) {
-      bits -= 8;
-      out[written++] = (value >>> bits) & 0xff;
-      value &= (1 << bits) - 1;
-    }
-  }
-  if (strict && value !== 0) {
+  const { bytes, rest } = decode5(clean, DECODE_TABLE, (ch, i) => `invalid base32 character '${ch}' at index ${i}`);
+  if (strict && rest !== 0) {
     throw new Error('invalid base32: non-zero trailing bits');
   }
-  return out.subarray(0, written);
+  return bytes;
 }
