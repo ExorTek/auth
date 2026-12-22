@@ -572,7 +572,8 @@
       "types": "./dist/oidc/provider/fastify.d.ts",
       "import": "./dist/oidc/provider/fastify.mjs",
       "require": "./dist/oidc/provider/fastify.cjs"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",

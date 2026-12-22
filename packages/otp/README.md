@@ -74,6 +74,8 @@ for its whole skew window; see [replay defense](#replay-defense).
 
 ### `generateSecret(options?)`
 
+Exported from the package root only, like `decodeSecret`; there is no `./secret` subpath.
+
 ```ts
 generateSecret({
   bytes?:    number,               // default 20  (16..128)

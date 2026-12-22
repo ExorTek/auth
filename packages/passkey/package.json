@@ -22,7 +22,8 @@
       "types": "./dist/aaguid.d.ts",
       "import": "./dist/aaguid.mjs",
       "require": "./dist/aaguid.cjs"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",

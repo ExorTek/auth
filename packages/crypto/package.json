@@ -42,7 +42,8 @@
       "types": "./dist/random/index.d.ts",
       "import": "./dist/random.mjs",
       "require": "./dist/random.cjs"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",

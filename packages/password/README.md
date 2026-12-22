@@ -252,6 +252,9 @@ past `maxQueue` they reject with `QUEUE_FULL` (503). Keep `concurrency` below th
 
 ### `createHibpClient(options?)` (subpath `@exortek/password/hibp`)
 
+Subpath only, by design: it is the one part of the package that performs network I/O, so importing the root never
+pulls it in.
+
 ```ts
 import { createHibpClient } from '@exortek/password/hibp';
 

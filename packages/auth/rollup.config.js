@@ -14,9 +14,10 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 const entries = {
   index: 'src/index.js',
 };
-// Every subpath in `exports` (except the root `.`) maps 1:1 to a src shim.
+// Every subpath in `exports` maps 1:1 to a src shim, except the root `.` and
+// plain file exports such as `./package.json`.
 for (const [key, condition] of Object.entries(pkg.exports)) {
-  if (key === '.') continue;
+  if (key === '.' || typeof condition === 'string') continue;
   const name = key.replace(/^\.\//, '');
   entries[name] = `src/${name}.js`;
 }

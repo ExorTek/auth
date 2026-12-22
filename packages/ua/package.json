@@ -47,7 +47,8 @@
       "types": "./dist/middleware/bot-guard-fastify.d.ts",
       "import": "./dist/middleware/bot-guard-fastify.mjs",
       "require": "./dist/middleware/bot-guard-fastify.cjs"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",

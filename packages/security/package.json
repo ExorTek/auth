@@ -47,7 +47,8 @@
       "types": "./dist/middleware/express.d.ts",
       "import": "./dist/express.mjs",
       "require": "./dist/express.cjs"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
