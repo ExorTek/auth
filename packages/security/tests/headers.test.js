@@ -283,3 +283,11 @@ test('headers(): valid permissions-policy still passes', () => {
   const h = headers({ permissionsPolicy: { camera: [], displayCapture: ['self', 'https://*.example.com:8443'] } });
   assert.equal(h['Permissions-Policy'], 'camera=(), display-capture=(self "https://*.example.com:8443")');
 });
+
+test('headers(): header values outside printable ASCII are rejected', () => {
+  for (const ch of ['ı', 'ä', '\x80', '€', '\u{1f600}']) {
+    assertInvalid(() => headers({ referrerPolicy: `no-referrer${ch}` }));
+    assertInvalid(() => headers({ crossOriginOpenerPolicy: { value: ch } }));
+    assertInvalid(() => headers({ contentSecurityPolicy: { directives: { scriptSrc: [`https://${ch}.example`] } } }));
+  }
+});
