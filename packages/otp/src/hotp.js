@@ -149,8 +149,6 @@ export function verifyHotp(code, secret, counter, options = {}) {
   const digits = options.digits ?? 6;
   const algorithm = options.algorithm ?? 'SHA1';
   const window = options.window ?? 1;
-  assertDigits(digits);
-  assertAlgorithm(algorithm);
   assertCounter(counter);
   if (!Number.isInteger(window) || window < 0 || window > 10) {
     throw invalidArgument(`verifyHotp.options.window must be an integer in [0, 10]; got ${window}`);

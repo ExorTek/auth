@@ -21,8 +21,8 @@ import { PasswordError, ErrorCode } from './errors.js';
  * bundler pulls scrypt and its dependencies, nothing else. If you're
  * building for a strict bundle-size budget, prefer the subpath imports:
  *
- *   import { scrypt } from '@exortek/password/scrypt'
- *   import { argon2 } from '@exortek/password/argon2'
+ *   import * as scrypt from '@exortek/password/scrypt'
+ *   import * as argon2 from '@exortek/password/argon2'
  */
 export const password = Object.freeze({
   scrypt,

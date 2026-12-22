@@ -2,6 +2,9 @@ import { isArray, isNumber, isString } from '@exortek/shared/predicates';
 
 import { PasswordError, ErrorCode } from './errors.js';
 import { strength } from './strength.js';
+import { CHAR_CLASSES, containsAny } from './internal/text.js';
+import { MAX_PASSWORD_BYTES } from './internal/normalize.js';
+import { hasOwnKey } from '@exortek/shared/lookup-own';
 
 /**
  * @typedef {'too-short' | 'too-long' | 'whitespace-only' | 'control-characters' | 'missing-class' | 'contains-user-info' | 'in-deny-list' | 'below-min-strength'} PolicyViolation
@@ -64,13 +67,13 @@ import { strength } from './strength.js';
  * @returns {PolicyResult}
  */
 export function policy(password, rules = {}) {
-  if (typeof password !== 'string') {
+  if (!isString(password)) {
     return { valid: false, violations: ['too-short'] };
   }
   const normalized = password.normalize('NFKC');
   const violations = [];
   const minLength = rules.minLength ?? 12;
-  const maxLength = rules.maxLength ?? 1024;
+  const maxLength = rules.maxLength ?? MAX_PASSWORD_BYTES;
 
   if (normalized.length < minLength) {
     violations.push('too-short');
@@ -89,15 +92,9 @@ export function policy(password, rules = {}) {
   }
 
   if (isArray(rules.requireClasses) && rules.requireClasses.length > 0) {
-    const classChecks = {
-      lower: /[a-z]/,
-      upper: /[A-Z]/,
-      digit: /[0-9]/,
-      symbol: /[!-/:-@[-`{-~]/,
-    };
     for (const cls of rules.requireClasses) {
-      const re = classChecks[cls];
-      if (!re || !re.test(normalized)) {
+      // `other` only feeds the entropy estimate; it is not a requirable class.
+      if (cls === 'other' || !hasOwnKey(CHAR_CLASSES, cls) || !CHAR_CLASSES[cls].re.test(normalized)) {
         violations.push('missing-class');
         break;
       }
@@ -105,21 +102,11 @@ export function policy(password, rules = {}) {
   }
 
   const lower = normalized.toLowerCase();
-  if (isArray(rules.denyList)) {
-    for (const bit of rules.denyList) {
-      if (isString(bit) && bit.length >= 3 && lower.includes(bit.toLowerCase())) {
-        violations.push('in-deny-list');
-        break;
-      }
-    }
+  if (isArray(rules.denyList) && containsAny(lower, rules.denyList)) {
+    violations.push('in-deny-list');
   }
-  if (isArray(rules.userInfo)) {
-    for (const bit of rules.userInfo) {
-      if (isString(bit) && bit.length >= 3 && lower.includes(bit.toLowerCase())) {
-        violations.push('contains-user-info');
-        break;
-      }
-    }
+  if (isArray(rules.userInfo) && containsAny(lower, rules.userInfo)) {
+    violations.push('contains-user-info');
   }
   let strengthResult;
   if (isNumber(rules.requireMinScore)) {

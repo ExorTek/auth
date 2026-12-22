@@ -8,7 +8,7 @@ import { Callout, Tabs } from 'nextra/components';
 # `sign`
 
 Asymmetric signatures — RSA (PKCS1-v1.5 and PSS), ECDSA (NIST curves), Ed25519. Full JOSE-standard algorithm family,
-correct signature encoding for JWT / JWS interop, and JWK thumbprints for the `kid` header.
+correct signature encoding for JWT / JWS interop, and SPKI key fingerprints.
 
 <Tabs items={['ESM', 'CommonJS']}>
   <Tabs.Tab>
@@ -45,7 +45,7 @@ const sig = sign('data', kp.privateKey, { algo: 'es256' });
 | Sign a JWT payload          | [`sign`](#sign) with `algo: 'es256'` (recommended) or `'rs256'` (broadest interop) |
 | Verify a JWT signature      | [`verify`](#verify)                                                                |
 | Produce a keypair           | [`generateSignKeyPair`](#generatesignkeypair)                                      |
-| Get the JWT `kid` for a key | [`thumbprint`](#thumbprint)                                                        |
+| Fingerprint a key (not RFC 7638) | [`thumbprint`](#thumbprint)                                                        |
 | List every supported `algo` | `SIGN_ALGOS` (frozen array)                                                        |
 
 <Callout type="info">
@@ -221,9 +221,8 @@ Default output is base64url — matches the format most JWT libraries emit for `
 hash.
 
 <Callout type="info">
-  **This is a fingerprint of the DER-encoded SubjectPublicKeyInfo**, not the strictly canonical RFC 7638 JWK thumbprint
-  (which requires JWK member ordering). For `kid` interop with libraries that also fingerprint the DER form, the two
-  agree; for cross-library JWK interop, run the same key through this helper on both sides.
+  **This is a fingerprint of the DER-encoded SubjectPublicKeyInfo**, not the RFC 7638 JWK thumbprint: the two give
+  different values for the same key. For JOSE `kid` interop use `thumbprint` from `@exortek/jwk`.
 </Callout>
 
 **Errors:**

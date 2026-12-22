@@ -8,12 +8,10 @@
 
 import {
   makeInvalidArgument,
-  makeParse,
   makeAssertNonNegativeInt,
   makeAssertPositiveInt,
   makeAssertUint48,
   makeAssertString,
-  makeAssertNonEmptyString,
   makeAssertObject,
   makeAssertOptionalObject,
   makeAssertBytes,
@@ -31,12 +29,10 @@ import { CryptoError, ErrorCode } from '../errors.js';
 const wrap = (message, extra) => new CryptoError(ErrorCode.INVALID_ARGUMENT, message, extra);
 
 export const invalidArgument = makeInvalidArgument(wrap);
-export const parse = makeParse(wrap);
 export const assertNonNegativeInt = makeAssertNonNegativeInt(wrap);
 export const assertPositiveInt = makeAssertPositiveInt(wrap);
 export const assertUint48 = makeAssertUint48(wrap);
 export const assertString = makeAssertString(wrap);
-export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 export const assertObject = makeAssertObject(wrap);
 export const assertOptionalObject = makeAssertOptionalObject(wrap);
 export const assertBytes = makeAssertBytes(wrap);
