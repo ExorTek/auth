@@ -3,8 +3,9 @@ import { isArray, isBytes, isFunction, isString } from '@exortek/shared/predicat
 
 import { assertNonEmptyString, assertObject, invalidArgument } from './internal/guards.js';
 import { assertSecretLength } from './internal/secret.js';
-import { parseCookies, serialiseCookie, serialiseDeleteCookie } from './cookie.js';
+import { serialiseCookie, serialiseDeleteCookie } from './cookie.js';
 import { parseDuration } from './internal/duration.js';
+import { readCookie } from './internal/request.js';
 
 // Purpose tag: a session token must not pass as a device cookie, nor the reverse.
 const TRUSTED_DEVICE_TYP = 'td';
@@ -58,15 +59,7 @@ export function createTrustedDeviceCookie(config) {
     if (typeof userId !== 'string' || userId.length === 0) {
       return null;
     }
-    const headers = req?.headers;
-    if (!headers) {
-      return null;
-    }
-    const cookieHeader = isFunction(headers.get) ? headers.get('cookie') : (headers.cookie ?? headers.Cookie);
-    if (!cookieHeader) {
-      return null;
-    }
-    const token = parseCookies(cookieHeader)[cookieName];
+    const token = readCookie(req, cookieName);
     if (!token) {
       return null;
     }

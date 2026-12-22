@@ -7,9 +7,10 @@ import { assertSecretLength } from './internal/secret.js';
 import { generateSessionId, encodeToken, decodeToken } from './token.js';
 import { memoryStore } from './stores/memory.js';
 import { parseDuration } from './internal/duration.js';
-import { parseCookies, serialiseCookie, serialiseDeleteCookie } from './cookie.js';
+import { serialiseCookie, serialiseDeleteCookie } from './cookie.js';
 import { computeFingerprint, readIp, readUserAgent } from './fingerprint.js';
 import { deriveDeviceLabel } from './device-label.js';
+import { readCookie } from './internal/request.js';
 import { createKeyMutex } from './internal/mutex.js';
 
 const SessionManagerConfigSchema = object({
@@ -916,16 +917,7 @@ export function createSessionManager(config) {
   }
 
   function extractToken(req) {
-    const headers = req?.headers;
-    if (!headers) {
-      return undefined;
-    }
-    const cookieHeader = isFunction(headers.get) ? headers.get('cookie') : (headers.cookie ?? headers.Cookie);
-    if (!cookieHeader) {
-      return undefined;
-    }
-    const cookies = parseCookies(cookieHeader);
-    return cookies[cookieName];
+    return readCookie(req, cookieName);
   }
 
   return {
