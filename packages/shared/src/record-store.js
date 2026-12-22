@@ -16,15 +16,22 @@ import { isFunction, isString, isUndefined } from './predicates.js';
 import { assertRedisClient } from './redis-guard.js';
 import { createRedisHelpers } from './redis-helpers.js';
 import { runStoreOp } from './store-error.js';
+import { defaultWrap } from './asserts.js';
 
 // Memory
+
+/**
+ * A stored record: the id and index fields are named by the config.
+ *
+ * @typedef {Record<string, any>} StoredRecord
+ */
 
 /**
  * @typedef {object} MemoryRecordStoreConfig
  * @property {string} idField         Primary key field name ('id' | 'sid').
  * @property {string} indexField      Secondary index field name ('userId' | 'email' | 'uid').
  * @property {'shallow' | 'deep' | 'none'} [copyStrategy='shallow']
- * @property {{ max: number, isReclaimable: (record: object, now: number) => boolean, name: string }} [capacity]
+ * @property {{ max: number, isReclaimable: (record: StoredRecord, now: number) => boolean, name: string }} [capacity]
  *   Cap on stored records. A new record beyond `max` first reclaims every record
  *   `isReclaimable` accepts (at most once a second), then is refused with a
  *   `StoreFullError`. Without `capacity` the store is unbounded.
@@ -33,10 +40,10 @@ import { runStoreOp } from './store-error.js';
 /**
  * @param {MemoryRecordStoreConfig} config
  * @returns {{
- *   put: (record: object) => Promise<void>,
- *   getById: (id: string) => Promise<object|null>,
- *   update: (id: string, patch: object) => Promise<object|null>,
- *   listByIndex: (indexValue: string) => Promise<object[]>,
+ *   put: (record: StoredRecord) => Promise<void>,
+ *   getById: (id: string) => Promise<StoredRecord|null>,
+ *   update: (id: string, patch: StoredRecord) => Promise<StoredRecord|null>,
+ *   listByIndex: (indexValue: string) => Promise<StoredRecord[]>,
  *   delete: (id: string) => Promise<boolean>,
  *   mutate: (id: string, fn: (record: any) => boolean) => Promise<boolean>,
  *   mutateByIndex: (indexValue: string, fn: (record: any) => boolean, options?: { exceptId?: string }) => Promise<number>,
@@ -48,11 +55,12 @@ export function createMemoryRecordStore(config) {
   const { idField, indexField, copyStrategy = 'shallow', capacity } = config;
   let lastFullSweep = 0;
 
-  /** @type {Map<string, object>} */
+  /** @type {Map<string, StoredRecord>} */
   const byId = new Map();
   /** @type {Map<string, Set<string>>} */
   const byIndex = new Map();
 
+  /** @param {StoredRecord} record */
   function copy(record) {
     if (copyStrategy === 'deep') {
       return structuredClone(record);
@@ -63,6 +71,10 @@ export function createMemoryRecordStore(config) {
     return record;
   }
 
+  /**
+   * @param {unknown} indexValue
+   * @param {string} id
+   */
   function addIndex(indexValue, id) {
     if (!isString(indexValue)) {
       return;
@@ -75,6 +87,10 @@ export function createMemoryRecordStore(config) {
     set.add(id);
   }
 
+  /**
+   * @param {unknown} indexValue
+   * @param {string} id
+   */
   function removeIndex(indexValue, id) {
     if (!isString(indexValue)) {
       return;
@@ -89,6 +105,7 @@ export function createMemoryRecordStore(config) {
     }
   }
 
+  /** @param {string} id */
   function remove(id) {
     const record = byId.get(id);
     if (!record) {
@@ -99,6 +116,7 @@ export function createMemoryRecordStore(config) {
     return true;
   }
 
+  /** @param {(record: StoredRecord, now: number) => boolean} isDead */
   function sweep(isDead) {
     const now = Date.now();
     let removed = 0;
@@ -133,7 +151,7 @@ export function createMemoryRecordStore(config) {
 
   return {
     async put(record) {
-      const id = record[idField];
+      const id = /** @type {string} */ (record[idField]);
       const previous = byId.get(id);
       if (!previous) {
         ensureRoom();
@@ -225,7 +243,7 @@ export function createMemoryRecordStore(config) {
  * @property {boolean} [bestEffortIndexTtl=false]
  *   Ignore a failure to extend the index set's expiry instead of failing the
  *   write that triggered it.
- * @property {(record: object, parsedTomb: object) => object} [applyTombstone]
+ * @property {(record: StoredRecord, parsedTomb: StoredRecord) => StoredRecord} [applyTombstone]
  *   Required when `tombstones: true`. Receives the parsed record and
  *   the parsed tombstone — must mutate and return the record.
  * @property {import('./asserts.js').WrapFn} [wrap]  Error factory for client validation.
@@ -233,19 +251,21 @@ export function createMemoryRecordStore(config) {
  */
 
 /**
- * @param {object} client
+ * @param {any} client  Any Redis-compatible client.
  * @param {RedisRecordStoreConfig} config
+ * `update` without `ttlMs` keeps the key's remaining expiry on a TTL store.
+ *
  * @returns {{
- *   put: (record: object, ttlMs?: number) => Promise<void>,
- *   getById: (id: string) => Promise<object|null>,
- *   update: (id: string, patch: object, ttlMs?: number | ((next: any) => number), current?: any) => Promise<object|null>,  without `ttlMs` a TTL store keeps the key's remaining expiry
- *   listByIndex: (indexValue: string) => Promise<object[]>,
- *   readRecord: (id: string) => Promise<object|null>,
- *   writeRecord: (record: object, ttlMs?: number) => Promise<void>,
- *   writeTombstone: (id: string, data: object, ttlMs?: number) => Promise<void>,
- *   revokeRecord: (record: any, data: object, mutate: (record: any) => void, ttlMs?: number) => Promise<void>,
- *   claimTombstone: (id: string, data: object, ttlMs: number) => Promise<boolean>,
- *   fetchIndexRecords: (indexValue: string) => Promise<[string, object|null][]>,
+ *   put: (record: StoredRecord, ttlMs?: number) => Promise<void>,
+ *   getById: (id: string) => Promise<StoredRecord|null>,
+ *   update: (id: string, patch: StoredRecord, ttlMs?: number | ((next: any) => number), current?: any) => Promise<StoredRecord|null>,
+ *   listByIndex: (indexValue: string) => Promise<StoredRecord[]>,
+ *   readRecord: (id: string) => Promise<StoredRecord|null>,
+ *   writeRecord: (record: StoredRecord, ttlMs?: number) => Promise<void>,
+ *   writeTombstone: (id: string, data: StoredRecord, ttlMs?: number) => Promise<void>,
+ *   revokeRecord: (record: any, data: StoredRecord, mutate: (record: any) => void, ttlMs?: number) => Promise<void>,
+ *   claimTombstone: (id: string, data: StoredRecord, ttlMs: number) => Promise<boolean>,
+ *   fetchIndexRecords: (indexValue: string) => Promise<[string, StoredRecord|null][]>,
  *   indexSize: (indexValue: string) => Promise<number | null>,
  *   indexAdd: (indexValue: string, id: string, ttlMs?: number) => Promise<void>,
  *   indexRemove: (indexValue: string, id: string) => Promise<void>,
@@ -253,7 +273,7 @@ export function createMemoryRecordStore(config) {
  * }}
  */
 export function createRedisRecordStore(client, config) {
-  const wrap = config.wrap ?? (msg => new TypeError(msg));
+  const wrap = config.wrap ?? defaultWrap;
   assertRedisClient(client, ['get', 'set', 'del'], wrap);
 
   const {
@@ -269,10 +289,14 @@ export function createRedisRecordStore(client, config) {
   } = config;
 
   // Every command goes through these, so no driver error leaves the store raw.
-  const guard =
-    (name, command) =>
-    (...args) =>
-      runStoreOp(`record-store.${name}`, config.wrapRuntime, () => command(...args));
+  /**
+   * @template {(...args: any[]) => any} F
+   * @param {string} name
+   * @param {F} command
+   * @returns {F}
+   */
+  const guard = (name, command) =>
+    /** @type {F} */ ((...args) => runStoreOp(`record-store.${name}`, config.wrapRuntime, () => command(...args)));
   const raw = createRedisHelpers(client);
   const helpers = {
     ...raw,
@@ -287,12 +311,16 @@ export function createRedisRecordStore(client, config) {
     setKeepTTL: guard('setKeepTTL', raw.setKeepTTL),
     setIfAbsent: guard('setIfAbsent', raw.setIfAbsent),
   };
-  const get = guard('get', key => client.get(key));
+  const get = guard('get', (/** @type {string} */ key) => client.get(key));
 
-  const rk = id => `${keyPrefix}${id}`;
-  const revk = id => `${keyPrefix}${tombstonePrefix}${id}`;
-  const ik = indexValue => `${keyPrefix}${indexPrefix}${indexValue}`;
+  const rk = (/** @type {string} */ id) => `${keyPrefix}${id}`;
+  const revk = (/** @type {string} */ id) => `${keyPrefix}${tombstonePrefix}${id}`;
+  const ik = (/** @type {string} */ indexValue) => `${keyPrefix}${indexPrefix}${indexValue}`;
 
+  /**
+   * @param {StoredRecord | null} record
+   * @param {unknown} rawTomb
+   */
   function overlayTombstone(record, rawTomb) {
     if (!record || !rawTomb || !applyTombstone) {
       return record;
@@ -302,6 +330,7 @@ export function createRedisRecordStore(client, config) {
     return applyTombstone(record, helpers.parseRecord(rawTomb) ?? {});
   }
 
+  /** @param {string} id */
   async function readRecord(id) {
     if (tombstones) {
       const [rawRecord, rawTomb] = await helpers.mget([rk(id), revk(id)]);
@@ -311,6 +340,10 @@ export function createRedisRecordStore(client, config) {
     return helpers.parseRecord(await get(rk(id)));
   }
 
+  /**
+   * @param {StoredRecord} record
+   * @param {number} [ttlMs]
+   */
   async function writeRecord(record, ttlMs) {
     const value = JSON.stringify(record);
     if (ttl && ttlMs !== undefined) {
@@ -322,6 +355,10 @@ export function createRedisRecordStore(client, config) {
 
   // An update with no explicit TTL keeps the key's remaining expiry
   // instead of clearing it.
+  /**
+   * @param {StoredRecord} record
+   * @param {number} [ttlMs]
+   */
   async function rewriteRecord(record, ttlMs) {
     if (ttl && ttlMs === undefined) {
       await helpers.setKeepTTL(rk(record[idField]), JSON.stringify(record));
@@ -330,6 +367,11 @@ export function createRedisRecordStore(client, config) {
     await writeRecord(record, ttlMs);
   }
 
+  /**
+   * @param {string} id
+   * @param {object} data
+   * @param {number} [ttlMs]
+   */
   async function writeTombstone(id, data, ttlMs) {
     const value = JSON.stringify(data);
     if (ttl && ttlMs !== undefined) {
@@ -341,6 +383,11 @@ export function createRedisRecordStore(client, config) {
 
   // With `ttl` on, the index set lives as long as the longest-lived record it
   // lists; stale entries are pruned lazily, but the set itself must expire.
+  /**
+   * @param {string} indexValue
+   * @param {string} id
+   * @param {number} [ttlMs]
+   */
   async function indexAdd(indexValue, id, ttlMs) {
     await helpers.sadd(ik(indexValue), id);
     if (ttl && ttlMs !== undefined) {
@@ -355,6 +402,12 @@ export function createRedisRecordStore(client, config) {
   }
 
   // Tombstone first: should the rewrite fail, the record is already revoked.
+  /**
+   * @param {StoredRecord} record
+   * @param {StoredRecord} data
+   * @param {(record: StoredRecord) => void} mutate
+   * @param {number} [ttlMs]
+   */
   async function revokeRecord(record, data, mutate, ttlMs) {
     await writeTombstone(record[idField], data, ttlMs);
     mutate(record);
@@ -363,14 +416,24 @@ export function createRedisRecordStore(client, config) {
 
   // `SET … NX` on the tombstone key: of any number of concurrent callers,
   // across processes, exactly one gets `true`.
+  /**
+   * @param {string} id
+   * @param {StoredRecord} data
+   * @param {number} ttlMs
+   */
   async function claimTombstone(id, data, ttlMs) {
     return helpers.setIfAbsent(revk(id), JSON.stringify(data), ttlMs);
   }
 
+  /**
+   * @param {string} indexValue
+   * @param {string} id
+   */
   async function indexRemove(indexValue, id) {
     await helpers.srem(ik(indexValue), id);
   }
 
+  /** @param {string} indexValue */
   async function fetchIndexRecords(indexValue) {
     const ids = await helpers.smembers(ik(indexValue));
     if (!ids || ids.length === 0) {
@@ -385,6 +448,7 @@ export function createRedisRecordStore(client, config) {
     }
     const rows = await helpers.mget(keys);
     const stride = tombstones ? 2 : 1;
+    /** @type {[string, StoredRecord | null][]} */
     const pairs = [];
     for (let i = 0; i < ids.length; i++) {
       const raw = rows[i * stride];
@@ -404,6 +468,7 @@ export function createRedisRecordStore(client, config) {
   }
 
   /** Size of an index set, stale entries included; `null` if the client has no SCARD. */
+  /** @param {string} indexValue */
   async function indexSize(indexValue) {
     return helpers.scard(ik(indexValue));
   }
@@ -446,7 +511,7 @@ export function createRedisRecordStore(client, config) {
 
     async listByIndex(indexValue) {
       const pairs = await fetchIndexRecords(indexValue);
-      return pairs.filter(([, r]) => r !== null).map(([, r]) => r);
+      return /** @type {StoredRecord[]} */ (pairs.map(([, r]) => r).filter(r => r !== null));
     },
 
     readRecord,

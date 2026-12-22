@@ -72,7 +72,7 @@ export function appendSetCookieFastify(reply, value) {
  * @returns {string}
  */
 export function mergeVary(existing, value) {
-  const split = v =>
+  const split = (/** @type {string | number | string[] | undefined | null} */ v) =>
     (Array.isArray(v) ? v.join(',') : String(v ?? ''))
       .split(',')
       .map(t => t.trim())
@@ -149,7 +149,7 @@ export function lowerCaseHeaderNames(headers) {
     return out;
   }
   for (const [name, value] of Object.entries(headers)) {
-    out[name.toLowerCase()] = value;
+    out[name.toLowerCase()] = /** @type {string} */ (value);
   }
   return out;
 }

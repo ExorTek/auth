@@ -6,7 +6,7 @@
  */
 
 import { isStoreFull } from './bounded-map.js';
-import { BaseError } from './errors.js';
+import { BaseError, errorMessage } from './errors.js';
 
 export const STORE_ERROR = 'STORE_ERROR';
 
@@ -36,7 +36,7 @@ export async function runStoreOp(label, wrapRuntime, operation) {
   try {
     return await operation();
   } catch (err) {
-    const message = `${label} failed — ${err instanceof Error ? err.message : String(err)}`;
+    const message = `${label} failed — ${errorMessage(err)}`;
     throw wrapRuntime ? wrapRuntime(message, { cause: err }) : new StoreError(STORE_ERROR, message, { cause: err });
   }
 }

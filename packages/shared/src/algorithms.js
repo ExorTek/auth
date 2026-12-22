@@ -42,7 +42,7 @@
  *   }
  */
 
-import { constants, createHmac, sign as _sign, verify as _verify } from 'node:crypto';
+import { constants, createHmac, sign as nodeSign, verify as nodeVerify } from 'node:crypto';
 
 import { EC_COORD_BYTES } from './ecdsa.js';
 import { lookupOwn } from './lookup-own.js';
@@ -72,12 +72,12 @@ const HMAC_MIN_BYTES = { HS256: 32, HS384: 48, HS512: 64 };
  * does not verify, so an attacker-chosen `kid` never surfaces a raw
  * OpenSSL error.
  *
- * @param {Parameters<typeof _verify>} args
+ * @param {[hash: string | null, data: Buffer, key: any, signature: Buffer]} args
  * @returns {Promise<boolean>}
  */
 async function safeVerify(...args) {
   try {
-    return _verify(...args);
+    return nodeVerify(...args);
   } catch {
     return false;
   }
@@ -146,7 +146,7 @@ export function rsaPkcs1(alg, hash) {
     hash,
     kty: 'RSA',
     async sign(key, message) {
-      return _sign(hash, message, { key, padding: constants.RSA_PKCS1_PADDING });
+      return nodeSign(hash, message, { key, padding: constants.RSA_PKCS1_PADDING });
     },
     async verify(key, message, signature) {
       return safeVerify(hash, message, { key, padding: constants.RSA_PKCS1_PADDING }, signature);
@@ -172,7 +172,7 @@ export function rsaPss(alg, hash) {
     kty: 'RSA',
     rsaSaltLength,
     async sign(key, message) {
-      return _sign(hash, message, {
+      return nodeSign(hash, message, {
         key,
         padding: constants.RSA_PKCS1_PSS_PADDING,
         saltLength: rsaSaltLength,
@@ -207,7 +207,7 @@ export function ecdsa(alg, hash, curve) {
     kty: 'EC',
     curve,
     async sign(key, message) {
-      return _sign(hash, message, { key, dsaEncoding: 'ieee-p1363' });
+      return nodeSign(hash, message, { key, dsaEncoding: 'ieee-p1363' });
     },
     async verify(key, message, signature) {
       if (signature.length !== size * 2) {
@@ -230,7 +230,7 @@ export function eddsa() {
     family: 'EdDSA',
     kty: 'OKP',
     async sign(key, message) {
-      return _sign(null, message, key);
+      return nodeSign(null, message, key);
     },
     async verify(key, message, signature) {
       return safeVerify(null, message, key, signature);

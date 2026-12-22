@@ -41,6 +41,7 @@
  */
 
 import { parseDuration } from './duration.js';
+import { isObject, isBytes } from './predicates.js';
 
 /**
  * @typedef {{ cause?: unknown }} WrapExtra
@@ -60,6 +61,13 @@ import { parseDuration } from './duration.js';
  *
  * @typedef {(wrap: WrapFn) => Function} GuardFactory
  */
+
+/**
+ * The wrap a factory uses when its caller passes none.
+ *
+ * @type {WrapFn}
+ */
+export const defaultWrap = message => new TypeError(message);
 
 /**
  * Build the failure message. `description` completes the sentence
@@ -82,7 +90,7 @@ function message(name, description, hint) {
  * @returns {GuardFactory}
  */
 function guard(predicate, description) {
-  return wrap => (value, name, opts) => {
+  return wrap => (/** @type {unknown} */ value, /** @type {string} */ name, /** @type {any} */ opts) => {
     if (!predicate(value, opts)) {
       const desc = typeof description === 'function' ? description(opts) : description;
       throw wrap(message(name, desc, opts?.hint));
@@ -104,7 +112,7 @@ export const makeAssertStringArray = guard(
  * @type {(wrap: WrapFn) => (store: unknown, name: string, methods: readonly string[], opts?: AssertOptions) => void}
  */
 export const makeAssertStore = wrap => (store, name, methods, opts) => {
-  if (!isPlainObject(store) || !methods.every(m => typeof (/** @type {any} */ (store)[m]) === 'function')) {
+  if (!isObject(store) || !methods.every(m => typeof (/** @type {any} */ (store)[m]) === 'function')) {
     throw wrap(message(name, `an object with ${methods.join(' / ')} methods`, opts?.hint));
   }
 };
@@ -129,8 +137,6 @@ export const makeParseDuration = wrap => (input, name) => {
 };
 
 const ENCODINGS = new Set(['hex', 'base64', 'base64url']);
-
-const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
  * Construct (not throw) the bound error with a free-form message — for
@@ -206,26 +212,23 @@ export const makeAssertFunction = guard(v => typeof v === 'function', 'a functio
  * Assert that `value` is a plain object (not `null`, not an array, not a
  * primitive).
  */
-export const makeAssertObject = guard(isPlainObject, 'an object');
+export const makeAssertObject = guard(isObject, 'an object');
 
 /**
  * Assert that `value` is either `undefined` or a plain object — the
  * "optional options object" pattern.
  */
-export const makeAssertOptionalObject = guard(v => v === undefined || isPlainObject(v), 'an object');
+export const makeAssertOptionalObject = guard(v => v === undefined || isObject(v), 'an object');
 
 /**
  * Assert that `value` is a byte buffer (`Buffer` or `Uint8Array`) —
  * strings are NOT accepted. For already-encoded material where a string
  * would be ambiguous (ciphertext, signatures, raw key bytes).
  */
-export const makeAssertBytes = guard(v => Buffer.isBuffer(v) || v instanceof Uint8Array, 'a Buffer or Uint8Array');
+export const makeAssertBytes = guard(isBytes, 'a Buffer or Uint8Array');
 
 /** Assert that `value` is either a string or a byte buffer. */
-export const makeAssertBytesOrString = guard(
-  v => typeof v === 'string' || Buffer.isBuffer(v) || v instanceof Uint8Array,
-  'a string or Buffer',
-);
+export const makeAssertBytesOrString = guard(v => typeof v === 'string' || isBytes(v), 'a string or Buffer');
 
 /**
  * Assert that `encoding` is one of the accepted output/input encodings.

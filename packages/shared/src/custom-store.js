@@ -52,7 +52,7 @@ export function assertStoreShape(impl, required, wrap) {
  *   Optional per-method post-processor applied to the resolved result — e.g.
  *   opaque coerces `set` to `undefined` so a native `Map.set` return value
  *   can't leak out as `Promise<Map>`.
- * @returns {(impl: object) => Record<string, (...args: any[]) => Promise<any>>}
+ * @returns {(impl: Record<string, any>) => Record<string, (...args: any[]) => Promise<any>>}
  */
 export function createCustomStoreValidator({ required, optional = [], wrap, coerce = {} }) {
   return function customStore(impl) {
@@ -60,7 +60,7 @@ export function createCustomStoreValidator({ required, optional = [], wrap, coer
 
     /** @type {Record<string, (...args: any[]) => Promise<any>>} */
     const store = {};
-    const bind = name => {
+    const bind = (/** @type {string} */ name) => {
       const post = coerce[name];
       store[name] = post
         ? (...args) => Promise.resolve(impl[name](...args)).then(post)

@@ -24,7 +24,7 @@ export function assertSignSide(crit, protectedHeader) {
   if (crit === undefined) {
     return;
   }
-  _shapeChecks(crit);
+  shapeChecks(crit);
   for (const name of /** @type {string[]} */ (crit)) {
     if (!(name in protectedHeader)) {
       throw new Error(
@@ -44,7 +44,7 @@ export function assertVerifySide(crit, protectedHeader, known, extraKnown) {
   if (crit === undefined) {
     return;
   }
-  _shapeChecks(crit);
+  shapeChecks(crit);
   const merged = new Set([...(known || []), ...(extraKnown || [])]);
   for (const name of /** @type {string[]} */ (crit)) {
     if (!merged.has(name)) {
@@ -64,7 +64,7 @@ export function assertVerifySide(crit, protectedHeader, known, extraKnown) {
 }
 
 /** @param {unknown} crit */
-function _shapeChecks(crit) {
+function shapeChecks(crit) {
   if (!Array.isArray(crit)) {
     throw new Error('crit must be a JSON array of strings');
   }

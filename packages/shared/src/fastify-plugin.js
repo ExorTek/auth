@@ -8,7 +8,8 @@ let counter = 0;
  * Drop-in replacement for the `fastify-plugin` npm package — covers
  * the same symbols and option handling without the external dependency.
  *
- * @param {Function} fn               Plugin function `(fastify, opts) => …`
+ * @param {any} fn                    Plugin function `(fastify, opts) => …`, or
+ *                                    a module namespace with it as `default`
  * @param {string | PluginOptions} [options]
  *   A semver range string (shorthand for `{ fastify: range }`) or a
  *   full options object.
@@ -37,6 +38,7 @@ export function fastifyPlugin(fn, options) {
     throw new TypeError(`fastifyPlugin expects a function, instead got '${typeof fn}'`);
   }
 
+  /** @type {PluginOptions} */
   let opts;
   if (isString(options)) {
     opts = { fastify: options };
@@ -50,12 +52,13 @@ export function fastifyPlugin(fn, options) {
     opts.name = (fn.name || 'anonymous') + '-auto-' + counter++;
   }
 
-  fn[Symbol.for('skip-override')] = opts.encapsulate !== true;
-  fn[Symbol.for('fastify.display-name')] = opts.name;
-  fn[Symbol.for('plugin-meta')] = opts;
+  const plugin = /** @type {any} */ (fn);
+  plugin[Symbol.for('skip-override')] = opts.encapsulate !== true;
+  plugin[Symbol.for('fastify.display-name')] = opts.name;
+  plugin[Symbol.for('plugin-meta')] = opts;
 
-  if (!fn.default) {
-    fn.default = fn;
+  if (!plugin.default) {
+    plugin.default = fn;
   }
 
   return fn;

@@ -26,7 +26,7 @@ import { KeyObject } from 'node:crypto';
  * @param {string} message
  * @returns {Error & { keyNotFound: true }}
  */
-function _missing(message) {
+function missingKey(message) {
   return Object.assign(new Error(message), { keyNotFound: /** @type {const} */ (true) });
 }
 
@@ -44,30 +44,30 @@ export function createKeyResolver(normalize) {
 
     if (Array.isArray(keyish)) {
       if (keyish.length === 0) {
-        throw _missing(
+        throw missingKey(
           'resolveKey: an empty key array was supplied. Pass at least one JWK / KeyObject or use a resolver function.',
         );
       }
       const kid = header.kid;
       if (kid !== undefined) {
         for (const candidate of keyish) {
-          if (_kidMatches(candidate, kid)) {
-            return normalize(_unwrap(candidate), alg, 'verify');
+          if (kidMatches(candidate, kid)) {
+            return normalize(unwrap(candidate), alg, 'verify');
           }
         }
         // A lone key that carries no kid of its own cannot be told apart from
         // the token's kid, so there is nothing to mismatch against.
-        if (keyish.length === 1 && !_hasKid(keyish[0])) {
-          return normalize(_unwrap(keyish[0]), alg, 'verify');
+        if (keyish.length === 1 && !hasKid(keyish[0])) {
+          return normalize(unwrap(keyish[0]), alg, 'verify');
         }
-        throw _missing(
+        throw missingKey(
           `resolveKey: no key with kid=${JSON.stringify(kid)} found in the supplied key set (checked ${keyish.length} candidate${keyish.length === 1 ? '' : 's'}).`,
         );
       }
       if (keyish.length === 1) {
-        return normalize(_unwrap(keyish[0]), alg, 'verify');
+        return normalize(unwrap(keyish[0]), alg, 'verify');
       }
-      throw _missing(
+      throw missingKey(
         'resolveKey: the token has no `kid` header but multiple keys were supplied — pass a resolver function or ensure the token carries a `kid`.',
       );
     }
@@ -83,7 +83,7 @@ export function createKeyResolver(normalize) {
  * @param {unknown} candidate
  * @returns {boolean}
  */
-function _isWrapper(candidate) {
+function isWrapper(candidate) {
   return (
     candidate != null &&
     typeof candidate === 'object' &&
@@ -97,15 +97,15 @@ function _isWrapper(candidate) {
  * @param {any} candidate
  * @returns {any}
  */
-function _unwrap(candidate) {
-  return _isWrapper(candidate) ? candidate.key : candidate;
+function unwrap(candidate) {
+  return isWrapper(candidate) ? candidate.key : candidate;
 }
 
 /**
  * @param {unknown} candidate
  * @returns {boolean}
  */
-function _hasKid(candidate) {
+function hasKid(candidate) {
   if (candidate == null || typeof candidate !== 'object' || candidate instanceof KeyObject) {
     return false;
   }
@@ -116,7 +116,7 @@ function _hasKid(candidate) {
  * @param {unknown} candidate
  * @param {unknown} kid
  */
-function _kidMatches(candidate, kid) {
+function kidMatches(candidate, kid) {
   if (candidate == null || typeof candidate !== 'object' || candidate instanceof KeyObject) {
     return false;
   }

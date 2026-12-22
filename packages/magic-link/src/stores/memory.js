@@ -22,7 +22,7 @@
 
 import { createMemoryRecordStore } from '@exortek/shared/record-store';
 import { createMemoryIncrStore } from '@exortek/shared/incr-store';
-import { createSweeper } from '@exortek/shared/bounded-map';
+import { createSweeper } from '@exortek/shared/sweeper';
 import { isObject, isString } from '@exortek/shared/predicates';
 
 import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
@@ -56,6 +56,7 @@ export function memoryStore(options = {}) {
   const deadlines = new WeakMap();
   const incrStore = createMemoryIncrStore({ maxKeys: maxRateKeys }, invalidArgument);
   const sweeper = createSweeper(() => store.sweep(isExpired), sweepMs);
+  sweeper.start();
 
   function isExpired(record, now) {
     if (record.expiresAt !== undefined) {

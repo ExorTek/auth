@@ -1,13 +1,7 @@
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "allowJs": true,
-    "checkJs": false,
-    "declaration": true,
-    "emitDeclarationOnly": true,
-    "skipLibCheck": true,
-    "module": "nodenext",
-    "moduleResolution": "nodenext",
-    "target": "es2022",
+    "incremental": false,
     "rootDir": "src",
     "outDir": "dist"
   },
