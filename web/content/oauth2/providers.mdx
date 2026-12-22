@@ -155,6 +155,9 @@ export const acme = defineProvider({
 });
 ```
 
+A provider that returns the standard OIDC claims can use
+`mapStandardClaims` (exported from `@exortek/oauth2`) as its `mapUser`.
+
 An OIDC provider must declare its `issuer` (a string, or a validator
 function for multi-tenant issuers) — without one the id_token's `iss` could
 not be checked, so `defineProvider` refuses it.

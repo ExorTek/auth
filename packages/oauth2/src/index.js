@@ -10,7 +10,7 @@
  */
 export { createOAuth } from './oauth.js';
 export { sealFlowSession, openFlowSession } from './middleware/core.js';
-export { defineProvider, WarningCode } from './providers/_base.js';
+export { defineProvider, mapStandardClaims, WarningCode } from './providers/_base.js';
 export { ErrorCode, OAuth2Error } from './internal/errors.js';
 export { CODE_CHALLENGE_METHOD, createPkcePair, challengeFromVerifier, verifyChallenge } from './internal/pkce.js';
 export { randomState, randomNonce } from './internal/state.js';

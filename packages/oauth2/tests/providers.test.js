@@ -1,3 +1,4 @@
+import { mapStandardClaims } from '../src/index.js';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
@@ -253,4 +254,16 @@ test('entra: the issuer must match the token tid, tenants can be pinned, email n
     microsoft({ ...CREDS, allowedTenants: [claims.tid.toUpperCase()] }).def.mapUser({ sub: 's' }, ok).sub,
     's',
   );
+});
+
+test('mapStandardClaims is public and projects the registered claims', () => {
+  const user = mapStandardClaims({
+    sub: 's',
+    email: 'a@b.co',
+    email_verified: true,
+    name: 'N',
+    picture: 'p',
+    aud: 'x',
+  });
+  assert.deepEqual(user, { sub: 's', email: 'a@b.co', emailVerified: true, name: 'N', picture: 'p' });
 });

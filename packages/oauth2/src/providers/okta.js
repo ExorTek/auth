@@ -11,7 +11,7 @@
 import { isNonEmptyString } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
-import { defineProvider } from './_base.js';
+import { defineProvider, mapStandardClaims, OIDC_DEFAULT_SCOPES } from './_base.js';
 
 /**
  * @param {{ clientId: string, clientSecret?: string, issuer: string, scope?: string[], redirectUri?: string, id?: string }} options
@@ -27,13 +27,7 @@ export function okta(options = {}) {
     discover: true,
     issuer,
     idTokenAlgs: ['RS256'],
-    defaultScopes: ['openid', 'email', 'profile'],
-    mapUser: raw => ({
-      sub: raw.sub,
-      email: raw.email,
-      emailVerified: raw.email_verified,
-      name: raw.name,
-      picture: raw.picture,
-    }),
+    defaultScopes: OIDC_DEFAULT_SCOPES,
+    mapUser: mapStandardClaims,
   })(appOptions);
 }

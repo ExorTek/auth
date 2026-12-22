@@ -29,6 +29,26 @@ export const WarningCode = Object.freeze({
   EMAIL_UNVERIFIED: 'EMAIL_UNVERIFIED',
 });
 
+/** Scopes the standard OIDC presets ask for by default. */
+export const OIDC_DEFAULT_SCOPES = /** @type {string[]} */ (Object.freeze(['openid', 'email', 'profile']));
+
+/**
+ * The `mapUser` for a provider that returns the registered OIDC claims
+ * (OIDC Core §5.1) under their own names.
+ *
+ * @param {Record<string, unknown>} raw
+ * @returns {NormalizedUserFields}
+ */
+export function mapStandardClaims(raw) {
+  return {
+    sub: /** @type {string} */ (raw.sub),
+    email: /** @type {string | undefined} */ (raw.email),
+    emailVerified: /** @type {boolean | undefined} */ (raw.email_verified),
+    name: /** @type {string | undefined} */ (raw.name),
+    picture: /** @type {string | undefined} */ (raw.picture),
+  };
+}
+
 /**
  * Define a provider. Returns a factory that a consumer calls with their
  * per-app credentials; the result is passed to `createOAuth`.
