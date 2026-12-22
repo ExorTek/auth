@@ -4,6 +4,8 @@ import { invalidKey } from '../internal/guards.js';
 import { describeKeyProblem } from '../internal/key-object.js';
 import { isObject, isString } from '@exortek/shared/predicates';
 
+/** @typedef {import('./asymmetric.js').AsymmetricOptions} AsymmetricOptions */
+
 /**
  * Any KeyObject — the caller then dispatches on `key.type`.
  *
@@ -37,7 +39,7 @@ export function encrypt(data, key, options) {
   }
   if (key.type === 'public') {
     return encryptAsymmetric(data, key, {
-      algo: options?.algo ?? 'rsa-oaep-256',
+      algo: /** @type {AsymmetricOptions | undefined} */ (options)?.algo ?? 'rsa-oaep-256',
     });
   }
   throw invalidKey(
@@ -59,11 +61,11 @@ export function encrypt(data, key, options) {
 export function decrypt(ciphertext, key, options) {
   assertAnyKeyObject(key);
   if (key.type === 'secret') {
-    return decryptSymmetric(ciphertext, key, options);
+    return decryptSymmetric(ciphertext, key, /** @type {import('./symmetric.js').DecryptOptions} */ (options));
   }
   if (key.type === 'private') {
     return decryptAsymmetric(ciphertext, key, {
-      algo: options?.algo ?? 'rsa-oaep-256',
+      algo: /** @type {AsymmetricOptions | undefined} */ (options)?.algo ?? 'rsa-oaep-256',
     });
   }
   throw invalidKey(

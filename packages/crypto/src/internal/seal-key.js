@@ -64,6 +64,11 @@ export function assertContext(context) {
   return context;
 }
 
+/**
+ * @param {string | Buffer | Uint8Array} secret
+ * @param {string | undefined} context
+ * @returns {Buffer}
+ */
 export function deriveKey(secret, context) {
   const id = isString(secret) ? `s:${secret}` : `b:${crypto.hash('sha256', secret)}`;
   // Length-prefixed context keeps (secret, context) pairs unambiguous.
@@ -72,17 +77,19 @@ export function deriveKey(secret, context) {
   if (hit) {
     return hit;
   }
-  const key = hkdf(toBuffer(secret, 'secret'), {
-    salt: Buffer.of(VERSION),
-    info: context === undefined ? HKDF_INFO : Buffer.concat([HKDF_INFO, Buffer.of(0), Buffer.from(context, 'utf8')]),
-    length: 32,
-    hash: 'sha256',
-  });
+  const key = /** @type {Buffer} */ (
+    hkdf(toBuffer(secret, 'secret'), {
+      salt: Buffer.of(VERSION),
+      info: context === undefined ? HKDF_INFO : Buffer.concat([HKDF_INFO, Buffer.of(0), Buffer.from(context, 'utf8')]),
+      length: 32,
+      hash: 'sha256',
+    })
+  );
   if (_keyCache.size >= KEY_CACHE_MAX) {
     // Drop the oldest entry — realistic deployments hold 1-3 secrets
     // (current + rotation tail), so eviction is a safety valve, not a
     // steady-state path.
-    _keyCache.delete(_keyCache.keys().next().value);
+    _keyCache.delete(/** @type {string} */ (_keyCache.keys().next().value));
   }
   _keyCache.set(cacheKey, key);
   return key;

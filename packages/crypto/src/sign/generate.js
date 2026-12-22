@@ -4,7 +4,10 @@ import { SIGN, SIGN_ALGOS } from './algorithms.js';
 import { lookupOwn } from '@exortek/shared/lookup-own';
 import { unsupportedAlgorithm } from '../internal/guards.js';
 
-const generateKeyPairAsync = promisify(crypto.generateKeyPair);
+// `promisify` only types the last overload of `generateKeyPair`.
+const generateKeyPairAsync = /** @type {(type: string, options?: object) => Promise<KeyPair>} */ (
+  /** @type {unknown} */ (promisify(crypto.generateKeyPair))
+);
 
 /**
  * @typedef {import('node:crypto').KeyObject} KeyObject

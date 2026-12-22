@@ -83,7 +83,7 @@ export function encryptHybrid(data, publicKey, options) {
  */
 export function decryptHybrid(envelope, privateKey, options) {
   assertObject(envelope, 'envelope');
-  for (const field of ['encryptedKey', 'iv', 'tag', 'ciphertext']) {
+  for (const field of /** @type {(keyof HybridEnvelope)[]} */ (['encryptedKey', 'iv', 'tag', 'ciphertext'])) {
     assertBytes(envelope[field], `envelope.${field}`, {
       hint: 'pass the same object shape returned by encryptHybrid(): { encryptedKey, iv, tag, ciphertext }',
     });

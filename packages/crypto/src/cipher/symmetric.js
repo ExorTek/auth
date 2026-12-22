@@ -41,12 +41,19 @@ import { lookupOwn } from '@exortek/shared/lookup-own';
 // separately from the encryption key, and the tag is checked before the
 // cipher ever sees the data.
 
+/** @param {KeyObject} key */
 function cbcKeys(key) {
   const ikm = key.export();
-  const derive = info => Buffer.from(crypto.hkdfSync('sha256', ikm, Buffer.alloc(0), info, 32));
+  const derive = (/** @type {string} */ info) => Buffer.from(crypto.hkdfSync('sha256', ikm, Buffer.alloc(0), info, 32));
   return { encKey: derive('exortek-cbc-enc'), macKey: derive('exortek-cbc-mac') };
 }
 
+/**
+ * @param {Buffer} macKey
+ * @param {string} algo
+ * @param {Buffer} iv
+ * @param {Buffer} ciphertext
+ */
 function cbcTag(macKey, algo, iv, ciphertext) {
   return crypto
     .createHmac('sha256', macKey)
@@ -114,7 +121,8 @@ export function encryptSymmetric(data, key, options) {
     const ciphertext = Buffer.concat([cbc.update(toBuffer(data, 'data')), cbc.final()]);
     return { ciphertext, iv, tag: cbcTag(macKey, spec.algo, iv, ciphertext) };
   }
-  const cipher = crypto.createCipheriv(spec.algo, key, iv);
+  // Only AEAD algorithms reach this point; node types them as CipherGCM.
+  const cipher = /** @type {import('node:crypto').CipherGCM} */ (crypto.createCipheriv(spec.algo, key, iv));
   if (options?.aad !== undefined && spec.spec.mode === 'aead') {
     cipher.setAAD(toBuffer(options.aad, 'options.aad'));
   }
@@ -210,24 +218,27 @@ export function decryptSymmetric(ciphertext, key, options) {
   if (options.iv.length !== spec.spec.ivLength) {
     throw invalidArgument(`options.iv must be ${spec.spec.ivLength} bytes for ${spec.algo}; got ${options.iv.length}`);
   }
-  if (!unsafe && options.tag.length !== spec.spec.tagLength) {
+  if (!unsafe && /** @type {Uint8Array} */ (options.tag).length !== spec.spec.tagLength) {
     throw new CryptoError(
       ErrorCode.DECRYPT_FAILED,
-      `authentication tag must be ${spec.spec.tagLength} bytes for ${spec.algo}; got ${options.tag.length}`,
+      `authentication tag must be ${spec.spec.tagLength} bytes for ${spec.algo}; got ${/** @type {Uint8Array} */ (options.tag).length}`,
     );
   }
 
   if (spec.spec.mode === 'cbc-hmac' && !unsafe) {
-    return decryptCbcHmac(ciphertext, key, spec.algo, options.iv, options.tag);
+    return decryptCbcHmac(ciphertext, key, spec.algo, options.iv, /** @type {Uint8Array} */ (options.tag));
   }
 
   try {
-    const decipher =
+    const decipher = /** @type {import('node:crypto').DecipherGCM} */ (
       spec.spec.mode === 'aead'
-        ? crypto.createDecipheriv(spec.algo, key, options.iv, { authTagLength: spec.spec.tagLength })
-        : crypto.createDecipheriv(spec.algo, key, options.iv);
+        ? crypto.createDecipheriv(/** @type {import('node:crypto').CipherGCMTypes} */ (spec.algo), key, options.iv, {
+            authTagLength: spec.spec.tagLength,
+          })
+        : crypto.createDecipheriv(spec.algo, key, options.iv)
+    );
     if (spec.spec.mode === 'aead') {
-      decipher.setAuthTag(options.tag);
+      decipher.setAuthTag(/** @type {Uint8Array} */ (options.tag));
       if (options.aad !== undefined) {
         decipher.setAAD(toBuffer(options.aad, 'options.aad'));
       }
@@ -247,9 +258,14 @@ export function decryptSymmetric(ciphertext, key, options) {
  * bad padding — raises the same error so the outcome reveals nothing.
  *
  * @private
+ * @param {Buffer | Uint8Array} ciphertext
+ * @param {KeyObject} key
+ * @param {string} algo
+ * @param {Buffer | Uint8Array} iv
+ * @param {Buffer | Uint8Array} tag
  */
 function decryptCbcHmac(ciphertext, key, algo, iv, tag) {
-  const failed = cause =>
+  const failed = (/** @type {unknown} */ cause = undefined) =>
     new CryptoError(
       ErrorCode.DECRYPT_FAILED,
       `authenticated decryption failed — wrong key, tampered ciphertext, wrong iv/tag, or altered AAD. This is an authentication failure, not a bug; treat as unauthorized.`,

@@ -12,7 +12,11 @@ import { toBuffer } from '../internal/bytes.js';
 import { isPowerOfTwo, scryptMaxmem } from '@exortek/shared/kdf-params';
 import { encodeOutput } from '../internal/output.js';
 
-const scryptAsync = promisify(crypto.scrypt);
+// `promisify` only types the overload without options.
+const scryptAsync =
+  /** @type {(password: Buffer | Uint8Array, salt: Buffer | Uint8Array, keylen: number, options: import('node:crypto').ScryptOptions) => Promise<Buffer>} */ (
+    /** @type {unknown} */ (promisify(crypto.scrypt))
+  );
 
 /**
  * @typedef {object} ScryptOptions

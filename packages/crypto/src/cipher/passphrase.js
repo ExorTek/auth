@@ -93,13 +93,15 @@ export async function encryptWithPassphrase(data, passphrase, options) {
   }
 
   const salt = crypto.randomBytes(SALT_LENGTH);
-  const key = await pbkdf2(passphrase, {
-    salt,
-    iterations,
-    keyLength: 32,
-    hash,
-    encoding: 'buffer',
-  });
+  const key = /** @type {Buffer} */ (
+    await pbkdf2(passphrase, {
+      salt,
+      iterations,
+      keyLength: 32,
+      hash,
+      encoding: 'buffer',
+    })
+  );
 
   const iv = crypto.randomBytes(GCM_IV_BYTES);
   const { ciphertext, tag } = gcmEncrypt(key, iv, toBuffer(data, 'data'));
@@ -163,13 +165,15 @@ export async function decryptWithPassphrase(token, passphrase, options) {
   const tag = packed.subarray(SALT_LENGTH + GCM_IV_BYTES, HEADER_LENGTH);
   const ciphertext = packed.subarray(HEADER_LENGTH);
 
-  const key = await pbkdf2(passphrase, {
-    salt,
-    iterations,
-    keyLength: 32,
-    hash,
-    encoding: 'buffer',
-  });
+  const key = /** @type {Buffer} */ (
+    await pbkdf2(passphrase, {
+      salt,
+      iterations,
+      keyLength: 32,
+      hash,
+      encoding: 'buffer',
+    })
+  );
 
   try {
     return gcmDecrypt(key, iv, ciphertext, tag);

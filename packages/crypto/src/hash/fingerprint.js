@@ -98,17 +98,17 @@ function _canonicalize(value, seen, path, depth = 0) {
   // From here: object-like. `seen` holds the objects on the current path
   // (ancestors) only — the same object reached twice through siblings is a
   // shared reference, not a cycle, and hashes like any other value.
-  if (seen.has(value)) {
+  if (seen.has(/** @type {object} */ (value))) {
     throw invalidArgument(`${path} contains a cyclic reference`);
   }
   if (depth >= MAX_DEPTH) {
     throw invalidArgument(`${path} is nested deeper than ${MAX_DEPTH} levels; not hashable`);
   }
-  seen.add(value);
+  seen.add(/** @type {object} */ (value));
   try {
-    return _canonicalizeObject(value, seen, path, depth + 1);
+    return _canonicalizeObject(/** @type {object} */ (value), seen, path, depth + 1);
   } finally {
-    seen.delete(value);
+    seen.delete(/** @type {object} */ (value));
   }
 }
 
@@ -125,8 +125,8 @@ function _canonicalizeObject(value, seen, path, depth) {
   if (isBytes(value)) {
     throw invalidArgument(`${path} is a Buffer/Uint8Array; encode as base64/hex first for a stable fingerprint`);
   }
-  if (isFunction(value.toJSON)) {
-    return _canonicalize(value.toJSON(path), seen, path, depth);
+  if (isFunction(/** @type {{ toJSON?: unknown }} */ (value).toJSON)) {
+    return _canonicalize(/** @type {{ toJSON: (key: string) => unknown }} */ (value).toJSON(path), seen, path, depth);
   }
   if (isArray(value)) {
     let out = '[';
@@ -146,7 +146,10 @@ function _canonicalizeObject(value, seen, path, depth) {
     if (i > 0) {
       out += ',';
     }
-    out += JSON.stringify(k) + ':' + _canonicalize(value[k], seen, `${path}.${k}`, depth);
+    out +=
+      JSON.stringify(k) +
+      ':' +
+      _canonicalize(/** @type {Record<string, unknown>} */ (value)[k], seen, `${path}.${k}`, depth);
   }
   return out + '}';
 }

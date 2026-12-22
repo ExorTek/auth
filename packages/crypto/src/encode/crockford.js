@@ -48,6 +48,6 @@ export function decode(input) {
   try {
     return sc.decode(input);
   } catch (err) {
-    throw new CryptoError(ErrorCode.INVALID_ENCODING, err.message, { cause: err });
+    throw new CryptoError(ErrorCode.INVALID_ENCODING, /** @type {Error} */ (err).message, { cause: err });
   }
 }

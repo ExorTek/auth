@@ -62,5 +62,5 @@ function _toExpectedBuffer(value, options) {
   if (isString(value)) {
     assertEncoding(encoding, 'options.encoding', { allowBuffer: false });
   }
-  return decodeStrict(value, 'expected', encoding);
+  return decodeStrict(value, 'expected', /** @type {'hex' | 'base64' | 'base64url'} */ (encoding));
 }
