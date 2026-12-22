@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
 
 import { createOAuth, defineProvider, ErrorCode } from '../src/index.js';
-import { makeSigner, startStubAS } from './helpers/oidc.js';
+import { makeSigner, startStubAS } from '@exortek/shared/test-helpers/oidc-stub';
 
 const CLIENT_ID = 'client-abc';
 

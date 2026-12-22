@@ -9,7 +9,7 @@ import { mountOidcProvider } from '../src/provider/express.js';
 import { oidcProviderPlugin } from '../src/provider/fastify.js';
 import { oidcLoginPlugin } from '../src/client/fastify.js';
 import { mountOidcLogin, oidcLogin } from '../src/client/express.js';
-import { makeSigner, startStubAS } from './helpers/oidc.js';
+import { makeSigner, startStubAS } from '@exortek/shared/test-helpers/oidc-stub';
 
 const ISSUER = 'https://auth.example.com';
 const CLIENT_ID = 'test-client';

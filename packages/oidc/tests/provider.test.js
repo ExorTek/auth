@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { ErrorCode, createProvider } from '../src/index.js';
-import { makeSigner } from './helpers/oidc.js';
+import { makeSigner } from '@exortek/shared/test-helpers/oidc-stub';
 
 const ISSUER = 'https://auth.example.com';
 

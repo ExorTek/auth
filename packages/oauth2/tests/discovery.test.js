@@ -3,7 +3,7 @@ import { test, afterEach } from 'node:test';
 
 import { ErrorCode, discover as publicDiscover } from '../src/index.js';
 import { discover, _clearDiscoveryCache } from '../src/internal/discovery.js';
-import { makeSigner, startStubAS } from './helpers/oidc.js';
+import { makeSigner, startStubAS } from '@exortek/shared/test-helpers/oidc-stub';
 
 afterEach(() => _clearDiscoveryCache());
 

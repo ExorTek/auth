@@ -50,6 +50,7 @@
     "./fetch-capped": "./src/fetch-capped.js",
     "./test-helpers/redis-drivers": "./test-helpers/redis-drivers.js",
     "./test-helpers/fake-redis": "./test-helpers/fake-redis.js",
+    "./test-helpers/oidc-stub": "./test-helpers/oidc-stub.js",
     "./test-helpers/redis-mocks": "./test-helpers/redis-mocks.js",
     "./test-helpers/store-contract": "./test-helpers/store-contract.js"
   },

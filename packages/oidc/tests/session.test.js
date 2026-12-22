@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 
 import { ErrorCode, createProvider } from '../src/index.js';
 import { computeSessionState } from '../src/internal/session.js';
-import { makeSigner } from './helpers/oidc.js';
+import { makeSigner } from '@exortek/shared/test-helpers/oidc-stub';
 
 const ISSUER = 'https://auth.example.com';
 
