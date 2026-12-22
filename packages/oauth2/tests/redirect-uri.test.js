@@ -41,3 +41,10 @@ test('client redirect URI: private-use scheme must be a reverse domain, never a 
     assert.throws(make(bad), OAuth2Error, bad);
   }
 });
+
+test('an unparsable override throws INVALID_ARGUMENT, not a raw TypeError', () => {
+  assert.throws(
+    () => resolveRedirectUri('https://app.com', '/cb', 'google', '/relative/cb'),
+    err => err instanceof OAuth2Error && err.code === 'INVALID_ARGUMENT' && err.cause instanceof TypeError,
+  );
+});

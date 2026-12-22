@@ -366,3 +366,14 @@ test('unverifiedEmail rejects an unknown value', () => {
     { code: ErrorCode.INVALID_ARGUMENT },
   );
 });
+
+test('a descriptor shared by two hubs keeps each hub on its own redirect_uri', async () => {
+  const provider = testProvider()({ clientId: CLIENT_ID, clientSecret: 'secret' });
+  const hub = baseUrl => createOAuth({ baseUrl, callback: '/auth/{provider}/callback', providers: [provider] });
+  const first = hub('https://a.example');
+  const second = hub('https://b.example');
+
+  const redirectUri = async oauth => new URL((await oauth.authorize('test')).url).searchParams.get('redirect_uri');
+  assert.equal(await redirectUri(first), 'https://a.example/auth/test/callback');
+  assert.equal(await redirectUri(second), 'https://b.example/auth/test/callback');
+});
