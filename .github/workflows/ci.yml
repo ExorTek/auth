@@ -42,6 +42,7 @@ jobs:
           filters: |
             code:
               - 'packages/**'
+              - 'scripts/tests/**'
               - '!packages/**/*.md'
               - '.github/workflows/**'
               - 'package.json'

@@ -5,37 +5,42 @@ import { dts } from 'rollup-plugin-dts';
 // debug into stack traces with real names, and audit the tarball. Size
 // matters less than legibility here — jose, jsonwebtoken, zod, drizzle
 // all follow this convention.
-const resolveOnce = nodeResolve();
+/**
+ * External-id predicate for a package build: `node:*`, every declared
+ * dependency / peer / optional dependency, and any subpath of one
+ * (`@exortek/jwt/token-pair`). Matching bare names only would bundle a copy of
+ * the dependency's subpath into our dist. `@exortek/shared` is declared by no
+ * package, so it is never matched and stays inlined.
+ *
+ * @param {object} pkg  The consuming package's package.json.
+ * @returns {(id: string) => boolean}
+ */
+export function createExternal(pkg) {
+  const deps = Object.keys({ ...pkg.dependencies, ...pkg.peerDependencies, ...pkg.optionalDependencies });
+  return id => id.startsWith('node:') || deps.some(dep => id === dep || id.startsWith(`${dep}/`));
+}
 
 export function createConfig(pkg, options = {}) {
-  const external = [
-    ...Object.keys(pkg.dependencies || {}),
-    ...Object.keys(pkg.peerDependencies || {}),
-    ...Object.keys(pkg.optionalDependencies || {}),
-    /^node:/,
-  ];
+  const external = createExternal(pkg);
   const entries = options.entries || { index: 'src/index.js' };
-  const plugins = [resolveOnce];
 
-  return Object.entries(entries).flatMap(([name, input]) => [
-    {
-      input,
-      output: { file: `dist/${name}.mjs`, format: 'esm', sourcemap: false },
-      external,
-      plugins,
-    },
-    {
-      input,
-      output: {
-        file: `dist/${name}.cjs`,
-        format: 'cjs',
-        sourcemap: false,
-        exports: 'named',
-      },
-      external,
-      plugins,
-    },
-  ]);
+  // One build for all entries, so modules shared between subpaths land in a
+  // chunk both import. A build per entry would give each subpath its own copy of
+  // the error classes and module state, breaking `instanceof` across subpaths.
+  const output = (format, ext) => ({
+    dir: 'dist',
+    entryFileNames: `[name].${ext}`,
+    chunkFileNames: `chunks/[name]-[hash].${ext}`,
+    format,
+    sourcemap: false,
+  });
+
+  return {
+    input: entries,
+    output: [output('esm', 'mjs'), { ...output('cjs', 'cjs'), exports: 'named' }],
+    external,
+    plugins: [nodeResolve()],
+  };
 }
 
 /**
@@ -56,12 +61,7 @@ export function createConfig(pkg, options = {}) {
  *   only the keys matter — each names a `dist/<key>.d.ts` to flatten.
  */
 export function createDtsConfig(pkg, entries) {
-  const external = [
-    ...Object.keys(pkg.dependencies || {}),
-    ...Object.keys(pkg.peerDependencies || {}),
-    ...Object.keys(pkg.optionalDependencies || {}),
-    /^node:/,
-  ];
+  const external = createExternal(pkg);
   const plugin = dts({
     respectExternal: true,
     compilerOptions: {
