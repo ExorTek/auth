@@ -6,6 +6,7 @@ import * as pbkdf2 from '../src/algorithms/pbkdf2.js';
 import * as argon2 from '../src/algorithms/argon2.js';
 import * as bcrypt from '../src/algorithms/bcrypt.js';
 import { presets } from '../src/presets.js';
+import { constantTimeVerify, createDecoy } from '../src/verify.js';
 import { DEFAULT_VERIFY_LIMITS } from '../src/internal/limits.js';
 import { PasswordError, ErrorCode } from '../src/errors.js';
 
@@ -183,4 +184,19 @@ test('every preset stays inside the default limits', () => {
       assert.ok(b.rounds <= d.bcryptRounds);
     }
   }
+});
+
+test('constantTimeVerify: options.limits also covers minting the decoy', async () => {
+  const params = { N: 1 << 10, p: 6 };
+  const limits = { scryptParallelism: 6 };
+  const decoy = { algorithm: 'scrypt', params };
+  assert.equal(await constantTimeVerify('pw', null, { decoy, limits }), false);
+});
+
+test('createDecoy: a decoy minted at boot with limits is reused by constantTimeVerify', async () => {
+  const params = { N: 1 << 10, p: 7 };
+  const limits = { scryptParallelism: 7 };
+  const boot = createDecoy('scrypt', { ...params, limits });
+  await boot;
+  assert.equal(createDecoy('scrypt', params), boot);
 });

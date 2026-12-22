@@ -147,7 +147,8 @@ function mintDecoy(algorithm, params) {
  * first unknown-user login does not pay the one-off minting cost.
  *
  * @param {DecoyAlgorithm} algorithm
- * @param {object} [params]  The hash options you pass when hashing real passwords.
+ * @param {object} [params]  The hash options you pass when hashing real passwords,
+ *                           including `limits` if they need raised ceilings.
  * @returns {Promise<string>}
  * @throws {PasswordError} `INVALID_ARGUMENT` for an unsupported algorithm.
  */
@@ -157,7 +158,8 @@ export function createDecoy(algorithm, params = {}) {
       `createDecoy.algorithm must be one of ${DECOY_ALGORITHMS.join(', ')}; got ${String(algorithm)}`,
     );
   }
-  const cacheKey = `${algorithm}:${JSON.stringify(params)}`;
+  // `limits` only gates the mint and does not change its cost, so it stays out of the key.
+  const cacheKey = `${algorithm}:${JSON.stringify({ ...params, limits: undefined })}`;
   let pending = decoyCache.get(cacheKey);
   if (!pending) {
     pending = mintDecoy(algorithm, params);
@@ -168,12 +170,13 @@ export function createDecoy(algorithm, params = {}) {
   return pending;
 }
 
-async function resolveDecoy(decoy) {
+async function resolveDecoy(decoy, limits) {
   if (isString(decoy) && decoy.length > 0) {
     return decoy;
   }
   if (decoy !== undefined && decoy !== null) {
-    return createDecoy(decoy.algorithm, decoy.params);
+    // Heavier-than-default decoy params need the caller's ceilings to mint.
+    return createDecoy(decoy.algorithm, { limits, ...decoy.params });
   }
   if (!decoyWarned) {
     decoyWarned = true;
@@ -228,7 +231,7 @@ export async function constantTimeVerify(input, storedHash, options = {}) {
   }
   // No usable hash — run the decoy verify to burn the same time budget.
   // We always return `false` regardless of the decoy's result.
-  const decoy = await resolveDecoy(options.decoy);
+  const decoy = await resolveDecoy(options.decoy, options.limits);
   await verify(input, decoy, options);
   return false;
 }
