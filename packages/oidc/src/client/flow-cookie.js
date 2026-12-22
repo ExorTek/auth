@@ -32,7 +32,7 @@ export function resolveFlowCookie(cookie, who) {
   return {
     name,
     secret: c.secret,
-    seal: c.seal === 'jwe' ? 'jwe' : 'sign',
+    seal: /** @type {'sign' | 'jwe'} */ (c.seal === 'jwe' ? 'jwe' : 'sign'),
     options: {
       httpOnly: true,
       sameSite: c.sameSite ?? 'lax',

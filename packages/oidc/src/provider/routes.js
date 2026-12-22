@@ -9,11 +9,11 @@ import { isNonEmptyString } from '@exortek/shared/predicates';
 
 /**
  * @param {ReturnType<import('./index.js').createProvider>} provider
- * @returns {Record<string, { method: string, path: string, handler: Function }>}
+ * @returns {Record<string, { method: string, path: string, handler: (raw: object) => object | Promise<object> }>}
  */
 export function providerRoutes(provider) {
   const meta = provider.metadata();
-  /** @type {Record<string, { method: string, path: string, handler: Function }>} */
+  /** @type {ReturnType<typeof providerRoutes>} */
   const routes = {
     discovery: { method: 'GET', path: '/.well-known/openid-configuration', handler: provider.discoveryHandler() },
     jwks: { method: 'GET', path: pathOf(meta.jwks_uri), handler: provider.jwksHandler() },

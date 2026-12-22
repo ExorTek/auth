@@ -69,7 +69,8 @@ export function createProvider(config) {
       `createProvider(config): server issuer ${JSON.stringify(serverDoc.issuer)} does not match the provider issuer ${JSON.stringify(issuer)}.`,
     );
   }
-  const endpoints = {
+  // Values are only shape-checked below; the cast documents the expected type.
+  const endpoints = /** @type {Record<string, string>} */ ({
     ...(serverDoc && {
       authorization: serverDoc.authorization_endpoint,
       token: serverDoc.token_endpoint,
@@ -79,7 +80,7 @@ export function createProvider(config) {
       registration: serverDoc.registration_endpoint,
     }),
     ...config.endpoints,
-  };
+  });
 
   assertNonEmptyString(issuer, 'createProvider.config.issuer');
   if (!isObject(signing) || signing.key === undefined || signing.key === null || !isNonEmptyString(signing.alg)) {
@@ -100,6 +101,7 @@ export function createProvider(config) {
 
   // Resolve every advertised endpoint to an absolute URL; default the two the
   // provider itself serves (userinfo + jwks) to conventional paths.
+  /** @type {Record<string, string>} */
   const resolved = {
     authorization: toAbsolute(endpoints.authorization, issuer),
     token: toAbsolute(endpoints.token, issuer),
@@ -137,8 +139,9 @@ export function createProvider(config) {
 
   // One owner for `/.well-known/openid-configuration`: this provider's
   // document extends the server's, so the server's own adapters stand down.
-  if (config.server && isObject(config.server._config)) {
-    config.server._config.oidcDiscoveryClaimed = true;
+  const server = /** @type {{ _config?: any }} */ (/** @type {unknown} */ (config.server));
+  if (server && isObject(server._config)) {
+    server._config.oidcDiscoveryClaimed = true;
   }
 
   const publicJwks = normalizeJwks(config.jwks);
@@ -195,6 +198,7 @@ export function createProvider(config) {
         return allowed ? withCors(res, allowed) : res;
       };
 
+      /** @param {import('../internal/http-io.js').OidcRequest} req */
       async function userinfo(req) {
         if (req.method === 'OPTIONS') {
           return {

@@ -47,7 +47,8 @@ async function oidcLoginPluginFn(fastify, options) {
     seal,
   } = resolveFlowCookie(options.cookie, 'oidcLoginPlugin');
 
-  const guard = handler => async (request, reply) => {
+  /** @param {(request: any, reply: any) => unknown} handler */
+  const guard = handler => async (/** @type {any} */ request, /** @type {any} */ reply) => {
     try {
       return await handler(request, reply);
     } catch (error) {

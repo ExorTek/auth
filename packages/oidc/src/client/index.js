@@ -91,11 +91,15 @@ export function createClient(config) {
     redirectUri,
   });
 
-  const oauth = createOAuth({
-    providers: [provider],
-    store: config.store,
-    security: config.clockTolerance === undefined ? {} : { clockTolerance: config.clockTolerance },
-  });
+  // oauth2 types `baseUrl` / `callback` as required, but neither is needed when
+  // the provider carries its own `redirectUri`.
+  const oauth = createOAuth(
+    /** @type {Parameters<typeof createOAuth>[0]} */ ({
+      providers: [provider],
+      store: config.store,
+      security: config.clockTolerance === undefined ? {} : { clockTolerance: config.clockTolerance },
+    }),
+  );
 
   return {
     issuer,
@@ -226,9 +230,13 @@ async function discoverEndSessionEndpoint(issuer, fetchImpl) {
   try {
     document = await discover(issuer, { fetchImpl });
   } catch (err) {
-    throw new OidcError(ErrorCode.DISCOVERY_FAILED, `OP metadata fetch for ${issuer} failed: ${err.message}`, {
-      cause: err,
-    });
+    throw new OidcError(
+      ErrorCode.DISCOVERY_FAILED,
+      `OP metadata fetch for ${issuer} failed: ${/** @type {Error} */ (err).message}`,
+      {
+        cause: err,
+      },
+    );
   }
   const endpoint = document.raw.end_session_endpoint;
   if (!isNonEmptyString(endpoint)) {
@@ -240,7 +248,11 @@ async function discoverEndSessionEndpoint(issuer, fetchImpl) {
   return endpoint;
 }
 
-/** https, or http on a loopback host so local test servers keep working. */
+/**
+ * https, or http on a loopback host so local test servers keep working.
+ *
+ * @param {string} value
+ */
 function isSecureUrl(value) {
   let url;
   try {
