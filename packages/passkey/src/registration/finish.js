@@ -363,14 +363,15 @@ export async function finish(params) {
   let attestationReport;
   try {
     attestationReport = verifier({
-      attStmt,
-      authDataBytes,
-      clientDataHash,
-      attestedCredentialData: authData.attestedCredentialData,
       trustAnchors: anchorsForFormat,
       allowCriticalExtensions,
       allowWeakCertAlgorithms,
       ...resolveAttestationOptions(fmt, attestationOptions),
+      // What the authenticator sent goes last: options never replace it.
+      attStmt,
+      authDataBytes,
+      clientDataHash,
+      attestedCredentialData: authData.attestedCredentialData,
     });
   } catch (err) {
     if (err instanceof PasskeyError) {
