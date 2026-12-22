@@ -359,3 +359,23 @@ describe('seal context', () => {
     }
   });
 });
+
+describe('seal — Buffer secrets and the derived-key cache', () => {
+  it('follows the current bytes of a Buffer that was mutated in place', () => {
+    const secret = Buffer.alloc(32, 1);
+    const token = seal({ v: 1 }, secret, { ttl: 60 });
+    assert.deepEqual(unseal(token, secret).payload, { v: 1 });
+    secret.fill(2);
+    assert.throws(
+      () => unseal(token, secret),
+      err => err instanceof CryptoError && err.code === ErrorCode.TOKEN_TAMPERED,
+    );
+    assert.deepEqual(unseal(token, Buffer.alloc(32, 1)).payload, { v: 1 });
+  });
+
+  it('keeps a Buffer secret and a string secret with the same text interchangeable', () => {
+    const token = seal({ v: 1 }, SECRET, { ttl: 60 });
+    assert.deepEqual(unseal(token, Buffer.from(SECRET)).payload, { v: 1 });
+    assert.deepEqual(unseal(token, new Uint8Array(Buffer.from(SECRET))).payload, { v: 1 });
+  });
+});

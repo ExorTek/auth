@@ -323,12 +323,10 @@ function _describe(v) {
 }
 
 // HKDF result cache. seal/unseal run on the hot path (every session
-
 // verify), and the secret → key derivation is fully deterministic, so
-// re-deriving per call is pure waste. Only STRING secrets are cached:
-// strings are immutable, whereas a Buffer's contents can be mutated
-// (e.g. zeroized) after the fact, which would make an identity-keyed
-// cache silently serve a key for material that no longer exists.
+// re-deriving per call is pure waste. Byte secrets are keyed by a SHA-256 of
+// their current contents, never by object identity: a Buffer can be mutated
+// (e.g. zeroized) after the fact, and must then miss the cache.
 const KEY_CACHE_MAX = 8;
 /** @type {Map<string, Buffer>} */
 const _keyCache = new Map();
@@ -356,18 +354,12 @@ function _assertContext(context) {
 }
 
 function _deriveKey(secret, context) {
-  const cacheable = isString(secret);
+  const id = isString(secret) ? `s:${secret}` : `b:${crypto.hash('sha256', secret)}`;
   // Length-prefixed context keeps (secret, context) pairs unambiguous.
-  const cacheKey = cacheable
-    ? context === undefined
-      ? `n:${secret}`
-      : `c:${context.length}:${context}:${secret}`
-    : undefined;
-  if (cacheable) {
-    const hit = _keyCache.get(cacheKey);
-    if (hit) {
-      return hit;
-    }
+  const cacheKey = context === undefined ? `n:${id}` : `c:${context.length}:${context}:${id}`;
+  const hit = _keyCache.get(cacheKey);
+  if (hit) {
+    return hit;
   }
   const key = hkdf(toBuffer(secret, 'secret'), {
     salt: Buffer.of(VERSION),
@@ -375,15 +367,13 @@ function _deriveKey(secret, context) {
     length: 32,
     hash: 'sha256',
   });
-  if (cacheable) {
-    if (_keyCache.size >= KEY_CACHE_MAX) {
-      // Drop the oldest entry — realistic deployments hold 1-3 secrets
-      // (current + rotation tail), so eviction is a safety valve, not a
-      // steady-state path.
-      _keyCache.delete(_keyCache.keys().next().value);
-    }
-    _keyCache.set(cacheKey, key);
+  if (_keyCache.size >= KEY_CACHE_MAX) {
+    // Drop the oldest entry — realistic deployments hold 1-3 secrets
+    // (current + rotation tail), so eviction is a safety valve, not a
+    // steady-state path.
+    _keyCache.delete(_keyCache.keys().next().value);
   }
+  _keyCache.set(cacheKey, key);
   return key;
 }
 
