@@ -28,6 +28,7 @@
  */
 
 import { isArray, isString } from '@exortek/shared/predicates';
+import { CHAR_CLASSES, containsAny } from './internal/text.js';
 
 /**
  * @typedef {object} StrengthOptions
@@ -35,16 +36,6 @@ import { isArray, isString } from '@exortek/shared/predicates';
  *   Substrings — usually the user's email, username, first name — that
  *   should not appear inside the password. Case-insensitive.
  */
-
-// Character classes we score against. `symbol` covers ASCII printable
-// non-alnum; extended-Unicode symbols count under `other`.
-const CLASSES = /** @type {const} */ ([
-  { name: 'lower', re: /[a-z]/, size: 26 },
-  { name: 'upper', re: /[A-Z]/, size: 26 },
-  { name: 'digit', re: /[0-9]/, size: 10 },
-  { name: 'symbol', re: /[!-/:-@[-`{-~]/, size: 32 },
-  { name: 'other', re: /[^\x20-\x7e]/, size: 100 },
-]);
 
 /**
  * Score how weak a candidate password is. Runs entirely offline —
@@ -75,7 +66,7 @@ export function strength(password, options = {}) {
 
   let alphabet = 0;
   let classesPresent = 0;
-  for (const cls of CLASSES) {
+  for (const cls of Object.values(CHAR_CLASSES)) {
     if (cls.re.test(normalized)) {
       alphabet += cls.size;
       classesPresent++;
@@ -94,11 +85,8 @@ export function strength(password, options = {}) {
 
   const userInfo = isArray(options.userInfo) ? options.userInfo : [];
   const lower = normalized.toLowerCase();
-  for (const bit of userInfo) {
-    if (isString(bit) && bit.length >= 3 && lower.includes(bit.toLowerCase())) {
-      weaknesses.push('contains-user-info');
-      break;
-    }
+  if (containsAny(lower, userInfo)) {
+    weaknesses.push('contains-user-info');
   }
 
   const entropyBits = alphabet > 0 ? normalized.length * Math.log2(alphabet) : 0;
