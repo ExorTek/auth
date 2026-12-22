@@ -247,8 +247,14 @@ export async function finish(params) {
       'authentication.finish: response.id must equal response.rawId (base64url mismatch)',
     );
   }
-  if (!challengeToken) {
+  if (!isString(challengeToken) || challengeToken.length === 0) {
     throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'authentication.finish: challengeToken is required');
+  }
+  if (!expectedRpId) {
+    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'authentication.finish: expectedRpId is required');
+  }
+  if (!expectedOrigin) {
+    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'authentication.finish: expectedOrigin is required');
   }
   if (!isObject(credential) || typeof credential.counter !== 'number') {
     throw new PasskeyError(

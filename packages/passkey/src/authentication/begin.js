@@ -8,7 +8,7 @@ import * as base64url from '../internal/base64url.js';
 import { issuePasskeyChallenge } from '../internal/challenge.js';
 import { buildAuthenticationExtensions } from '../webauthn/extensions.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
-import { isString, isFunction, isArray, isObject } from '@exortek/shared/predicates';
+import { isString, isFunction, isArray, isObject, isInteger } from '@exortek/shared/predicates';
 
 const HINT_VALUES = new Set(['security-key', 'client-device', 'hybrid']);
 const UV_VALUES = new Set(['required', 'preferred', 'discouraged']);
@@ -71,6 +71,9 @@ export async function begin(params) {
 
   const primaryRpId = isArray(rpId) ? rpId[0] : rpId;
   const timeout = params.timeoutMs ?? 60_000;
+  if (!isInteger(timeout) || timeout <= 0) {
+    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'authentication.begin: timeoutMs must be a positive integer');
+  }
   const extensions = buildAuthenticationExtensions(params.extensions ?? {});
 
   const { challengeToken, challengeBase64Url } = await issuePasskeyChallenge({
