@@ -35,7 +35,9 @@ digest outside 16–64 bytes. Raise or lower them per call with
 `options.limits` (`bcryptRounds`, `pbkdf2Sha256Iterations`,
 `pbkdf2Sha512Iterations`, `scryptMemoryBytes`, `scryptParallelism`,
 `argon2MemoryKiB`, `argon2Passes`, `argon2Parallelism`); `limits` is also
-accepted by `constantTimeVerify` and `createHistory`.
+accepted by `constantTimeVerify` and `createHistory`. Each algorithm's `hash`
+applies the same ceilings, so to go above them pass the same `limits` to both
+(see [Algorithms](/password/algorithms#cost-limits)).
 
 ```js
 import { password } from '@exortek/password';

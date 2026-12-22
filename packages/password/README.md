@@ -139,6 +139,10 @@ password.argon2.hash(pw, { type?: 'argon2id' | 'argon2i' | 'argon2d',
 password.bcrypt.hash(pw, { rounds?: 12, mode?: 'prehash-v2' | 'prehash' | 'strict' | 'truncate' })
 ```
 
+Every `hash` also takes `limits`, the same ceilings `verify` applies to stored hashes. A cost above them, or a
+`keyLength` / `hashLength` outside 16–64 bytes, throws `INVALID_ARGUMENT` instead of minting a hash that could never
+verify. To go above the defaults, pass the same `limits` to both `hash` and `verify`.
+
 Defaults are OWASP 2024 first-line recommendations across the board. Every algo emits a self-describing
 [PHC string](https://github.com/P-H-C/phc-string-format/blob/master/phc-sf-spec.md) (bcrypt uses its native `$2b$`
 format), so migrating between algorithms is a `verify → hash → store` triangle away.
