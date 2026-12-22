@@ -73,11 +73,22 @@ cors({ origin: async o => db.hasOrigin(o) }); // async predicate
 Sync predicates keep `check()` synchronous — no allocation, no `await`. Async predicates make `check()` return
 `Promise<CorsDecision>`; the adapters handle both automatically.
 
+## `originHosts`
+
+```js
+cors({ originHosts: ['app.example.com', '*.preview.example.com'], credentials: true });
+```
+
+Matches the hostname of the parsed `Origin`, so no regex anchoring to get wrong. `*.example.com` matches any depth of
+subdomain but not `example.com` itself. Only `https` origins match, on any port; list an `http` development origin in
+`origin`. The two options add up, and with `origin` omitted `originHosts` is the whole allowlist. Write IDNs in punycode.
+
 ## Full options
 
 ```ts
 cors({
   origin?:          boolean | string | RegExp      // RegExp: anchor it with ^…$; g / y flags are ignored
+  originHosts?:     string | string[],             // https hostnames, '*.' for subdomains
                     | Array<string | RegExp>
                     | ((origin: string | undefined) => boolean | Promise<boolean>),
   methods?:         string | string[],   // default: GET,HEAD,PUT,PATCH,POST,DELETE

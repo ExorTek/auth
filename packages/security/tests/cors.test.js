@@ -229,3 +229,52 @@ test('cors: a denied allowlist response still varies on Origin', () => {
   assert.equal(d.allowed, false);
   assert.equal(d.headers.Vary, 'Origin');
 });
+
+const allows = (options, origin) => cors(options)({ method: 'GET', origin }).allowed;
+
+test('cors: originHosts matches the parsed hostname over https', () => {
+  const options = { originHosts: ['app.example.com', '*.preview.example.com'] };
+  for (const origin of ['https://app.example.com', 'https://app.example.com:8443', 'https://a.b.preview.example.com']) {
+    assert.equal(allows(options, origin), true, origin);
+  }
+  for (const origin of [
+    'http://app.example.com',
+    'https://preview.example.com',
+    'https://evilapp.example.com',
+    'https://app.example.com.evil.test',
+    'https://app.example.com@evil.test',
+    'https://evil.test/app.example.com',
+    'https://app.example.com/',
+    'https://app.example.com.',
+    'null',
+    'app.example.com',
+    undefined,
+  ]) {
+    assert.equal(allows(options, origin), false, String(origin));
+  }
+});
+
+test('cors: originHosts alone is an allowlist that works with credentials', () => {
+  const check = cors({ originHosts: 'app.example.com', credentials: true });
+  const ok = check({ method: 'GET', origin: 'https://app.example.com' });
+  assert.equal(ok.headers['Access-Control-Allow-Origin'], 'https://app.example.com');
+  assert.equal(ok.headers.Vary, 'Origin');
+  const denied = check({ method: 'GET', origin: 'https://evil.test' });
+  assert.deepEqual(denied.headers, { Vary: 'Origin' });
+});
+
+test('cors: originHosts adds to an origin allowlist, sync or async', async () => {
+  const hosts = { originHosts: 'app.example.com' };
+  assert.equal(allows({ ...hosts, origin: 'http://localhost:3000' }, 'http://localhost:3000'), true);
+  assert.equal(allows({ ...hosts, origin: 'http://localhost:3000' }, 'https://app.example.com'), true);
+  const check = cors({ ...hosts, origin: async o => o === 'https://db.test' });
+  assert.equal((await check({ method: 'GET', origin: 'https://db.test' })).allowed, true);
+  assert.equal(check({ method: 'GET', origin: 'https://app.example.com' }).allowed, true);
+});
+
+test('cors: originHosts rejects patterns that are not hostnames', () => {
+  for (const originHosts of [[], '', 'https://app.example.com', 'app.example.com:443', '*', 'a.*.com', 42]) {
+    assert.throws(() => cors({ originHosts }), /originHosts/, JSON.stringify(originHosts));
+  }
+  assert.throws(() => cors({ origin: true, originHosts: 'app.example.com' }), /originHosts/);
+});
