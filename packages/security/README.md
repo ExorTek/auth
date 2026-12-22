@@ -124,6 +124,10 @@ Codes: `INVALID_ARGUMENT`, `PATH_TRAVERSAL`, `BODY_TOO_LARGE`, `REQUEST_TIMEOUT`
 - **Bounded memory store.** LRU eviction that never drops a key that is holding a caller back: active `withBan` bans,
   counters past their limit and exhausted buckets are kept. If only those remain, the new key is refused (`STORE_FULL`,
   answered as `429` by the middleware). A flood of junk keys cannot lift a victim's throttle.
+- **Custom keys and denial hooks.** `rateLimit.keyGenerator` may be async (`async (req) => apiKeyId(req)`); a key
+  that resolves empty falls back to `onMissingKey` (`'shared'` bucket by default, or `'deny'`), never unlimited.
+  `rateLimit.onDenied(req, res, result)` runs on every denial and the request ends afterwards: if it sent no response,
+  the default `429` goes out. Return exactly `false` to let the request continue (log-only / shadow mode).
 - **Namespaced limiters.** Storage keys carry a namespace derived from the algorithm and its parameters (or your
   `name`), so limiters sharing a store do not share counters.
 - **Async CORS predicates.** `origin: async (o) => db.hasOrigin(o)` — `check()` stays sync for static allowlists,
