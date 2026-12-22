@@ -10,8 +10,8 @@ per-tool notes live in each tool's own configuration (`.claude/`, `.cursorrules`
 Node.js 22+ positioned as a modern successor to Passport.js. Yarn-workspaces
 monorepo of **20 packages** under the `@exortek/*` scope, each independently
 versioned via Changesets and published to npm. Individual packages are also
-consumable standalone; a planned umbrella `@exortek/auth` package will
-re-export everything.
+consumable standalone; the umbrella `@exortek/auth` package re-exports
+everything.
 
 For which packages are currently shipped, check `README.md` (the source of
 truth for shipping status). For the full designed surface, check
@@ -48,9 +48,9 @@ from it. Key edges (from `ARCHITECTURE.md`):
 ```
 crypto → jwk → jws → jwt → jwe → jwks
 crypto → opaque, paseto, password, otp, magic-link, passkey,
-         session, csrf, rate-limit, device, oauth2 → oidc
+         session, ua, security, oauth2 → oidc
 otp → challenge
-apikey → rate-limit
+apikey → security/rate-limit
 auth (umbrella) → re-exports everything above
 ```
 
@@ -70,8 +70,7 @@ than the transitive dep. Each is declared in `package.json` `dependencies`:
 - `@exortek/session` → `@exortek/crypto` — sealed-cookie primitive
   (`seal` / `unseal` / `CryptoError`).
 - `@exortek/opaque` → `@exortek/crypto` — hashing + token randomness.
-- `@exortek/passkey` → `@exortek/crypto`, `@exortek/challenge` — COSE/encode
-  helpers + challenge store.
+- `@exortek/passkey` → `@exortek/challenge` — challenge store.
 - `@exortek/jwks` → `@exortek/jwk` — key import/validate.
 - `@exortek/oauth2` → `@exortek/jwt`, `@exortek/jws`, `@exortek/jwe`,
   `@exortek/jwk`, `@exortek/jwks`, `@exortek/paseto` — ID token and client
@@ -100,8 +99,9 @@ Every other package imports it (e.g. `@exortek/shared/asserts`,
 source into each package's `dist` at build time, so a standalone install pulls no
 `shared` dependency. Consequences to respect: never "fix" the missing
 `dependencies` entry (it would break the standalone guarantee), never publish
-`shared`, and note it emits no `.d.ts` of its own — consumer types are inferred
-through re-export at each package's `tsc` emit.
+`shared`, and note its `.d.ts` are a build-only emit (`packages/shared/dist`,
+gitignored) that each package's declaration bundle inlines — no shipped type
+ever imports `@exortek/shared`.
 
 ### Server-only
 
@@ -116,9 +116,9 @@ We verify server-side and point users at a maintained client companion:
 - **OAuth2 SPA / PKCE (browser redirect)** → `oauth4webapi`
 - **OPAQUE** → `@cloudflare/opaque-ts`
 
-`@exortek/oauth2/client` (planned) is the OAuth term for the application
-accessing the authorisation server — it is **server-side Node.js code**, not
-browser code.
+In `@exortek/oauth2`, "client" is the OAuth term for the application
+accessing the authorisation server — the relying-party flow in the package
+root is **server-side Node.js code**, not browser code.
 
 ### Per-package conventions
 
