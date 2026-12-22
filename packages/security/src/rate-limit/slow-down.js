@@ -1,12 +1,12 @@
 import { isFunction } from '@exortek/shared/predicates';
 
 import { assertObject, invalidArgument } from '../internal/guards.js';
-import { parseDuration } from '../rate-limit/duration.js';
-import { assertKey, assertStore } from '../rate-limit/options.js';
+import { parseDuration } from './duration.js';
+import { assertKey, assertStore } from './options.js';
 
 /**
  * @typedef {object} SlowDownConfig
- * @property {import('../rate-limit/index.js').RateLimitStore} store
+ * @property {import('./index.js').RateLimitStore} store
  * @property {string | number} window   Duration string ('1m', '30s') or ms.
  * @property {number} delayAfter        First `delayAfter` requests are free;
  *                                     subsequent ones get progressively delayed.
