@@ -192,6 +192,8 @@ function assertRedirectUri(uri, clientId) {
 /**
  * @typedef {Object} ClientRegistry
  * @property {(clientId: string) => (Client | undefined) | Promise<Client | undefined>} getClient
+ * @property {(config: ClientConfig) => Client | Promise<Client>} [register]
+ *   persist a dynamically registered client (RFC 7591) and return the stored record
  */
 
 /**
