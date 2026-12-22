@@ -4,7 +4,7 @@
  * (`a0`); anything else violates the spec and is rejected.
  */
 
-import { PasskeyError, ErrorCode } from '../errors.js';
+import { attestationInvalid } from '../internal/guards.js';
 
 /**
  * @param {object} params
@@ -13,13 +13,10 @@ import { PasskeyError, ErrorCode } from '../errors.js';
  */
 export function verifyNone({ attStmt }) {
   if (!(attStmt instanceof Map)) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'none attestation: attStmt is not a CBOR map');
+    throw attestationInvalid('none attestation: attStmt is not a CBOR map');
   }
   if (attStmt.size !== 0) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `none attestation: attStmt must be empty, got ${attStmt.size} field(s)`,
-    );
+    throw attestationInvalid(`none attestation: attStmt must be empty, got ${attStmt.size} field(s)`);
   }
   return { format: 'none', trustPath: 'no-anchor' };
 }

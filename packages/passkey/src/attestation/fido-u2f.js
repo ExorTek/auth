@@ -26,6 +26,7 @@ import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/ch
 import { algorithmForId, verifyCoseSignature, COSE_EC2, COSE_KTY, COSE_LABEL, EC_CURVE } from '../cose/key.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isArray } from '@exortek/shared/predicates';
+import { attestationInvalid } from '../internal/guards.js';
 
 const ES256 = -7;
 
@@ -48,19 +49,16 @@ export function verifyFidoU2f({
   allowWeakCertAlgorithms,
 }) {
   if (!(attStmt instanceof Map)) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'fido-u2f attestation: attStmt is not a CBOR map');
+    throw attestationInvalid('fido-u2f attestation: attStmt is not a CBOR map');
   }
   const x5cRaw = attStmt.get('x5c');
   const sig = attStmt.get('sig');
 
   if (!isArray(x5cRaw) || x5cRaw.length !== 1 || !(x5cRaw[0] instanceof Uint8Array)) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'fido-u2f attestation: x5c must be a single-element array of bytes (§8.6 step 1)',
-    );
+    throw attestationInvalid('fido-u2f attestation: x5c must be a single-element array of bytes (§8.6 step 1)');
   }
   if (!(sig instanceof Uint8Array) || sig.byteLength === 0) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'fido-u2f attestation: attStmt.sig missing or empty');
+    throw attestationInvalid('fido-u2f attestation: attStmt.sig missing or empty');
   }
 
   // Credential key must be ES256 / P-256 — the format has no alg
@@ -72,16 +70,12 @@ export function verifyFidoU2f({
   const x = coseKey.get(COSE_EC2.X);
   const y = coseKey.get(COSE_EC2.Y);
   if (kty !== COSE_KTY.EC2 || alg !== ES256 || EC_CURVE[crv] !== 'P-256') {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
+    throw attestationInvalid(
       `fido-u2f attestation: credential public key must be EC2 / ES256 / P-256 (got kty=${kty}, alg=${alg}, crv=${crv})`,
     );
   }
   if (!(x instanceof Uint8Array) || x.byteLength !== 32 || !(y instanceof Uint8Array) || y.byteLength !== 32) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'fido-u2f attestation: credential public key x / y must be 32-byte coordinates',
-    );
+    throw attestationInvalid('fido-u2f attestation: credential public key x / y must be 32-byte coordinates');
   }
 
   // Build the U2F Raw Message: 0x00 || rpIdHash || clientDataHash ||
@@ -114,8 +108,7 @@ export function verifyFidoU2f({
   // `.publicKey.asymmetricKeyDetails.namedCurve`.
   const details = leaf.publicKey.asymmetricKeyDetails ?? {};
   if (leaf.publicKey.asymmetricKeyType !== 'ec' || details.namedCurve !== 'prime256v1') {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
+    throw attestationInvalid(
       `fido-u2f attestation: attestation certificate must carry an EC P-256 public key (got ${leaf.publicKey.asymmetricKeyType} / ${details.namedCurve ?? 'unknown curve'})`,
     );
   }

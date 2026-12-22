@@ -43,6 +43,7 @@ import { parseCompactJwsWithX5c, verifyJwsSignature } from '../internal/jws-x5c.
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { hasSubjectAttribute } from '../x509/subject.js';
 import { isString } from '@exortek/shared/predicates';
+import { attestationInvalid } from '../internal/guards.js';
 
 const LEAF_CN = 'attest.android.com';
 const DEFAULT_TIMESTAMP_WINDOW_MS = 5 * 60_000; // 5 minutes either side
@@ -80,25 +81,22 @@ export function verifyAndroidSafetynet(params) {
   } = params;
 
   if (!(attStmt instanceof Map)) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'android-safetynet: attStmt is not a CBOR map');
+    throw attestationInvalid('android-safetynet: attStmt is not a CBOR map');
   }
   const ver = attStmt.get('ver');
   const response = attStmt.get('response');
   if (!isString(ver) || ver.length === 0) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'android-safetynet: attStmt.ver missing or not a string');
+    throw attestationInvalid('android-safetynet: attStmt.ver missing or not a string');
   }
   if (!(response instanceof Uint8Array) || response.byteLength === 0) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'android-safetynet: attStmt.response missing or not a byte string',
-    );
+    throw attestationInvalid('android-safetynet: attStmt.response missing or not a byte string');
   }
 
   let responseStr;
   try {
     responseStr = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(response);
   } catch (err) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'android-safetynet: response is not valid UTF-8', {
+    throw attestationInvalid('android-safetynet: response is not valid UTF-8', {
       cause: err,
     });
   }
@@ -119,8 +117,7 @@ export function verifyAndroidSafetynet(params) {
   // Nonce check.
   const expectedNonceB64 = createHash('sha256').update(concat(authDataBytes, clientDataHash)).digest('base64');
   if (payload.nonce !== expectedNonceB64) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
+    throw attestationInvalid(
       `android-safetynet: payload.nonce does not equal base64(SHA-256(authData || clientDataHash))`,
     );
   }
@@ -130,33 +127,27 @@ export function verifyAndroidSafetynet(params) {
   // by a suffix (`CN=attest.android.com.attacker.example`) and by an
   // escaped comma inside another value (`CN=evil\,CN=attest.android.com`).
   if (!hasSubjectAttribute(leaf.subject, 'CN', LEAF_CN, { ignoreCase: true })) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
+    throw attestationInvalid(
       `android-safetynet: leaf subject CN must be "${LEAF_CN}" (got "${leaf.subject.replace(/\n/g, ' ')}")`,
     );
   }
 
   // Integrity flags.
   if (payload.basicIntegrity !== true) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'android-safetynet: payload.basicIntegrity is not true');
+    throw attestationInvalid('android-safetynet: payload.basicIntegrity is not true');
   }
   if (enforceCtsCheck && payload.ctsProfileMatch !== true) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
+    throw attestationInvalid(
       'android-safetynet: payload.ctsProfileMatch is not true (disable with enforceCtsCheck: false)',
     );
   }
 
   // Timestamp — accept ±window either side of `now`.
   if (typeof payload.timestampMs !== 'number' || !Number.isFinite(payload.timestampMs)) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      'android-safetynet: payload.timestampMs missing or not a finite number',
-    );
+    throw attestationInvalid('android-safetynet: payload.timestampMs missing or not a finite number');
   }
   if (Math.abs(now - payload.timestampMs) > timestampWindowMs) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
+    throw attestationInvalid(
       `android-safetynet: payload.timestampMs (${payload.timestampMs}) is outside the ±${timestampWindowMs}ms window from now (${now})`,
     );
   }

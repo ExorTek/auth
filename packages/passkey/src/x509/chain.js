@@ -32,6 +32,7 @@ import { X509Certificate } from 'node:crypto';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { findExtension, listExtensions, readChildren, readTlv, signatureAlgorithmOid, TAG } from '../asn1/der.js';
 import { isString, isArray, isBoolean } from '@exortek/shared/predicates';
+import { invalidArgument, attestationInvalid } from '../internal/guards.js';
 
 /**
  * Parse a DER certificate taken from an attestation statement. Malformed
@@ -46,7 +47,7 @@ export function parseCert(der, fmt) {
   try {
     return new X509Certificate(der);
   } catch (err) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, `${fmt} attestation: x5c certificate is not valid DER`, {
+    throw attestationInvalid(`${fmt} attestation: x5c certificate is not valid DER`, {
       cause: err,
     });
   }
@@ -69,15 +70,12 @@ export function toCertificate(input) {
     try {
       return new X509Certificate(input);
     } catch (err) {
-      throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'x509.toCertificate: input is not a valid certificate', {
+      throw invalidArgument('x509.toCertificate: input is not a valid certificate', {
         cause: err,
       });
     }
   }
-  throw new PasskeyError(
-    ErrorCode.INVALID_ARGUMENT,
-    'x509.toCertificate: expected X509Certificate, Uint8Array, Buffer, or PEM string',
-  );
+  throw invalidArgument('x509.toCertificate: expected X509Certificate, Uint8Array, Buffer, or PEM string');
 }
 
 /**
@@ -88,7 +86,7 @@ export function toCertificate(input) {
  */
 export function toCertificates(inputs) {
   if (!isArray(inputs)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'x509.toCertificates: expected array');
+    throw invalidArgument('x509.toCertificates: expected array');
   }
   return inputs.map(toCertificate);
 }
@@ -166,16 +164,13 @@ function assertCriticalExtensionsKnown(cert, position, allowed) {
   try {
     extensions = listExtensions(new Uint8Array(cert.raw));
   } catch (err) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
-      `x509.verifyChain: certificate ${position} has malformed extensions (${err.message})`,
-      { cause: err },
-    );
+    throw attestationInvalid(`x509.verifyChain: certificate ${position} has malformed extensions (${err.message})`, {
+      cause: err,
+    });
   }
   for (const { oid, critical } of extensions) {
     if (critical && !KNOWN_CRITICAL_OIDS.has(oid) && !allowed.has(oid)) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
+      throw attestationInvalid(
         `x509.verifyChain: certificate ${position} has an unrecognised critical extension ${oid} (pass allowCriticalExtensions to accept it)`,
       );
     }
@@ -192,8 +187,7 @@ function assertCriticalExtensionsKnown(cert, position, allowed) {
 function assertStrongAlgorithms(cert, position) {
   const weak = WEAK_SIGNATURE_OIDS.get(signatureAlgorithmOid(new Uint8Array(cert.raw)));
   if (weak) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
+    throw attestationInvalid(
       `x509.verifyChain: certificate ${position} is signed with a weak algorithm (${weak}); pass allowWeakCertAlgorithms to accept it`,
     );
   }
@@ -201,8 +195,7 @@ function assertStrongAlgorithms(cert, position) {
   if (key.asymmetricKeyType === 'rsa') {
     const bits = key.asymmetricKeyDetails?.modulusLength ?? 0;
     if (bits < MIN_RSA_BITS) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
+      throw attestationInvalid(
         `x509.verifyChain: certificate ${position} has a ${bits}-bit RSA key (minimum ${MIN_RSA_BITS}); pass allowWeakCertAlgorithms to accept it`,
       );
     }
@@ -238,8 +231,7 @@ function isAnchor(cert, anchorFingerprints) {
  */
 function assertIssuerIsCa(signer, position) {
   if (signer.ca !== true) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
+    throw attestationInvalid(
       `x509.verifyChain: issuer of certificate ${position} is not a CA (basicConstraints cA must be TRUE): ${signer.subject.replace(/\n/g, ' ')}`,
     );
   }
@@ -249,8 +241,7 @@ function assertIssuerIsCa(signer, position) {
   // chain[0], does not count).
   const pathLen = readPathLen(new Uint8Array(signer.raw));
   if (pathLen !== null && position > pathLen) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
+    throw attestationInvalid(
       `x509.verifyChain: issuer of certificate ${position} allows ${pathLen} intermediate CA(s) below it; found ${position}`,
     );
   }
@@ -321,7 +312,7 @@ export function verifyChain({
   const anchors = toCertificates(trustAnchors);
 
   if (chain.length === 0) {
-    throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'x509.verifyChain: x5c is empty');
+    throw attestationInvalid('x509.verifyChain: x5c is empty');
   }
   if (anchors.length === 0) {
     throw new PasskeyError(
@@ -330,20 +321,17 @@ export function verifyChain({
     );
   }
   if (!(now instanceof Date) || Number.isNaN(now.getTime())) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'x509.verifyChain: `now` must be a valid Date');
+    throw invalidArgument('x509.verifyChain: `now` must be a valid Date');
   }
 
   if (
     allowCriticalExtensions !== undefined &&
     (!isArray(allowCriticalExtensions) || allowCriticalExtensions.some(o => !isString(o)))
   ) {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
-      'x509.verifyChain: allowCriticalExtensions must be an array of OID strings',
-    );
+    throw invalidArgument('x509.verifyChain: allowCriticalExtensions must be an array of OID strings');
   }
   if (!isBoolean(allowWeakCertAlgorithms)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'x509.verifyChain: allowWeakCertAlgorithms must be a boolean');
+    throw invalidArgument('x509.verifyChain: allowWeakCertAlgorithms must be a boolean');
   }
   const allowedCritical = new Set(allowCriticalExtensions ?? []);
 
@@ -356,8 +344,7 @@ export function verifyChain({
     // parse the certificate's ASN.1 GeneralizedTime / UTCTime for
     // us. We target Node 22+, so they're always available.
     if (now < current.validFromDate || now > current.validToDate) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
+      throw attestationInvalid(
         `x509.verifyChain: certificate ${i} outside validity window at ${now.toISOString()} (${current.validFrom} – ${current.validTo})`,
       );
     }
@@ -384,10 +371,7 @@ export function verifyChain({
     if (i + 1 < chain.length) {
       signer = chain[i + 1];
       if (!current.checkIssued(signer)) {
-        throw new PasskeyError(
-          ErrorCode.ATTESTATION_INVALID,
-          `x509.verifyChain: certificate ${i} not issued by certificate ${i + 1} (DN mismatch)`,
-        );
+        throw attestationInvalid(`x509.verifyChain: certificate ${i} not issued by certificate ${i + 1} (DN mismatch)`);
       }
       assertIssuerIsCa(signer, i);
     } else {
@@ -398,8 +382,7 @@ export function verifyChain({
         // certificate is self-signed and not itself in `anchors`,
         // `findIssuerAnchor` cannot find any candidate (its issuer
         // DN only ever matches its own subject), and we throw here.
-        throw new PasskeyError(
-          ErrorCode.ATTESTATION_INVALID,
+        throw attestationInvalid(
           `x509.verifyChain: no trust anchor terminates chain (leaf-most orphan subject: ${current.subject.replace(/\n/g, ' ')})`,
         );
       }
@@ -407,18 +390,14 @@ export function verifyChain({
       // An anchor located by issuer lookup is not in x5c, so the loop never
       // sees it: its own validity window has to be checked here.
       if (now < signer.validFromDate || now > signer.validToDate) {
-        throw new PasskeyError(
-          ErrorCode.ATTESTATION_INVALID,
+        throw attestationInvalid(
           `x509.verifyChain: trust anchor outside validity window at ${now.toISOString()} (${signer.validFrom} – ${signer.validTo})`,
         );
       }
     }
 
     if (!current.verify(signer.publicKey)) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
-        `x509.verifyChain: certificate ${i} signature does not verify against its issuer`,
-      );
+      throw attestationInvalid(`x509.verifyChain: certificate ${i} signature does not verify against its issuer`);
     }
   }
 

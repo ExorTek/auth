@@ -13,19 +13,23 @@
  *   8. compile the credential record for storage
  */
 
-import { createHash } from 'node:crypto';
 import * as base64url from '../internal/base64url.js';
 import { decode } from '../cbor/decode.js';
 import { parseAuthData } from '../webauthn/auth-data.js';
-import { parseClientData } from '../webauthn/client-data.js';
-import { assertTopOrigin, matchesOrigin } from '../webauthn/origin-check.js';
-import { matchRpId } from '../webauthn/rp-id-match.js';
-import { enforceFlags, deviceTypeFromFlags } from '../webauthn/flags.js';
-import { readClientExtensionResults, readAuthenticatorExtensions } from '../webauthn/extensions.js';
 import { importCoseKey, COSE_LABEL, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
 import { consumePasskeyChallenge } from '../internal/challenge.js';
 import { getVerifier } from '../attestation/index.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
+import {
+  assertCeremonyConfig,
+  assertCredentialEnvelope,
+  ceremonyResult,
+  decodeB64uField,
+  sha256,
+  verifyClientData,
+  verifyRpAndFlags,
+} from '../internal/ceremony.js';
+import { invalidArgument, attestationInvalid } from '../internal/guards.js';
 import { applyMetadata, assertMetadataOptions } from './metadata.js';
 import { COMPROMISED_STATUSES } from '../mds.js';
 import { isString, isArray, isObject } from '@exortek/shared/predicates';
@@ -51,23 +55,7 @@ export function resolveAttestationOptions(fmt, attestationOptions) {
   return attestationOptions[fmt] ?? attestationOptions[fmtNoDash] ?? {};
 }
 
-function decodeB64uField(value, field) {
-  if (!isString(value) || value.length === 0) {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
-      `registration.finish: response.${field} must be a base64url string`,
-    );
-  }
-  try {
-    return new Uint8Array(base64url.decode(value));
-  } catch (err) {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
-      `registration.finish: response.${field} is not valid base64url (${err.message})`,
-    );
-  }
-}
-
+const CALLER = 'registration.finish';
 const DEFAULT_MAX_ATTESTATION_OBJECT_BYTES = 64 * 1024;
 const DEFAULT_MAX_X5C = 5;
 const DEFAULT_MAX_X5C_CERT_BYTES = 4096;
@@ -107,15 +95,13 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
     return;
   }
   if (x5c.length > maxCount) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
+    throw attestationInvalid(
       `registration.finish: attStmt.x5c has ${x5c.length} certificates, over the limit of ${maxCount}`,
     );
   }
   for (const cert of x5c) {
     if (cert instanceof Uint8Array && cert.byteLength > maxCertBytes) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
+      throw attestationInvalid(
         `registration.finish: an x5c certificate is ${cert.byteLength} bytes, over the limit of ${maxCertBytes}`,
       );
     }
@@ -224,7 +210,7 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
  */
 export async function finish(params) {
   if (!isObject(params)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'registration.finish: options object required');
+    throw invalidArgument('registration.finish: options object required');
   }
   const {
     response,
@@ -257,72 +243,28 @@ export async function finish(params) {
   } = params;
   assertMetadataOptions({ metadata, rejectStatuses, requireMetadata });
 
-  if (!isObject(response) || !response.response) {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
-      'registration.finish: response must be a WebAuthn PublicKeyCredential-shaped object',
-    );
-  }
-  if (response.type !== undefined && response.type !== 'public-key') {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
-      `registration.finish: response.type must be 'public-key' (got "${response.type}")`,
-    );
-  }
-  // WebAuthn transports `id` as the base64url of `rawId`; a client
-  // that sends mismatched values is malformed (SimpleWebAuthn rejects
-  // the same way). Only enforced when both are present.
-  if (isString(response.id) && isString(response.rawId) && response.id !== response.rawId) {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
-      'registration.finish: response.id must equal response.rawId (base64url mismatch)',
-    );
-  }
-  if (!isString(challengeToken) || challengeToken.length === 0) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'registration.finish: challengeToken is required');
-  }
-  if (!expectedRpId) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'registration.finish: expectedRpId is required');
-  }
-  if (!expectedOrigin) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'registration.finish: expectedOrigin is required');
-  }
+  assertCredentialEnvelope(response, CALLER);
+  assertCeremonyConfig({ challengeToken, expectedRpId, expectedOrigin }, CALLER);
 
-  const clientDataJSON = decodeB64uField(response.response.clientDataJSON, 'response.clientDataJSON');
-  const attestationObjectBytes = decodeB64uField(response.response.attestationObject, 'response.attestationObject');
+  const clientDataJSON = decodeB64uField(response.response.clientDataJSON, 'clientDataJSON', CALLER);
+  const attestationObjectBytes = decodeB64uField(response.response.attestationObject, 'attestationObject', CALLER);
   if (attestationObjectBytes.byteLength > maxAttestationObjectBytes) {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
+    throw attestationInvalid(
       `registration.finish: attestationObject is ${attestationObjectBytes.byteLength} bytes, over the ${maxAttestationObjectBytes}-byte limit`,
     );
   }
 
-  // Client data
-  let clientData;
-  try {
-    clientData = parseClientData(clientDataJSON);
-  } catch (err) {
-    throw new PasskeyError(ErrorCode.CLIENT_DATA_INVALID, `registration.finish: ${err.message}`);
-  }
-  if (clientData.type !== 'webauthn.create') {
-    throw new PasskeyError(
-      ErrorCode.CLIENT_DATA_INVALID,
-      `registration.finish: clientData.type must be "webauthn.create", got "${clientData.type}"`,
-    );
-  }
-  if (!matchesOrigin(clientData.origin, expectedOrigin)) {
-    throw new PasskeyError(
-      ErrorCode.ORIGIN_MISMATCH,
-      `registration.finish: origin "${clientData.origin}" not in expectedOrigin`,
-    );
-  }
-  if (clientData.crossOrigin && !allowCrossOriginCeremony) {
-    throw new PasskeyError(
-      ErrorCode.CLIENT_DATA_INVALID,
-      'registration.finish: clientDataJSON.crossOrigin=true — set allowCrossOriginCeremony to accept cross-origin ceremonies',
-    );
-  }
-  assertTopOrigin(clientData, { expectedTopOrigin, allowAnyTopOrigin }, 'registration.finish');
+  const clientData = verifyClientData(
+    {
+      clientDataJSON,
+      expectedType: 'webauthn.create',
+      expectedOrigin,
+      allowCrossOriginCeremony,
+      expectedTopOrigin,
+      allowAnyTopOrigin,
+    },
+    CALLER,
+  );
 
   // Consume challenge — verifies signature, TTL, single-use, method
   // + step bindings, plus jti match with clientData.challenge.
@@ -388,16 +330,12 @@ export async function finish(params) {
     );
   }
 
-  // RP ID check
-  const rpMatch = matchRpId(authData.rpIdHash, expectedRpId);
-  if (!rpMatch) {
-    throw new PasskeyError(ErrorCode.RP_ID_MISMATCH, `registration.finish: rpIdHash does not match any expected RP ID`);
-  }
-
-  // Flag policy — enforceFlags throws PasskeyError with the specific
-  // code (USER_VERIFICATION_REQUIRED / BACKUP_ELIGIBLE_REQUIRED / …)
-  // so no local translation is needed.
-  enforceFlags(authData.flags, { requireUserVerification, requireBackupEligible, requireBackedUp });
+  const rpId = verifyRpAndFlags(
+    authData,
+    expectedRpId,
+    { requireUserVerification, requireBackupEligible, requireBackedUp },
+    CALLER,
+  );
 
   // Algorithm allowlist
   const credAlg = authData.attestedCredentialData.credentialPublicKey.get(COSE_LABEL.ALG);
@@ -409,7 +347,7 @@ export async function finish(params) {
   }
 
   // Attestation verification
-  const clientDataHash = new Uint8Array(createHash('sha256').update(clientDataJSON).digest());
+  const clientDataHash = sha256(clientDataJSON);
   const verifier = getVerifier(fmt);
   const fmtNoDash = fmt.replace(/-/g, '');
   let anchorsForFormat = trustAnchors[fmt] ?? trustAnchors[fmtNoDash];
@@ -439,8 +377,7 @@ export async function finish(params) {
       throw err;
     }
     // Attacker-shaped input can make OpenSSL throw its own errors.
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_INVALID,
+    throw attestationInvalid(
       `registration.finish: attestation format "${fmt}" could not be verified (${err.message})`,
       { cause: err },
     );
@@ -491,16 +428,9 @@ export async function finish(params) {
     // and pass it back to authentication.finish as credential.userHandle.
     userHandle: challengeUserId === undefined ? undefined : base64url.encode(new TextEncoder().encode(challengeUserId)),
     aaguid: authData.attestedCredentialData.aaguidString,
-    deviceType: deviceTypeFromFlags(authData.flags),
-    backedUp: authData.flags.bs,
     // `verified` is true only when a caller-supplied trust anchor vouched for
     // the authenticator; `none`, self and unanchored attestation prove nothing.
     attestation: { ...attestationReport, verified: attestationReport.trustPath === 'trust-anchor' },
-    extensionResults: {
-      client: readClientExtensionResults(response.clientExtensionResults),
-      authenticator: readAuthenticatorExtensions(authData.extensions),
-    },
-    clientData: { origin: clientData.origin, crossOrigin: clientData.crossOrigin, topOrigin: clientData.topOrigin },
-    rpId: rpMatch.matched,
+    ...ceremonyResult({ authData, clientData, clientExtensionResults: response.clientExtensionResults, rpId }),
   };
 }

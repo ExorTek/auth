@@ -1,5 +1,6 @@
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isString, isArray, isObject, isBoolean } from '@exortek/shared/predicates';
+import { invalidArgument } from '../internal/guards.js';
 
 /**
  * Check an authenticator model against FIDO metadata and collect the trust
@@ -60,7 +61,7 @@ export function applyMetadata({ metadata, aaguid, trustAnchors, rejectStatuses, 
  * @param {{ metadata?: unknown, rejectStatuses?: unknown, requireMetadata?: unknown }} options
  */
 export function assertMetadataOptions({ metadata, rejectStatuses, requireMetadata }) {
-  const bad = message => new PasskeyError(ErrorCode.INVALID_ARGUMENT, `registration.finish: ${message}`);
+  const bad = message => invalidArgument(`registration.finish: ${message}`);
   if (metadata !== undefined && (!isObject(metadata) || isArray(metadata))) {
     throw bad('metadata must be the buildAaguidIndex() result');
   }

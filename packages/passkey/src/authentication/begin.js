@@ -4,13 +4,18 @@
  * `navigator.credentials.get()`.
  */
 
-import * as base64url from '../internal/base64url.js';
 import { issuePasskeyChallenge } from '../internal/challenge.js';
 import { buildAuthenticationExtensions } from '../webauthn/extensions.js';
-import { PasskeyError, ErrorCode } from '../errors.js';
-import { isString, isFunction, isArray, isObject, isInteger } from '@exortek/shared/predicates';
+import {
+  DEFAULT_CHALLENGE_TTL,
+  assertChallengeConfig,
+  assertHints,
+  resolveTimeout,
+  toCredentialDescriptors,
+} from '../internal/ceremony.js';
+import { invalidArgument } from '../internal/guards.js';
+import { isString, isArray, isObject } from '@exortek/shared/predicates';
 
-const HINT_VALUES = new Set(['security-key', 'client-device', 'hybrid']);
 const UV_VALUES = new Set(['required', 'preferred', 'discouraged']);
 
 /**
@@ -34,46 +39,22 @@ const UV_VALUES = new Set(['required', 'preferred', 'discouraged']);
  */
 export async function begin(params) {
   if (!isObject(params)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'authentication.begin: options object required');
+    throw invalidArgument('authentication.begin: options object required');
   }
   const rpId = params.rpId;
   if (!rpId || (!isString(rpId) && !isArray(rpId))) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'authentication.begin: rpId (string or string[]) is required');
+    throw invalidArgument('authentication.begin: rpId (string or string[]) is required');
   }
-  if (!params.challengeSecret) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'authentication.begin: challengeSecret is required');
-  }
-  if (!params.challengeStore || !isFunction(params.challengeStore.incr)) {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
-      'authentication.begin: challengeStore (an IncrStore) is required',
-    );
-  }
+  assertChallengeConfig(params, 'authentication.begin');
   if (params.userVerification !== undefined && !UV_VALUES.has(params.userVerification)) {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       `authentication.begin: userVerification must be 'required' | 'preferred' | 'discouraged' (got "${params.userVerification}")`,
     );
   }
-  if (params.hints !== undefined) {
-    if (!isArray(params.hints)) {
-      throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'authentication.begin: hints must be an array');
-    }
-    for (const h of params.hints) {
-      if (!HINT_VALUES.has(h)) {
-        throw new PasskeyError(
-          ErrorCode.INVALID_ARGUMENT,
-          `authentication.begin: hint "${h}" not one of security-key | client-device | hybrid`,
-        );
-      }
-    }
-  }
+  assertHints(params.hints, 'authentication.begin');
 
   const primaryRpId = isArray(rpId) ? rpId[0] : rpId;
-  const timeout = params.timeoutMs ?? 60_000;
-  if (!isInteger(timeout) || timeout <= 0) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'authentication.begin: timeoutMs must be a positive integer');
-  }
+  const timeout = resolveTimeout(params.timeoutMs, 'authentication.begin');
   const extensions = buildAuthenticationExtensions(params.extensions ?? {});
 
   const { challengeToken, challengeBase64Url } = await issuePasskeyChallenge({
@@ -81,7 +62,7 @@ export async function begin(params) {
     store: params.challengeStore,
     step: 'authenticate',
     userId: params.userId,
-    expiresIn: params.challengeExpiresIn ?? '5m',
+    expiresIn: params.challengeExpiresIn ?? DEFAULT_CHALLENGE_TTL,
     prefix: params.challengePrefix,
   });
 
@@ -89,11 +70,7 @@ export async function begin(params) {
     challenge: challengeBase64Url,
     timeout,
     rpId: primaryRpId,
-    allowCredentials: (params.allowCredentials ?? []).map(c => ({
-      type: c.type ?? 'public-key',
-      id: c.id instanceof Uint8Array ? base64url.encode(c.id) : c.id,
-      transports: c.transports,
-    })),
+    allowCredentials: toCredentialDescriptors(params.allowCredentials),
     userVerification: params.userVerification ?? 'preferred',
   };
   if (params.hints !== undefined) {

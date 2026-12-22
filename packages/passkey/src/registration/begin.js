@@ -15,11 +15,17 @@ import * as base64url from '../internal/base64url.js';
 import { issuePasskeyChallenge } from '../internal/challenge.js';
 import { buildRegistrationExtensions } from '../webauthn/extensions.js';
 import { ALGORITHMS, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
-import { PasskeyError, ErrorCode } from '../errors.js';
+import {
+  DEFAULT_CHALLENGE_TTL,
+  assertChallengeConfig,
+  assertHints,
+  resolveTimeout,
+  toCredentialDescriptors,
+} from '../internal/ceremony.js';
+import { invalidArgument } from '../internal/guards.js';
 import {
   isString,
   isNonEmptyString,
-  isFunction,
   isArray,
   isObject,
   isBoolean,
@@ -27,7 +33,6 @@ import {
   isUint8Array,
 } from '@exortek/shared/predicates';
 
-const HINT_VALUES = new Set(['security-key', 'client-device', 'hybrid']);
 // 'indirect' is deliberately absent: it has no meaning to a server that
 // verifies the statement itself, and browsers treat it like 'direct'.
 const ATTESTATION_VALUES = new Set(['none', 'direct', 'enterprise']);
@@ -37,9 +42,7 @@ const UV_VALUES = new Set(['required', 'preferred', 'discouraged']);
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
 /** @param {string} message */
-function invalid(message) {
-  return new PasskeyError(ErrorCode.INVALID_ARGUMENT, `registration.begin: ${message}`);
-}
+const invalid = message => invalidArgument(`registration.begin: ${message}`);
 
 /**
  * @param {unknown} value
@@ -116,53 +119,30 @@ function checkExcludeCredentials(list) {
  */
 export async function begin(params) {
   if (!isObject(params)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'registration.begin: options object required');
+    throw invalidArgument('registration.begin: options object required');
   }
   const rp = params.rp;
   const user = params.user;
   if (!rp || !isString(rp.id) || !isString(rp.name)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'registration.begin: rp.id and rp.name are required strings');
+    throw invalidArgument('registration.begin: rp.id and rp.name are required strings');
   }
   if (!user || !isNonEmptyString(user.id) || !isString(user.name) || !isString(user.displayName)) {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       'registration.begin: user.id is a required non-empty string; user.name / .displayName are required strings',
     );
   }
-  if (!params.challengeSecret) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'registration.begin: challengeSecret is required');
-  }
-  if (!params.challengeStore || !isFunction(params.challengeStore.incr)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'registration.begin: challengeStore (an IncrStore) is required');
-  }
+  assertChallengeConfig(params, 'registration.begin');
 
   const attestation = params.attestation ?? 'none';
   if (!ATTESTATION_VALUES.has(attestation)) {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       `registration.begin: attestation must be 'none' | 'direct' | 'enterprise' (got "${attestation}")`,
     );
   }
 
   const hints = params.hints;
-  if (hints !== undefined) {
-    if (!isArray(hints)) {
-      throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'registration.begin: hints must be an array');
-    }
-    for (const h of hints) {
-      if (!HINT_VALUES.has(h)) {
-        throw new PasskeyError(
-          ErrorCode.INVALID_ARGUMENT,
-          `registration.begin: hint "${h}" is not one of security-key | client-device | hybrid`,
-        );
-      }
-    }
-  }
-
-  const timeout = params.timeoutMs ?? 60_000;
-  if (!isInteger(timeout) || timeout <= 0) {
-    throw invalid('timeoutMs must be a positive integer');
-  }
+  assertHints(hints, 'registration.begin');
+  const timeout = resolveTimeout(params.timeoutMs, 'registration.begin');
   checkAuthenticatorSelection(params.authenticatorSelection);
   checkExcludeCredentials(params.excludeCredentials);
   const supported = params.supportedAlgorithms;
@@ -182,7 +162,7 @@ export async function begin(params) {
     store: params.challengeStore,
     step: 'register',
     userId: user.id,
-    expiresIn: params.challengeExpiresIn ?? '5m',
+    expiresIn: params.challengeExpiresIn ?? DEFAULT_CHALLENGE_TTL,
     prefix: params.challengePrefix,
   });
 
@@ -201,11 +181,7 @@ export async function begin(params) {
     timeout,
     attestation,
     authenticatorSelection: params.authenticatorSelection,
-    excludeCredentials: (params.excludeCredentials ?? []).map(c => ({
-      type: c.type ?? 'public-key',
-      id: c.id instanceof Uint8Array ? base64url.encode(c.id) : c.id,
-      transports: c.transports,
-    })),
+    excludeCredentials: toCredentialDescriptors(params.excludeCredentials),
   };
   if (hints !== undefined) {
     options.hints = [...new Set(hints)];

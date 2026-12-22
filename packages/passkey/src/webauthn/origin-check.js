@@ -17,6 +17,7 @@
 
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isString, isArray } from '@exortek/shared/predicates';
+import { invalidArgument } from '../internal/guards.js';
 
 /**
  * @param {string} actual
@@ -25,7 +26,7 @@ import { isString, isArray } from '@exortek/shared/predicates';
  */
 export function matchesOrigin(actual, expected) {
   if (!isString(actual)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'originCheck: actual must be a string');
+    throw invalidArgument('originCheck: actual must be a string');
   }
   if (isString(expected)) {
     return actual === expected;
@@ -33,7 +34,7 @@ export function matchesOrigin(actual, expected) {
   if (isArray(expected)) {
     for (const candidate of expected) {
       if (!isString(candidate)) {
-        throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'originCheck: expected[] entries must all be strings');
+        throw invalidArgument('originCheck: expected[] entries must all be strings');
       }
       if (actual === candidate) {
         return true;
@@ -52,7 +53,7 @@ export function matchesOrigin(actual, expected) {
     const stateless = new RegExp(`^(?:${expected.source})$`, expected.flags.replace(/[gym]/g, ''));
     return stateless.test(actual);
   }
-  throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'originCheck: expected must be string, string[], or RegExp');
+  throw invalidArgument('originCheck: expected must be string, string[], or RegExp');
 }
 
 /**
@@ -69,8 +70,7 @@ export function assertTopOrigin(clientData, { expectedTopOrigin, allowAnyTopOrig
     return;
   }
   if (!isString(expectedTopOrigin) && !isArray(expectedTopOrigin)) {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       `${caller}: expectedTopOrigin (string or string[]) is required for cross-origin ceremonies — ` +
         'list the pages allowed to embed your RP, or pass allowAnyTopOrigin to skip the check',
     );

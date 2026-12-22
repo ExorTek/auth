@@ -16,6 +16,7 @@
 
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isInteger } from '@exortek/shared/predicates';
+import { invalidArgument } from '../internal/guards.js';
 
 export const FLAG_MASK = Object.freeze({
   UP: 0x01,
@@ -45,7 +46,7 @@ export const FLAG_MASK = Object.freeze({
  */
 export function decodeFlags(byte) {
   if (!isInteger(byte) || byte < 0 || byte > 0xff) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, `flags: expected a byte (0..255), got ${byte}`);
+    throw invalidArgument(`flags: expected a byte (0..255), got ${byte}`);
   }
   return {
     raw: byte,

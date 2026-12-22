@@ -15,6 +15,7 @@ import { createPublicKey, createVerify, verify as verifyRaw } from 'node:crypto'
 import * as base64url from '../internal/base64url.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { EC_COORD_BYTES } from '@exortek/shared/ecdsa';
+import { invalidArgument } from '../internal/guards.js';
 
 // COSE common labels (RFC 8152 §7.1)
 export const COSE_LABEL = /** @type {const} */ ({
@@ -173,14 +174,14 @@ function b64u(bytes) {
  */
 export function importCoseKey(coseKey) {
   if (!(coseKey instanceof Map)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'cose: expected a Map (decoded COSE Key)');
+    throw invalidArgument('cose: expected a Map (decoded COSE Key)');
   }
 
   const kty = coseKey.get(COSE_LABEL.KTY);
   const alg = coseKey.get(COSE_LABEL.ALG);
 
   if (typeof alg !== 'number') {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'cose: missing or non-integer alg (label 3)');
+    throw invalidArgument('cose: missing or non-integer alg (label 3)');
   }
   const params = ALGORITHMS[String(alg)];
   if (!params) {

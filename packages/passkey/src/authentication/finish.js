@@ -14,37 +14,27 @@
  *   8. counter monotonicity check (roll-back detection)
  */
 
-import { createHash, createPublicKey } from 'node:crypto';
+import { createPublicKey } from 'node:crypto';
 import * as base64url from '../internal/base64url.js';
 import { parseAuthData } from '../webauthn/auth-data.js';
-import { parseClientData } from '../webauthn/client-data.js';
-import { assertTopOrigin, matchesOrigin } from '../webauthn/origin-check.js';
-import { matchRpId } from '../webauthn/rp-id-match.js';
-import { enforceFlags, deviceTypeFromFlags } from '../webauthn/flags.js';
-import { readClientExtensionResults, readAuthenticatorExtensions } from '../webauthn/extensions.js';
 import { importCoseKey, algorithmForId, assertKeyMatchesAlgorithm, verifyCoseSignature } from '../cose/key.js';
 import { decode as decodeCbor } from '../cbor/decode.js';
 import { consumePasskeyChallenge } from '../internal/challenge.js';
 import { concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
+import {
+  assertCeremonyConfig,
+  assertCredentialEnvelope,
+  ceremonyResult,
+  decodeB64uField,
+  sha256,
+  verifyClientData,
+  verifyRpAndFlags,
+} from '../internal/ceremony.js';
+import { invalidArgument } from '../internal/guards.js';
 import { isString, isObject, isInteger } from '@exortek/shared/predicates';
 
-function decodeB64uField(value, field) {
-  if (!isString(value) || value.length === 0) {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
-      `authentication.finish: response.${field} must be a base64url string`,
-    );
-  }
-  try {
-    return new Uint8Array(base64url.decode(value));
-  } catch (err) {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
-      `authentication.finish: response.${field} is not valid base64url (${err.message})`,
-    );
-  }
-}
+const CALLER = 'authentication.finish';
 
 function importCredentialKey(credential) {
   // The RP hands back whatever it stored at registration. Forms, in order:
@@ -53,8 +43,7 @@ function importCredentialKey(credential) {
   if (isObject(credential.publicKey) && 'export' in credential.publicKey) {
     // Node's KeyObject exposes an `export` method — treat as ready.
     if (!isInteger(credential.algorithm)) {
-      throw new PasskeyError(
-        ErrorCode.INVALID_ARGUMENT,
+      throw invalidArgument(
         'authentication.finish: credential.algorithm (a COSE algorithm id) is required with a `publicKey` KeyObject',
       );
     }
@@ -86,8 +75,7 @@ function importCredentialKey(credential) {
   }
   if (isObject(credential.publicKeyJwk)) {
     if (!isInteger(credential.algorithm)) {
-      throw new PasskeyError(
-        ErrorCode.INVALID_ARGUMENT,
+      throw invalidArgument(
         'authentication.finish: credential.algorithm (a COSE algorithm id) is required with `publicKeyJwk`',
       );
     }
@@ -103,8 +91,7 @@ function importCredentialKey(credential) {
     assertKeyMatchesAlgorithm(publicKey, credential.algorithm);
     return { publicKey, algorithm: credential.algorithm };
   }
-  throw new PasskeyError(
-    ErrorCode.INVALID_ARGUMENT,
+  throw invalidArgument(
     'authentication.finish: credential must expose one of `publicKeyBase64Url`, `publicKeyBytes`, `publicKeyJwk` (+ algorithm), `publicKeyCose` (COSE Map) or `publicKey` (Node KeyObject)',
   );
 }
@@ -206,7 +193,7 @@ function decodeStoredCose(credential) {
  */
 export async function finish(params) {
   if (!isObject(params)) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'authentication.finish: options object required');
+    throw invalidArgument('authentication.finish: options object required');
   }
   const {
     response,
@@ -227,46 +214,13 @@ export async function finish(params) {
     challengePrefix,
   } = params;
 
-  if (!isObject(response) || !response.response) {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
-      'authentication.finish: response must be a WebAuthn PublicKeyCredential-shaped object',
-    );
-  }
-  if (response.type !== undefined && response.type !== 'public-key') {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
-      `authentication.finish: response.type must be 'public-key' (got "${response.type}")`,
-    );
-  }
-  // `id` is the base64url of `rawId`; reject a client that disagrees
-  // with itself (matches SimpleWebAuthn). Only when both are present.
-  if (isString(response.id) && isString(response.rawId) && response.id !== response.rawId) {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
-      'authentication.finish: response.id must equal response.rawId (base64url mismatch)',
-    );
-  }
-  if (!isString(challengeToken) || challengeToken.length === 0) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'authentication.finish: challengeToken is required');
-  }
-  if (!expectedRpId) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'authentication.finish: expectedRpId is required');
-  }
-  if (!expectedOrigin) {
-    throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'authentication.finish: expectedOrigin is required');
-  }
+  assertCredentialEnvelope(response, CALLER);
+  assertCeremonyConfig({ challengeToken, expectedRpId, expectedOrigin }, CALLER);
   if (!isObject(credential) || typeof credential.counter !== 'number') {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
-      'authentication.finish: credential must include the stored counter (number)',
-    );
+    throw invalidArgument('authentication.finish: credential must include the stored counter (number)');
   }
   if (!isString(credential.id)) {
-    throw new PasskeyError(
-      ErrorCode.INVALID_ARGUMENT,
-      'authentication.finish: credential.id (base64url, as returned by registration) is required',
-    );
+    throw invalidArgument('authentication.finish: credential.id (base64url, as returned by registration) is required');
   }
   // Bind the assertion to the stored credential and that credential to the
   // user. Without these, an app that resolves "the credential" one way and
@@ -281,8 +235,7 @@ export async function finish(params) {
   }
   if (expectedUserId !== undefined) {
     if (!isString(credential.userId)) {
-      throw new PasskeyError(
-        ErrorCode.INVALID_ARGUMENT,
+      throw invalidArgument(
         'authentication.finish: credential.userId (the owner) is required when expectedUserId is set',
       );
     }
@@ -294,11 +247,11 @@ export async function finish(params) {
     }
   }
 
-  const clientDataJSON = decodeB64uField(response.response.clientDataJSON, 'response.clientDataJSON');
-  const authDataBytes = decodeB64uField(response.response.authenticatorData, 'response.authenticatorData');
-  const signature = decodeB64uField(response.response.signature, 'response.signature');
+  const clientDataJSON = decodeB64uField(response.response.clientDataJSON, 'clientDataJSON', CALLER);
+  const authDataBytes = decodeB64uField(response.response.authenticatorData, 'authenticatorData', CALLER);
+  const signature = decodeB64uField(response.response.signature, 'signature', CALLER);
   const userHandle = response.response.userHandle
-    ? decodeB64uField(response.response.userHandle, 'response.userHandle')
+    ? decodeB64uField(response.response.userHandle, 'userHandle', CALLER)
     : null;
   // The assertion signature does not cover userHandle, so the client can
   // put anything there. It is only trustworthy once it matches the handle
@@ -311,8 +264,7 @@ export async function finish(params) {
         ? base64url.decode(credential.userHandle)
         : Buffer.from(credential.userHandle);
     } catch (err) {
-      throw new PasskeyError(
-        ErrorCode.INVALID_ARGUMENT,
+      throw invalidArgument(
         `authentication.finish: credential.userHandle must be a base64url string or bytes (${err.message})`,
         { cause: err },
       );
@@ -326,31 +278,17 @@ export async function finish(params) {
     userHandleVerified = true;
   }
 
-  let clientData;
-  try {
-    clientData = parseClientData(clientDataJSON);
-  } catch (err) {
-    throw new PasskeyError(ErrorCode.CLIENT_DATA_INVALID, `authentication.finish: ${err.message}`);
-  }
-  if (clientData.type !== 'webauthn.get') {
-    throw new PasskeyError(
-      ErrorCode.CLIENT_DATA_INVALID,
-      `authentication.finish: clientData.type must be "webauthn.get" (got "${clientData.type}")`,
-    );
-  }
-  if (!matchesOrigin(clientData.origin, expectedOrigin)) {
-    throw new PasskeyError(
-      ErrorCode.ORIGIN_MISMATCH,
-      `authentication.finish: origin "${clientData.origin}" not in expectedOrigin`,
-    );
-  }
-  if (clientData.crossOrigin && !allowCrossOriginCeremony) {
-    throw new PasskeyError(
-      ErrorCode.CLIENT_DATA_INVALID,
-      'authentication.finish: clientDataJSON.crossOrigin=true — set allowCrossOriginCeremony to accept cross-origin ceremonies',
-    );
-  }
-  assertTopOrigin(clientData, { expectedTopOrigin, allowAnyTopOrigin }, 'authentication.finish');
+  const clientData = verifyClientData(
+    {
+      clientDataJSON,
+      expectedType: 'webauthn.get',
+      expectedOrigin,
+      allowCrossOriginCeremony,
+      expectedTopOrigin,
+      allowAnyTopOrigin,
+    },
+    CALLER,
+  );
 
   await consumePasskeyChallenge({
     challengeToken,
@@ -364,19 +302,15 @@ export async function finish(params) {
 
   const authData = parseAuthData(authDataBytes);
 
-  const rpMatch = matchRpId(authData.rpIdHash, expectedRpId);
-  if (!rpMatch) {
-    throw new PasskeyError(
-      ErrorCode.RP_ID_MISMATCH,
-      'authentication.finish: rpIdHash does not match any expected RP ID',
-    );
-  }
-
-  enforceFlags(authData.flags, { requireUserVerification, requireBackupEligible, requireBackedUp });
+  const rpId = verifyRpAndFlags(
+    authData,
+    expectedRpId,
+    { requireUserVerification, requireBackupEligible, requireBackedUp },
+    CALLER,
+  );
 
   // Signed input: authData || SHA-256(clientDataJSON)  — WebAuthn L3 §7.2 step 20.
-  const clientDataHash = new Uint8Array(createHash('sha256').update(clientDataJSON).digest());
-  const signedInput = concat(authDataBytes, clientDataHash);
+  const signedInput = concat(authDataBytes, sha256(clientDataJSON));
 
   const { publicKey, algorithm } = importCredentialKey(credential);
   const algParams = algorithmForId(algorithm);
@@ -407,13 +341,6 @@ export async function finish(params) {
     credentialId: response.id ?? response.rawId,
     userHandle: userHandleVerified || returnUnverifiedUserHandle ? userHandle : null,
     userHandleVerified,
-    deviceType: deviceTypeFromFlags(authData.flags),
-    backedUp: authData.flags.bs,
-    extensionResults: {
-      client: readClientExtensionResults(response.clientExtensionResults),
-      authenticator: readAuthenticatorExtensions(authData.extensions),
-    },
-    clientData: { origin: clientData.origin, crossOrigin: clientData.crossOrigin, topOrigin: clientData.topOrigin },
-    rpId: rpMatch.matched,
+    ...ceremonyResult({ authData, clientData, clientExtensionResults: response.clientExtensionResults, rpId }),
   };
 }
