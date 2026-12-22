@@ -92,3 +92,19 @@ response's `topOrigin` must equal one of them, otherwise
 `ORIGIN_MISMATCH`; omitting `expectedTopOrigin` is `INVALID_ARGUMENT`.
 `allowAnyTopOrigin: true` skips the check and lets any page embed your RP.
 `authentication.finish` takes the same options.
+
+## Storing the credential
+
+```js
+import { serializeCredential, deserializeCredential } from '@exortek/passkey';
+
+// after registration.finish
+await db.passkeys.insert(serializeCredential(result));
+
+// before authentication.finish
+const credential = deserializeCredential(await db.passkeys.findById(req.body.id));
+```
+
+The record holds only strings, numbers, booleans and a string array: `id`,
+`userId`, `userHandle`, `publicKeyBase64Url`, `algorithm`, `counter`,
+`transports`, `aaguid`, `backupEligible`, `backedUp`.

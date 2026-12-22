@@ -135,6 +135,8 @@ Two flows, two calls each. Every function throws `PasskeyError` on failure — n
 - `authentication.begin({ rpId, challengeSecret, challengeStore, ... })` → `{ options, challengeToken }`
 - `authentication.finish({ response, challengeToken, expectedRpId, expectedOrigin, credential, ... })` → `{ verified, newCounter, cloneWarning, credentialId, userHandle, userHandleVerified, deviceType, backedUp, extensionResults, rpId }`
 
+- `serializeCredential(result, { userId? })` → the JSON-safe record to store; `deserializeCredential(row)` → the `credential` argument of `authentication.finish`
+
 See `web/content/passkey/*.mdx` (or [auth.memet.dev/passkey](https://auth.memet.dev/passkey)) for the full option-by-option breakdown.
 
 ## Attestation formats
