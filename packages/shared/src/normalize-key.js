@@ -25,11 +25,11 @@ import { EC_CURVES } from './curves.js';
 import { KeyObject, createPrivateKey, createPublicKey, createSecretKey } from 'node:crypto';
 
 /**
- * @typedef {object} AlgDescriptor
- * @property {'HMAC' | 'RSA' | 'RSA-PSS' | 'ECDSA' | 'EdDSA'} family
- * @property {string} [kty]
- * @property {string} [curve]
- * @property {number} [hmacMinBytes]
+ * The part of the {@link import('./algorithms.js').AlgDescriptor} this module
+ * reads; a lookup may return the full descriptor or just these fields.
+ *
+ * @typedef {Pick<import('./algorithms.js').AlgDescriptor, 'family'> &
+ *   Partial<Pick<import('./algorithms.js').AlgDescriptor, 'kty' | 'curve' | 'hmacMinBytes'>>} KeyAlgDescriptor
  */
 
 /**
@@ -118,13 +118,13 @@ function jwkFingerprint(jwk) {
  * @param {object} opts
  * @param {new (code: string, message: string, options?: object) => Error} opts.ErrorClass
  * @param {{ INVALID_KEY: string }} opts.ErrorCode
- * @param {(alg: string) => AlgDescriptor} opts.lookupAlg
+ * @param {(alg: string) => KeyAlgDescriptor} opts.lookupAlg
  */
 export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
   const imports = createImportCache();
 
   /**
-   * @param {AlgDescriptor} meta
+   * @param {KeyAlgDescriptor} meta
    * @returns {string[] | null}
    */
   function nodeKeyType(meta) {
@@ -145,7 +145,7 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
    * RFC 7518 §3.2: an HMAC secret is at least as long as the hash output.
    *
    * @param {number} byteLength
-   * @param {AlgDescriptor} meta
+   * @param {KeyAlgDescriptor} meta
    * @param {string} alg
    */
   function assertHmacLength(byteLength, meta, alg) {
@@ -163,7 +163,7 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
    * already applied to HS*.
    *
    * @param {KeyObject} key
-   * @param {AlgDescriptor} meta
+   * @param {KeyAlgDescriptor} meta
    * @param {string} alg
    */
   function assertRsaModulus(key, meta, alg) {
@@ -183,7 +183,7 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
    * Assert asymmetric key type matches the alg family (rsa / ec / ed*).
    *
    * @param {KeyObject} key
-   * @param {AlgDescriptor} meta
+   * @param {KeyAlgDescriptor} meta
    * @param {string} alg
    */
   function assertPemKeyType(key, meta, alg) {
@@ -211,7 +211,7 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
 
   /**
    * @param {KeyObject} key
-   * @param {AlgDescriptor} meta
+   * @param {KeyAlgDescriptor} meta
    * @param {'sign' | 'verify'} direction
    * @param {string} alg
    */
@@ -237,7 +237,7 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
 
   /**
    * @param {Buffer | Uint8Array} key
-   * @param {AlgDescriptor} meta
+   * @param {KeyAlgDescriptor} meta
    * @param {string} alg
    */
   function fromBytes(key, meta, alg) {
@@ -259,7 +259,7 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
 
   /**
    * @param {Record<string, unknown>} jwk
-   * @param {AlgDescriptor} meta
+   * @param {KeyAlgDescriptor} meta
    * @param {'sign' | 'verify'} direction
    * @param {string} alg
    */

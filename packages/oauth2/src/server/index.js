@@ -5,7 +5,7 @@
  * server drives Fastify, Express, or a bare `node:http` listener through
  * the thin `./server/fastify` and `./server/express` adapters.
  *
- * Secure by default (PLAN Decision #0): PKCE S256 is required, `iss` is
+ * Secure by default: PKCE S256 is required, `iss` is
  * always returned (RFC 9207), redirect URIs are exact-matched, and no
  * protection is a silent off-switch. The caller brings the client
  * registry, a token-issuer strategy, and a way to authenticate the
@@ -60,6 +60,7 @@ export {
   createRedisReplayStore,
   createRedisRevocationStore,
 } from './stores/redis.js';
+import { isLoopbackHost } from '../internal/redirect-uri.js';
 
 const DEFAULT_GRANTS = ['authorization_code', 'refresh_token', 'client_credentials'];
 const DEFAULT_AUTH_CODE_TTL = '1m';
@@ -235,7 +236,7 @@ export function createServer(config) {
     throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'stores.replay must implement incr(key, ttlMs)');
   }
 
-  // FAPI 2.0 tightens several defaults at once (PLAN Tier C).
+  // FAPI 2.0 tightens several defaults at once.
   const { fapi, requirePkce, requirePar, dpopRequired } = applyFapiProfile(security);
 
   // OpenID Connect: the server is an OpenID Provider when an id_token
@@ -532,8 +533,7 @@ function assertHttpsIssuer(issuer) {
   } catch {
     throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `issuer ${JSON.stringify(issuer)} is not a valid URL`);
   }
-  const isLoopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
-  if (url.protocol !== 'https:' && !isLoopback) {
+  if (url.protocol !== 'https:' && !isLoopbackHost(url.hostname)) {
     throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'issuer must be an https URL (localhost exempt)');
   }
   if (isNonEmptyString(url.search) || isNonEmptyString(url.hash)) {

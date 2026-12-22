@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
-import { assertBytesOrString, assertEncoding, assertOptionalObject } from '../internal/guards.js';
+import { assertBytesOrString, assertEncoding } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
 import { decodeStrict } from '../internal/strict-decode.js';
 import { _resolveOptions } from './hash.js';
@@ -42,7 +42,6 @@ import { isString } from '@exortek/shared/predicates';
 export function verifyHmac(data, expected, secret, options) {
   assertBytesOrString(data, 'data');
   assertBytesOrString(secret, 'secret');
-  assertOptionalObject(options, 'options');
   const { algo } = _resolveOptions(options);
 
   const expectedBuf = _toExpectedBuffer(expected, options);

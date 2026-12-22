@@ -38,6 +38,8 @@ const DEFAULT_COOKIE_NAME = 'oauth_flow';
 const HOST_PREFIX = '__Host-';
 const BINDING_COOKIE_NAME = 'oauth_bind';
 const BINDING_BYTES = 32;
+
+/** @typedef {ReturnType<typeof normalizeLoginConfig>} ResolvedLoginConfig */
 const DEFAULT_MAX_AGE_SEC = 600; // 10 minutes — matches the default maxAuthAge
 
 /**

@@ -35,7 +35,7 @@ export function buildMetadata(config) {
     response_modes_supported: config.jarm ? ['query', 'jwt'] : ['query'],
     grant_types_supported: grantTypes,
     token_endpoint_auth_methods_supported: authMethods,
-    // PKCE S256 only — `plain` is never offered (OAuth 2.1 / Decision #0).
+    // PKCE S256 only — `plain` is never offered (OAuth 2.1).
     code_challenge_methods_supported: ['S256'],
     // RFC 9207 — this server always returns `iss` on the authorization
     // response, the strongest mix-up defense.

@@ -20,6 +20,7 @@ import { createHash } from 'node:crypto';
 import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, TAG, contextTag } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
+import { COSE_EC2, COSE_KTY, COSE_LABEL, EC_CURVE } from '../cose/key.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isArray } from '@exortek/shared/predicates';
 
@@ -78,11 +79,11 @@ function readAppleNonce(certDer) {
  * @returns {Uint8Array}
  */
 function coseEc2ToUncompressed(coseKey) {
-  if (coseKey.get(1) !== 2 || coseKey.get(-1) !== 1) {
+  if (coseKey.get(COSE_LABEL.KTY) !== COSE_KTY.EC2 || EC_CURVE[coseKey.get(COSE_EC2.CRV)] !== 'P-256') {
     throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'apple attestation: credential key must be EC2 / P-256');
   }
-  const x = coseKey.get(-2);
-  const y = coseKey.get(-3);
+  const x = coseKey.get(COSE_EC2.X);
+  const y = coseKey.get(COSE_EC2.Y);
   if (!(x instanceof Uint8Array) || x.byteLength !== 32 || !(y instanceof Uint8Array) || y.byteLength !== 32) {
     throw new PasskeyError(
       ErrorCode.ATTESTATION_INVALID,

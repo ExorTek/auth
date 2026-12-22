@@ -1,15 +1,14 @@
 /**
- * Curated AAGUID → device-name / vendor lookup, refreshable via
- * `scripts/refresh-aaguid-table.mjs` (which fetches the FIDO MDS3
- * BLOB, verifies it, and rewrites this file). Ship a small
- * hand-picked baseline so the offline lookup returns something
- * useful before the caller does their first MDS3 refresh.
+ * Curated AAGUID → device-name / vendor lookup. A small hand-picked
+ * baseline so the offline lookup returns something useful; for the full,
+ * current list verify the FIDO MDS3 blob with `@exortek/passkey/mds`.
  *
  * Sources for the initial baseline: FIDO Alliance MDS3 April-2026
  * snapshot + passkey-authenticator-aaguids (Passkey.dev community
  * list).
  */
 
+/** @type {Readonly<Record<string, { name: string }>>} */
 export const AAGUID_TABLE = Object.freeze({
   // Apple platform authenticators
   'dd4ec289-e01d-41c9-bb89-70fa845d4bf2': { name: 'iCloud Keychain (Managed)' },
@@ -44,7 +43,10 @@ export const AAGUID_TABLE = Object.freeze({
   '771b48fd-d3d4-4f74-9232-fc157ab0507a': { name: 'Edge on Mac' },
 });
 
-/** @param {string} aaguid  canonical hyphenated form */
+/**
+ * @param {string} aaguid  canonical hyphenated form
+ * @returns {{ name: string } | null}
+ */
 export function lookup(aaguid) {
-  return AAGUID_TABLE[aaguid] ?? null;
+  return Object.hasOwn(AAGUID_TABLE, aaguid) ? AAGUID_TABLE[aaguid] : null;
 }

@@ -49,15 +49,20 @@ export function code(pattern) {
     );
   }
 
-  let out = '';
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    const alphabet = PLACEHOLDERS[ch];
-    if (alphabet !== undefined) {
-      out += biasFreeSample(alphabet, 1);
-    } else {
-      out += ch;
+  const chars = pattern.split('');
+  // One draw per placeholder kind, not one `randomBytes` call per character.
+  for (const [placeholder, alphabet] of Object.entries(PLACEHOLDERS)) {
+    const count = chars.filter(ch => ch === placeholder).length;
+    if (count === 0) {
+      continue;
+    }
+    const sample = biasFreeSample(alphabet, count);
+    let next = 0;
+    for (let i = 0; i < pattern.length; i++) {
+      if (pattern[i] === placeholder) {
+        chars[i] = sample[next++];
+      }
     }
   }
-  return out;
+  return chars.join('');
 }

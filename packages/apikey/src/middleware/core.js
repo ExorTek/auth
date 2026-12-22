@@ -12,6 +12,7 @@
  * error-code, and header choice already lives here.
  */
 
+import { parseBearer } from '@exortek/shared/http';
 import { isFunction, isString, isUndefined } from '@exortek/shared/predicates';
 
 import { invalidArgument } from '../internal/guards.js';
@@ -131,9 +132,9 @@ export function extractKey(ctx, config) {
   const raw = ctx.getHeader(config.headerName);
   if (isString(raw) && raw.length > 0) {
     if (config.scheme === 'bearer') {
-      const m = /^bearer\s+(.+)$/i.exec(raw.trim());
-      if (m) {
-        return m[1].trim();
+      const token = parseBearer(raw.trim());
+      if (token) {
+        return token;
       }
     } else {
       return raw.trim();

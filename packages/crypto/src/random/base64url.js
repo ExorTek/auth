@@ -8,8 +8,8 @@ import { assertNonNegativeInt } from '../internal/guards.js';
  * uses `-` and `_` instead of `+` / `/`, and strips trailing `=` padding.
  * Safe to embed in URLs, JWTs, cookies and HTTP headers without further encoding.
  *
- * Validation is delegated to {@link bytes} — invalid `size` values raise the
- * same `CryptoError(INVALID_ARGUMENT)`.
+ * An invalid `size` raises
+ * `CryptoError(INVALID_ARGUMENT)` naming this function.
  *
  * @param {number} size  Number of random bytes to produce. Must be a non-negative integer.
  * @returns {string}     URL-safe base64 string, no `=` padding.

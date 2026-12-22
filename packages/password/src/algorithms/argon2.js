@@ -112,7 +112,7 @@ async function loadArgon2() {
 function missingPeerError(cause) {
   return new PasswordError(
     ErrorCode.MISSING_PEER_DEP,
-    "@exortek/password's argon2 backend requires the 'argon2' npm package. Install it as a peer:\n\n  yarn add argon2\n\nOr, if node-gyp is not an option for your deploy target, use the scrypt backend instead:\n\n  import { scrypt } from '@exortek/password/scrypt'\n",
+    "@exortek/password's argon2 backend requires the 'argon2' npm package. Install it as a peer:\n\n  yarn add argon2\n\nOr, if node-gyp is not an option for your deploy target, use the scrypt backend instead:\n\n  import * as scrypt from '@exortek/password/scrypt'\n",
     cause ? { cause } : undefined,
   );
 }

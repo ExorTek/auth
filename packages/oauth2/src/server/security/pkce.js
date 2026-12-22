@@ -7,7 +7,7 @@
  * `internal/pkce.js`; this module reuses them so there is a single S256
  * codepath shared by the RP and the AS.
  *
- * `plain` is never accepted (OAuth 2.1 / Decision #0).
+ * `plain` is never accepted (OAuth 2.1).
  */
 import { isNonEmptyString } from '@exortek/shared/predicates';
 

@@ -2,8 +2,7 @@
  * Offline AAGUID → authenticator-name lookup.
  *
  * Public API for the `@exortek/passkey/aaguid` subpath. Ships a
- * hand-curated baseline; refresh via `scripts/refresh-aaguid-
- * table.mjs` when a new FIDO MDS3 blob is available.
+ * hand-curated baseline.
  *
  * Usage:
  *   import { lookup } from '@exortek/passkey/aaguid';
@@ -13,4 +12,4 @@
  *   // → null
  */
 
-export { AAGUID_TABLE as table, lookup } from '../data/aaguid-table.js';
+export { AAGUID_TABLE as table, lookup } from './aaguid-table.js';

@@ -8,8 +8,8 @@ import { assertNonNegativeInt } from '../internal/guards.js';
  * standard alphabet (`+`, `/`, `=`). Prefer {@link base64url} for anything
  * URL / cookie / JWT-adjacent — this variant exists for legacy interop.
  *
- * Validation is delegated to {@link bytes} — invalid `size` values raise the
- * same `CryptoError(INVALID_ARGUMENT)`.
+ * An invalid `size` raises
+ * `CryptoError(INVALID_ARGUMENT)` naming this function.
  *
  * @param {number} size  Number of random bytes to produce. Must be a non-negative integer.
  * @returns {string}     Standard base64 string, padded to a multiple of 4.

@@ -5,6 +5,9 @@
  * ship different algorithm subsets — one can drop `ES512` or add
  * `EdDSA-Ed448` without touching the shared file.
  *
+ * `@exortek/crypto` keeps its own sync table (`crypto/src/sign/algorithms.js`)
+ * with the same padding and `dsaEncoding` choices: change them together.
+ *
  * Covered specs:
  *
  *   - HMAC (RFC 7518 §3.2) — `hmac(alg, hash)`

@@ -14,6 +14,7 @@ import { parseDuration } from '@exortek/shared/duration';
 
 import { ErrorCode, OAuth2Error } from './errors.js';
 import { getJson } from './http.js';
+import { isLoopbackHost } from './redirect-uri.js';
 
 const WELL_KNOWN = '/.well-known/openid-configuration';
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000; // 24h
@@ -124,8 +125,6 @@ export function _clearDiscoveryCache() {
   inflight.clear();
 }
 
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
-
 /**
  * A discovered endpoint must be https (http only for a loopback host, so
  * local test servers keep working). A poisoned document cannot downgrade
@@ -145,7 +144,7 @@ function assertSecureEndpoint(value, key, source) {
   } catch {
     throw new OAuth2Error(ErrorCode.DISCOVERY_FAILED, `discovery document at ${source} has an invalid ${key}`);
   }
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname))) {
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopbackHost(url.hostname))) {
     throw new OAuth2Error(ErrorCode.DISCOVERY_FAILED, `discovery document at ${source}: ${key} must be https`);
   }
 }

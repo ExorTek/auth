@@ -62,7 +62,7 @@ const ticket = cipher.seal({ userId: 42, purpose: 'pw-reset' }, RESET_SECRET, {
   ttl: '1h',
 });
 
-// A JOSE-standard signature with the JWK thumbprint as `kid`
+// A JOSE-standard signature with an SPKI fingerprint as `kid`
 const kp = await generateSignKeyPair('es256');
 const sig = sign('claim=1', kp.privateKey, { algo: 'es256' });
 const kid = thumbprint(kp.publicKey);
@@ -154,7 +154,8 @@ A few primitives that are hard to find elsewhere done well:
   `<value>.<mac>`, timing-safe.
 - **`cipher.seal(payload, secret, { ttl })`** — encrypted, authenticated, auto-expiring token. Payload is private
   (unlike a JWT), expiry is unforgeable. Password reset, email verification, magic-link tokens.
-- **`thumbprint(key)`** — the JWT `kid` value for any keypair, matching common JOSE conventions.
+- **`thumbprint(key)`** — SPKI fingerprint of any keypair. Not RFC 7638; for JOSE `kid` interop use `@exortek/jwk`
+  `thumbprint`.
 - **`random.pin(n)`, `random.code(n)`, `random.token(size, { prefix })`** — rejection-sampled uniform IDs. `pin(6)`
   never returns `'000000'`. `token(32, { prefix: 'sk_live' })` gives a Stripe-style secret.
 

@@ -11,24 +11,25 @@
  * Node handles the ASN.1 export from there.
  */
 
-import { createPublicKey } from 'node:crypto';
+import { createPublicKey, createVerify, verify as verifyRaw } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
 import { PasskeyError, ErrorCode } from '../errors.js';
+import { EC_COORD_BYTES } from '@exortek/shared/ecdsa';
 
 // COSE common labels (RFC 8152 §7.1)
-const LABEL = /** @type {const} */ ({
+export const COSE_LABEL = /** @type {const} */ ({
   KTY: 1,
   ALG: 3,
 });
 
-const KTY = /** @type {const} */ ({
+export const COSE_KTY = /** @type {const} */ ({
   OKP: 1,
   EC2: 2,
   RSA: 3,
 });
 
 // EC2 parameters (RFC 8152 §13.1)
-const EC2 = /** @type {const} */ ({
+export const COSE_EC2 = /** @type {const} */ ({
   CRV: -1,
   X: -2,
   Y: -3,
@@ -41,7 +42,7 @@ const OKP = /** @type {const} */ ({
 });
 
 // RSA parameters (RFC 8230 §4)
-const RSA = /** @type {const} */ ({
+export const COSE_RSA = /** @type {const} */ ({
   N: -1,
   E: -2,
 });
@@ -50,10 +51,10 @@ const RSA = /** @type {const} */ ({
 // modern WebAuthn platform require at least 2048 bits; anything
 // smaller is a red flag we reject at import time so a malformed or
 // downgrade-attack COSE key never reaches Node's JWK importer.
-const MIN_RSA_MODULUS_BYTES = 256;
+export const MIN_RSA_MODULUS_BYTES = 256;
 
 // EC curves (RFC 8152 §13.1)
-const EC_CURVE = /** @type {const} */ ({
+export const EC_CURVE = /** @type {const} */ ({
   1: 'P-256',
   2: 'P-384',
   3: 'P-521',
@@ -76,6 +77,8 @@ const OKP_CURVE = /** @type {const} */ ({
  *   - `name`: human label for error messages
  *   - `nodeAlgorithm`: string for `crypto.verify(algorithm, ...)`;
  *      `null` means "no digest string, use the key alone" (Ed*).
+ *   - `kty`: COSE key type the algorithm is defined over.
+ *   - `hash`: `createHash` digest name; `null` for Ed*.
  *   - `verifyOptions`: extras to spread into `crypto.verify` call
  *      site (PSS padding / saltLength, ECDSA DER encoding).
  */
@@ -83,45 +86,57 @@ export const ALGORITHMS = Object.freeze({
   // Elliptic curve — signatures are ASN.1 DER encoded per COSE §8.1.
   '-7': {
     name: 'ES256',
+    kty: COSE_KTY.EC2,
+    hash: 'sha256',
     nodeAlgorithm: 'SHA256',
     curve: 'P-256',
     verifyOptions: { dsaEncoding: 'der' },
   },
   '-35': {
     name: 'ES384',
+    kty: COSE_KTY.EC2,
+    hash: 'sha384',
     nodeAlgorithm: 'SHA384',
     curve: 'P-384',
     verifyOptions: { dsaEncoding: 'der' },
   },
   '-36': {
     name: 'ES512',
+    kty: COSE_KTY.EC2,
+    hash: 'sha512',
     nodeAlgorithm: 'SHA512',
     curve: 'P-521',
     verifyOptions: { dsaEncoding: 'der' },
   },
 
   // Edwards-curve — Ed25519 / Ed448 verify without a separate digest.
-  '-8': { name: 'EdDSA', nodeAlgorithm: null, curve: 'Ed25519', verifyOptions: {} },
+  '-8': { name: 'EdDSA', kty: COSE_KTY.OKP, hash: null, nodeAlgorithm: null, curve: 'Ed25519', verifyOptions: {} },
 
   // RSA PKCS#1 v1.5 — RS256 is the WebAuthn common case for Windows Hello / TPM.
-  '-257': { name: 'RS256', nodeAlgorithm: 'RSA-SHA256', verifyOptions: {} },
-  '-258': { name: 'RS384', nodeAlgorithm: 'RSA-SHA384', verifyOptions: {} },
-  '-259': { name: 'RS512', nodeAlgorithm: 'RSA-SHA512', verifyOptions: {} },
+  '-257': { name: 'RS256', kty: COSE_KTY.RSA, hash: 'sha256', nodeAlgorithm: 'RSA-SHA256', verifyOptions: {} },
+  '-258': { name: 'RS384', kty: COSE_KTY.RSA, hash: 'sha384', nodeAlgorithm: 'RSA-SHA384', verifyOptions: {} },
+  '-259': { name: 'RS512', kty: COSE_KTY.RSA, hash: 'sha512', nodeAlgorithm: 'RSA-SHA512', verifyOptions: {} },
 
   // RSASSA-PSS — same digest, PSS padding, salt length = hash length
   // (RFC 8230 §3 requires the salt length to equal the hash length).
   '-37': {
     name: 'PS256',
+    kty: COSE_KTY.RSA,
+    hash: 'sha256',
     nodeAlgorithm: 'SHA256',
     verifyOptions: { padding: 6 /* RSA_PKCS1_PSS_PADDING */, saltLength: 32 },
   },
   '-38': {
     name: 'PS384',
+    kty: COSE_KTY.RSA,
+    hash: 'sha384',
     nodeAlgorithm: 'SHA384',
     verifyOptions: { padding: 6, saltLength: 48 },
   },
   '-39': {
     name: 'PS512',
+    kty: COSE_KTY.RSA,
+    hash: 'sha512',
     nodeAlgorithm: 'SHA512',
     verifyOptions: { padding: 6, saltLength: 64 },
   },
@@ -161,8 +176,8 @@ export function importCoseKey(coseKey) {
     throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'cose: expected a Map (decoded COSE Key)');
   }
 
-  const kty = coseKey.get(LABEL.KTY);
-  const alg = coseKey.get(LABEL.ALG);
+  const kty = coseKey.get(COSE_LABEL.KTY);
+  const alg = coseKey.get(COSE_LABEL.ALG);
 
   if (typeof alg !== 'number') {
     throw new PasskeyError(ErrorCode.INVALID_ARGUMENT, 'cose: missing or non-integer alg (label 3)');
@@ -175,8 +190,7 @@ export function importCoseKey(coseKey) {
   // The key type must be the one the algorithm is defined over — an RSA
   // key declared as ES256 would otherwise verify RSA signatures under an
   // ECDSA label (Node picks the scheme from the key, not the alg).
-  const expectedKty = params.name.startsWith('ES') ? KTY.EC2 : params.name === 'EdDSA' ? KTY.OKP : KTY.RSA;
-  if ((kty === KTY.EC2 || kty === KTY.OKP || kty === KTY.RSA) && kty !== expectedKty) {
+  if ((kty === COSE_KTY.EC2 || kty === COSE_KTY.OKP || kty === COSE_KTY.RSA) && kty !== params.kty) {
     throw new PasskeyError(
       ErrorCode.PUBLIC_KEY_UNSUPPORTED,
       `cose: kty ${String(kty)} does not match algorithm ${params.name}`,
@@ -184,11 +198,11 @@ export function importCoseKey(coseKey) {
   }
 
   let jwk;
-  if (kty === KTY.EC2) {
+  if (kty === COSE_KTY.EC2) {
     jwk = ec2ToJwk(coseKey, params);
-  } else if (kty === KTY.OKP) {
+  } else if (kty === COSE_KTY.OKP) {
     jwk = okpToJwk(coseKey, params);
-  } else if (kty === KTY.RSA) {
+  } else if (kty === COSE_KTY.RSA) {
     jwk = rsaToJwk(coseKey);
   } else {
     throw new PasskeyError(
@@ -206,7 +220,7 @@ export function importCoseKey(coseKey) {
 }
 
 function ec2ToJwk(coseKey, params) {
-  const crvId = coseKey.get(EC2.CRV);
+  const crvId = coseKey.get(COSE_EC2.CRV);
   const crv = EC_CURVE[crvId];
   if (!crv) {
     throw new PasskeyError(ErrorCode.PUBLIC_KEY_UNSUPPORTED, `cose EC2: unsupported curve ${String(crvId)}`);
@@ -217,15 +231,15 @@ function ec2ToJwk(coseKey, params) {
       `cose EC2: curve ${crv} does not match algorithm ${params.name} (expects ${params.curve})`,
     );
   }
-  const x = coseKey.get(EC2.X);
-  const y = coseKey.get(EC2.Y);
+  const x = coseKey.get(COSE_EC2.X);
+  const y = coseKey.get(COSE_EC2.Y);
   if (!(x instanceof Uint8Array) || !(y instanceof Uint8Array)) {
     throw new PasskeyError(
       ErrorCode.PUBLIC_KEY_UNSUPPORTED,
       'cose EC2: x and y must be byte strings (compressed points not supported)',
     );
   }
-  const size = crv === 'P-256' ? 32 : crv === 'P-384' ? 48 : 66;
+  const size = EC_COORD_BYTES[crv];
   if (x.byteLength !== size || y.byteLength !== size) {
     throw new PasskeyError(ErrorCode.PUBLIC_KEY_UNSUPPORTED, `cose EC2: ${crv} coordinates must be ${size} bytes each`);
   }
@@ -270,8 +284,8 @@ function stripLeadingZeros(bytes) {
 }
 
 function rsaToJwk(coseKey) {
-  const n = coseKey.get(RSA.N);
-  const e = coseKey.get(RSA.E);
+  const n = coseKey.get(COSE_RSA.N);
+  const e = coseKey.get(COSE_RSA.E);
   if (!(n instanceof Uint8Array) || !(e instanceof Uint8Array)) {
     throw new PasskeyError(ErrorCode.PUBLIC_KEY_UNSUPPORTED, 'cose RSA: n and e must be byte strings');
   }
@@ -351,4 +365,24 @@ export function algorithmForId(algId) {
     throw new PasskeyError(ErrorCode.UNSUPPORTED_ALGORITHM, `cose: unsupported algorithm ${algId}`);
   }
   return params;
+}
+
+/**
+ * Verify a WebAuthn signature (ECDSA signatures are ASN.1 DER) with the
+ * parameters of one {@link ALGORITHMS} entry.
+ *
+ * @param {import('node:crypto').KeyObject} publicKey
+ * @param {ReturnType<typeof algorithmForId>} algParams
+ * @param {Uint8Array} data
+ * @param {Uint8Array} signature
+ * @returns {boolean}
+ */
+export function verifyCoseSignature(publicKey, algParams, data, signature) {
+  if (algParams.nodeAlgorithm === null) {
+    // Ed25519 / Ed448 — no digest string, verify directly.
+    return verifyRaw(null, data, publicKey, signature);
+  }
+  const v = createVerify(algParams.nodeAlgorithm);
+  v.update(data);
+  return v.verify({ key: publicKey, ...algParams.verifyOptions }, signature);
 }

@@ -1,0 +1,35 @@
+/**
+ * The envelope every POST endpoint shares: normalise the request, require
+ * POST, authenticate the client, and render a `ServerError` as the RFC 6749
+ * §5.2 error body. Anything else is re-thrown for the adapters to mask.
+ */
+import { ProtocolError, ServerError } from '../errors.js';
+import { normalizeRequest } from '../request.js';
+import { jsonError } from '../response.js';
+import { authenticateClient } from '../security/client-auth.js';
+
+/**
+ * @param {Record<string, any>} config
+ * @param {string} label  endpoint name, for the wrong-method message
+ * @param {(req: import('../request.js').ServerRequest, client: any) => Promise<import('../response.js').ServerResponse>} run
+ *   `client` is undefined when `authenticate` is off
+ * @param {{ authenticate?: boolean }} [options]  off for an endpoint that authenticates itself
+ * @returns {(raw: import('../request.js').RawRequest) => Promise<import('../response.js').ServerResponse>}
+ */
+export function postEndpoint(config, label, run, { authenticate = true } = {}) {
+  return async function endpointHandler(raw) {
+    try {
+      const req = normalizeRequest(raw);
+      if (req.method !== 'POST') {
+        throw new ServerError(ProtocolError.INVALID_REQUEST, `the ${label} endpoint only accepts POST`);
+      }
+      const client = authenticate ? await authenticateClient(req, config) : undefined;
+      return await run(req, client);
+    } catch (err) {
+      if (err instanceof ServerError) {
+        return jsonError(err);
+      }
+      throw err;
+    }
+  };
+}

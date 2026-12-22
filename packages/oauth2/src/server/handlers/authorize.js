@@ -1,7 +1,7 @@
 /**
  * Authorization endpoint (RFC 6749 §4.1.1, OAuth 2.1). Code grant only —
  * the implicit and hybrid response types are gone. PKCE S256 is required
- * (Decision #0); `state` is echoed and `iss` is always returned (RFC
+ * (OAuth 2.1); `state` is echoed and `iss` is always returned (RFC
  * 9207). Errors only redirect back to the client once the `client_id` and
  * an exact-matching `redirect_uri` are trusted — an unknown client or a
  * bad redirect URI is shown directly, never bounced (open-redirect lever).
@@ -30,10 +30,10 @@ import { assertWithinCeiling, parseScope, scopeCeiling } from '../security/scope
  */
 export function createAuthorizeHandler(config) {
   return async function authorizeHandler(raw) {
-    const req = normalizeRequest(raw);
     // Untrusted until the client + redirect URI are validated.
     let redirectUri;
     try {
+      const req = normalizeRequest(raw);
       const { params, fromPar, signed, spend } = await resolveRequestParams(req, config);
       const client = await requireClient(params.client_id, config);
 
@@ -416,7 +416,7 @@ function requireRegisteredRedirectUri(redirectUri, client) {
   return redirectUri;
 }
 
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]']);
+const LOOPBACK_IP_LITERALS = new Set(['127.0.0.1', '[::1]']);
 
 /**
  * @param {string} registered
@@ -446,7 +446,7 @@ function parseLoopback(value) {
   } catch {
     return undefined;
   }
-  if (url.protocol !== 'http:' || !LOOPBACK_HOSTS.has(url.hostname) || url.username || url.password || url.hash) {
+  if (url.protocol !== 'http:' || !LOOPBACK_IP_LITERALS.has(url.hostname) || url.username || url.password || url.hash) {
     return undefined;
   }
   return url;

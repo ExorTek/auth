@@ -1,16 +1,16 @@
 /**
  * Token endpoint (RFC 6749 §3.2). Authenticates the client, then
- * dispatches by `grant_type` to the matching grant handler. The core
- * grants — `authorization_code`, `refresh_token`, `client_credentials` —
- * are wired here; the device-code and token-exchange grants extend the
- * dispatch table in the Tier C step. Every response is `no-store` JSON
- * (RFC 6749 §5.1); every protocol failure renders as the §5.2 error body.
+ * dispatches by `grant_type` to the matching grant handler:
+ * `authorization_code`, `refresh_token`, `client_credentials`,
+ * device-code (RFC 8628) and token-exchange (RFC 8693). Every response is
+ * `no-store` JSON (RFC 6749 §5.1); every protocol failure renders as the
+ * §5.2 error body.
  */
 import { isNonEmptyString } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from '../errors.js';
-import { normalizeRequest } from '../request.js';
-import { json, jsonError } from '../response.js';
+import { json } from '../response.js';
+import { postEndpoint } from './_endpoint.js';
 import { authenticateClient, certificateConfirmation } from '../security/client-auth.js';
 import { resolveDpopBinding } from '../security/dpop.js';
 import { authorizationCodeGrant } from '../grants/authorization-code.js';
@@ -26,13 +26,10 @@ import { tokenExchangeGrant } from '../grants/token-exchange.js';
 export function createTokenHandler(config) {
   const grants = buildGrantTable(config);
 
-  return async function tokenHandler(raw) {
-    try {
-      const req = normalizeRequest(raw);
-      if (req.method !== 'POST') {
-        throw new ServerError(ProtocolError.INVALID_REQUEST, 'the token endpoint only accepts POST');
-      }
-
+  return postEndpoint(
+    config,
+    'token',
+    async req => {
       const grantType = req.form.grant_type;
       if (!isNonEmptyString(grantType)) {
         throw new ServerError(ProtocolError.INVALID_REQUEST, 'missing grant_type');
@@ -55,13 +52,9 @@ export function createTokenHandler(config) {
 
       const body = await grant(req, { config, client, dpopJkt, confirmation });
       return json(200, body, nonceHeaders);
-    } catch (err) {
-      if (err instanceof ServerError) {
-        return jsonError(err);
-      }
-      throw err;
-    }
-  };
+    },
+    { authenticate: false },
+  );
 }
 
 /** The grant_type values the token endpoint can dispatch. */

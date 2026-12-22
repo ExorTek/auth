@@ -63,9 +63,9 @@ const PREHASH_V2_KEY = 'exortek-password-bcrypt-prehash-v1';
 /**
  * @typedef {object} BcryptRehashCheck
  * @property {number} [rounds=12]
- * @property {BcryptMode} [mode]         Rehash if the caller intends to
- *                                       migrate to a different mode; usually
- *                                       omitted.
+ * @property {BcryptMode} [mode]         Ignored: the stored hash does not
+ *                                       record its mode, so `needsRehash`
+ *                                       compares `rounds` only.
  */
 
 /** Immutable defaults for {@link needsRehash} and preset consumers. */

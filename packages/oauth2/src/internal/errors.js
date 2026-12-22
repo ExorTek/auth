@@ -4,8 +4,8 @@
  *
  * These are the library's own error codes — distinct from the OAuth 2.0
  * protocol `error` values (`invalid_request`, `invalid_grant`, …) that
- * an authorization server returns on the wire. The protocol catalogue
- * lands with the server/client flow handlers.
+ * an authorization server returns on the wire. That protocol catalogue
+ * is `ProtocolError` in `../server/errors.js`.
  */
 import { BaseError } from '@exortek/shared/errors';
 
