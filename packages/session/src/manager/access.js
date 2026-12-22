@@ -43,7 +43,7 @@ export function createAccess(ctx, { verify, extractToken }) {
     if (!token) {
       return { cookie: deleteCookie(), revoked: false };
     }
-    /** @type {SessionTokenPayload} */
+    /** @type {import('../token.js').SessionTokenPayload} */
     let payload;
     try {
       payload = decodeToken(token, secret, { now });

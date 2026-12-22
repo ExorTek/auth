@@ -15,9 +15,9 @@ import { createSessionManager } from '../manager.js';
  * @returns {ReturnType<typeof createSessionManager>}
  */
 export function resolveManager(configOrManager) {
-  return isObject(configOrManager) && isFunction(configOrManager.issue)
-    ? configOrManager
-    : createSessionManager(configOrManager);
+  return isObject(configOrManager) && isFunction(/** @type {any} */ (configOrManager).issue)
+    ? /** @type {ReturnType<typeof createSessionManager>} */ (configOrManager)
+    : createSessionManager(/** @type {import('../manager.js').SessionManagerConfig} */ (configOrManager));
 }
 
 /**
@@ -32,7 +32,7 @@ export function resolveManager(configOrManager) {
 export function bindCookieHelpers({ getHeader, setHeader }, sessions, req) {
   // Multiple Set-Cookie values on one response are legal, so stack the new
   // value onto whatever the response already carries.
-  const setSessionCookie = value => {
+  const setSessionCookie = (/** @type {string} */ value) => {
     setHeader(appendSetCookieHeader(getHeader(), value));
   };
   // The delete-cookie does not depend on the store, so it is written

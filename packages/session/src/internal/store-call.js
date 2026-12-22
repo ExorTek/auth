@@ -33,10 +33,11 @@ const STORE_METHODS = [
  * @returns {import('../stores/memory.js').SessionStore}
  */
 export function guardStore(store) {
-  const guarded = {};
+  const guarded = /** @type {Record<string, unknown>} */ ({});
   for (const name of STORE_METHODS) {
-    if (isFunction(store?.[name])) {
-      guarded[name] = (...args) => callStore(`session.store.${name}`, () => store[name](...args));
+    if (isFunction(/** @type {any} */ (store)?.[name])) {
+      guarded[name] = (/** @type {unknown[]} */ ...args) =>
+        callStore(`session.store.${name}`, () => /** @type {any} */ (store)[name](...args));
     }
   }
   return /** @type {import('../stores/memory.js').SessionStore} */ (guarded);

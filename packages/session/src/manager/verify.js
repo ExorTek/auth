@@ -15,12 +15,21 @@ import { projectSession } from './project.js';
 export function createVerify(ctx) {
   const { store, events, secret, idleTtlMs, touchEveryMs, bindTo, bindStrictness, suspiciousActivity } = ctx;
 
+  /**
+   * @param {any} req
+   * @param {string} reason
+   */
   async function deny(req, reason) {
     req[SESSION_CACHE] = null;
     await fire(events.onDeny, reason, req);
     return null;
   }
 
+  /**
+   * @param {any} req
+   * @param {string} sid
+   * @param {string} reason
+   */
   async function revokeAndDeny(req, sid, reason) {
     await store.revoke(sid, reason);
     await deny(req, reason);
@@ -31,17 +40,22 @@ export function createVerify(ctx) {
   // Fingerprint binding — fail closed: tokens missing `fp` are rejected when
   // `bindTo` is configured, so no code path can silently skip binding. Returns
   // the failure, or `null` when the request matches the token.
+  /**
+   * @param {any} req
+   * @param {import('../token.js').SessionTokenPayload} payload
+   */
   function checkBinding(req, payload) {
     if (!payload.fp) {
       return { reason: 'fingerprint-missing', previous: { fp: null }, current: { fp: null } };
     }
-    const current = computeFingerprint(req, bindTo);
+    const current = computeFingerprint(req, /** @type {NonNullable<typeof bindTo>} */ (bindTo));
     if (current === payload.fp) {
       return null;
     }
     return { reason: 'fingerprint-mismatch', previous: { fp: payload.fp }, current: { fp: current ?? null } };
   }
 
+  /** @param {any} req */
   function extractToken(req) {
     return readCookie(req, ctx.cookieName);
   }
@@ -77,7 +91,7 @@ export function createVerify(ctx) {
       // All onDeny reasons are lowercase kebab — normalize the crypto/
       // session error codes (SCREAMING_SNAKE) into that shape so
       // consumers see a single vocabulary.
-      return deny(req, err?.code === 'EXPIRED' ? 'expired' : 'invalid-token');
+      return deny(req, /** @type {{ code?: string }} */ (err)?.code === 'EXPIRED' ? 'expired' : 'invalid-token');
     }
     const record = await store.get(payload.sid);
     if (!record) {
@@ -147,7 +161,7 @@ export function createVerify(ctx) {
    * @param {{ maxAgeSeconds: number, now?: number }} options
    * @returns {Promise<boolean>}
    */
-  async function requireFreshAuth(req, options = {}) {
+  async function requireFreshAuth(req, options = /** @type {{ maxAgeSeconds: number, now?: number }} */ ({})) {
     const maxAgeSeconds = options.maxAgeSeconds;
     if (typeof maxAgeSeconds !== 'number' || !Number.isFinite(maxAgeSeconds) || maxAgeSeconds <= 0) {
       throw invalidArgument('requireFreshAuth.options.maxAgeSeconds must be a positive number');

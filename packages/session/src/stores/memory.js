@@ -138,6 +138,7 @@ export function memoryStore(options = {}) {
   const sweeper = createSweeper(sweep, sweepMs);
   sweeper.start();
 
+  /** @param {string} sid */
   function evict(sid) {
     const victim = map.get(sid);
     if (victim) {
@@ -147,7 +148,12 @@ export function memoryStore(options = {}) {
     map.delete(sid);
   }
 
-  /** Keep the anonymous LRU in step with the main map. */
+  /**
+   * Keep the anonymous LRU in step with the main map.
+   *
+   * @param {SessionRecord} rec
+   * @param {boolean} touched
+   */
   function trackAnonymous(rec, touched) {
     if (!rec.isAnonymous) {
       anonymous.delete(rec.sid);
@@ -186,8 +192,10 @@ export function memoryStore(options = {}) {
     // over and over pushes everyone else's sessions out. O(1) — first user
     // of the top bucket, first (LRU) sid of that user.
     if (busiestCount > 1) {
-      const uid = byCount.get(busiestCount).values().next().value;
-      evict(byUser.get(uid).values().next().value);
+      // A count above zero always has a non-empty bucket, and each user in it a sid.
+      const uid = /** @type {Set<string>} */ (byCount.get(busiestCount)).values().next().value;
+      const sids = /** @type {Set<string>} */ (byUser.get(/** @type {string} */ (uid)));
+      evict(/** @type {string} */ (sids.values().next().value));
       return;
     }
     // Nobody holds more than one session, so fall back to the global LRU.
@@ -199,7 +207,13 @@ export function memoryStore(options = {}) {
     }
   }
 
-  /** Move `uid` between count buckets; `from` and `to` differ by one. */
+  /**
+   * Move `uid` between count buckets; `from` and `to` differ by one.
+   *
+   * @param {string} uid
+   * @param {number} from
+   * @param {number} to
+   */
   function recount(uid, from, to) {
     const previous = byCount.get(from);
     if (previous) {
@@ -221,6 +235,7 @@ export function memoryStore(options = {}) {
     }
   }
 
+  /** @param {SessionRecord} rec */
   function addIndex(rec) {
     if (rec.uid == null) {
       return;
@@ -234,6 +249,7 @@ export function memoryStore(options = {}) {
     recount(rec.uid, set.size - 1, set.size);
   }
 
+  /** @param {SessionRecord} rec */
   function removeIndex(rec) {
     if (rec.uid == null) {
       return;
@@ -248,14 +264,22 @@ export function memoryStore(options = {}) {
     }
   }
 
-  /** Make `rec` its user's most-recently-seen session. */
+  /**
+   * Make `rec` its user's most-recently-seen session.
+   *
+   * @param {SessionRecord} rec
+   */
   function touchIndex(rec) {
-    const set = byUser.get(rec.uid);
+    const set = byUser.get(/** @type {string} */ (rec.uid));
     if (set?.delete(rec.sid)) {
       set.add(rec.sid);
     }
   }
 
+  /**
+   * @param {SessionRecord} rec
+   * @param {number} now
+   */
   function isActive(rec, now) {
     return !rec.revoked && rec.expiresAt > now;
   }
@@ -278,7 +302,7 @@ export function memoryStore(options = {}) {
         // first, so a login flood never grows past the cap.
         const own = record.uid == null ? undefined : byUser.get(record.uid);
         if (own && own.size >= maxSessionsPerUser) {
-          evict(own.values().next().value);
+          evict(/** @type {string} */ (own.values().next().value));
         }
         ensureRoom();
       }

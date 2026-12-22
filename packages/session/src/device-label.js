@@ -4,6 +4,7 @@
 // everything else. `settings/sessions` UIs get "iPhone 14 · Chrome"
 // instead of the 300-character raw UA string.
 
+/** @type {Array<[RegExp, (match: RegExpMatchArray) => string]>} */
 const OS_PATTERNS = [
   [/iPhone OS ([\d_]+)/, ua => `iPhone (iOS ${ua[1].replace(/_/g, '.')})`],
   [/iPad; .*OS ([\d_]+)/, ua => `iPad (iOS ${ua[1].replace(/_/g, '.')})`],
@@ -17,6 +18,7 @@ const OS_PATTERNS = [
   [/CrOS/, () => 'ChromeOS'],
 ];
 
+/** @type {Array<[RegExp, (match: RegExpMatchArray) => string]>} */
 const BROWSER_PATTERNS = [
   [/Edg\/[\d.]+/, () => 'Edge'],
   [/OPR\/[\d.]+/, () => 'Opera'],
@@ -56,6 +58,10 @@ export function deriveDeviceLabel(ua) {
   return ua.length > 40 ? `${ua.slice(0, 37)}...` : ua;
 }
 
+/**
+ * @param {string} input
+ * @param {Array<[RegExp, (match: RegExpMatchArray) => string]>} patterns
+ */
 function matchFirst(input, patterns) {
   for (const [re, fmt] of patterns) {
     const m = input.match(re);

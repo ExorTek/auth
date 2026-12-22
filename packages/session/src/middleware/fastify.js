@@ -20,13 +20,13 @@ export function sessionPlugin(configOrManager) {
   const sessions = resolveManager(configOrManager);
 
   const plugin = fastifyPlugin(
-    async function sessionPluginFn(fastify) {
+    async function sessionPluginFn(/** @type {any} */ fastify) {
       fastify.decorateRequest('session', null);
       fastify.decorateRequest('sessions', null);
       fastify.decorateReply('setSessionCookie', null);
       fastify.decorateReply('clearSessionCookie', null);
 
-      fastify.addHook('preHandler', async (request, reply) => {
+      fastify.addHook('preHandler', async (/** @type {any} */ request, /** @type {any} */ reply) => {
         request.sessions = sessions;
         request.session = await sessions.verify(request);
         const helpers = bindCookieHelpers(
@@ -34,7 +34,7 @@ export function sessionPlugin(configOrManager) {
             // Fastify appends `set-cookie` itself, so nothing is read back:
             // a merged array would repeat the cookies already on the reply.
             getHeader: () => undefined,
-            setHeader: value => appendSetCookieFastify(reply, value),
+            setHeader: (/** @type {string} */ value) => appendSetCookieFastify(reply, value),
           },
           sessions,
           request,
