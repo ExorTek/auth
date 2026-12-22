@@ -18,7 +18,8 @@ import { createOAuth, defineProvider, discover, mapStandardClaims } from '@exort
 import { parseDuration } from '@exortek/shared/duration';
 import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 
-import { authenticationRequirementsNotMet, ErrorCode, invalidArgument, OidcError } from '../internal/errors.js';
+import { authenticationRequirementsNotMet, ErrorCode, OidcError } from '../internal/errors.js';
+import { assertNonEmptyString, assertObject, invalidArgument } from '../internal/guards.js';
 import { buildEndSessionUrl } from '../internal/logout.js';
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -56,28 +57,20 @@ const AUTH_PARAM_NAMES = {
  * @param {OidcClientConfig} config
  */
 export function createClient(config) {
-  if (!isObject(config)) {
-    invalidArgument('createClient(config): config must be an object.');
-  }
+  assertObject(config, 'createClient.config');
   const { issuer, clientId, clientSecret, redirectUri } = config;
 
-  if (!isNonEmptyString(issuer)) {
-    invalidArgument('createClient(config): `issuer` must be a non-empty string.');
-  }
-  if (!isNonEmptyString(clientId)) {
-    invalidArgument('createClient(config): `clientId` must be a non-empty string.');
-  }
-  if (!isNonEmptyString(redirectUri)) {
-    invalidArgument('createClient(config): `redirectUri` must be a non-empty string.');
-  }
+  assertNonEmptyString(issuer, 'createClient.config.issuer');
+  assertNonEmptyString(clientId, 'createClient.config.clientId');
+  assertNonEmptyString(redirectUri, 'createClient.config.redirectUri');
   if (config.scope !== undefined && (!isArray(config.scope) || !config.scope.every(isNonEmptyString))) {
-    invalidArgument('createClient(config): `scope` must be an array of non-empty strings.');
+    throw invalidArgument('createClient(config): `scope` must be an array of non-empty strings.');
   }
   if (
     config.idTokenAlgs !== undefined &&
     (!isArray(config.idTokenAlgs) || !config.idTokenAlgs.every(isNonEmptyString))
   ) {
-    invalidArgument('createClient(config): `idTokenAlgs` must be an array of non-empty strings.');
+    throw invalidArgument('createClient(config): `idTokenAlgs` must be an array of non-empty strings.');
   }
 
   // `autoOpenidScope` (default true in defineProvider) prepends `openid`, so a
@@ -183,7 +176,7 @@ export function createClient(config) {
      */
     async endSessionUrl(params = /** @type {any} */ ({})) {
       if (!isObject(params) || !isNonEmptyString(params.idTokenHint)) {
-        invalidArgument('endSessionUrl(params): `idTokenHint` must be a non-empty string.');
+        throw invalidArgument('endSessionUrl(params): `idTokenHint` must be a non-empty string.');
       }
       let endpoint = config.endSessionEndpoint;
       if (!isNonEmptyString(endpoint)) {
@@ -239,7 +232,7 @@ async function discoverEndSessionEndpoint(issuer, fetchImpl) {
   }
   const endpoint = document.raw.end_session_endpoint;
   if (!isNonEmptyString(endpoint)) {
-    invalidArgument(`endSessionUrl: issuer ${issuer} advertises no end_session_endpoint.`);
+    throw invalidArgument(`endSessionUrl: issuer ${issuer} advertises no end_session_endpoint.`);
   }
   if (!isSecureUrl(endpoint)) {
     throw new OidcError(ErrorCode.DISCOVERY_FAILED, `OP metadata for ${issuer}: end_session_endpoint must be https`);

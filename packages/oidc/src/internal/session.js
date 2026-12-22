@@ -16,7 +16,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { encode as base64urlEncode } from '@exortek/shared/base64url';
 
-import { invalidArgument } from './errors.js';
+import { invalidArgument } from './guards.js';
 
 // RFC 6265 §4.1.1 cookie-name = token (RFC 2616 §2.2).
 const COOKIE_NAME_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -51,7 +51,7 @@ export function checkSessionIframeHtml(options = {}) {
   // RFC 6265 token keeps `<`, quotes and whitespace out of the script
   // entirely, and it is regex-escaped before it reaches `new RegExp`.
   if (!COOKIE_NAME_TOKEN.test(cookieName)) {
-    invalidArgument('session.cookieName must be an RFC 6265 cookie-name token.');
+    throw invalidArgument('session.cookieName must be an RFC 6265 cookie-name token.');
   }
   const cookieLiteral = JSON.stringify(cookieName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   return `<!DOCTYPE html>
