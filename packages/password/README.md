@@ -165,13 +165,20 @@ pair with `zxcvbn` in your form validator and use this as a backend sanity check
 ### `password.generate(options?)` / `password.passphrase(options?)`
 
 ```ts
-generate({ length?: 24, alphabet?: 'crockford' | 'alnum' | 'hex' | 'ascii' | 'urlSafe' | string }): string
+generate({
+  length?:     24,     // 8-1024
+  alphabet?:   'crockford' | 'alnum' | 'hex' | 'ascii' | 'urlSafe' | string,
+  allowShort?: false,  // permits length 1-7
+}): string
 
 passphrase({ words?: 6, separator?: '-', capitalize?: false, wordList?: string[] }): string
 ```
 
 CSPRNG rejection-sampling generator (no modulo bias) and a diceware-style passphrase producer. Default alphabet is
 Crockford Base32 minus `0/O/1/I/L` — terminal-safe and human-unambiguous.
+
+`generate` rejects a `length` under 8 with `INVALID_ARGUMENT`. Pass `allowShort: true` if you need a shorter string,
+and put a strict attempt limit in front of it.
 
 ### `password.policy(input, rules?)` / `password.assertPolicy(input, rules?)`
 
