@@ -17,7 +17,7 @@ import { isStoreFull } from '@exortek/shared/bounded-map';
 import { isNumber, isObject, isString, isUndefined } from '@exortek/shared/predicates';
 
 import {
-  coerceSecret,
+  coerceSecrets,
   invalidArgument,
   assertOptionalString,
   assertOptionalNonEmptyString,
@@ -64,10 +64,11 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
 
 /**
  * @typedef {object} CreateChallengeOptions
- * @property {string | Buffer | Uint8Array} secret
+ * @property {string | Buffer | Uint8Array | (string | Buffer | Uint8Array)[]} secret
  *   HMAC-SHA256 secret. **Must be at least 32 raw bytes.** A string is
  *   interpreted as UTF-8 — for a hex or base64 secret, decode to
- *   Buffer first.
+ *   Buffer first. May be a list `[newest, …older]` for rotation: the
+ *   first entry signs.
  * @property {string} [userId]
  * @property {ChallengeMethod} [method]
  * @property {string} [step]
@@ -97,7 +98,9 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
 
 /**
  * @typedef {object} VerifyChallengeOptions
- * @property {string | Buffer | Uint8Array} secret
+ * @property {string | Buffer | Uint8Array | (string | Buffer | Uint8Array)[]} secret
+ *   The secret, or a list `[newest, …older]`: a token signed with any
+ *   entry verifies.
  * @property {boolean} [consume=false]
  *   Enforce single-use. Requires `store` (typically the same one used
  *   at create time).
@@ -149,7 +152,7 @@ export async function createChallenge(options) {
   if (!isObject(options)) {
     throw invalidArgument('createChallenge.options must be an object');
   }
-  const secret = coerceSecret(options.secret, 'createChallenge.options.secret');
+  const [secret] = coerceSecrets(options.secret, 'createChallenge.options.secret');
   const ttlMs = parseDuration(options.expiresIn, 'createChallenge.options.expiresIn');
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
@@ -237,7 +240,7 @@ export async function verifyChallenge(token, options) {
   if (!isObject(options)) {
     throw invalidArgument('verifyChallenge.options must be an object');
   }
-  const secret = coerceSecret(options.secret, 'verifyChallenge.options.secret');
+  const secrets = coerceSecrets(options.secret, 'verifyChallenge.options.secret');
   const consume = options.consume === true;
   if (consume) {
     assertStore(options.store, 'verifyChallenge.options.store', ['incr'], {
@@ -253,7 +256,7 @@ export async function verifyChallenge(token, options) {
   assertOptionalNonEmptyString(options.expectedStep, 'verifyChallenge.options.expectedStep');
   assertOptionalNonEmptyString(options.expectedNextStep, 'verifyChallenge.options.expectedNextStep');
 
-  const parsed = decode(token, secret, prefix);
+  const parsed = decode(token, secrets, prefix);
   if ('reason' in parsed) {
     return { valid: false, reason: parsed.reason };
   }
