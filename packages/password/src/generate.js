@@ -1,3 +1,4 @@
+import { UNAMBIGUOUS } from '@exortek/shared/crockford';
 import { sampleAlphabet, sampleUint16Indices } from '@exortek/shared/sample';
 import { invalidArgument } from './internal/guards.js';
 import { isArray, isString } from '@exortek/shared/predicates';
@@ -9,7 +10,7 @@ export const alphabets = Object.freeze({
   // Crockford base32 minus 0/O/1/I/L — human-unambiguous, terminal-safe.
   // Best default for machine-generated passwords the user has to type
   // back.
-  crockford: '23456789ABCDEFGHJKMNPQRSTVWXYZ',
+  crockford: UNAMBIGUOUS,
   alnum: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
   // Full ASCII printable minus quotes and backslash — those trip up
   // shells and JSON in a way that surprises callers.

@@ -15,26 +15,40 @@
 
 export const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
-const DECODE_TABLE = new Int8Array(128).fill(-1);
-for (let i = 0; i < ALPHABET.length; i++) {
-  DECODE_TABLE[ALPHABET.charCodeAt(i)] = i;
-  const c = ALPHABET[i];
-  if (c >= 'A' && c <= 'Z') {
-    // Lowercase alias for letters only. Digits share code point rows
-    // that would collide with the +32 shift used for uppercase.
-    DECODE_TABLE[ALPHABET.charCodeAt(i) + 32] = i;
+/**
+ * {@link ALPHABET} without `0` and `1`, so none of `0 O 1 I L U` is ever
+ * printed. 30 characters, for codes and passwords a person reads and
+ * types back. Not a base32 alphabet: do not use it with the codec.
+ */
+export const UNAMBIGUOUS = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+// Built by a pure call so bundles that import only an alphabet constant
+// (password's generate) can drop the table.
+const DECODE_TABLE = /* @__PURE__ */ buildDecodeTable();
+
+function buildDecodeTable() {
+  const table = new Int8Array(128).fill(-1);
+  for (let i = 0; i < ALPHABET.length; i++) {
+    table[ALPHABET.charCodeAt(i)] = i;
+    const c = ALPHABET[i];
+    if (c >= 'A' && c <= 'Z') {
+      // Lowercase alias for letters only. Digits share code point rows
+      // that would collide with the +32 shift used for uppercase.
+      table[ALPHABET.charCodeAt(i) + 32] = i;
+    }
   }
-}
-// Crockford check aliases: I / L → 1, O → 0 (case-insensitive).
-for (const [alias, canonical] of [
-  ['I', '1'],
-  ['i', '1'],
-  ['L', '1'],
-  ['l', '1'],
-  ['O', '0'],
-  ['o', '0'],
-]) {
-  DECODE_TABLE[alias.charCodeAt(0)] = DECODE_TABLE[canonical.charCodeAt(0)];
+  // Crockford check aliases: I / L → 1, O → 0 (case-insensitive).
+  for (const [alias, canonical] of [
+    ['I', '1'],
+    ['i', '1'],
+    ['L', '1'],
+    ['l', '1'],
+    ['O', '0'],
+    ['o', '0'],
+  ]) {
+    table[alias.charCodeAt(0)] = table[canonical.charCodeAt(0)];
+  }
+  return table;
 }
 
 /**

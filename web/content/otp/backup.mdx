@@ -8,8 +8,7 @@ import { Callout, Tabs } from 'nextra/components';
 # `backup`
 
 One-time recovery codes for when the user loses their phone. Generated
-with a CSPRNG from an alphabet that omits the look-alike letters `I`,
-`L`, `O` and `U`, grouped for easy reading off a paper printout,
+with a CSPRNG from a 30-character alphabet (no 0/O/1/I/L/U), grouped for easy reading off a paper printout,
 and verified in constant time.
 
 <Tabs items={['ESM', 'CommonJS']}>
@@ -37,17 +36,17 @@ and verified in constant time.
 backupCodes(n = 10, {
   length?:   number,          // default 10 chars per code (6..32)
   groups?:   number,          // default 2 — dash-separated groups
-  alphabet?: string,          // default Crockford (no I/L/O/U)
+  alphabet?: string,          // default: 30 chars, no 0/O/1/I/L/U
 }): string[]
 ```
 
-Unbiased CSPRNG draw. Default output shape: `ABCD-EFGH12` — 10
-alphanumeric chars from Crockford Base32, split into two groups for
+Unbiased CSPRNG draw. Default output shape: `ABCDE-FGH23` — 10
+chars from Crockford Base32 without `0` and `1`, split into two groups for
 readability.
 
 ```js
 const codes = backupCodes()
-// [ 'A3F49K2M', 'X7QP5NB2', ... 10 codes ]
+// [ 'A3F49-K2MWD', 'X7QP5-NB2RT', ... 10 codes ]
 ```
 
 **You** hash them before storage — bcrypt, argon2id, or a strong
@@ -67,7 +66,7 @@ backupCodes(10, backupPresets.numeric)       // '1234-5678' — Google Account s
 backupCodes(10, backupPresets.long)          // 'ABCD-EFGH-JKMN' — enterprise
 backupCodes(10, backupPresets.hex)           // '3F4A-9B2C' — sysadmin look
 backupCodes(10, backupPresets.short)         // 'ABC7Y2' — low-friction
-backupCodes(10, backupPresets.crockford)     // default — 'A3F4-9K2M'
+backupCodes(10, backupPresets.crockford)     // default — 'A3F49-K2MWD'
 
 // Compose — start from a preset, tweak one field:
 backupCodes(10, { ...backupPresets.numeric, groups: 4 })
@@ -76,16 +75,16 @@ backupCodes(10, { ...backupPresets.numeric, groups: 4 })
 
 | Preset | Shape | Entropy | Notes |
 | --- | --- | --- | --- |
-| `crockford` (default) | `ABCD-EF12` | ~50 bits | Unambiguous alphabet |
+| `crockford` (default) | `ABCDE-FGH23` | ~49 bits | Unambiguous alphabet |
 | `numeric` | `1234-5678` | ~26 bits | Google Account convention — easiest to type on mobile |
-| `long` | `ABCD-EFGH-JKMN` | ~60 bits | Enterprise; more entropy, more typing |
+| `long` | `ABCD-EFGH-JKMN` | ~59 bits | Enterprise; more entropy, more typing |
 | `hex` | `3F4A-9B2C` | ~32 bits | Classic sysadmin look |
-| `short` | `ABC7Y2` | ~30 bits | Low-friction — pair with rate-limiting |
+| `short` | `ABC7Y2` | ~29 bits | Low-friction — pair with rate-limiting |
 
 <Callout type="warning">
   **Numeric codes are the weakest.** 8 digits = 26 bits of entropy per
   code — a determined attacker with rate-limit-friendly patience could
-  brute force one. Use `crockford` (~50 bits) or `long` (~60 bits) for
+  brute force one. Use `crockford` (~49 bits) or `long` (~59 bits) for
   anything defending real value.
 </Callout>
 
