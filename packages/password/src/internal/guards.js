@@ -10,6 +10,7 @@ import {
   makeInvalidArgument,
   makeParse,
   makeAssertPositiveInt,
+  makeAssertBoolean,
   makeAssertString,
   makeAssertNonEmptyString,
   makeAssertBytesOrString,
@@ -30,6 +31,7 @@ export const invalidArgument = makeInvalidArgument(wrap);
 export const parse = makeParse(wrap);
 export const assertPositiveInt = makeAssertPositiveInt(wrap);
 export const assertString = makeAssertString(wrap);
+export const assertBoolean = makeAssertBoolean(wrap);
 export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 export const assertBytesOrString = makeAssertBytesOrString(wrap);
 export const assertFunction = makeAssertFunction(wrap);

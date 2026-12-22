@@ -117,3 +117,32 @@ test('generate: an inherited property name is not a named alphabet', () => {
   assert.throws(() => generate({ alphabet: 'constructor' }));
   assert.throws(() => generate({ alphabet: 'toString' }));
 });
+
+const invalidArgument = message => err =>
+  err.name === 'PasswordError' && err.code === 'INVALID_ARGUMENT' && message.test(err.message);
+
+test('generate: length below 8 is rejected', () => {
+  for (const length of [1, 4, 7]) {
+    assert.throws(
+      () => generate({ length }),
+      invalidArgument(
+        new RegExp(
+          `^generate\\.options\\.length must be at least 8 \\(pass allowShort: true for shorter\\); got ${length}$`,
+        ),
+      ),
+    );
+  }
+  assert.throws(() => generate({ length: 4, allowShort: false }), invalidArgument(/at least 8/));
+});
+
+test('generate: allowShort permits lengths down to 1', () => {
+  assert.equal(generate({ length: 1, allowShort: true }).length, 1);
+  assert.equal(generate({ length: 7, allowShort: true }).length, 7);
+  assert.throws(() => generate({ length: 0, allowShort: true }), invalidArgument(/\[1, 1024\]/));
+});
+
+test('generate: allowShort must be a boolean', () => {
+  for (const allowShort of ['true', 1, null]) {
+    assert.throws(() => generate({ allowShort }), invalidArgument(/generate\.options\.allowShort/));
+  }
+});

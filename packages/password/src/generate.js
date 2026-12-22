@@ -1,5 +1,5 @@
 import { sampleAlphabet, sampleUint16Indices } from '@exortek/shared/sample';
-import { invalidArgument } from './internal/guards.js';
+import { assertBoolean, invalidArgument } from './internal/guards.js';
 import { isArray, isString } from '@exortek/shared/predicates';
 
 // Named alphabets — the character sets 99% of "give me a random
@@ -19,11 +19,18 @@ export const alphabets = Object.freeze({
   urlSafe: 'abcdefghjkmnpqrstuvwxyz23456789',
 });
 
+// Shorter output is brute-forceable and has to be asked for with `allowShort`.
+const MIN_LENGTH = 8;
+
 /**
  * @typedef {object} GenerateOptions
  * @property {number} [length=24]
  *   Output length in characters. 24 characters of Crockford base32
  *   (~118 bits of entropy) comfortably clears every 2024 threat model.
+ *   At least 8 unless `allowShort` is set; at most 1024.
+ * @property {boolean} [allowShort=false]
+ *   Permit lengths from 1 to 7. Such output is guessable, so only use it
+ *   behind a strict attempt limit.
  * @property {keyof typeof alphabets | string} [alphabet='crockford']
  *   Named alphabet (see {@link alphabets}) or a custom character set.
  *   Custom alphabets must contain 2-256 distinct characters and no
@@ -49,8 +56,16 @@ export const alphabets = Object.freeze({
  */
 export function generate(options = {}) {
   const length = options.length ?? 24;
+  if (options.allowShort !== undefined) {
+    assertBoolean(options.allowShort, 'generate.options.allowShort');
+  }
   if (!Number.isInteger(length) || length < 1 || length > 1024) {
     throw invalidArgument(`generate.options.length must be an integer in [1, 1024]; got ${length}`);
+  }
+  if (length < MIN_LENGTH && !options.allowShort) {
+    throw invalidArgument(
+      `generate.options.length must be at least ${MIN_LENGTH} (pass allowShort: true for shorter); got ${length}`,
+    );
   }
   const alphabetInput = options.alphabet ?? 'crockford';
   const alphabet =
