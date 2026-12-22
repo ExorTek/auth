@@ -15,6 +15,13 @@
 
 export const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
+/**
+ * {@link ALPHABET} without `0` and `1`, so none of `0 O 1 I L U` is ever
+ * printed. 30 characters, for codes and passwords a person reads and
+ * types back. Not a base32 alphabet: do not use it with the codec.
+ */
+export const UNAMBIGUOUS = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
+
 const DECODE_TABLE = new Int8Array(128).fill(-1);
 for (let i = 0; i < ALPHABET.length; i++) {
   DECODE_TABLE[ALPHABET.charCodeAt(i)] = i;
