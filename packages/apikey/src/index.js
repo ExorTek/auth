@@ -19,25 +19,18 @@ import {
 
 import { ApiKeyError, ErrorCode } from './errors.js';
 import { invalidArgument } from './internal/guards.js';
+import { hasAll } from './scopes.js';
+import { assertPrefix, candidateHashesFor, hashesMatch, mask, mint, parseApiKey as parseKey } from './token.js';
+
+export { ApiKeyError, ErrorCode } from './errors.js';
+export { covers, hasAll, hasAny } from './scopes.js';
+export { parseApiKey, mask } from './token.js';
 
 /** Prefix-specific factory so `assertPrefix` throws `INVALID_PREFIX`,
  *  not the generic `INVALID_ARGUMENT`. Callers can `catch (err)` and
  *  branch on `err.code === ErrorCode.INVALID_PREFIX` — a specific
  *  code beats a generic one for pinpointing config drift. */
 const invalidPrefix = msg => new ApiKeyError(ErrorCode.INVALID_PREFIX, msg);
-import { hasAll } from './scopes.js';
-import {
-  assertPrefix,
-  candidateHashesFor,
-  hashesMatch,
-  mask as maskKey,
-  mint,
-  parseApiKey as parseKey,
-} from './token.js';
-
-export { ApiKeyError, ErrorCode } from './errors.js';
-export { covers, hasAll, hasAny } from './scopes.js';
-export { parseApiKey, mask } from './token.js';
 
 const MIN_PEPPER_BYTES = 16;
 
@@ -501,5 +494,10 @@ function _normalizePeppers(input, name) {
   return out;
 }
 
-// Re-export mask under a friendlier name for parity with parseApiKey.
-export { maskKey as maskApiKey };
+/**
+ * Alias of {@link mask}.
+ *
+ * @deprecated Use mask. Removed in the next major.
+ * @type {(key: string) => string}
+ */
+export const maskApiKey = mask;

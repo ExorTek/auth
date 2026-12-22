@@ -30,10 +30,10 @@
  * client code; only the server's `parseApiKey` sees them.
  */
 
-import { createHmac, createHash, randomBytes, timingSafeEqual as nodeTimingSafeEqual } from 'node:crypto';
+import { createHmac, createHash, randomBytes } from 'node:crypto';
 import * as b64u from '@exortek/shared/base64url';
 import * as crockford from '@exortek/shared/crockford';
-import { isBytes, isString } from '@exortek/shared/predicates';
+import { isString } from '@exortek/shared/predicates';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 
 const ID_BYTES = 16;
@@ -231,10 +231,3 @@ export function mask(key) {
   const secretTail = parsed.secret.slice(-4);
   return `${parsed.prefix}_${idHint}…${secretTail}`;
 }
-
-// Re-export node's raw timing-safe for tests that want to sanity-check
-// against the primitive directly — not part of the public surface. Bound to
-// local consts (not `export { x as _x }`) so the declaration bundler has a
-// local definition to emit rather than a dangling re-export of an external.
-export const _nodeTimingSafeEqual = nodeTimingSafeEqual;
-export const _isBytes = isBytes;

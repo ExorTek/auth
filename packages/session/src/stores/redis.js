@@ -181,6 +181,15 @@ export function redisStore(client, options = {}) {
     await publish(record.sid, reason);
   }
 
+  // Local functions, not `this.x`, so methods work when destructured.
+  async function listByUser(uid) {
+    const pairs = await fetchUserRecords(uid);
+    const now = Date.now();
+    const out = pairs.map(([, rec]) => rec).filter(rec => rec && !rec.revoked && rec.expiresAt > now);
+    out.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+    return out;
+  }
+
   return {
     channel,
 
@@ -276,16 +285,10 @@ export function redisStore(client, options = {}) {
       return targets.length;
     },
 
-    async listByUser(uid) {
-      const pairs = await fetchUserRecords(uid);
-      const now = Date.now();
-      const out = pairs.map(([, rec]) => rec).filter(rec => rec && !rec.revoked && rec.expiresAt > now);
-      out.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
-      return out;
-    },
+    listByUser,
 
     async countActive(uid) {
-      const list = await this.listByUser(uid);
+      const list = await listByUser(uid);
       return list.length;
     },
   };

@@ -21,6 +21,10 @@ import { createTrustedDeviceCookie } from './trusted-device.js';
  * @typedef {import('./token.js').SessionTokenPayload} SessionTokenPayload
  */
 
+/**
+ * Grouped alias of the named `memoryStore` and `customStore` exports:
+ * `sessionStore.memory === memoryStore` and `sessionStore.custom === customStore`.
+ */
 export const sessionStore = Object.freeze({
   memory: memoryStore,
   custom: customStore,

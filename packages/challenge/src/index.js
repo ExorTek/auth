@@ -22,20 +22,6 @@ import { DEFAULT_PREFIX, assertPrefix, decode, newJti, sign } from './token.js';
 
 export { ChallengeError, ErrorCode } from './errors.js';
 
-const KNOWN_METHODS = new Set([
-  'totp',
-  'hotp',
-  'email_otp',
-  'sms_otp',
-  'backup_code',
-  'passkey',
-  'magic_link',
-  'password',
-  'webauthn',
-  'oauth',
-  'oidc',
-]);
-
 /**
  * @typedef {'totp' | 'hotp' | 'email_otp' | 'sms_otp' | 'backup_code'
  *   | 'passkey' | 'magic_link' | 'password' | 'webauthn' | 'oauth' | 'oidc'
@@ -167,7 +153,7 @@ export async function createChallenge(options) {
   // Empty strings are refused: an omitted field and an empty one must not look
   // alike, or `expectedUserId: ''` could never match a token issued for ''.
   _assertNonEmptyStringOrUndef(options.userId, 'createChallenge.options.userId');
-  _assertMethod(options.method, 'createChallenge.options.method');
+  _assertNonEmptyStringOrUndef(options.method, 'createChallenge.options.method');
   _assertNonEmptyStringOrUndef(options.step, 'createChallenge.options.step');
   _assertNonEmptyStringOrUndef(options.nextStep, 'createChallenge.options.nextStep');
   _assertStringOrUndef(options.ua, 'createChallenge.options.ua');
@@ -335,20 +321,6 @@ function _assertStringOrUndef(v, name) {
 function _assertNonEmptyStringOrUndef(v, name) {
   if (!isUndefined(v) && !(isString(v) && v.length > 0)) {
     throw invalidArgument(`${name} must be a non-empty string when provided`);
-  }
-}
-
-function _assertMethod(v, name) {
-  if (isUndefined(v)) {
-    return;
-  }
-  if (!isString(v) || v.length === 0) {
-    throw invalidArgument(`${name} must be a non-empty string when provided`);
-  }
-  if (!KNOWN_METHODS.has(v)) {
-    // Not fatal — some callers have custom methods. Just note it.
-    // (We keep the check off to preserve extensibility; the list is
-    // documented as guidance, not policy.)
   }
 }
 

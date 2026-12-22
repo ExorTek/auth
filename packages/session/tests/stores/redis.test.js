@@ -314,3 +314,10 @@ test('rotate: two managers rotating one token against one Redis fork no session'
   assert.deepEqual(settled.map(r => r.status).sort(), ['fulfilled', 'rejected']);
   assert.equal(await a.store.countActive('carol'), 1);
 });
+
+test('redisStore: countActive works when destructured from the store', async () => {
+  const store = redisStore(fakeIoredis());
+  await store.put(makeRecord({ sid: 's1', uid: 'u1' }));
+  const { countActive } = store;
+  assert.equal(await countActive('u1'), 1);
+});

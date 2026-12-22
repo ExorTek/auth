@@ -21,7 +21,11 @@ import { verifyApiKey } from '../index.js';
  * @typedef {object} AdapterContext
  * @property {(name: string) => string | undefined} getHeader
  * @property {string} [method]
+ *   Not read by the package. Passed through for `tokenFromRequest` and
+ *   `onFailure` callbacks.
  * @property {string} [ip]
+ *   Not read by the package. Passed through for `tokenFromRequest` and
+ *   `onFailure` callbacks, for example to log the caller of a rejected request.
  * @property {Record<string, unknown>} [query]
  */
 

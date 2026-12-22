@@ -80,6 +80,12 @@ export function redisStore(client, options = {}) {
 
   const incrStore = createRedisIncrStore(client, { keyPrefix: `${keyPrefix}rate:` }, wrap);
 
+  // Local functions, not `this.x`, so methods work when destructured.
+  async function consume(id) {
+    const raw = await evalScript(client, CONSUME_SCRIPT, [rk(id)], [String(Date.now())]);
+    return Number(raw) === 1;
+  }
+
   return {
     async put(record) {
       if (!isObject(record) || !isString(record.id)) {
@@ -94,10 +100,7 @@ export function redisStore(client, options = {}) {
       return recordStore.getById(id);
     },
 
-    async consume(id) {
-      const raw = await evalScript(client, CONSUME_SCRIPT, [rk(id)], [String(Date.now())]);
-      return Number(raw) === 1;
-    },
+    consume,
 
     async listByEmail(email) {
       return recordStore.listByIndex(email);
@@ -110,7 +113,7 @@ export function redisStore(client, options = {}) {
         if (!record) {
           continue;
         }
-        const ok = await this.consume(id);
+        const ok = await consume(id);
         if (ok) {
           count += 1;
         }
