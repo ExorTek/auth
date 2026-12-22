@@ -38,6 +38,7 @@ const preset = defineProvider({
   authorizationEndpoint: 'https://appleid.apple.com/auth/authorize',
   tokenEndpoint: 'https://appleid.apple.com/auth/token',
   jwksUri: 'https://appleid.apple.com/auth/keys',
+  revocationEndpoint: 'https://appleid.apple.com/auth/revoke',
   issuer: APPLE_ISSUER,
   idTokenAlgs: ['RS256'],
   // Apple rejects an explicit `openid` scope; it returns an id_token

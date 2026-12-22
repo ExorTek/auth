@@ -364,6 +364,35 @@ test('apple mints an ES256 client secret, caches it and refreshes before expiry'
   }
 });
 
+test('revoke on the real preset posts the minted secret to Apple’s revocation endpoint', async () => {
+  const sent = [];
+  const fetchMock = mock.method(globalThis, 'fetch', async (url, init) => {
+    sent.push({ url: String(url), init });
+    return new Response(null, { status: 200 });
+  });
+  try {
+    const oauth = createOAuth({
+      baseUrl: 'https://app.example.com',
+      callback: '/auth/{provider}/callback',
+      providers: [apple({ clientId: 'com.example.web', teamId: 'T', keyId: 'K', privateKey: P8 })],
+    });
+    await oauth.revoke('apple', 'the-refresh-token', 'refresh_token');
+
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].url, `${APPLE}/auth/revoke`);
+    assert.equal(sent[0].init.method, 'POST');
+    assert.equal(sent[0].init.headers['content-type'], FORM);
+    assert.equal(sent[0].init.headers.authorization, undefined, 'credentials ride in the body');
+    const body = Object.fromEntries(new URLSearchParams(sent[0].init.body));
+    assert.equal(body.client_id, 'com.example.web');
+    assert.equal(body.token, 'the-refresh-token');
+    assert.equal(body.token_type_hint, 'refresh_token');
+    assert.equal(readClientSecret(body.client_secret).claims.sub, 'com.example.web');
+  } finally {
+    fetchMock.mock.restore();
+  }
+});
+
 test('apple accepts a KeyObject and still accepts a static clientSecret', async () => {
   for (const options of [{ teamId: 'T', keyId: 'K', privateKey: appKey.privateKey }, { clientSecret: 'static-jwt' }]) {
     const oauth = createOAuth({
