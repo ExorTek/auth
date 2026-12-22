@@ -151,8 +151,9 @@ parseProvisioningUri(input): {
 
 Inverse of `provisioningUri`. Handy for migration flows where a user
 scanned an `otpauth://` QR from another app and you want to import it.
-Returns `null` for anything that isn't a well-formed provisioning URI —
-never throws.
+Returns `null` for anything that isn't a well-formed provisioning URI,
+or one carrying an `algorithm`, `digits`, `period` or `counter` that
+`hotp` / `totp` would refuse — never throws.
 
 ```js
 const info = parseProvisioningUri(req.body.qrPayload)

@@ -247,3 +247,31 @@ test('provisioningUri: encodes spaces as %20 in the issuer parameter, never +', 
   assert.doesNotMatch(uri, /\+/);
   assert.equal(parseProvisioningUri(uri).issuer, 'My Company');
 });
+
+test('parseProvisioningUri: returns null for parameters hotp / totp would refuse', () => {
+  const base = 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP';
+  for (const extra of [
+    'algorithm=MD5',
+    'digits=99',
+    'digits=5',
+    'digits=6abc',
+    'digits=-6',
+    'period=0',
+    'period=3601',
+    'period=30.5',
+    'period=abc',
+  ]) {
+    assert.equal(parseProvisioningUri(`${base}&${extra}`), null, extra);
+  }
+  for (const counter of ['-1', '1.5', '3abc', '99999999999999999999']) {
+    assert.equal(parseProvisioningUri(`otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP&counter=${counter}`), null, counter);
+  }
+});
+
+test('parseProvisioningUri: keeps every value hotp / totp accept', () => {
+  const info = parseProvisioningUri('otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&algorithm=sha384&digits=10&period=3600');
+  assert.equal(info.algorithm, 'SHA384');
+  assert.equal(info.digits, 10);
+  assert.equal(info.period, 3600);
+  assert.equal(parseProvisioningUri('otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP&counter=0').counter, 0);
+});
