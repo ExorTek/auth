@@ -1,8 +1,6 @@
-import { isString } from '@exortek/shared/predicates';
+import { MIN_SECRET_BYTES, secretByteLength } from '@exortek/shared/secret';
 
 import { invalidArgument } from './guards.js';
-
-const MIN_SECRET_BYTES = 32;
 
 /**
  * Session and trusted-device cookies are sealed under this secret; an
@@ -13,7 +11,7 @@ const MIN_SECRET_BYTES = 32;
  * @param {string} name
  */
 export function assertSecretLength(secret, name) {
-  const length = isString(secret) ? Buffer.byteLength(secret, 'utf8') : secret.length;
+  const length = secretByteLength(secret);
   if (length < MIN_SECRET_BYTES) {
     throw invalidArgument(`${name} entries must be at least ${MIN_SECRET_BYTES} bytes; got ${length}`);
   }
