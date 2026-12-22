@@ -64,6 +64,7 @@ res.redirect(url);
 | `javascript:alert(1)`, `data:text/html,…`, `vbscript:`, `file:`, `blob:` — even if opted into `allowedSchemes` | `scheme` (hard-banned) |
 | `https://evil.com@safe.com/`                                                                                   | `userinfo`             |
 | `https://other.com/` (not on allowlist)                                                                        | `host`                 |
+| `https://*.example.com/`, `https://a_b.example.com/`, `https://app.example.com./` (not a valid hostname)       | `host`                 |
 | `ftp://…` (not on `allowedSchemes`)                                                                            | `scheme`               |
 | `dashboard/tab` (no leading `/`)                                                                               | `malformed`            |
 | `undefined` / `''` / non-string                                                                                | `empty`                |

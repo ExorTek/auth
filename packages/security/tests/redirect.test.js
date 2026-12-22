@@ -173,6 +173,26 @@ test('safeRedirect: http can be opted back in', () => {
   assert.equal(r.safe, true);
 });
 
+test('safeRedirect: hostnames with invalid labels are rejected', () => {
+  const opt = { allowedHosts: ['*.example.com'] };
+  for (const input of ['https://*.example.com/x', 'https://a_b.example.com/x', 'https://app.example.com./x']) {
+    const r = safeRedirect(input, opt);
+    assert.equal(r.safe, false, input);
+    assert.equal(r.reason, 'host', input);
+  }
+});
+
+test('safeRedirect: IP literal hosts still match an exact allowlist entry', () => {
+  assert.equal(safeRedirect('https://[::1]:8443/x', { allowedHosts: ['[::1]'] }).safe, true);
+  assert.equal(safeRedirect('https://127.0.0.1/x', { allowedHosts: ['127.0.0.1'] }).safe, true);
+});
+
+test('safeRedirect: IDN hostnames are matched in their punycode form', () => {
+  const r = safeRedirect('https://bücher.example.com/x', { allowedHosts: ['*.example.com'] });
+  assert.equal(r.safe, true);
+  assert.equal(r.url, 'https://xn--bcher-kva.example.com/x');
+});
+
 // extractReturnUrl
 
 test('extractReturnUrl: picks the first present query param in priority order', () => {

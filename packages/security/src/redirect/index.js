@@ -66,6 +66,18 @@ function hostMatches(hostname, pattern) {
   return hostname === pattern;
 }
 
+// A DNS hostname after WHATWG parsing (lower-cased, IDNs already in
+// punycode): dot-separated labels of letters, digits and hyphens. The URL
+// parser lets `*`, `_` and a trailing dot through; none of them name a
+// host a redirect should go to.
+const HOSTNAME_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/;
+// Bracketed IPv6 literal, as `URL#hostname` serialises it.
+const IPV6_RE = /^\[[0-9a-f:.]+\]$/;
+
+function isValidHostname(hostname) {
+  return HOSTNAME_RE.test(hostname) || IPV6_RE.test(hostname);
+}
+
 function isAbsoluteUrl(input) {
   // Absolute URLs start with a scheme like `https:` or `mailto:`. Case-
   // insensitive per RFC 3986. Reject inputs that only look like they have
@@ -99,7 +111,8 @@ function unsafe(defaultTo, reason) {
  *   - `malformed`           — URL constructor threw
  *   - `scheme`              — scheme not in allowlist, or hard-banned
  *   - `userinfo`            — `https://evil@safe.com` phishing trick
- *   - `host`                — hostname not in `allowedHosts`
+ *   - `host`                — hostname not in `allowedHosts`, or not a valid
+ *                             DNS name / IP literal (`*`, `_`, trailing dot)
  *
  * @param {unknown} input                           The user-supplied redirect target.
  * @param {SafeRedirectOptions} [options]
@@ -168,7 +181,7 @@ export function safeRedirect(input, options = {}) {
   }
 
   const hostname = parsed.hostname.toLowerCase();
-  if (!allowedHosts || !allowedHosts.some(p => hostMatches(hostname, p))) {
+  if (!isValidHostname(hostname) || !allowedHosts || !allowedHosts.some(p => hostMatches(hostname, p))) {
     return unsafe(defaultTo, 'host');
   }
 
