@@ -16,8 +16,13 @@ import { isArray, isNonEmptyString, isNullish, isObject } from '@exortek/shared/
 
 import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
 import { randomState } from '../../internal/state.js';
-
-const DEFAULT_EXPIRES_IN = '10m';
+import {
+  ACCESS_TOKEN_TYP,
+  buildAccessClaims,
+  DEFAULT_ACCESS_TOKEN_TTL,
+  resolveAudience,
+  tokenTypeFor,
+} from './_claims.js';
 
 /**
  * @typedef {Object} PasetoIssuerConfig
@@ -45,45 +50,36 @@ export function pasetoIssuer(config) {
     );
   }
   const { secretKey, publicKey } = config;
-  const expiresInSec = Math.floor(parseDuration(config.expiresIn ?? DEFAULT_EXPIRES_IN) / 1000);
+  const expiresInSec = Math.floor(parseDuration(config.expiresIn ?? DEFAULT_ACCESS_TOKEN_TTL) / 1000);
 
   return {
     /**
-     * @param {import('./jwt.js').AccessGrant} grant
+     * @param {import('./_claims.js').AccessGrant} grant
      * @param {import('./jwt.js').GrantContext} ctx
      * @returns {Promise<{ accessToken: string, tokenType: string, expiresIn: number, jti: string }>}
      */
     async issue(grant, ctx) {
       const jti = randomState();
-      /** @type {Record<string, unknown>} */
-      const claims = {
-        client_id: grant.clientId,
-        ...(isObject(grant.extra) ? grant.extra : {}),
-      };
-      if (isArray(grant.scope) && grant.scope.length > 0) {
-        claims.scope = grant.scope.join(' ');
-      }
-      if (isNonEmptyString(grant.dpopJkt)) {
-        claims.cnf = { jkt: grant.dpopJkt };
-      } else if (isObject(grant.confirmation)) {
-        claims.cnf = grant.confirmation;
-      }
+      const claims = buildAccessClaims(grant);
+      // PASETO `aud` is a single registered claim string; join a multi-resource
+      // grant with a space (mirrors how `scope` is encoded).
+      const audience = resolveAudience(grant);
 
       const token = sign(claims, secretKey, {
         issuer: ctx.issuer,
         subject: grant.subject,
-        audience: audienceString(grant),
+        audience: isArray(audience) ? audience.join(' ') : audience,
         jti,
         expiresIn: `${expiresInSec}s`,
         // PASETO has no JWS `typ` header; the authenticated footer marks
         // this as an access token so introspection can refuse anything
         // else signed with the same key (mirrors the JWT `at+jwt` check).
-        footer: 'at+jwt',
+        footer: ACCESS_TOKEN_TYP,
       });
 
       return {
         accessToken: token,
-        tokenType: isNonEmptyString(grant.dpopJkt) ? 'DPoP' : 'Bearer',
+        tokenType: tokenTypeFor(grant),
         expiresIn: expiresInSec,
         jti,
       };
@@ -100,7 +96,7 @@ export function pasetoIssuer(config) {
       }
       try {
         const { payload, footer } = verify(token, publicKey, { issuer: ctx.issuer, complete: true });
-        if (footer !== 'at+jwt') {
+        if (footer !== ACCESS_TOKEN_TYP) {
           return { active: false };
         }
         return { active: true, claims: /** @type {Record<string, unknown>} */ (payload) };
@@ -112,23 +108,6 @@ export function pasetoIssuer(config) {
       }
     },
   };
-}
-
-/**
- * PASETO `aud` is a single registered claim string; join a multi-resource
- * grant with a space (mirrors how `scope` is encoded).
- *
- * @param {import('./jwt.js').AccessGrant} grant
- * @returns {string}
- */
-function audienceString(grant) {
-  if (isArray(grant.audience) && grant.audience.length > 0) {
-    return grant.audience.join(' ');
-  }
-  if (isNonEmptyString(grant.audience)) {
-    return grant.audience;
-  }
-  return grant.clientId;
 }
 
 /**
