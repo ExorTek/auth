@@ -37,9 +37,7 @@ export function memoryStore(options = {}) {
       name: 'opaque memoryStore',
       isExpired: (entry, now) => entry.expiresAt !== null && entry.expiresAt <= now,
     },
-    msg => {
-      throw invalidArgument(msg);
-    },
+    invalidArgument,
   );
 
   const timer = setInterval(() => map.sweep(), sweepMs);

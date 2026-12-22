@@ -108,9 +108,7 @@ return 1
  * @returns {import('../index.js').RateLimitStore}
  */
 export function redisStore(client, options = {}) {
-  assertRedisClient(client, ['eval', 'get', 'set', 'del'], msg => {
-    throw invalidArgument(`redisStore.client: ${msg}`);
-  });
+  assertRedisClient(client, ['eval', 'get', 'set', 'del'], msg => invalidArgument(`redisStore.client: ${msg}`));
 
   const prefix = options.prefix ?? 'rl:';
   const k = key => `${prefix}${key}`;

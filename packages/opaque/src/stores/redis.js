@@ -27,9 +27,7 @@ import { invalidArgument } from '../internal/guards.js';
  * @returns {import('../index.js').OpaqueStore}
  */
 export function redisStore(client, options = {}) {
-  assertRedisClient(client, ['get', 'set', 'del'], msg => {
-    throw invalidArgument(msg);
-  });
+  assertRedisClient(client, ['get', 'set', 'del'], invalidArgument);
   const keyPrefix = options.keyPrefix ?? 'opaque:';
   const helpers = createRedisHelpers(client);
   const rk = key => `${keyPrefix}${key}`;

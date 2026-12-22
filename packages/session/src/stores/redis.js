@@ -54,9 +54,7 @@ import { invalidArgument } from '../internal/guards.js';
  * @returns {SessionStore & { channel: string }}
  */
 export function redisStore(client, options = {}) {
-  assertRedisClient(client, ['get', 'set', 'del'], msg => {
-    throw invalidArgument(`redisStore.client: ${msg}`);
-  });
+  assertRedisClient(client, ['get', 'set', 'del'], msg => invalidArgument(`redisStore.client: ${msg}`));
   const keyPrefix = options.keyPrefix ?? 'sess:';
   const publishRevocations = options.publishRevocations === true;
   const channel = options.channel ?? `${keyPrefix}events`;
