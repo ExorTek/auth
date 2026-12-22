@@ -91,6 +91,19 @@ headers({
 });
 ```
 
+### CSRF cookie and `SameSite`
+
+The CSRF cookie defaults to `SameSite=Strict`. A cross-site top-level navigation, such as a link from an email or
+another site, then arrives without the cookie. The middleware mints a new token, and forms already open in other tabs
+fail on submit. The signed token is the CSRF defence, so if your app hits this, relax the cookie:
+
+```js
+csrfMiddleware({
+  secret: process.env.CSRF_SECRET,
+  cookieOptions: { sameSite: 'lax' }, // bundle: csrf: { secret, cookieOptions }
+});
+```
+
 ## Modules
 
 | Module                           | Purpose                                                                                                                                                                                                                                                              |
