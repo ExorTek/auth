@@ -1,7 +1,7 @@
-import { describe, test } from 'node:test';
+import { describe, test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash, createPrivateKey, createSign, X509Certificate } from 'node:crypto';
@@ -20,10 +20,9 @@ const HAS_OPENSSL = (() => {
   }
 })();
 
-const WORK = join(tmpdir(), 'passkey-safetynet-attestation-tests');
-if (HAS_OPENSSL && !existsSync(WORK)) {
-  mkdirSync(WORK, { recursive: true });
-}
+// Unique per run: parallel test runs must not share key / certificate files.
+const WORK = HAS_OPENSSL ? mkdtempSync(join(tmpdir(), 'passkey-safetynet-attestation-tests-')) : '';
+after(() => WORK && rmSync(WORK, { recursive: true, force: true }));
 
 /**
  * Mint an RSA-2048 keypair + self-signed cert with subject

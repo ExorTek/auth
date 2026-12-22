@@ -31,6 +31,7 @@ try {
 | `CHALLENGE_EXPIRED`                 | 400  | Challenge token past its TTL                                                      |
 | `CHALLENGE_ALREADY_USED`            | 400  | Single-use guard fired on a replayed challenge token                              |
 | `CHALLENGE_INVALID`                 | 400  | Challenge token could not be verified (bad signature, malformed)                  |
+| `STORE_ERROR`                       | 500  | The challenge store failed or is full while consuming a challenge                 |
 | `ORIGIN_MISMATCH`                   | 400  | `clientData.origin` not in `expectedOrigin`                                       |
 | `RP_ID_MISMATCH`                    | 400  | `authData.rpIdHash` matches no `expectedRpId`                                     |
 | `CLIENT_DATA_INVALID`               | 400  | clientDataJSON malformed (bad UTF-8 / JSON / type)                                |

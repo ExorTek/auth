@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { base64url } from '@exortek/crypto/encode';
-import { readIssuedJti } from '../../src/internal/challenge.js';
+import { readIssuedJti, issuePasskeyChallenge, consumePasskeyChallenge } from '../../src/internal/challenge.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 
 function b64u(obj) {
@@ -47,5 +47,44 @@ describe('internal/challenge — readIssuedJti', () => {
       () => readIssuedJti(emptyJti),
       err => err instanceof PasskeyError && err.code === ErrorCode.CHALLENGE_INVALID,
     );
+  });
+});
+
+describe('internal/challenge — store failures are server-side errors', () => {
+  const SECRET = 'a'.repeat(64);
+
+  async function consumeWith(failure) {
+    const issuing = { incr: async () => ({ count: 1 }) };
+    const { challengeToken, challengeBase64Url } = await issuePasskeyChallenge({
+      secret: SECRET,
+      store: issuing,
+      step: 'authenticate',
+    });
+    return consumePasskeyChallenge({
+      challengeToken,
+      challengeBase64UrlFromClient: challengeBase64Url,
+      secret: SECRET,
+      store: {
+        incr: async () => {
+          throw failure;
+        },
+      },
+      step: 'authenticate',
+    });
+  }
+
+  const storeError = err => {
+    assert.ok(err instanceof PasskeyError);
+    assert.equal(err.code, ErrorCode.STORE_ERROR);
+    assert.equal(err.status, 500);
+    return true;
+  };
+
+  test('an unreachable store raises STORE_ERROR, not CHALLENGE_INVALID', async () => {
+    await assert.rejects(consumeWith(new Error('connection refused')), storeError);
+  });
+
+  test('a full store raises STORE_ERROR', async () => {
+    await assert.rejects(consumeWith(Object.assign(new Error('full'), { code: 'STORE_FULL' })), storeError);
   });
 });
