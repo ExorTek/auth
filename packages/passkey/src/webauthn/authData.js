@@ -18,6 +18,7 @@
 
 import { decodeWithLength } from '../cbor/decode.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
+import { ByteReader } from '../internal/byte-reader.js';
 import { decodeFlags } from './flags.js';
 
 const MIN_AUTH_DATA = 37; // rpIdHash 32 + flags 1 + counter 4
@@ -83,28 +84,28 @@ export function parseAuthData(bytes) {
     );
   }
 
-  const rpIdHash = bytes.subarray(0, 32);
-  const flags = decodeFlags(bytes[32]);
-  // Big-endian uint32 sign counter. DataView reads with an explicit
-  // byte offset — pass the underlying buffer + offset so a subarray
-  // input is handled correctly.
-  const signCount = new DataView(bytes.buffer, bytes.byteOffset + 33, 4).getUint32(0, false);
+  // Every read below is length-checked first, with a message naming the field.
+  const reader = new ByteReader(
+    bytes,
+    (n, offset) =>
+      new PasskeyError(ErrorCode.AUTH_DATA_INVALID, `authData: truncated (need ${n} bytes at offset ${offset})`),
+  );
+  const rpIdHash = reader.view(32);
+  const flags = decodeFlags(reader.u8());
+  const signCount = reader.u32();
 
-  let pos = MIN_AUTH_DATA;
   let attestedCredentialData = null;
 
   if (flags.at) {
-    if (bytes.byteLength < pos + AAGUID_LEN + 2) {
+    if (reader.remaining() < AAGUID_LEN + 2) {
       throw new PasskeyError(
         ErrorCode.AUTH_DATA_INVALID,
         'authData: AT flag set but attested credential data is truncated',
       );
     }
-    const aaguid = bytes.subarray(pos, pos + AAGUID_LEN);
-    pos += AAGUID_LEN;
+    const aaguid = reader.view(AAGUID_LEN);
 
-    const credIdLen = new DataView(bytes.buffer, bytes.byteOffset + pos, 2).getUint16(0, false);
-    pos += 2;
+    const credIdLen = reader.u16();
     if (credIdLen === 0) {
       throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, 'authData: attested credential data credentialIdLength is 0');
     }
@@ -114,25 +115,23 @@ export function parseAuthData(bytes) {
         `authData: credentialIdLength ${credIdLen} exceeds CTAP2 §11.2.2 max of ${MAX_CRED_ID_LEN}`,
       );
     }
-    if (bytes.byteLength < pos + credIdLen) {
+    if (reader.remaining() < credIdLen) {
       throw new PasskeyError(
         ErrorCode.AUTH_DATA_INVALID,
-        `authData: credentialId declares ${credIdLen} bytes but only ${bytes.byteLength - pos} left`,
+        `authData: credentialId declares ${credIdLen} bytes but only ${reader.remaining()} left`,
       );
     }
 
-    const credentialId = bytes.subarray(pos, pos + credIdLen);
-    pos += credIdLen;
+    const credentialId = reader.view(credIdLen);
 
     // credentialPublicKey is a CBOR item; extensions may follow, so
     // decodeWithLength reports how many bytes the key consumed.
-    const { value: pubKeyValue, bytesRead: keyBytes } = decodeWithLength(bytes.subarray(pos));
+    const { value: pubKeyValue, bytesRead: keyBytes } = decodeWithLength(bytes.subarray(reader.offset));
     if (!(pubKeyValue instanceof Map)) {
       throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, 'authData: credentialPublicKey is not a CBOR map');
     }
     const credentialPublicKey = pubKeyValue;
-    const credentialPublicKeyBytes = bytes.subarray(pos, pos + keyBytes);
-    pos += keyBytes;
+    const credentialPublicKeyBytes = reader.view(keyBytes);
 
     attestedCredentialData = {
       aaguid,
@@ -145,22 +144,19 @@ export function parseAuthData(bytes) {
 
   let extensions = null;
   if (flags.ed) {
-    if (pos >= bytes.byteLength) {
+    if (reader.remaining() === 0) {
       throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, 'authData: ED flag set but extensions block missing');
     }
-    const { value: extValue, bytesRead: extBytes } = decodeWithLength(bytes.subarray(pos));
+    const { value: extValue, bytesRead: extBytes } = decodeWithLength(bytes.subarray(reader.offset));
     if (!(extValue instanceof Map)) {
       throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, 'authData: extensions is not a CBOR map');
     }
     extensions = extValue;
-    pos += extBytes;
+    reader.skip(extBytes);
   }
 
-  if (pos !== bytes.byteLength) {
-    throw new PasskeyError(
-      ErrorCode.AUTH_DATA_INVALID,
-      `authData: ${bytes.byteLength - pos} trailing byte(s) after parse`,
-    );
+  if (reader.remaining() !== 0) {
+    throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, `authData: ${reader.remaining()} trailing byte(s) after parse`);
   }
 
   return {

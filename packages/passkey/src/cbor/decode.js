@@ -32,99 +32,38 @@
  */
 
 import { PasskeyError, ErrorCode } from '../errors.js';
+import { ByteReader } from '../internal/byte-reader.js';
 import { isBigInt, isInteger } from '@exortek/shared/predicates';
 
-class Cursor {
+class Cursor extends ByteReader {
   /**
    * @param {Uint8Array} bytes
    */
   constructor(bytes) {
-    this.bytes = bytes;
-    this.pos = 0;
-    this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    super(
+      bytes,
+      (n, offset) =>
+        new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: unexpected end of input (want ${n} bytes at offset ${offset})`),
+    );
     this.items = 0;
   }
+}
 
-  remaining() {
-    return this.bytes.byteLength - this.pos;
+/** IEEE 754 binary16 — implemented inline; no browser Float16Array yet. */
+function readF16(c) {
+  const raw = c.u16();
+  const sign = (raw & 0x8000) >> 15;
+  const exp = (raw & 0x7c00) >> 10;
+  const frac = raw & 0x03ff;
+  let value;
+  if (exp === 0) {
+    value = 2 ** -14 * (frac / 1024);
+  } else if (exp === 0x1f) {
+    value = frac ? Number.NaN : Infinity;
+  } else {
+    value = 2 ** (exp - 15) * (1 + frac / 1024);
   }
-
-  need(n) {
-    if (this.pos + n > this.bytes.byteLength) {
-      throw new PasskeyError(
-        ErrorCode.DECODE_ERROR,
-        `cbor: unexpected end of input (want ${n} bytes at offset ${this.pos})`,
-      );
-    }
-  }
-
-  readU8() {
-    this.need(1);
-    return this.bytes[this.pos++];
-  }
-
-  readU16() {
-    this.need(2);
-    const v = this.view.getUint16(this.pos, false);
-    this.pos += 2;
-    return v;
-  }
-
-  readU32() {
-    this.need(4);
-    const v = this.view.getUint32(this.pos, false);
-    this.pos += 4;
-    return v;
-  }
-
-  readU64() {
-    this.need(8);
-    const v = this.view.getBigUint64(this.pos, false);
-    this.pos += 8;
-    return v;
-  }
-
-  readF16() {
-    this.need(2);
-    // IEEE 754 binary16 — implemented inline; no browser Float16Array yet.
-    const raw = this.view.getUint16(this.pos, false);
-    this.pos += 2;
-    const sign = (raw & 0x8000) >> 15;
-    const exp = (raw & 0x7c00) >> 10;
-    const frac = raw & 0x03ff;
-    let value;
-    if (exp === 0) {
-      value = 2 ** -14 * (frac / 1024);
-    } else if (exp === 0x1f) {
-      value = frac ? Number.NaN : Infinity;
-    } else {
-      value = 2 ** (exp - 15) * (1 + frac / 1024);
-    }
-    return sign ? -value : value;
-  }
-
-  readF32() {
-    this.need(4);
-    const v = this.view.getFloat32(this.pos, false);
-    this.pos += 4;
-    return v;
-  }
-
-  readF64() {
-    this.need(8);
-    const v = this.view.getFloat64(this.pos, false);
-    this.pos += 8;
-    return v;
-  }
-
-  readBytes(n) {
-    this.need(n);
-    // Slice into a fresh Uint8Array so downstream mutations don't
-    // reach the original attestation buffer.
-    const out = this.bytes.slice(this.pos, this.pos + n);
-    this.pos += n;
-    return out;
-  }
+  return sign ? -value : value;
 }
 
 /**
@@ -142,16 +81,16 @@ function readArgument(c, info) {
     return info;
   }
   if (info === 24) {
-    return c.readU8();
+    return c.u8();
   }
   if (info === 25) {
-    return c.readU16();
+    return c.u16();
   }
   if (info === 26) {
-    return c.readU32();
+    return c.u32();
   }
   if (info === 27) {
-    return c.readU64();
+    return c.u64();
   }
   if (info === 31) {
     throw new PasskeyError(ErrorCode.DECODE_ERROR, 'cbor: indefinite-length items are not supported');
@@ -239,7 +178,7 @@ function readItem(c, depth = 0) {
   if (c.items > MAX_ITEMS) {
     throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: item budget of ${MAX_ITEMS} exceeded`);
   }
-  const initial = c.readU8();
+  const initial = c.u8();
   const major = initial >> 5;
   const info = initial & 0x1f;
 
@@ -260,13 +199,13 @@ function readItem(c, depth = 0) {
   if (major === 2) {
     // Byte string.
     const len = readLength(c, info, 'byte string');
-    return c.readBytes(len);
+    return c.bytes(len);
   }
 
   if (major === 3) {
     // Text string — decoded strictly (invalid UTF-8 throws).
     const len = readLength(c, info, 'text string');
-    const raw = c.readBytes(len);
+    const raw = c.bytes(len);
     try {
       return UTF8.decode(raw);
     } catch {
@@ -340,19 +279,19 @@ function readItem(c, depth = 0) {
     return undefined;
   }
   if (info === 24) {
-    const simple = c.readU8();
+    const simple = c.u8();
     // Simple values 32–255 are unassigned; 0–19 and 32+ are legal
     // slots but WebAuthn never uses them.
     throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: unsupported simple value ${simple}`);
   }
   if (info === 25) {
-    return c.readF16();
+    return readF16(c);
   }
   if (info === 26) {
-    return c.readF32();
+    return c.f32();
   }
   if (info === 27) {
-    return c.readF64();
+    return c.f64();
   }
   throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: reserved additional-info value ${info} in major type 7`);
 }
@@ -369,10 +308,10 @@ export function decode(bytes) {
   assertInput(bytes, 'cbor.decode');
   const c = new Cursor(bytes);
   const value = readItem(c);
-  if (c.pos !== bytes.byteLength) {
+  if (c.offset !== bytes.byteLength) {
     throw new PasskeyError(
       ErrorCode.DECODE_ERROR,
-      `cbor: ${bytes.byteLength - c.pos} trailing byte(s) after top-level item`,
+      `cbor: ${bytes.byteLength - c.offset} trailing byte(s) after top-level item`,
     );
   }
   return value;
@@ -391,5 +330,5 @@ export function decodeWithLength(bytes) {
   assertInput(bytes, 'cbor.decodeWithLength');
   const c = new Cursor(bytes);
   const value = readItem(c);
-  return { value, bytesRead: c.pos };
+  return { value, bytesRead: c.offset };
 }

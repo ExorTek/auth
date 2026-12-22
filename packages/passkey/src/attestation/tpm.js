@@ -56,6 +56,7 @@ import {
 import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, decodeOid, TAG } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
+import { ByteReader } from '../internal/byte-reader.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { readCertAaguid } from './aaguid.js';
 import { isArray } from '@exortek/shared/predicates';
@@ -82,56 +83,22 @@ const TPM_HASH_ALG = /** @type {const} */ ({
 
 const AIK_EKU_OID = '2.23.133.8.3';
 
-class Reader {
-  /** @param {Uint8Array} bytes */
-  constructor(bytes) {
-    this.bytes = bytes;
-    this.pos = 0;
-    this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  }
-  need(n) {
-    if (this.pos + n > this.bytes.byteLength) {
-      throw new PasskeyError(
-        ErrorCode.ATTESTATION_INVALID,
-        `tpm: TPM struct truncated (need ${n} at offset ${this.pos})`,
-      );
-    }
-  }
-  u16() {
-    this.need(2);
-    const v = this.view.getUint16(this.pos, false);
-    this.pos += 2;
-    return v;
-  }
-  u32() {
-    this.need(4);
-    const v = this.view.getUint32(this.pos, false);
-    this.pos += 4;
-    return v;
-  }
-  /** Read a TPM2B: 2-byte length + `length` bytes. */
-  b16() {
-    const len = this.u16();
-    this.need(len);
-    const out = this.bytes.subarray(this.pos, this.pos + len);
-    this.pos += len;
-    return out;
-  }
-  skip(n) {
-    this.need(n);
-    this.pos += n;
-  }
-  remaining() {
-    return this.bytes.byteLength - this.pos;
-  }
-}
+const tpmReader = bytes =>
+  new ByteReader(
+    bytes,
+    (n, offset) =>
+      new PasskeyError(ErrorCode.ATTESTATION_INVALID, `tpm: TPM struct truncated (need ${n} at offset ${offset})`),
+  );
+
+/** Read a TPM2B: 2-byte length + `length` bytes. */
+const readTpm2b = r => r.view(r.u16());
 
 /**
  * Parse a TPMT_PUBLIC blob. Returns the algorithm identifier and the
  * key material in a shape ready to compare against a COSE key.
  */
 function parsePubArea(bytes) {
-  const r = new Reader(bytes);
+  const r = tpmReader(bytes);
   const type = r.u16();
   const nameAlgTpm = r.u16();
   const nameAlg = TPM_HASH_ALG[nameAlgTpm];
@@ -142,7 +109,7 @@ function parsePubArea(bytes) {
     );
   }
   r.u32(); // objectAttributes — we don't use it beyond parsing
-  r.b16(); // authPolicy
+  readTpm2b(r); // authPolicy
 
   let key;
   if (type === TPM_ALG_RSA) {
@@ -158,7 +125,7 @@ function parsePubArea(bytes) {
     if (exponent === 0) {
       exponent = 65537; // TPM 2.0 default when field is zero
     }
-    const modulus = r.b16();
+    const modulus = readTpm2b(r);
     if (modulus.byteLength * 8 !== keyBits) {
       throw new PasskeyError(
         ErrorCode.ATTESTATION_INVALID,
@@ -190,8 +157,8 @@ function parsePubArea(bytes) {
     if (r.u16() !== TPM_ALG_NULL) {
       throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, 'tpm: pubArea ECC KDF scheme must be TPM_ALG_NULL');
     }
-    const x = r.b16();
-    const y = r.b16();
+    const x = readTpm2b(r);
+    const y = readTpm2b(r);
     key = { kind: 'ec', curve: curveName, x, y };
   } else {
     throw new PasskeyError(
@@ -211,7 +178,7 @@ function parsePubArea(bytes) {
  * Parse a TPMS_ATTEST (certInfo). We only support TPM_ST_ATTEST_CERTIFY.
  */
 function parseCertInfo(bytes) {
-  const r = new Reader(bytes);
+  const r = tpmReader(bytes);
   const magic = r.u32();
   if (magic !== TPM_GENERATED_VALUE) {
     throw new PasskeyError(
@@ -226,14 +193,14 @@ function parseCertInfo(bytes) {
       `tpm: certInfo type must be TPM_ST_ATTEST_CERTIFY (0x8017), got 0x${type.toString(16)}`,
     );
   }
-  const qualifiedSigner = r.b16();
-  const extraData = r.b16();
+  const qualifiedSigner = readTpm2b(r);
+  const extraData = readTpm2b(r);
   // TPMS_CLOCK_INFO: clock (u64) + resetCount (u32) + restartCount (u32) + safe (u8)
   r.skip(8 + 4 + 4 + 1);
   r.skip(8); // firmwareVersion (u64)
   // TPMS_CERTIFY_INFO: name + qualifiedName (both TPM2B_NAME)
-  const name = r.b16();
-  const qualifiedName = r.b16();
+  const name = readTpm2b(r);
+  const qualifiedName = readTpm2b(r);
   if (r.remaining() !== 0) {
     throw new PasskeyError(ErrorCode.ATTESTATION_INVALID, `tpm: certInfo has ${r.remaining()} trailing byte(s)`);
   }
