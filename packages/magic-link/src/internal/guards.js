@@ -4,6 +4,7 @@
  */
 
 import { makeInvalidArgument, makeParse, makeAssertObject, makeAssertNonEmptyString } from '@exortek/shared/asserts';
+import { makeCoerceSecret } from '@exortek/shared/secret';
 import { MagicLinkError, ErrorCode } from '../errors.js';
 
 /**
@@ -18,3 +19,12 @@ export const invalidArgument = makeInvalidArgument(wrap);
 export const parse = makeParse(wrap);
 export const assertObject = makeAssertObject(wrap);
 export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
+
+/**
+ * Secret coercion bound to MagicLinkError: a short secret raises `INVALID_SECRET`,
+ * a value of the wrong type raises `INVALID_ARGUMENT`.
+ */
+export const coerceSecret = makeCoerceSecret({
+  tooShort: message => new MagicLinkError(ErrorCode.INVALID_SECRET, message),
+  wrongType: message => wrap(message),
+});

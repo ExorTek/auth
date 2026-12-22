@@ -11,26 +11,15 @@
 import { isStoreFull } from '@exortek/shared/bounded-map';
 import { parseDuration } from '@exortek/shared/duration';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
-import {
-  isArray,
-  isBytes,
-  isBuffer,
-  isFunction,
-  isInteger,
-  isNumber,
-  isObject,
-  isString,
-  isUndefined,
-} from '@exortek/shared/predicates';
+import { isArray, isFunction, isInteger, isNumber, isObject, isString, isUndefined } from '@exortek/shared/predicates';
 
 import { MagicLinkError, ErrorCode } from './errors.js';
-import { invalidArgument } from './internal/guards.js';
+import { coerceSecret, invalidArgument } from './internal/guards.js';
 import { DEFAULT_PREFIX, assertPrefix, decode, hashEmailValue, newId, sign } from './token.js';
 
 export { MagicLinkError, ErrorCode } from './errors.js';
 export { DEFAULT_PREFIX, hashEmailValue } from './token.js';
 
-const MIN_SECRET_BYTES = 32;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const invalidPrefix = msg => new MagicLinkError(ErrorCode.INVALID_PREFIX, msg);
@@ -178,7 +167,7 @@ export async function createMagicLink(options) {
   if (!isObject(options)) {
     throw invalidArgument('createMagicLink.options must be an object');
   }
-  const secret = _coerceSecret(options.secret, 'createMagicLink.options.secret');
+  const secret = coerceSecret(options.secret, 'createMagicLink.options.secret');
   const email = _requireEmail(options.email, 'createMagicLink.options.email');
   const baseUrl = _requireBaseUrl(options.baseUrl, options.allowInsecureBaseUrl === true);
   const ttlMs = _requireDuration(options.expiresIn, 'createMagicLink.options.expiresIn');
@@ -267,7 +256,7 @@ export async function verifyMagicLink(token, options) {
   if (!isObject(options)) {
     throw invalidArgument('verifyMagicLink.options must be an object');
   }
-  const secret = _coerceSecret(options.secret, 'verifyMagicLink.options.secret');
+  const secret = coerceSecret(options.secret, 'verifyMagicLink.options.secret');
   _assertStore(options.store, 'verifyMagicLink.options.store');
   const prefix = isUndefined(options.prefix)
     ? DEFAULT_PREFIX
@@ -441,29 +430,6 @@ function _requireDuration(input, name) {
     throw invalidArgument(`${name} must resolve to a positive duration; got ${ms}ms`);
   }
   return ms;
-}
-
-function _coerceSecret(input, name) {
-  if (isString(input)) {
-    const buf = Buffer.from(input, 'utf8');
-    if (buf.length < MIN_SECRET_BYTES) {
-      throw new MagicLinkError(
-        ErrorCode.INVALID_SECRET,
-        `${name} must be at least ${MIN_SECRET_BYTES} bytes; got ${buf.length}`,
-      );
-    }
-    return buf;
-  }
-  if (isBytes(input)) {
-    if (input.length < MIN_SECRET_BYTES) {
-      throw new MagicLinkError(
-        ErrorCode.INVALID_SECRET,
-        `${name} must be at least ${MIN_SECRET_BYTES} bytes; got ${input.length}`,
-      );
-    }
-    return isBuffer(input) ? input : Buffer.from(input);
-  }
-  throw invalidArgument(`${name} must be a string, Buffer, or Uint8Array`);
 }
 
 function _assertStore(v, name) {
