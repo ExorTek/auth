@@ -1,10 +1,10 @@
 /**
  * Token endpoint (RFC 6749 §3.2). Authenticates the client, then
- * dispatches by `grant_type` to the matching grant handler. The core
- * grants — `authorization_code`, `refresh_token`, `client_credentials` —
- * are wired here; the device-code and token-exchange grants extend the
- * dispatch table in the Tier C step. Every response is `no-store` JSON
- * (RFC 6749 §5.1); every protocol failure renders as the §5.2 error body.
+ * dispatches by `grant_type` to the matching grant handler:
+ * `authorization_code`, `refresh_token`, `client_credentials`,
+ * device-code (RFC 8628) and token-exchange (RFC 8693). Every response is
+ * `no-store` JSON (RFC 6749 §5.1); every protocol failure renders as the
+ * §5.2 error body.
  */
 import { isNonEmptyString } from '@exortek/shared/predicates';
 

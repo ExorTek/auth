@@ -12,8 +12,8 @@
  *   - and an `id_token` signer (`createIdTokenSigner`) so the server and this
  *     provider sign with the same key.
  *
- * RP-Initiated Logout and Session Management add their handlers in follow-up
- * work.
+ * RP-Initiated Logout and Session Management add the end-session and
+ * check-session handlers.
  */
 import { createIdTokenSigner } from '@exortek/oauth2/server';
 import { parseBearer } from '@exortek/shared/http';

@@ -1,7 +1,7 @@
 /**
  * Authorization endpoint (RFC 6749 §4.1.1, OAuth 2.1). Code grant only —
  * the implicit and hybrid response types are gone. PKCE S256 is required
- * (Decision #0); `state` is echoed and `iss` is always returned (RFC
+ * (OAuth 2.1); `state` is echoed and `iss` is always returned (RFC
  * 9207). Errors only redirect back to the client once the `client_id` and
  * an exact-matching `redirect_uri` are trusted — an unknown client or a
  * bad redirect URI is shown directly, never bounced (open-redirect lever).

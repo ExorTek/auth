@@ -100,7 +100,7 @@ export function defineClient(config) {
 
   const isPublic = authMethod === 'none';
   // A confidential auth method with no key material is a silent
-  // misconfiguration — fail loudly at setup (Decision #0).
+  // misconfiguration — fail loudly at setup.
   if (!isPublic) {
     const secretBased =
       authMethod === 'client_secret_basic' || authMethod === 'client_secret_post' || authMethod === 'client_secret_jwt';

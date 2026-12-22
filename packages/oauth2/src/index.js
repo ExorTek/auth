@@ -5,8 +5,8 @@
  * `defineProvider` factory (for custom / self-hosted providers), plus
  * the security primitives every flow is built on: PKCE (RFC 7636),
  * `state` / `nonce` CSRF nonces (RFC 6749 §10.12, RFC 9700), and the
- * error surface. Provider presets are imported from `./providers/*`;
- * the authorization server (`./server`) ships in follow-up work.
+ * error surface. Provider presets are imported from `./providers/*`, the
+ * authorization server from `./server`.
  */
 export { createOAuth } from './oauth.js';
 export { sealFlowSession, openFlowSession } from './middleware/core.js';

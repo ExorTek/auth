@@ -4,7 +4,7 @@
  * confidential auth method, a `client_secret`), persists it through the
  * registry, and returns the RFC 7591 §3.2.1 response.
  *
- * Secure by default (Decision #0): registration is **opt-in** and, unless
+ * Secure by default: registration is **opt-in** and, unless
  * a deployment explicitly opens it (`registration.open: true`), requires an
  * initial access token (RFC 7591 §3) — an open `/register` is an abuse
  * vector (anyone can mint clients). The submitted metadata is validated and

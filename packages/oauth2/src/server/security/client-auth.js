@@ -80,7 +80,7 @@ export async function authenticateClient(req, config) {
  */
 async function verifyClient(req, creds, client) {
   // The registered method drives verification — a client can never be
-  // authenticated by a weaker method than it registered (Decision #0).
+  // authenticated by a weaker method than it registered.
   const method = client.tokenEndpointAuthMethod;
   if (method === 'none') {
     if (creds && isNonEmptyString(creds.clientSecret)) {

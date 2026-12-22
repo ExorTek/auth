@@ -1,6 +1,6 @@
 /**
- * JWT access-token issuer — the default, blessed backend (PLAN: JWT
- * profile RFC 9068). Signs `typ: "at+jwt"` access tokens through
+ * JWT access-token issuer — the default, blessed backend (JWT profile,
+ * RFC 9068). Signs `typ: "at+jwt"` access tokens through
  * `@exortek/jwt` and verifies them back for introspection. Refresh
  * tokens are NOT JWTs — they are opaque and live in the refresh store;
  * this issuer only mints/validates the access token.

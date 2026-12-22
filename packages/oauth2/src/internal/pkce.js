@@ -5,8 +5,7 @@
  * deliberately unsupported: OAuth 2.1 requires `S256` for any client
  * that can compute a SHA-256, and a `plain` challenge offers no
  * protection against an attacker who can read the authorization
- * request. See [[project_design_philosophy]] — the safe path is the
- * only path.
+ * request. The safe path is the only path.
  */
 import { createHash } from 'node:crypto';
 

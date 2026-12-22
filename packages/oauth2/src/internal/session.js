@@ -7,9 +7,9 @@
  * optional caller session binding.
  *
  * `serialize` / `deserialize` are the single contract every storage
- * mode goes through. Today that is JSON rendered base64url so it rides
- * a cookie unescaped; a future `@exortek/jwe` seal swaps in behind
- * exactly this contract with no change to callers.
+ * mode goes through: JSON rendered base64url so it rides a cookie
+ * unescaped. Signing or encrypting it (`seal: 'jwe'`) is layered on top
+ * by `../middleware/core.js`.
  */
 import { encode as base64urlEncode, decode as base64urlDecode } from '@exortek/shared/base64url';
 import { isNonEmptyString, isObject } from '@exortek/shared/predicates';

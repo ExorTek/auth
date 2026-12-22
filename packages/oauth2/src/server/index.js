@@ -5,7 +5,7 @@
  * server drives Fastify, Express, or a bare `node:http` listener through
  * the thin `./server/fastify` and `./server/express` adapters.
  *
- * Secure by default (PLAN Decision #0): PKCE S256 is required, `iss` is
+ * Secure by default: PKCE S256 is required, `iss` is
  * always returned (RFC 9207), redirect URIs are exact-matched, and no
  * protection is a silent off-switch. The caller brings the client
  * registry, a token-issuer strategy, and a way to authenticate the
@@ -236,7 +236,7 @@ export function createServer(config) {
     throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, 'stores.replay must implement incr(key, ttlMs)');
   }
 
-  // FAPI 2.0 tightens several defaults at once (PLAN Tier C).
+  // FAPI 2.0 tightens several defaults at once.
   const { fapi, requirePkce, requirePar, dpopRequired } = applyFapiProfile(security);
 
   // OpenID Connect: the server is an OpenID Provider when an id_token

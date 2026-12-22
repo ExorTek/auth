@@ -1,8 +1,7 @@
 /**
- * PASETO access-token issuer — the alternative to {@link jwtIssuer}
- * (PLAN: "token issuance via @exortek/jwt or @exortek/paseto — caller's
- * choice"). Same strategy contract (`issue` / `introspect`) so
- * `createServer` neither knows nor cares which backend mints the token.
+ * PASETO access-token issuer — the alternative to {@link jwtIssuer}. Same
+ * strategy contract (`issue` / `introspect`) so `createServer` neither
+ * knows nor cares which backend mints the token.
  *
  * Uses PASETO v4.public (Ed25519) — a signed, publicly-verifiable token a
  * resource server checks with the public key, mirroring the JWT profile.
