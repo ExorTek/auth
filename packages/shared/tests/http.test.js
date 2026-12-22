@@ -8,6 +8,9 @@ import {
   normalizeHeaders,
   lowerCaseHeaderNames,
   pathOf,
+  sendExpressResponse,
+  sendFastifyResponse,
+  sendNodeJson,
 } from '../src/http.js';
 
 describe('appendSetCookieHeader', () => {
@@ -86,4 +89,30 @@ test('pathOf takes the path of a URL or a path', () => {
   assert.equal(pathOf('https://as.example.com/oauth/token?x=1'), '/oauth/token');
   assert.equal(pathOf('token'), '/token');
   assert.equal(pathOf(undefined), '/');
+});
+
+test('response writers send status, headers and the serialized body', () => {
+  for (const [send, setter] of [
+    [sendExpressResponse, 'setHeader'],
+    [sendFastifyResponse, 'header'],
+  ]) {
+    const calls = [];
+    const res = {
+      status: v => calls.push(['status', v]),
+      [setter]: (n, v) => calls.push([n, v]),
+      send: v => calls.push(['send', v]),
+    };
+    send(res, { status: 201, headers: { a: '1' }, body: '{}' });
+    assert.deepEqual(calls, [
+      ['status', 201],
+      ['a', '1'],
+      ['send', '{}'],
+    ]);
+  }
+});
+
+test('sendNodeJson writes a JSON response', () => {
+  const calls = [];
+  sendNodeJson({ writeHead: (...a) => calls.push(a), end: v => calls.push(v) }, 403, { error: 'x' });
+  assert.deepEqual(calls, [[403, { 'Content-Type': 'application/json' }], '{"error":"x"}']);
 });

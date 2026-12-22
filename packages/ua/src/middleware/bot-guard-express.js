@@ -1,3 +1,4 @@
+import { sendNodeJson } from '@exortek/shared/http';
 import { botDeniedBody, normalizeBotGuardOptions, runBotGuard, verifyClaim } from './core.js';
 
 /** @typedef {import('./core.js').BotGuardOptions} BotGuardOptions */
@@ -39,8 +40,7 @@ export function botGuard(options) {
         if (opts.onBlocked) {
           opts.onBlocked(checked, req);
         }
-        res.writeHead(opts.status, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(botDeniedBody(checked)));
+        sendNodeJson(res, opts.status, botDeniedBody(checked));
         return;
       }
 

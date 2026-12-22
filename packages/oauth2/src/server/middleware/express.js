@@ -15,7 +15,7 @@
  * `{ status, headers, body }` response. This adapter only translates
  * to/from Express's native `req`/`res`.
  */
-import { pathOf } from '@exortek/shared/http';
+import { pathOf, sendExpressResponse } from '@exortek/shared/http';
 import { isFunction } from '@exortek/shared/predicates';
 
 import { errorResponse } from '../response.js';
@@ -37,11 +37,7 @@ export function expressHandler(handler) {
     } catch (err) {
       out = errorResponse(err);
     }
-    res.status(out.status);
-    for (const [name, value] of Object.entries(out.headers)) {
-      res.setHeader(name, value);
-    }
-    res.send(out.body);
+    sendExpressResponse(res, out);
   };
 }
 

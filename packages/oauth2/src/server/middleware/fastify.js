@@ -13,7 +13,7 @@
  * (no encapsulation) without a hard dependency on the npm package.
  */
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
-import { pathOf } from '@exortek/shared/http';
+import { pathOf, sendFastifyResponse } from '@exortek/shared/http';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 
 import { errorResponse } from '../response.js';
@@ -147,13 +147,9 @@ function adapt(handler) {
     } catch (err) {
       out = errorResponse(err);
     }
-    reply.status(out.status);
-    for (const [name, value] of Object.entries(out.headers)) {
-      reply.header(name, value);
-    }
-    // The core has already serialized the body (JSON string / empty);
-    // send it as-is so Fastify doesn't re-encode it.
-    reply.send(out.body);
+    // The core has already serialized the body (JSON string / empty), so
+    // Fastify does not re-encode it.
+    sendFastifyResponse(reply, out);
   };
 }
 

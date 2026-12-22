@@ -13,7 +13,7 @@
  * from Express's native `req`/`res`, and mounts each endpoint at the path the
  * discovery document advertises.
  */
-import { pathOf } from '@exortek/shared/http';
+import { pathOf, sendExpressResponse } from '@exortek/shared/http';
 import { serverError } from '../internal/http-io.js';
 import { providerRoutes } from './routes.js';
 
@@ -40,11 +40,7 @@ export function expressHandler(handler) {
     } catch {
       out = serverError();
     }
-    res.status(out.status);
-    for (const [name, value] of Object.entries(out.headers)) {
-      res.setHeader(name, value);
-    }
-    res.send(out.body);
+    sendExpressResponse(res, out);
   };
 }
 
