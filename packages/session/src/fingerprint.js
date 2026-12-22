@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { readRequestIp } from '@exortek/shared/ip';
 import { isArray, isString } from '@exortek/shared/predicates';
 
 import { readHeader } from './internal/request.js';
@@ -15,17 +16,7 @@ import { readHeader } from './internal/request.js';
  * @returns {string | undefined}
  */
 export function readIp(req) {
-  if (!req) {
-    return undefined;
-  }
-  if (isString(req.ip) && req.ip.length > 0) {
-    return req.ip;
-  }
-  const socket = req.socket ?? req.connection;
-  if (socket && isString(socket.remoteAddress)) {
-    return socket.remoteAddress;
-  }
-  return undefined;
+  return readRequestIp(req, req?.socket ?? req?.connection);
 }
 
 /**

@@ -1,5 +1,6 @@
 import { hmac } from '@exortek/shared/hmac';
 import { parseBearer } from '@exortek/shared/http';
+import { unmapIpv4 } from '@exortek/shared/ip';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { isArray, isBuffer, isInteger, isString } from '@exortek/shared/predicates';
 
@@ -137,7 +138,7 @@ function normalizeIp(addr) {
   if (!isString(addr) || addr.length === 0) {
     return undefined;
   }
-  return /^::ffff:\d+\.\d+\.\d+\.\d+$/i.test(addr) ? addr.slice(7) : addr;
+  return unmapIpv4(addr);
 }
 
 /**

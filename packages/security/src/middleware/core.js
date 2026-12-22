@@ -1,5 +1,6 @@
 import { parseCookies as sharedParseCookies, serialiseCookie as sharedSerialiseCookie } from '@exortek/shared/cookie';
 import { isIP } from 'node:net';
+import { expandIpv6Groups, normalizeIp } from '@exortek/shared/ip';
 
 import { isBoolean, isFunction, isInteger, isObject, isString } from '@exortek/shared/predicates';
 
@@ -453,15 +454,11 @@ export function ipKey(ip, subnet) {
   if (!isString(ip) || ip.length === 0) {
     return undefined;
   }
-  const addr = ip.replace(/%.*$/, '');
-  const mapped = addr.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
-  if (mapped) {
-    return mapped[1];
-  }
+  const addr = normalizeIp(ip);
   if (isIP(addr) !== 6) {
     return addr;
   }
-  const groups = expandIpv6(addr);
+  const groups = expandIpv6Groups(addr).map(group => Number.parseInt(group, 16));
   let bits = subnet;
   const out = groups.map(group => {
     const keep = Math.max(0, Math.min(16, bits));
@@ -470,25 +467,6 @@ export function ipKey(ip, subnet) {
     return (group & mask).toString(16);
   });
   return `${out.join(':')}/${subnet}`;
-}
-
-/**
- * @param {string} addr  a valid IPv6 address
- * @returns {number[]}    eight 16-bit groups
- */
-function expandIpv6(addr) {
-  let text = addr;
-  // An embedded dotted IPv4 tail (e.g. ::1.2.3.4) becomes two groups.
-  const v4 = text.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (v4) {
-    const [a, b, c, d] = v4.slice(1).map(Number);
-    text = `${text.slice(0, -v4[0].length)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
-  }
-  const [head, tail] = text.split('::');
-  const left = head ? head.split(':') : [];
-  const right = tail !== undefined && tail.length > 0 ? tail.split(':') : [];
-  const fill = tail === undefined ? [] : new Array(8 - left.length - right.length).fill('0');
-  return [...left, ...fill, ...right].map(h => Number.parseInt(h, 16));
 }
 
 const secondsUntil = date => Math.max(0, Math.ceil((date.getTime() - Date.now()) / 1000));
