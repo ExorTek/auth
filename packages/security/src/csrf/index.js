@@ -22,30 +22,24 @@
  * expires or is rotated, all outstanding tokens are implicitly invalidated.
  */
 
-import { isBytes, isString } from '@exortek/shared/predicates';
-
 import { randomBytes, timingSafeEqual } from '../util/bytes.js';
 import { encodeBase64Url } from '../util/base64url.js';
 import { hmacBase64Url } from '../util/hmac.js';
 import { SecurityError, ErrorCode } from '../internal/errors.js';
 import { assertNonEmptyString } from '../internal/guards.js';
+import { assertSecret } from '../internal/csrf-secret.js';
 
 const DEFAULT_TOKEN_BYTES = 32;
 
-function assertSecret(secret, name) {
-  if (!isString(secret) && !isBytes(secret)) {
+function resolveTokenLength(options) {
+  const length = options.length ?? DEFAULT_TOKEN_BYTES;
+  if (!Number.isInteger(length) || length < 16 || length > 128) {
     throw new SecurityError(
       ErrorCode.INVALID_ARGUMENT,
-      `${name} must be a non-empty string or Buffer of at least 32 bytes — got ${secret === null ? 'null' : typeof secret}`,
+      `options.length must be an integer between 16 and 128 bytes; got ${length}`,
     );
   }
-  const len = isString(secret) ? Buffer.byteLength(secret) : secret.length;
-  if (len < 32) {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
-      `${name} must be at least 32 bytes of entropy; got ${len}. Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`,
-    );
-  }
+  return length;
 }
 
 /**
@@ -59,13 +53,7 @@ function assertSecret(secret, name) {
  */
 export function generate(secret, options = {}) {
   assertSecret(secret, 'secret');
-  const length = options.length ?? DEFAULT_TOKEN_BYTES;
-  if (!Number.isInteger(length) || length < 16 || length > 128) {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
-      `options.length must be an integer between 16 and 128 bytes; got ${length}`,
-    );
-  }
+  const length = resolveTokenLength(options);
   const random = encodeBase64Url(randomBytes(length));
   const mac = hmacBase64Url(random, secret);
   return `${random}.${mac}`;
@@ -116,13 +104,7 @@ export function verify(fromCookie, fromHeader, secret) {
  * @returns {string}
  */
 export function generateUnsigned(options = {}) {
-  const length = options.length ?? DEFAULT_TOKEN_BYTES;
-  if (!Number.isInteger(length) || length < 16 || length > 128) {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
-      `options.length must be an integer between 16 and 128 bytes; got ${length}`,
-    );
-  }
+  const length = resolveTokenLength(options);
   return encodeBase64Url(randomBytes(length));
 }
 
