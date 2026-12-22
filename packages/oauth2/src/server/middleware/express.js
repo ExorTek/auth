@@ -50,7 +50,7 @@ export function expressHandler(handler) {
  *   app.post('/token', rateLimit, oauth2.token); // your own middleware, your own paths
  *
  * @param {ReturnType<import('../index.js').createServer>} server
- * @returns {{ metadata: Function, authorize: Function, token: Function, revoke: Function, introspect: Function, par: Function, deviceAuthorization: Function }}
+ * @returns {{ metadata: Function, authorize: Function, token: Function, revoke: Function, introspect: Function, par: Function, deviceAuthorization: Function, register: Function }}
  */
 export function oauth2Handlers(server) {
   return {

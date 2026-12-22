@@ -45,25 +45,23 @@ enum.
 The sanctioned exceptions are packages that compose the published stack and
 cannot reasonably re-bundle it:
 
-- `@exortek/session` imports `seal` / `unseal` / `CryptoError` from
-  `@exortek/crypto`.
-- `@exortek/jwks` imports `@exortek/jwk`.
-- `@exortek/oauth2` composes the JOSE stack — it declares `@exortek/jwt`,
-  `@exortek/jwks`, `@exortek/jwk`, `@exortek/jws`, `@exortek/jwe`, and
-  `@exortek/paseto` as runtime dependencies. Bundling them would duplicate
-  class identities (a bundled `JwtError` would not be `instanceof` a
-  consumer's own `@exortek/jwt`) and bloat every entry, so they are
-  externalised and declared instead.
+| Package | Declared `@exortek/*` dependencies |
+| --- | --- |
+| `session`, `opaque` | `crypto` |
+| `passkey` | `challenge` |
+| `jwks` | `jwk` |
+| `oauth2` | `jwt`, `jws`, `jwe`, `jwk`, `jwks`, `paseto` |
+| `oidc` | `oauth2`, `jwt`, `jwks` |
+| `auth` | every published package (pure re-export) |
 
-Each such package declares those `@exortek/*` packages in its `package.json`,
-so installing it pulls them with it — call this out to anyone marketing "zero
-dependencies" downstream. Everything a package uses from the private
-`@exortek/shared` is still bundled, so no unpublished package is ever a
-runtime import.
+Bundling these would duplicate class identities (a bundled `JwtError` would not
+be `instanceof` a consumer's own `@exortek/jwt`) and bloat every entry, so they
+are externalised and declared instead. Installing such a package pulls them with
+it — call this out to anyone marketing "zero dependencies" downstream.
+Everything a package uses from the private `@exortek/shared` is still bundled,
+so no unpublished package is ever a runtime import.
 
-Every other shipped package (`crypto`, `otp`, `password`, `security`, `jwk`,
-`jws`, `jwt`, `jwe`, `paseto` at time of writing) is fully standalone at
-runtime.
+Every other shipped package is fully standalone at runtime.
 
 The dependency graph below tells you the *semantic* order, not the runtime
 import graph. It is preserved so package authors know which package is
@@ -144,7 +142,7 @@ crypto
    │
    ├─── magic-link, passkey, session, ua
    │
-   ├─── security (csrf, rate-limit, headers, cors, redirect)
+   ├─── security (subpaths: csrf, rate-limit, headers, cors, redirect)
    │
    └─── oauth2 ─── oidc
 
@@ -264,6 +262,16 @@ Recorded exceptions (candidates for each package's next major):
   bad prefix is `INVALID_ARGUMENT`. `stop()` remains next to `_stop()`.
 - `consume` defaults to `false` in `challenge` and `true` in `magic-link`.
 - Secret rotation is not supported by `challenge` and `magic-link`.
+
+Elsewhere in the stack the same concept still differs. These are public behaviour, so they stay until a major of the
+package concerned:
+
+| Concept | Difference |
+| --- | --- |
+| Bare-number duration | `jwt` (`expiresIn`, `notBefore`, `maxAge`, `clockTolerance`), `paseto` token pairs and `session`: **seconds**. Store packages: **milliseconds**. `paseto` `sign` / `encrypt`: milliseconds, and a value small enough to be meant as seconds is rejected. A string with a unit (`'15m'`) means the same everywhere; pass that when in doubt. |
+| Adapter subpaths | `./express` / `./fastify` (`oauth2`, `security`, `session`, `apikey`); `./server/*` (`oauth2`); `./client/*` and `./provider/*` (`oidc`); `./middleware/*` (`ua`, and the older `apikey` paths) |
+| Request property option | `attach` (`apikey`, `oauth2`, `ua`; `ua` also accepts `property`) |
+| Denial body codes | `snake_case` (`apikey`, `ua`, `oauth2`), `PascalCase` (`security`), RFC codes (`oauth2` server) |
 
 Memory store capacity also differs on purpose, by what losing an entry would cost:
 

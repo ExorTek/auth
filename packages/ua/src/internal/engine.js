@@ -73,8 +73,8 @@ export function buildHintIndex(ruleset) {
 }
 
 /**
- * Like applyRules but skips rule pairs whose hint keyword
- * is not found in the (lowercased) UA string.
+ * Run a ruleset over a UA string, skipping rule pairs whose hint keyword is not
+ * found in the lowercased string.
  *
  * @param {string} ua
  * @param {string} uaLower - pre-lowercased UA

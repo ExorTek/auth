@@ -26,10 +26,10 @@ export function multi(config) {
 
   return {
     async check(input) {
-      // Run all checks concurrently — every inner limiter has already
-      // recorded the hit against its own store, so partial failure on one
-      // inner check would leave state drift. If atomicity across layers
-      // matters to you, use a single limiter with a longer window.
+      // The checks run concurrently and each records the hit in its own store,
+      // so a request that one limiter denies (or a check that throws) still
+      // counts against the others. If atomicity across layers matters to you,
+      // use a single limiter with a longer window.
       const results = await Promise.all(limiters.map(l => l.check(input)));
 
       let strictestRetryAfter = 0;

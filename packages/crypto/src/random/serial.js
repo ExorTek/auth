@@ -1,5 +1,5 @@
 import { assertObject, assertPositiveInt, assertString } from '../internal/guards.js';
-import { biasFreeSample } from '../internal/sample.js';
+import { sampleAlphabet as biasFreeSample } from '@exortek/shared/sample';
 import { UPPER_ALPHANUM } from '../internal/alphabets.js';
 
 /**
