@@ -58,7 +58,9 @@ export function createParHandler(config) {
     // RFC 9126 §3: a pushed request may itself be a JAR request object.
     // Verify it now, while the client is authenticated, and store the
     // parameters it carries — never the unverified JWT.
-    const source = signed ? await verifyRequestObject(req.form.request, client.clientId, config) : req.form;
+    const source = signed
+      ? await verifyRequestObject(req.form.request, client.clientId, config, { pushed: true })
+      : req.form;
     // RFC 9126 §2.1: an unacceptable request is refused at push time. `/authorize`
     // checks it again, against the lists as they are then.
     requestedResources(source.resource, config, client);

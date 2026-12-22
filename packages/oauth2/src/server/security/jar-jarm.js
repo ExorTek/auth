@@ -18,7 +18,7 @@ import { ProtocolError, ServerError } from '../errors.js';
 
 // A JAR request object is short-lived; bound its accepted lifetime so a
 // captured one cannot be replayed indefinitely, and remember its `jti`
-// (when present) for that window — through the server's replay guard,
+// (required at PAR and under FAPI) for that window — through the server's replay guard,
 // shareable across nodes via `stores.replay` — so a single-use request
 // object cannot be replayed at all.
 const MAX_REQUEST_OBJECT_LIFETIME_MS = 300_000; // 5 minutes
@@ -68,10 +68,11 @@ const REQUEST_OBJECT_ALGS = new Set([
  * @param {string} requestJwt
  * @param {string | undefined} outerClientId
  * @param {Record<string, any>} config
+ * @param {{ pushed?: boolean }} [options]  `pushed`: the object arrived at PAR, which requires `jti`
  * @returns {Promise<Record<string, unknown>>}
  */
-export async function verifyRequestObject(requestJwt, outerClientId, config) {
-  const { params, claimJti } = await parseRequestObject(requestJwt, outerClientId, config);
+export async function verifyRequestObject(requestJwt, outerClientId, config, options) {
+  const { params, claimJti } = await parseRequestObject(requestJwt, outerClientId, config, options);
   await claimJti();
   return params;
 }
@@ -85,9 +86,10 @@ export async function verifyRequestObject(requestJwt, outerClientId, config) {
  * @param {string} requestJwt
  * @param {string | undefined} outerClientId
  * @param {Record<string, any>} config
+ * @param {{ pushed?: boolean }} [options]
  * @returns {Promise<{ params: Record<string, unknown>, claimJti: () => Promise<void> }>}
  */
-export async function parseRequestObject(requestJwt, outerClientId, config) {
+export async function parseRequestObject(requestJwt, outerClientId, config, { pushed = false } = {}) {
   let unverified;
   try {
     unverified = jwtDecode(requestJwt);
@@ -141,6 +143,12 @@ export async function parseRequestObject(requestJwt, outerClientId, config) {
     throw unverifiable(expected ? err.message : 'client keys could not be resolved', err);
   }
 
+  // RFC 9101 §10.8: a `sub` naming the client is what a client assertion
+  // carries, so a request object must not have it.
+  if (payload.sub === clientId) {
+    throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object sub must not be the client_id');
+  }
+
   // RFC 9101 §6.1: the request object must carry `exp`. Bound its lifetime
   // and (when it names a `jti`) reject a reuse — otherwise a front-channel
   // request object with a far-future / absent exp replays forever.
@@ -151,8 +159,14 @@ export async function parseRequestObject(requestJwt, outerClientId, config) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object lifetime exceeds the accepted maximum');
   }
   const jti = payload.jti;
+  if ((pushed || config.fapi) && !isNonEmptyString(jti)) {
+    throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object must set jti');
+  }
+  // Same namespace and key as client assertions: both are JWTs signed by the
+  // client, so one `jti` is good for one of them, once, per client.
   const claimJti = async () => {
-    if (isNonEmptyString(jti) && (await config.replay.seen('jar', jti, MAX_REQUEST_OBJECT_LIFETIME_MS))) {
+    const key = `${clientId}:${jti}`;
+    if (isNonEmptyString(jti) && (await config.replay.seen('assertion', key, MAX_REQUEST_OBJECT_LIFETIME_MS))) {
       throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object jti has already been used (replay)');
     }
   };
