@@ -8,7 +8,6 @@ import { cors as buildCorsCheck } from '../cors/index.js';
 import { headers as buildHeaders } from '../headers/index.js';
 import { isSameOrigin } from '../redirect/index.js';
 import { generate as csrfGenerate, verify as csrfVerify } from '../csrf/index.js';
-import { SecurityError, ErrorCode } from '../internal/errors.js';
 import { assertSecret } from '../internal/csrf-secret.js';
 import { invalidArgument } from '../internal/guards.js';
 import { SAFE_METHODS } from '../internal/patterns.js';
@@ -174,10 +173,7 @@ function normalizeRateLimitHeaders(input) {
   if (isString(input)) {
     const preset = HEADER_PRESETS[input];
     if (!preset) {
-      throw new SecurityError(
-        ErrorCode.INVALID_ARGUMENT,
-        `rateLimit.headers preset must be 'legacy' or 'draft'; got '${input}'`,
-      );
+      throw invalidArgument(`rateLimit.headers preset must be 'legacy' or 'draft'; got '${input}'`);
     }
     return { ...preset };
   }
@@ -192,10 +188,7 @@ function normalizeRateLimitHeaders(input) {
       retryAfter: input.retryAfter ?? HEADER_PRESETS.legacy.retryAfter,
     };
   }
-  throw new SecurityError(
-    ErrorCode.INVALID_ARGUMENT,
-    "rateLimit.headers must be false, 'legacy', 'draft', or an object mapping",
-  );
+  throw invalidArgument("rateLimit.headers must be false, 'legacy', 'draft', or an object mapping");
 }
 
 /**

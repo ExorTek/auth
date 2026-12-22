@@ -13,7 +13,7 @@ import {
   runCsrf,
   requestOrigin,
 } from './core.js';
-import { SecurityError, ErrorCode } from '../internal/errors.js';
+import { invalidArgument } from '../internal/guards.js';
 
 /*
  * Fastify adapter. Each concern is exposed both as its own plugin
@@ -115,8 +115,7 @@ function attachHeaders(fastify, entries) {
 
 function requireCookiePlugin(fastify) {
   if (!fastify.hasPlugin('@fastify/cookie')) {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       "@exortek/security: csrf requires '@fastify/cookie' to be registered first. Do `await app.register(import('@fastify/cookie'))` before enabling CSRF.",
     );
   }

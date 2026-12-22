@@ -1,4 +1,3 @@
-import { SecurityError, ErrorCode } from '../internal/errors.js';
 import { invalidArgument } from '../internal/guards.js';
 import { compileOriginMatcher } from '../internal/patterns.js';
 import { isArray, isFunction, isNull, isNumber, isString, isUndefined } from '@exortek/shared/predicates';
@@ -95,8 +94,7 @@ function compileOriginCheck(origin) {
 function assertOptions(options) {
   if (options.credentials === true) {
     if (options.origin === true || options.origin === undefined) {
-      throw new SecurityError(
-        ErrorCode.INVALID_ARGUMENT,
+      throw invalidArgument(
         'cors: `credentials: true` requires an explicit allowlist for `origin` — you cannot combine credentials with `*` / reflect-any-origin (browsers reject it).',
       );
     }
@@ -113,18 +111,14 @@ function assertOptions(options) {
       verdict = false;
     }
     if (verdict && !isFunction(verdict.then)) {
-      throw new SecurityError(
-        ErrorCode.INVALID_ARGUMENT,
+      throw invalidArgument(
         'cors: `credentials: true` with an `origin` function that accepts every origin is reflect-any-origin with cookies — return true only for origins you trust.',
       );
     }
   }
   if (options.maxAge !== undefined) {
     if (!Number.isFinite(options.maxAge) || options.maxAge < 0) {
-      throw new SecurityError(
-        ErrorCode.INVALID_ARGUMENT,
-        `cors: maxAge must be a non-negative number of seconds; got ${options.maxAge}`,
-      );
+      throw invalidArgument(`cors: maxAge must be a non-negative number of seconds; got ${options.maxAge}`);
     }
   }
   if (options.optionsSuccessStatus !== undefined) {

@@ -3,7 +3,7 @@ import { resolve, sep } from 'node:path';
 import { isArray, isString } from '@exortek/shared/predicates';
 
 import { SecurityError, ErrorCode } from '../internal/errors.js';
-import { assertNonEmptyString, assertString } from '../internal/guards.js';
+import { assertNonEmptyString, assertString, invalidArgument } from '../internal/guards.js';
 
 /**
  * @typedef {object} SanitizeBodyOptions
@@ -49,10 +49,7 @@ export function sanitizeBody(input, options = {}) {
       // A malicious payload can trivially self-reference; deep enough is
       // "give up" territory. Reject rather than silently truncate — a
       // client that hits this needs to know.
-      throw new SecurityError(
-        ErrorCode.INVALID_ARGUMENT,
-        `sanitizeBody: nesting exceeds ${maxDepth} — refusing to walk further`,
-      );
+      throw invalidArgument(`sanitizeBody: nesting exceeds ${maxDepth} — refusing to walk further`);
     }
     if (isArray(value)) {
       return value.map(v => walk(v, depth + 1));
@@ -65,19 +62,13 @@ export function sanitizeBody(input, options = {}) {
     for (const key of Object.keys(value)) {
       if (PROTO_KEYS.has(key)) {
         if (mode === 'reject') {
-          throw new SecurityError(
-            ErrorCode.INVALID_ARGUMENT,
-            `sanitizeBody: rejected prototype-pollution key '${key}'`,
-          );
+          throw invalidArgument(`sanitizeBody: rejected prototype-pollution key '${key}'`);
         }
         continue;
       }
       if (suspicious.test(key)) {
         if (mode === 'reject') {
-          throw new SecurityError(
-            ErrorCode.INVALID_ARGUMENT,
-            `sanitizeBody: rejected key '${key}' matches the suspicious-key filter`,
-          );
+          throw invalidArgument(`sanitizeBody: rejected key '${key}' matches the suspicious-key filter`);
         }
         continue;
       }
@@ -126,10 +117,7 @@ export function sanitizeParams(query, options = {}) {
   }
   const keys = Object.keys(query);
   if (keys.length > maxParams) {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
-      `sanitizeParams: query contains ${keys.length} keys, exceeds maxParams=${maxParams}`,
-    );
+    throw invalidArgument(`sanitizeParams: query contains ${keys.length} keys, exceeds maxParams=${maxParams}`);
   }
 
   /** @type {Record<string, unknown>} */

@@ -1,6 +1,6 @@
 import { isFunction, isObject } from '@exortek/shared/predicates';
 
-import { SecurityError, ErrorCode } from '../../internal/errors.js';
+import { invalidArgument } from '../../internal/guards.js';
 
 /**
  * Wrap a user-supplied store into the interface the rate-limit algorithms
@@ -32,19 +32,13 @@ import { SecurityError, ErrorCode } from '../../internal/errors.js';
  */
 export function customStore(impl) {
   if (!isObject(impl)) {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
-      'customStore(impl) requires an object with { get, incr, set, delete } methods',
-    );
+    throw invalidArgument('customStore(impl) requires an object with { get, incr, set, delete } methods');
   }
 
   const required = ['get', 'incr', 'set', 'delete'];
   for (const name of required) {
     if (!isFunction(impl[name])) {
-      throw new SecurityError(
-        ErrorCode.INVALID_ARGUMENT,
-        `customStore: impl.${name} is required and must be a function`,
-      );
+      throw invalidArgument(`customStore: impl.${name} is required and must be a function`);
     }
   }
 

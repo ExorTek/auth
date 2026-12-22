@@ -1,6 +1,5 @@
 import { isArray, isNonEmptyString, isObject, isString } from '@exortek/shared/predicates';
 
-import { SecurityError, ErrorCode } from '../internal/errors.js';
 import { invalidArgument } from '../internal/guards.js';
 
 // Content-Security-Policy
@@ -48,23 +47,17 @@ function assertPrintableAscii(value, label) {
 
 function assertDirectiveValue(value, name) {
   if (!isArray(value)) {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
-      `csp directive '${name}' must be an array of source expressions; got ${typeof value}`,
-    );
+    throw invalidArgument(`csp directive '${name}' must be an array of source expressions; got ${typeof value}`);
   }
   for (const v of value) {
     if (typeof v !== 'string') {
-      throw new SecurityError(
-        ErrorCode.INVALID_ARGUMENT,
-        `csp directive '${name}' entries must be strings; found ${typeof v}`,
-      );
+      throw invalidArgument(`csp directive '${name}' entries must be strings; found ${typeof v}`);
     }
     assertPrintableAscii(v, `csp source for '${name}'`);
     if (v.includes(';') || v.includes(',')) {
       // Bare directive separators inside a value would silently break the
       // whole header. Reject at build time.
-      throw new SecurityError(ErrorCode.INVALID_ARGUMENT, `csp source '${v}' contains an illegal delimiter (; or ,)`);
+      throw invalidArgument(`csp source '${v}' contains an illegal delimiter (; or ,)`);
     }
   }
 }
@@ -115,10 +108,7 @@ export function buildHsts(options) {
   const opts = options === true || options === undefined ? {} : options;
   const maxAge = opts.maxAge ?? 15_552_000; // 180 days
   if (!Number.isFinite(maxAge) || maxAge < 0) {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
-      `hsts.maxAge must be a non-negative number of seconds; got ${maxAge}`,
-    );
+    throw invalidArgument(`hsts.maxAge must be a non-negative number of seconds; got ${maxAge}`);
   }
   const parts = [`max-age=${Math.floor(maxAge)}`];
   if (opts.includeSubDomains !== false) {
@@ -126,10 +116,7 @@ export function buildHsts(options) {
   }
   if (opts.preload) {
     if (maxAge < 31_536_000 || opts.includeSubDomains === false) {
-      throw new SecurityError(
-        ErrorCode.INVALID_ARGUMENT,
-        'hsts.preload requires maxAge >= 31536000 (1y) and includeSubDomains=true',
-      );
+      throw invalidArgument('hsts.preload requires maxAge >= 31536000 (1y) and includeSubDomains=true');
     }
     parts.push('preload');
   }
@@ -154,10 +141,7 @@ function staticHeader(name, defaultValue) {
       assertPrintableAscii(options.value, `${name} value`);
       return { name, value: options.value };
     }
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
-      `${name} option must be true / false / a string / { value: string }`,
-    );
+    throw invalidArgument(`${name} option must be true / false / a string / { value: string }`);
   };
 }
 
@@ -191,15 +175,11 @@ export function buildFrameguard(options) {
   }
   const action = isString(options) ? options : options?.action;
   if (!isString(action)) {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
-      "frameguard option must be a string or { action: 'DENY' | 'SAMEORIGIN' }",
-    );
+    throw invalidArgument("frameguard option must be a string or { action: 'DENY' | 'SAMEORIGIN' }");
   }
   const normalized = action.toUpperCase();
   if (!XFO_VALUES.has(normalized)) {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       `frameguard.action must be 'DENY' or 'SAMEORIGIN'; got '${action}'. Use CSP frame-ancestors for allow-lists.`,
     );
   }
@@ -234,16 +214,12 @@ export function buildPermissionsPolicy(options) {
   }
   const features = options.features ?? options;
   if (typeof features !== 'object' || features === null) {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
-      'permissionsPolicy must be true / false / { feature: [origins] }',
-    );
+    throw invalidArgument('permissionsPolicy must be true / false / { feature: [origins] }');
   }
   const parts = [];
   for (const [feature, allowlist] of Object.entries(features)) {
     if (!isArray(allowlist)) {
-      throw new SecurityError(
-        ErrorCode.INVALID_ARGUMENT,
+      throw invalidArgument(
         `permissionsPolicy feature '${feature}' allowlist must be an array; got ${typeof allowlist}`,
       );
     }
