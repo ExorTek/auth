@@ -16,6 +16,7 @@ import { isArray, isBoolean, isNonEmptyString, isObject } from '@exortek/shared/
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { requireNonEmptyString } from '../internal/guards.js';
 import { ProtocolError, ServerError } from './errors.js';
+import { isLoopbackHost } from '../internal/redirect-uri.js';
 
 /**
  * Token-endpoint client-authentication methods this server understands
@@ -99,7 +100,7 @@ export function defineClient(config) {
 
   const isPublic = authMethod === 'none';
   // A confidential auth method with no key material is a silent
-  // misconfiguration — fail loudly at setup (Decision #0).
+  // misconfiguration — fail loudly at setup.
   if (!isPublic) {
     const secretBased =
       authMethod === 'client_secret_basic' || authMethod === 'client_secret_post' || authMethod === 'client_secret_jwt';
@@ -143,8 +144,6 @@ export function defineClient(config) {
 const REVERSE_DOMAIN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 const DENIED_SCHEME_ROOTS = new Set(['javascript', 'data', 'vbscript', 'file', 'blob', 'about']);
 
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
-
 /**
  * A redirect URI must be absolute with no fragment (RFC 6749 §3.1.2) and use
  * a transport that cannot be intercepted (OAuth 2.1 §2.3.1 / RFC 8252):
@@ -177,7 +176,7 @@ function assertRedirectUri(uri, clientId) {
     return;
   }
   if (scheme === 'http') {
-    if (LOOPBACK_HOSTS.has(url.hostname)) {
+    if (isLoopbackHost(url.hostname)) {
       return;
     }
     throw invalid('http is only allowed for a loopback host');

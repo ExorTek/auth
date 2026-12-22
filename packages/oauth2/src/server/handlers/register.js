@@ -4,21 +4,22 @@
  * confidential auth method, a `client_secret`), persists it through the
  * registry, and returns the RFC 7591 §3.2.1 response.
  *
- * Secure by default (Decision #0): registration is **opt-in** and, unless
+ * Secure by default: registration is **opt-in** and, unless
  * a deployment explicitly opens it (`registration.open: true`), requires an
  * initial access token (RFC 7591 §3) — an open `/register` is an abuse
  * vector (anyone can mint clients). The submitted metadata is validated and
  * frozen through {@link import('../clients.js').defineClient}, so a
  * registration can never produce a malformed or downgraded client.
  */
+import { parseBearer } from '@exortek/shared/http';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { isArray, isBoolean, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from '../errors.js';
 import { OAuth2Error } from '../../internal/errors.js';
 import { randomState } from '../../internal/state.js';
-import { normalizeRequest } from '../request.js';
-import { json, jsonError } from '../response.js';
+import { json } from '../response.js';
+import { postEndpoint } from './_endpoint.js';
 
 const SECRET_BASED = new Set(['client_secret_basic', 'client_secret_post', 'client_secret_jwt']);
 
@@ -44,12 +45,10 @@ export const DEFAULT_ALLOWED_AUTH_METHODS = [
 export function createRegisterHandler(config) {
   const reg = isObject(config.registration) ? config.registration : {};
 
-  return async function registerHandler(raw) {
-    try {
-      const req = normalizeRequest(raw);
-      if (req.method !== 'POST') {
-        throw new ServerError(ProtocolError.INVALID_REQUEST, 'the registration endpoint only accepts POST');
-      }
+  return postEndpoint(
+    config,
+    'registration',
+    async req => {
       if (!isFunction(config.registry.register)) {
         throw new ServerError(
           ProtocolError.INVALID_REQUEST,
@@ -84,13 +83,9 @@ export function createRegisterHandler(config) {
       }
 
       return json(201, buildResponse(client, clientConfig));
-    } catch (err) {
-      if (err instanceof ServerError) {
-        return jsonError(err);
-      }
-      throw err;
-    }
-  };
+    },
+    { authenticate: false },
+  );
 }
 
 /**
@@ -115,7 +110,7 @@ async function authorizeRegistration(req, reg) {
     // Neither opened nor gated by a token → refuse rather than run open.
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'dynamic registration requires an initial access token');
   }
-  const presented = bearer(req.header('authorization'));
+  const presented = parseBearer(req.header('authorization'));
   if (!isNonEmptyString(presented) || !constantEquals(presented, reg.initialAccessToken)) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'a valid initial access token is required to register');
   }
@@ -273,15 +268,6 @@ function toArray(value) {
     return value.split(/\s+/).filter(Boolean);
   }
   return undefined;
-}
-
-/** @param {string | undefined} header @returns {string | undefined} */
-function bearer(header) {
-  if (!isNonEmptyString(header)) {
-    return undefined;
-  }
-  const [scheme, token] = header.split(' ', 2);
-  return scheme.toLowerCase() === 'bearer' && isNonEmptyString(token) ? token : undefined;
 }
 
 /** @param {string} a @param {string} b @returns {boolean} */

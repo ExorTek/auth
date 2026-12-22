@@ -4,7 +4,7 @@
  * belongs in the framework file, not here.
  */
 
-import { isFunction } from './predicates.js';
+import { isFunction, isString } from './predicates.js';
 
 /**
  * Append a `Set-Cookie` value to an existing header value, returning
@@ -90,4 +90,28 @@ export function mergeVary(existing, value) {
     }
   }
   return out.join(', ');
+}
+
+/**
+ * Parse an `Authorization: Bearer <token>` header. Case-insensitive on the
+ * scheme (RFC 7235 §2.1). Returns the token, or `null` when the header is
+ * missing / malformed / uses a different scheme.
+ *
+ * @param {string | undefined | null} headerValue
+ * @returns {string | null}
+ */
+export function parseBearer(headerValue) {
+  if (!isString(headerValue)) {
+    return null;
+  }
+  const idx = headerValue.indexOf(' ');
+  if (idx < 0) {
+    return null;
+  }
+  const scheme = headerValue.slice(0, idx).toLowerCase();
+  if (scheme !== 'bearer') {
+    return null;
+  }
+  const token = headerValue.slice(idx + 1).trim();
+  return token.length ? token : null;
 }

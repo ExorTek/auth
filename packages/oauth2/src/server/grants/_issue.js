@@ -11,14 +11,10 @@ import { isArray, isNonEmptyString } from '@exortek/shared/predicates';
 import { randomState } from '../../internal/state.js';
 
 /**
- * @typedef {Object} GrantSubject
- * @property {string} subject
- * @property {string} clientId
- * @property {string[]} scope
- * @property {string | string[]} [audience]      resource indicator(s) → token `aud`
- * @property {string} [resource]                 the single resource bound for a refresh family
- * @property {string} [dpopJkt]                  DPoP thumbprint to sender-constrain the token
- * @property {Record<string, unknown>} [extra]   extra access-token claims (e.g. authorization_details)
+ * @typedef {import('../issuers/_claims.js').AccessGrant & {
+ *   scope: string[],
+ *   resource?: string,
+ * }} GrantSubject  `resource` is the single resource bound for a refresh family
  */
 
 /**

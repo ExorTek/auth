@@ -18,6 +18,14 @@ import { ErrorCode, OAuth2Error } from './errors.js';
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 /**
+ * @param {string} hostname  as `URL.hostname` reports it
+ * @returns {boolean}
+ */
+export function isLoopbackHost(hostname) {
+  return LOOPBACK_HOSTS.has(hostname);
+}
+
+/**
  * @param {string} baseUrl           e.g. `https://app.com`
  * @param {string} callbackTemplate  e.g. `/auth/{provider}/callback`
  * @param {string} providerId        substituted for `{provider}`
@@ -58,7 +66,7 @@ export function resolveRedirectUri(baseUrl, callbackTemplate, providerId, overri
  * @returns {URL}
  */
 function assertSecure(url) {
-  const isLoopback = LOOPBACK_HOSTS.has(url.hostname);
+  const isLoopback = isLoopbackHost(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopback)) {
     throw new OAuth2Error(
       ErrorCode.INVALID_ARGUMENT,

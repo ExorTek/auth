@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { appendSetCookieHeader, mergeVary } from '../src/http.js';
+import { appendSetCookieHeader, mergeVary, parseBearer } from '../src/http.js';
 
 describe('appendSetCookieHeader', () => {
   test('undefined → returns new value as string', () => {
@@ -53,4 +53,15 @@ describe('mergeVary', () => {
   test('no change when every token is already there', () => {
     assert.equal(mergeVary('Origin, Accept-Encoding', 'accept-encoding'), 'Origin, Accept-Encoding');
   });
+});
+
+test('parseBearer returns the token for a Bearer header, whatever the case or padding', () => {
+  assert.equal(parseBearer('Bearer abc'), 'abc');
+  assert.equal(parseBearer('bEARER   abc  '), 'abc');
+});
+
+test('parseBearer returns null for anything else', () => {
+  for (const value of [undefined, null, '', 'Bearer', 'Bearer ', 'Bearer\tabc', 'Basic abc']) {
+    assert.equal(parseBearer(value), null);
+  }
 });

@@ -1,9 +1,8 @@
 /**
  * Minimal framework-agnostic request/response shapes for the provider
  * handlers. `@exortek/oauth2`'s server keeps its own equivalents private, so
- * — following the deliberate leaf-package duplication principle — oidc owns a
- * small copy sized to its handful of endpoints (discovery / userinfo / jwks /
- * end-session / check-session). The `./provider/express` and
+ * oidc has its own, sized to its handful of endpoints (discovery / userinfo /
+ * jwks / end-session / check-session). The `./provider/express` and
  * `./provider/fastify` adapters translate native req/res into and out of
  * these.
  *

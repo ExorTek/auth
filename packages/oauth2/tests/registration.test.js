@@ -225,3 +225,11 @@ test('a custom registry that returns no client is a server_error', async () => {
     assert.equal(body(res).error, 'server_error');
   }
 });
+
+test('the initial access token header follows the shared Bearer grammar', async () => {
+  const { server } = buildRegistrationServer({ initialAccessToken: IAT });
+  const register = authorization =>
+    server.register(jsonPost({ redirect_uris: ['https://c.example.com/cb'] }, { authorization }));
+  assert.equal((await register(`Bearer  ${IAT}`)).status, 201);
+  assert.equal((await register(`Bearer ${IAT} trailing`)).status, 401);
+});

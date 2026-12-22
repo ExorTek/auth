@@ -1,6 +1,6 @@
 /**
- * JWT access-token issuer — the default, blessed backend (PLAN: JWT
- * profile RFC 9068). Signs `typ: "at+jwt"` access tokens through
+ * JWT access-token issuer — the default, blessed backend (JWT profile,
+ * RFC 9068). Signs `typ: "at+jwt"` access tokens through
  * `@exortek/jwt` and verifies them back for introspection. Refresh
  * tokens are NOT JWTs — they are opaque and live in the refresh store;
  * this issuer only mints/validates the access token.
@@ -13,12 +13,17 @@
  */
 import { sign, verify, JwtError } from '@exortek/jwt';
 import { parseDuration } from '@exortek/shared/duration';
-import { isArray, isNonEmptyString, isNullish, isObject } from '@exortek/shared/predicates';
+import { isNonEmptyString, isNullish, isObject } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
 import { requireNonEmptyString } from '../../internal/guards.js';
-
-const DEFAULT_EXPIRES_IN = '10m';
+import {
+  ACCESS_TOKEN_TYP,
+  buildAccessClaims,
+  DEFAULT_ACCESS_TOKEN_TTL,
+  resolveAudience,
+  tokenTypeFor,
+} from './_claims.js';
 
 // Minimum HMAC secret length in bytes: the hash output size (RFC 7518 §3.2).
 const HMAC_MIN_BYTES = Object.freeze({ HS256: 32, HS384: 48, HS512: 64 });
@@ -87,14 +92,6 @@ function assertKeyFitsAlg(alg, key, name) {
  *
  * @typedef {Object} GrantContext
  * @property {string} issuer                    the AS issuer identifier (→ `iss`)
- *
- * @typedef {Object} AccessGrant
- * @property {string} subject                   resource owner (or client id for client_credentials) → `sub`
- * @property {string} clientId                  → `client_id`
- * @property {string[]} [scope]                 → space-delimited `scope`
- * @property {string | string[]} [audience]     resource indicator(s) (RFC 8707) → `aud`; falls back to `clientId`
- * @property {string} [dpopJkt]                 DPoP key thumbprint → `cnf.jkt` (RFC 9449)
- * @property {Record<string, unknown>} [extra]  additional claims (e.g. `authorization_details`)
  */
 
 /**
@@ -112,38 +109,24 @@ export function jwtIssuer(config) {
   const verificationKey = config.verificationKey ?? signingKey;
   assertKeyFitsAlg(alg, signingKey, 'signingKey');
   assertKeyFitsAlg(alg, verificationKey, 'verificationKey');
-  const expiresInMs = parseDuration(config.expiresIn ?? DEFAULT_EXPIRES_IN);
+  const expiresInMs = parseDuration(config.expiresIn ?? DEFAULT_ACCESS_TOKEN_TTL);
   const expiresInSec = Math.floor(expiresInMs / 1000);
 
   return {
     /**
      * Mint an RFC 9068 JWT access token.
      *
-     * @param {AccessGrant} grant
+     * @param {import('./_claims.js').AccessGrant} grant
      * @param {GrantContext} ctx
      * @returns {Promise<{ accessToken: string, tokenType: string, expiresIn: number, jti: string }>}
      */
     async issue(grant, ctx) {
       // RFC 9068 §3 mandates iss, exp, aud, sub, client_id, iat, jti.
-      /** @type {Record<string, unknown>} */
-      const claims = {
-        client_id: grant.clientId,
-        ...(isObject(grant.extra) ? grant.extra : {}),
-      };
-      if (isArray(grant.scope) && grant.scope.length > 0) {
-        claims.scope = grant.scope.join(' ');
-      }
-      const confirmation = resolveConfirmation(grant);
-      if (confirmation) {
-        // Sender-constrain the token: `cnf.jkt` for DPoP (RFC 9449 §6) or
-        // `cnf.x5t#S256` for a certificate-bound token (RFC 8705 §3).
-        claims.cnf = confirmation;
-      }
-
+      const claims = buildAccessClaims(grant);
       const audience = resolveAudience(grant);
       const token = await sign(claims, signingKey, {
         alg,
-        typ: 'at+jwt',
+        typ: ACCESS_TOKEN_TYP,
         issuer: ctx.issuer,
         subject: grant.subject,
         audience,
@@ -155,9 +138,7 @@ export function jwtIssuer(config) {
 
       return {
         accessToken: token.token,
-        // DPoP-bound tokens use the DPoP token type; certificate-bound
-        // (mTLS) tokens remain Bearer (RFC 8705 §3.1).
-        tokenType: isNonEmptyString(grant.dpopJkt) ? 'DPoP' : 'Bearer',
+        tokenType: tokenTypeFor(grant),
         expiresIn: expiresInSec,
         jti: token.jti,
       };
@@ -185,7 +166,7 @@ export function jwtIssuer(config) {
         // Refusing any other `typ` stops an id_token / JARM response /
         // client assertion signed with the same key from introspecting as
         // an active access token (token-exchange reuses this path).
-        if (header.typ !== 'at+jwt') {
+        if (header.typ !== ACCESS_TOKEN_TYP) {
           return { active: false };
         }
         return { active: true, claims: payload };
@@ -197,37 +178,4 @@ export function jwtIssuer(config) {
       }
     },
   };
-}
-
-/**
- * Build the `cnf` confirmation claim from a DPoP thumbprint or an
- * explicit confirmation object (e.g. mTLS `x5t#S256`).
- *
- * @param {AccessGrant & { confirmation?: Record<string, unknown> }} grant
- * @returns {Record<string, unknown> | undefined}
- */
-function resolveConfirmation(grant) {
-  if (isNonEmptyString(grant.dpopJkt)) {
-    return { jkt: grant.dpopJkt };
-  }
-  if (isObject(grant.confirmation)) {
-    return grant.confirmation;
-  }
-  return undefined;
-}
-
-/**
- * @param {AccessGrant} grant
- * @returns {string | string[]}
- */
-function resolveAudience(grant) {
-  if (isArray(grant.audience) && grant.audience.length > 0) {
-    return grant.audience;
-  }
-  if (isNonEmptyString(grant.audience)) {
-    return grant.audience;
-  }
-  // No resource indicator: the token is scoped to the requesting client.
-  // RFC 9068 still requires an `aud`, so use the client id.
-  return grant.clientId;
 }
