@@ -10,9 +10,8 @@
  * field reminding integrators to show the user which app + scopes they
  * are approving. The two codes are unguessable CSPRNG values.
  */
-import { randomBytes } from 'node:crypto';
-
 import { isNonEmptyString } from '@exortek/shared/predicates';
+import { sampleAlphabet } from '@exortek/shared/sample';
 
 import { ProtocolError, ServerError } from '../errors.js';
 import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
@@ -184,22 +183,6 @@ async function freshUserCode(store) {
 
 /** @returns {string} an unambiguous `XXXX-XXXX` user code */
 function generateUserCode() {
-  const n = USER_CODE_ALPHABET.length;
-  // Rejection sampling for a UNIFORM draw: a plain `byte % n` is biased
-  // because 256 is not a multiple of 28 — the first `256 % 28` symbols
-  // would come up slightly more often. Discard bytes in the short tail so
-  // every symbol is equally likely.
-  const limit = Math.floor(256 / n) * n;
-  let out = '';
-  while (out.length < 8) {
-    for (const byte of randomBytes(8)) {
-      if (byte < limit) {
-        out += USER_CODE_ALPHABET[byte % n];
-        if (out.length === 8) {
-          break;
-        }
-      }
-    }
-  }
-  return `${out.slice(0, 4)}-${out.slice(4)}`;
+  const code = sampleAlphabet(USER_CODE_ALPHABET, 8);
+  return `${code.slice(0, 4)}-${code.slice(4)}`;
 }
