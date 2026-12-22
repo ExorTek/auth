@@ -69,7 +69,9 @@ async function oauth2ServerPluginFn(fastify, options) {
   if (serveOpenidConfiguration(server, options.openidConfiguration)) {
     route('GET', '/.well-known/openid-configuration', server.metadata);
   }
+  // RFC 6749 §3.1 allows POST; OIDC Core §3.1.2.1 requires it of an OpenID Provider.
   route('GET', p.authorization, server.authorize);
+  route('POST', p.authorization, server.authorize);
   route('POST', p.token, server.token);
   route('POST', p.revocation, server.revoke);
   route('POST', p.introspection, server.introspect);

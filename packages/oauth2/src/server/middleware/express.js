@@ -94,7 +94,9 @@ export function mountOAuth2Server(app, server, options = {}) {
   if (serveOpenidConfiguration(server, options.openidConfiguration)) {
     app.get(`${base}/.well-known/openid-configuration`, h.metadata);
   }
+  // RFC 6749 §3.1 allows POST; OIDC Core §3.1.2.1 requires it of an OpenID Provider.
   app.get(`${base}${p.authorization}`, h.authorize);
+  app.post(`${base}${p.authorization}`, h.authorize);
   app.post(`${base}${p.token}`, h.token);
   app.post(`${base}${p.revocation}`, h.revoke);
   app.post(`${base}${p.introspection}`, h.introspect);

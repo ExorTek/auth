@@ -130,7 +130,10 @@ mountOidcProvider(app, provider);
 //   /userinfo, /end_session, /check_session
 ```
 
-Handlers are framework-agnostic (`{ method, url, headers, query } →
+`/userinfo` and `/end_session` answer `GET` and `POST`; a form-encoded `POST`
+to `/end_session` needs `express.urlencoded()` or `@fastify/formbody`.
+
+Handlers are framework-agnostic (`{ method, url, headers, query, body } →
 { status, headers, body }`) — mount them by hand, or use the express /
 fastify adapters. `provider.idTokenSigner` is the same signer your
 `createServer` should use, so both sign with one key.

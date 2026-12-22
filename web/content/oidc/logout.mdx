@@ -46,6 +46,10 @@ const provider = createProvider({
   `end_session_endpoint` in discovery.
 </Callout>
 
+The adapters mount the endpoint for `GET` and for a form-encoded `POST`
+(RP-Initiated Logout §2). `POST` needs a form body parser:
+`express.urlencoded()` on Express, `@fastify/formbody` on Fastify.
+
 The handler:
 
 - calls `onLogout({ sub, clientId, idTokenHint, hintVerified, req })`

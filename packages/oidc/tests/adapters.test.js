@@ -64,6 +64,57 @@ describe('provider fastify plugin', () => {
   });
 });
 
+describe('provider end_session over POST', () => {
+  const FORM = 'application/x-www-form-urlencoded';
+  const body = 'post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2Fout&state=xyz';
+  const target = 'https://app.example.com/out?state=xyz';
+
+  it('express: reads the parameters from the form body', async () => {
+    const app = express();
+    app.use(express.urlencoded({ extended: false }));
+    mountOidcProvider(app, await providerFor());
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise(resolve => server.once('listening', resolve));
+    cleanups.push(() => new Promise(resolve => server.close(resolve)));
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/end_session`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': FORM },
+      body,
+    });
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get('location'), target);
+  });
+
+  it('fastify: reads the parameters from the form body, parsed or raw', async () => {
+    for (const parse of [raw => raw, raw => Object.fromEntries(new URLSearchParams(raw))]) {
+      const app = Fastify();
+      cleanups.push(() => app.close());
+      app.addContentTypeParser(FORM, { parseAs: 'string' }, (_req, raw, done) => done(null, parse(raw)));
+      await app.register(oidcProviderPlugin, { provider: await providerFor() });
+      const res = await app.inject({
+        method: 'POST',
+        url: '/end_session',
+        headers: { 'content-type': FORM },
+        payload: body,
+      });
+      assert.equal(res.statusCode, 302);
+      assert.equal(res.headers.location, target);
+    }
+  });
+
+  it('ignores a body that is not form-encoded', async () => {
+    const handler = (await providerFor()).endSessionHandler();
+    const res = await handler({
+      method: 'POST',
+      url: '/end_session',
+      headers: { 'content-type': 'application/json' },
+      body: { post_logout_redirect_uri: 'https://app.example.com/out' },
+    });
+    assert.equal(res.status, 200);
+  });
+});
+
 describe('provider adapter error boundary', () => {
   const boom = async () => {
     throw new Error('secret internal detail');

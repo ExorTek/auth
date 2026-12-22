@@ -193,7 +193,7 @@ const server = createServer({
   authenticateUser: req => resolveLoggedInUser(req), // your login + consent UI → { subject, consent: true }
 });
 
-mountOAuth2Server(app, server); // /authorize /token /revoke /introspect /par /device_authorization + metadata
+mountOAuth2Server(app, server); // GET+POST /authorize, /token /revoke /introspect /par /device_authorization + metadata
 ```
 
 The hook decides each authorization request. The consent screen is yours: the

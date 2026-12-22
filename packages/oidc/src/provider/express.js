@@ -9,7 +9,7 @@
  *   mountOidcProvider(app, provider);
  *
  * The provider handlers are framework-agnostic (`{ method, url, headers,
- * query } → { status, headers, body }`); this adapter only translates to and
+ * query, body } → { status, headers, body }`); this adapter only translates to and
  * from Express's native `req`/`res`, and mounts each endpoint at the path the
  * discovery document advertises.
  */
@@ -33,6 +33,8 @@ export function expressHandler(handler) {
         url: req.originalUrl ?? req.url,
         headers: req.headers,
         query: req.query,
+        // Parsed by the app's `express.urlencoded()`.
+        body: req.body,
       });
     } catch {
       out = serverError();

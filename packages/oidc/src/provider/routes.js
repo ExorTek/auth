@@ -29,11 +29,11 @@ export function providerRoutes(provider) {
     }
   }
   if (isNonEmptyString(meta.end_session_endpoint)) {
-    routes.endSession = {
-      method: 'GET',
-      path: pathOf(meta.end_session_endpoint),
-      handler: provider.endSessionHandler(),
-    };
+    // RP-Initiated Logout §2: the OP MUST support both GET and POST.
+    const path = pathOf(meta.end_session_endpoint);
+    const handler = provider.endSessionHandler();
+    routes.endSession = { method: 'GET', path, handler };
+    routes.endSessionPost = { method: 'POST', path, handler };
   }
   if (isNonEmptyString(meta.check_session_iframe)) {
     routes.checkSession = {
