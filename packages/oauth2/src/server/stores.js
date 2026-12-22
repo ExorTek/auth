@@ -31,6 +31,8 @@ const DEFAULT_MAX_KEYS = 100_000;
 
 // TTL PRIMITIVE
 
+/** @typedef {{ start: () => void, stop: () => void }} Sweeper */
+
 /**
  * A minimal expiring key→value map. `get` treats an expired entry as
  * absent (and evicts it); `consume` additionally deletes on a hit so a
@@ -47,10 +49,11 @@ const DEFAULT_MAX_KEYS = 100_000;
  * contract (`createServer({ stores })`).
  *
  * @template V
- * @param {{ sweepIntervalMs?: number, maxKeys?: number }} [options]
+ * @param {{ sweepIntervalMs?: number, maxKeys?: number, sweepers?: Sweeper[] }} [options]
+ *   the map's sweep timer is added to `sweepers`, so its owner can stop it
  * @returns {{ set: (k: string, v: V, ttlMs: number) => void, get: (k: string) => V | undefined, consume: (k: string) => V | undefined, delete: (k: string) => void, redeem: (k: string) => { record: V, replayed: boolean } | undefined }}
  */
-function createTtlMap({ sweepIntervalMs = 60_000, maxKeys = DEFAULT_MAX_KEYS } = {}) {
+function createTtlMap({ sweepIntervalMs = 60_000, maxKeys = DEFAULT_MAX_KEYS, sweepers } = {}) {
   // Every live entry is protected (a pending code / PAR record / device
   // grant): when the map is full of unexpired entries a NEW key is refused
   // with a StoreFullError instead of evicting someone else's grant.
@@ -63,7 +66,9 @@ function createTtlMap({ sweepIntervalMs = 60_000, maxKeys = DEFAULT_MAX_KEYS } =
     invalidArgument,
   );
 
-  createSweeper(() => map.sweep(), sweepIntervalMs).start();
+  const sweeper = createSweeper(() => map.sweep(), sweepIntervalMs);
+  sweeper.start();
+  sweepers?.push(sweeper);
 
   return {
     set(key, value, ttlMs) {
@@ -134,7 +139,7 @@ function createTtlMap({ sweepIntervalMs = 60_000, maxKeys = DEFAULT_MAX_KEYS } =
  *   without it fall back to `consume` plus a marker written after issuing.
  */
 
-/** @param {{ maxKeys?: number }} [options]  cap on live entries, default 100000 @returns {AuthCodeStore} */
+/** @param {{ maxKeys?: number, sweepers?: Sweeper[] }} [options]  cap on live entries, default 100000 @returns {AuthCodeStore} */
 export function createAuthCodeStore(options) {
   const map = createTtlMap(options);
   return {
@@ -163,7 +168,7 @@ export function createAuthCodeStore(options) {
  * @property {(key: string) => number | Promise<number>} peek  current count, 0 when none
  */
 
-/** @param {{ maxKeys?: number }} [options]  cap on live entries, default 100000 @returns {AttemptStore} */
+/** @param {{ maxKeys?: number, sweepers?: Sweeper[] }} [options]  cap on live entries, default 100000 @returns {AttemptStore} */
 export function createAttemptStore(options) {
   const map = createTtlMap(options);
   return {
@@ -194,7 +199,7 @@ export function createAttemptStore(options) {
  * @property {(key: string) => boolean | Promise<boolean>} isRevoked
  */
 
-/** @param {{ maxKeys?: number }} [options]  cap on live entries, default 100000 @returns {RevocationStore} */
+/** @param {{ maxKeys?: number, sweepers?: Sweeper[] }} [options]  cap on live entries, default 100000 @returns {RevocationStore} */
 export function createRevocationStore(options) {
   const map = createTtlMap(options);
   return {
@@ -234,18 +239,20 @@ export function createRevocationStore(options) {
  */
 
 /**
- * @param {{ sweepIntervalMs?: number, maxKeys?: number }} [options]
+ * @param {{ sweepIntervalMs?: number, maxKeys?: number, sweepers?: Sweeper[] }} [options]
  * @returns {RefreshStore}
  */
-export function createRefreshStore({ sweepIntervalMs = 60_000 } = {}) {
+export function createRefreshStore({ sweepIntervalMs = 60_000, sweepers } = {}) {
   const store = createMemoryRecordStore({ idField: 'token', indexField: 'familyId' });
 
   // The record store has no TTL of its own: evict expired tokens in the
   // background so a family that is never presented again cannot leak.
-  createSweeper(
+  const sweeper = createSweeper(
     () => store.sweep((record, now) => isNumber(record.expiresAt) && record.expiresAt <= now),
     sweepIntervalMs,
-  ).start();
+  );
+  sweeper.start();
+  sweepers?.push(sweeper);
 
   return {
     async save(record) {
@@ -297,7 +304,7 @@ export function createRefreshStore({ sweepIntervalMs = 60_000 } = {}) {
  *   single-use `request_uri` is burned. Optional; stores without it consume first.
  */
 
-/** @param {{ maxKeys?: number }} [options]  cap on live entries, default 100000 @returns {ParStore} */
+/** @param {{ maxKeys?: number, sweepers?: Sweeper[] }} [options]  cap on live entries, default 100000 @returns {ParStore} */
 export function createParStore(options) {
   const map = createTtlMap(options);
   return {
@@ -342,7 +349,7 @@ export function createParStore(options) {
  *   `redeemed` marker stays until the TTL.
  */
 
-/** @param {{ maxKeys?: number }} [options]  cap on live entries, default 100000 @returns {DeviceStore} */
+/** @param {{ maxKeys?: number, sweepers?: Sweeper[] }} [options]  cap on live entries, default 100000 @returns {DeviceStore} */
 export function createDeviceStore(options) {
   const byDeviceCode = createTtlMap(options);
   // user_code → device_code, on the same TTL as the record it points at.

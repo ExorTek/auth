@@ -202,6 +202,18 @@ export function createServer(config) {
      */
     device: createDeviceApproval(resolved),
 
+    /**
+     * Stop the sweep timers of the in-memory stores this server built itself.
+     * Stores passed in `stores` are the caller's to close. Safe to call more
+     * than once; do not serve requests afterwards, expired records are no
+     * longer collected.
+     */
+    async close() {
+      for (const sweeper of resolved.sweepers) {
+        sweeper.stop();
+      }
+    },
+
     /** @internal exposed for tests and the framework adapters */
     _config: resolved,
   };

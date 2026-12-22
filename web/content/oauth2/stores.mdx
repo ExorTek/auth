@@ -17,6 +17,11 @@ Omit `stores` and you get in-memory defaults: single-use records on a TTL
 with a background sweep, the refresh family with rotation + reuse
 detection. Perfect for a single process.
 
+`await server.close()` stops the sweep timers of the defaults the server
+built, for shutdown or for a server rebuilt on a config reload. Stores you
+passed in are yours to close. Calling it twice is fine; do not serve requests
+with a closed server.
+
 <Callout type="warning">
   The in-memory stores are **single-process** by design. Two nodes behind
   a load balancer would each have their own map — a code issued on one
