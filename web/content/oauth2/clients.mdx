@@ -42,6 +42,7 @@ createServer({
 | `jwksUri` / `jwks`                  | —                                   | for `private_key_jwt` / signed request objects           |
 | `dpopBoundAccessTokens`             | `false`                             | require DPoP for this client (RFC 9449 §5.2)             |
 | `requirePushedAuthorizationRequests`| `false`                             | require PAR (RFC 9126)                                    |
+| `requireSignedRequestObject`        | `false`                             | require a signed request object (RFC 9101); cannot relax the server-wide setting |
 
 <Callout type="warning">
   These policy fields are **enforced**, not just recorded — a client

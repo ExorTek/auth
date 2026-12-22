@@ -66,6 +66,35 @@ createServer({ /* … */, jarm: { alg: 'ES256' } }); // advertise + sign JARM re
   `response_mode` is rejected rather than silently downgraded.
 </Callout>
 
+### Requiring a signed request (RFC 9101 §10.5)
+
+Accepting request objects does not stop a caller from sending plain
+parameters instead. To close that downgrade, require them:
+
+```js
+security: { requireSignedRequestObject: true } // every client
+// or per client: requireSignedRequestObject: true
+```
+
+- `/authorize` accepts only `request=<signed JWT>`, or a `request_uri` for a
+  request that was pushed to `/par` as a request object. Anything else is
+  `invalid_request`, redirected to the client once `client_id` and
+  `redirect_uri` are verified.
+- `/par` requires the `request` parameter.
+- A client cannot relax a server-wide `true`:
+  `requireSignedRequestObject: false` on a client is the same as leaving it
+  out.
+- A client under the requirement needs `jwks` or `jwksUri`, otherwise it has no
+  way to send a valid request.
+- The server-wide setting is advertised as
+  `require_signed_request_object: true` in the metadata document. It is omitted
+  otherwise.
+
+<Callout type="info">
+  Pushed requests remember whether they arrived signed. A custom PAR store must
+  return every parameter it was given, or signed pushed requests are refused.
+</Callout>
+
 ## Device grant (RFC 8628)
 
 For input-constrained devices (TVs, CLIs). The device polls while the
