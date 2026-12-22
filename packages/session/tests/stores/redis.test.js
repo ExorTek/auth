@@ -1,75 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createFakeRedis } from '@exortek/shared/test-helpers/fake-redis';
 import { redisStore } from '../../src/stores/redis.js';
 import { createSessionManager } from '../../src/index.js';
 
-// Fake ioredis client — implements the minimum surface redisStore uses.
-// Deliberately in-memory; matches the string-args SET signature.
+// The shared fake, plus the PUBLISH the store uses for revocation events.
 function fakeIoredis() {
-  const kv = new Map();
-  const sets = new Map();
+  const client = createFakeRedis();
   const published = [];
-  return {
-    async get(key) {
-      const entry = kv.get(key);
-      if (!entry) return null;
-      if (entry.expiresAt <= Date.now()) {
-        kv.delete(key);
-        return null;
-      }
-      return entry.value;
-    },
-    async set(key, value, ...rest) {
-      let px = 0;
-      let nx = false;
-      for (let i = 0; i < rest.length; i++) {
-        if (rest[i] === 'PX' && typeof rest[i + 1] === 'number') {
-          px = rest[i + 1];
-        }
-        if (rest[i] === 'NX') {
-          nx = true;
-        }
-        if (rest[i] && typeof rest[i] === 'object') {
-          px = rest[i].PX ?? px;
-          nx = rest[i].NX === true || nx;
-        }
-      }
-      const live = kv.get(key);
-      if (nx && live && live.expiresAt > Date.now()) {
-        return null;
-      }
-      kv.set(key, { value, expiresAt: Date.now() + (px || 60_000) });
-      return 'OK';
-    },
-    async del(key) {
-      return kv.delete(key) ? 1 : 0;
-    },
-    async sadd(key, member) {
-      let set = sets.get(key);
-      if (!set) {
-        set = new Set();
-        sets.set(key, set);
-      }
-      set.add(member);
-      return 1;
-    },
-    async srem(key, member) {
-      const set = sets.get(key);
-      if (!set) return 0;
-      return set.delete(member) ? 1 : 0;
-    },
-    async smembers(key) {
-      const set = sets.get(key);
-      return set ? [...set] : [];
-    },
-    async publish(channel, message) {
-      published.push({ channel, message });
-      return 1;
-    },
-    get __published() {
-      return published;
-    },
-  };
+  client.publish = async (channel, message) => published.push({ channel, message });
+  client.__published = published;
+  return client;
 }
 
 function makeRecord(overrides = {}) {

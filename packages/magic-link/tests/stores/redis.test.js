@@ -1,89 +1,43 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { createFakeRedis } from '@exortek/shared/test-helpers/fake-redis';
 import { redisStore } from '../../src/stores/redis.js';
 import { MagicLinkError, ErrorCode } from '../../src/index.js';
 
 /**
- * Minimal in-memory fake of ioredis's contract. Enough of `eval` to
- * run the CONSUME_SCRIPT semantics and the INCR_RATE_SCRIPT semantics
- * without a live Redis. The real script runs in the integration suite.
+ * The shared fake plus enough of `eval` to run the CONSUME_SCRIPT and
+ * INCR_RATE_SCRIPT semantics. The real scripts run in the integration suite.
  */
 function fakeClient() {
-  const kv = new Map();
-  const ttl = new Map();
-  const sets = new Map();
-  return {
-    kv,
-    sets,
-    async get(k) {
-      const t = ttl.get(k);
-      if (t !== undefined && t <= Date.now()) {
-        kv.delete(k);
-        ttl.delete(k);
-      }
-      return kv.has(k) ? kv.get(k) : null;
-    },
-    async set(k, v, ...rest) {
-      kv.set(k, v);
-      const ix = rest.indexOf('PX');
-      if (ix !== -1) ttl.set(k, Date.now() + Number(rest[ix + 1]));
-    },
-    async del(k) {
-      kv.delete(k);
-      ttl.delete(k);
-    },
-    async sadd(k, v) {
-      let s = sets.get(k);
-      if (!s) {
-        s = new Set();
-        sets.set(k, s);
-      }
-      s.add(v);
-    },
-    async srem(k, v) {
-      const s = sets.get(k);
-      if (s) s.delete(v);
-    },
-    async smembers(k) {
-      const s = sets.get(k);
-      return s ? [...s] : [];
-    },
-    async mget(...keys) {
-      return keys.map(k => (kv.has(k) ? kv.get(k) : null));
-    },
-    // ioredis-shaped: positional EVAL args.
-    status: 'ready',
-    async eval(script, _numKeys, ...args) {
+  return createFakeRedis({
+    eval({ script, keys: [key], args, client }) {
       // CONSUME_SCRIPT — flips consumedAt in-place.
       if (script.includes('"consumedAt":')) {
-        const key = args[0];
-        const now = Number(args[1]);
-        const raw = kv.get(key);
-        if (!raw) return 0;
-        const record = JSON.parse(raw);
-        if (record.consumedAt) return 0;
-        kv.set(key, `${raw.slice(0, -1)},"consumedAt":${now}}`);
+        const raw = client.kv.get(key);
+        if (!raw || JSON.parse(raw).consumedAt) {
+          return 0;
+        }
+        client.kv.set(key, `${raw.slice(0, -1)},"consumedAt":${Number(args[0])}}`);
         return 1;
       }
       // INCR_RATE_SCRIPT — INCR + PEXPIRE on first hit.
       if (script.includes("redis.call('INCR', key)")) {
-        const key = args[0];
-        const ttlMs = Number(args[1]);
+        const ttlMs = Number(args[0]);
         const now = Date.now();
-        const existing = kv.get(key);
-        if (existing === undefined || (ttl.get(key) ?? 0) <= now) {
-          kv.set(key, '1');
-          ttl.set(key, now + ttlMs);
+        const existing = client.kv.get(key);
+        if (existing === undefined || (client.expiry.get(key) ?? 0) <= now) {
+          client.kv.set(key, '1');
+          client.expiry.set(key, now + ttlMs);
           return [1, ttlMs];
         }
         const next = Number(existing) + 1;
-        kv.set(key, String(next));
-        return [next, (ttl.get(key) ?? now + ttlMs) - now];
+        client.kv.set(key, String(next));
+        return [next, (client.expiry.get(key) ?? now + ttlMs) - now];
       }
       return null;
     },
-  };
+  });
 }
 
 function newRecord(id, email) {
