@@ -33,7 +33,7 @@ export function applyMetadata({ metadata, aaguid, trustAnchors, rejectStatuses, 
   }
 
   const reports = isArray(entry.statusReports) ? entry.statusReports : [];
-  const bad = reports.find(r => isString(r?.status) && rejectStatuses.includes(r.status));
+  const bad = reports.find((/** @type {any} */ r) => isString(r?.status) && rejectStatuses.includes(r.status));
   if (bad) {
     throw new PasskeyError(
       ErrorCode.MDS_STATUS_REJECTED,
@@ -61,7 +61,7 @@ export function applyMetadata({ metadata, aaguid, trustAnchors, rejectStatuses, 
  * @param {{ metadata?: unknown, rejectStatuses?: unknown, requireMetadata?: unknown }} options
  */
 export function assertMetadataOptions({ metadata, rejectStatuses, requireMetadata }) {
-  const bad = message => invalidArgument(`registration.finish: ${message}`);
+  const bad = (/** @type {string} */ message) => invalidArgument(`registration.finish: ${message}`);
   if (metadata !== undefined && (!isObject(metadata) || isArray(metadata))) {
     throw bad('metadata must be the buildAaguidIndex() result');
   }

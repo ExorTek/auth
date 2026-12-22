@@ -30,19 +30,21 @@ import * as base64url from '../internal/base64url.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isString, isBoolean, isInteger, isObject } from '@exortek/shared/predicates';
 
+/** @param {unknown} bytes */
 function b64u(bytes) {
   if (!(bytes instanceof Uint8Array)) {
     throw new PasskeyError(ErrorCode.EXTENSION_INVALID, 'extensions: expected Uint8Array to encode');
   }
-  return base64url.encode(bytes);
+  return base64url.encode(/** @type {Uint8Array} */ (bytes));
 }
 
+/** @param {unknown} str */
 function decodeB64u(str) {
   if (!isString(str)) {
     return null;
   }
   try {
-    return new Uint8Array(base64url.decode(str));
+    return new Uint8Array(base64url.decode(/** @type {string} */ (str)));
   } catch {
     return null;
   }
@@ -66,7 +68,7 @@ function decodeB64u(str) {
  * @returns {Record<string, unknown>}
  */
 export function buildRegistrationExtensions(input = {}) {
-  const out = { ...input };
+  const out = /** @type {Record<string, any>} */ ({ ...input });
   if (input.credProps !== undefined) {
     if (input.credProps !== true) {
       throw new PasskeyError(ErrorCode.EXTENSION_INVALID, 'extensions.credProps must be `true` when present');
@@ -122,8 +124,9 @@ export function buildRegistrationExtensions(input = {}) {
  * @returns {Record<string, unknown>}
  */
 export function buildAuthenticationExtensions(input = {}) {
-  const out = { ...input };
+  const out = /** @type {Record<string, any>} */ ({ ...input });
   if (input.largeBlob !== undefined) {
+    /** @type {Record<string, any>} */
     const lb = {};
     if (input.largeBlob.read !== undefined) {
       if (input.largeBlob.read !== true) {
@@ -153,6 +156,7 @@ export function buildAuthenticationExtensions(input = {}) {
         'extensions.hmacGetSecret.salt1 must be a 32-byte Uint8Array (CTAP2 §12.5)',
       );
     }
+    /** @type {Record<string, string>} */
     const out2 = { salt1: b64u(salt1) };
     if (salt2 !== undefined) {
       if (!(salt2 instanceof Uint8Array) || salt2.byteLength !== 32) {
@@ -171,12 +175,15 @@ export function buildAuthenticationExtensions(input = {}) {
   return out;
 }
 
+/** @param {{ eval?: PrfValues, evalByCredential?: Record<string, PrfValues> }} prf */
 function encodePrfInput(prf) {
+  /** @type {Record<string, unknown>} */
   const out = {};
   if (prf.eval !== undefined) {
     out.eval = encodePrfValues(prf.eval);
   }
   if (prf.evalByCredential !== undefined) {
+    /** @type {Record<string, unknown>} */
     const map = {};
     for (const [id, vals] of Object.entries(prf.evalByCredential)) {
       map[id] = encodePrfValues(vals);
@@ -186,10 +193,16 @@ function encodePrfInput(prf) {
   return out;
 }
 
+/**
+ * @typedef {{ first: Uint8Array, second?: Uint8Array }} PrfValues
+ */
+
+/** @param {PrfValues} values */
 function encodePrfValues({ first, second }) {
   if (!(first instanceof Uint8Array)) {
     throw new PasskeyError(ErrorCode.EXTENSION_INVALID, 'extensions.prf.eval.first must be a Uint8Array');
   }
+  /** @type {Record<string, string>} */
   const out = { first: b64u(first) };
   if (second !== undefined) {
     if (!(second instanceof Uint8Array)) {
@@ -216,7 +229,7 @@ function encodePrfValues({ first, second }) {
  * record should treat `raw` as attacker-controlled input — decide
  * whether to strip it before storing, and never render it as-is.
  *
- * @param {Record<string, unknown> | undefined | null} results
+ * @param {Record<string, any> | undefined | null} results
  * @returns {Record<string, unknown>}
  */
 export function readClientExtensionResults(results) {
@@ -227,6 +240,7 @@ export function readClientExtensionResults(results) {
     throw new PasskeyError(ErrorCode.EXTENSION_INVALID, 'extensions: clientExtensionResults must be an object');
   }
 
+  /** @type {Record<string, any>} */
   const out = {};
 
   if (isObject(results.credProps)) {
@@ -234,6 +248,7 @@ export function readClientExtensionResults(results) {
   }
 
   if (isObject(results.largeBlob)) {
+    /** @type {Record<string, any>} */
     const lb = {};
     if (isBoolean(results.largeBlob.supported)) {
       lb.supported = results.largeBlob.supported;
@@ -252,11 +267,13 @@ export function readClientExtensionResults(results) {
   }
 
   if (isObject(results.prf)) {
+    /** @type {Record<string, any>} */
     const prf = {};
     if (isBoolean(results.prf.enabled)) {
       prf.enabled = results.prf.enabled;
     }
     if (isObject(results.prf.results)) {
+      /** @type {Record<string, any>} */
       const r = {};
       if (isString(results.prf.results.first)) {
         const first = decodeB64u(results.prf.results.first);
@@ -328,6 +345,7 @@ export function readAuthenticatorExtensions(map) {
     throw new PasskeyError(ErrorCode.EXTENSION_INVALID, 'extensions: authenticator extensions must be a Map');
   }
 
+  /** @type {Record<string, any>} */
   const out = {};
 
   // CTAP2 §12.5 hmac-secret output: bytes (32 or 64) or absent.

@@ -49,7 +49,11 @@ class Cursor extends ByteReader {
   }
 }
 
-/** IEEE 754 binary16 — implemented inline; no browser Float16Array yet. */
+/**
+ * IEEE 754 binary16 — implemented inline; no browser Float16Array yet.
+ *
+ * @param {Cursor} c
+ */
 function readF16(c) {
   const raw = c.u16();
   const sign = (raw & 0x8000) >> 15;
@@ -113,19 +117,21 @@ function readArgument(c, info) {
 function readLength(c, info, kind, minBytes = 1n) {
   const len = readArgument(c, info);
   if (isBigInt(len)) {
-    if (len * minBytes > BigInt(c.remaining())) {
+    if (/** @type {bigint} */ (len) * minBytes > BigInt(c.remaining())) {
       throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: ${kind} length ${len} exceeds remaining input`);
     }
     // Bounded by the input size, so it is a safe integer.
     return Number(len);
   }
-  return len;
+  return /** @type {number} */ (len);
 }
 
 /**
  * Coerce a `bigint` that fits in a JS safe integer back to `number`.
  * We produce `bigint` only when the value would otherwise silently
  * lose precision.
+ *
+ * @param {number | bigint} v
  */
 function normaliseInt(v) {
   if (isBigInt(v)) {
@@ -191,9 +197,9 @@ function readItem(c, depth = 0) {
     // Negative integer — value = -1 - argument.
     const arg = readArgument(c, info);
     if (isBigInt(arg)) {
-      return normaliseInt(-1n - arg);
+      return normaliseInt(-1n - /** @type {bigint} */ (arg));
     }
-    return -1 - arg;
+    return -1 - /** @type {number} */ (arg);
   }
 
   if (major === 2) {

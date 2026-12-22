@@ -66,6 +66,9 @@ const AIK_EKU_OID = '2.23.133.8.3';
 /**
  * Compare a parsed pubArea key against the COSE credentialPublicKey.
  * Both should describe the same underlying key material.
+ *
+ * @param {import('./tpm-structs.js').TpmPublicKey} pubKey
+ * @param {Map<any, any>} coseKey
  */
 function comparePubAreaToCose(pubKey, coseKey) {
   const kty = coseKey.get(COSE_LABEL.KTY);
@@ -106,7 +109,7 @@ function comparePubAreaToCose(pubKey, coseKey) {
     if (kty !== COSE_KTY.EC2) {
       throw attestationInvalid('tpm: pubArea is ECC but credentialPublicKey is not (COSE kty != 2)');
     }
-    const crv = EC_CURVE[coseKey.get(COSE_EC2.CRV)];
+    const crv = EC_CURVE[/** @type {keyof typeof EC_CURVE} */ (coseKey.get(COSE_EC2.CRV))];
     if (crv !== pubKey.curve) {
       throw attestationInvalid(`tpm: pubArea ECC curve ${pubKey.curve} does not match credentialPublicKey (${crv})`);
     }
@@ -121,6 +124,9 @@ function comparePubAreaToCose(pubKey, coseKey) {
 /**
  * Check AIK cert profile requirements (TCG AIK Certificate Profile
  * §3.2 as adopted by WebAuthn L3 §8.3 step 5).
+ *
+ * @param {import('node:crypto').X509Certificate} leaf
+ * @param {Uint8Array} leafDer
  */
 function assertAikProfile(leaf, leafDer) {
   // Node's X509Certificate does not expose the version; not checked.
@@ -167,12 +173,7 @@ function assertAikProfile(leaf, leafDer) {
 }
 
 /**
- * @param {object} params
- * @param {Map<unknown, unknown>} params.attStmt
- * @param {Uint8Array} params.authDataBytes
- * @param {Uint8Array} params.clientDataHash
- * @param {import('../webauthn/auth-data.js').AttestedCredentialData} params.attestedCredentialData
- * @param {Array<unknown>} [params.trustAnchors]
+ * @param {import('./_common.js').AttestationInput} params
  * @returns {{
  *   format: 'tpm',
  *   trustPath: 'trust-anchor' | 'no-anchor',

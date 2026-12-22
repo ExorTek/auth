@@ -245,8 +245,9 @@ export async function finish(params) {
   assertCredentialEnvelope(response, CALLER);
   assertCeremonyConfig({ challengeToken, expectedRpId, expectedOrigin }, CALLER);
 
-  const clientDataJSON = decodeB64uField(response.response.clientDataJSON, 'clientDataJSON', CALLER);
-  const attestationObjectBytes = decodeB64uField(response.response.attestationObject, 'attestationObject', CALLER);
+  const envelope = /** @type {{ response: Record<string, unknown>, clientExtensionResults?: unknown }} */ (response);
+  const clientDataJSON = decodeB64uField(envelope.response.clientDataJSON, 'clientDataJSON', CALLER);
+  const attestationObjectBytes = decodeB64uField(envelope.response.attestationObject, 'attestationObject', CALLER);
   if (attestationObjectBytes.byteLength > maxAttestationObjectBytes) {
     throw attestationInvalid(
       `registration.finish: attestationObject is ${attestationObjectBytes.byteLength} bytes, over the ${maxAttestationObjectBytes}-byte limit`,
@@ -282,7 +283,10 @@ export async function finish(params) {
   try {
     attestationObject = decode(attestationObjectBytes);
   } catch (err) {
-    throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, `registration.finish: attestationObject CBOR: ${err.message}`);
+    throw new PasskeyError(
+      ErrorCode.AUTH_DATA_INVALID,
+      `registration.finish: attestationObject CBOR: ${/** @type {Error} */ (err).message}`,
+    );
   }
   if (!(attestationObject instanceof Map)) {
     throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, 'registration.finish: attestationObject must be a CBOR map');
@@ -337,7 +341,7 @@ export async function finish(params) {
   );
 
   // Algorithm allowlist
-  const credAlg = authData.attestedCredentialData.credentialPublicKey.get(COSE_LABEL.ALG);
+  const credAlg = /** @type {number} */ (authData.attestedCredentialData.credentialPublicKey.get(COSE_LABEL.ALG));
   if (!supportedAlgorithms.includes(credAlg)) {
     throw new PasskeyError(
       ErrorCode.UNSUPPORTED_ALGORITHM,
@@ -348,6 +352,7 @@ export async function finish(params) {
   // Attestation verification
   const clientDataHash = sha256(clientDataJSON);
   const verifier = getVerifier(fmt);
+  /** @type {Array<unknown> | undefined} */
   let anchorsForFormat = trustAnchors[fmt] ?? trustAnchors[normaliseFmtKey(fmt)];
   if (metadata !== undefined) {
     ({ anchors: anchorsForFormat } = applyMetadata({
@@ -379,7 +384,7 @@ export async function finish(params) {
     }
     // Attacker-shaped input can make OpenSSL throw its own errors.
     throw attestationInvalid(
-      `registration.finish: attestation format "${fmt}" could not be verified (${err.message})`,
+      `registration.finish: attestation format "${fmt}" could not be verified (${/** @type {Error} */ (err).message})`,
       { cause: err },
     );
   }
@@ -406,14 +411,14 @@ export async function finish(params) {
   } catch (err) {
     throw new PasskeyError(
       ErrorCode.PUBLIC_KEY_UNSUPPORTED,
-      `registration.finish: credential public key could not be imported (${err.message})`,
+      `registration.finish: credential public key could not be imported (${/** @type {Error} */ (err).message})`,
     );
   }
 
   const result = ceremonyResult({
     authData,
     clientData,
-    clientExtensionResults: response.clientExtensionResults,
+    clientExtensionResults: envelope.clientExtensionResults,
     rpId,
   });
 
@@ -430,7 +435,9 @@ export async function finish(params) {
       publicKeyBase64Url: base64url.encode(authData.attestedCredentialData.credentialPublicKeyBytes),
       algorithm: credAlg,
       counter: authData.signCount,
-      transports: isArray(response.response.transports) ? response.response.transports : undefined,
+      transports: isArray(envelope.response.transports)
+        ? /** @type {string[]} */ (envelope.response.transports)
+        : undefined,
     },
     // The WebAuthn user.id begin() encoded: store it with the credential
     // and pass it back to authentication.finish as credential.userHandle.

@@ -36,6 +36,33 @@ import { isString, isObject, isInteger } from '@exortek/shared/predicates';
 
 const CALLER = 'authentication.finish';
 
+/**
+ * The stored record the RP hands back, in any of the key forms it may have kept.
+ *
+ * @typedef {object} StoredCredential
+ * @property {string} id
+ * @property {string} [userId]
+ * @property {string | Uint8Array} [userHandle]
+ * @property {string} [publicKeyBase64Url]
+ * @property {Uint8Array} [publicKeyBytes]
+ * @property {import('node:crypto').JsonWebKey} [publicKeyJwk]
+ * @property {import('node:crypto').KeyObject} [publicKey]
+ * @property {Map<unknown, unknown>} [publicKeyCose]
+ * @property {number} [algorithm]
+ * @property {number} counter
+ */
+
+/**
+ * The fields of the `PublicKeyCredential` JSON this flow reads.
+ *
+ * @typedef {object} AssertionResponse
+ * @property {string} [id]
+ * @property {string} [rawId]
+ * @property {Record<string, unknown>} response
+ * @property {unknown} [clientExtensionResults]
+ */
+
+/** @param {any} credential  the stored record */
 function importCredentialKey(credential) {
   // The RP hands back whatever it stored at registration. Forms, in order:
   // a ready KeyObject, the COSE Map, the raw COSE bytes (or their base64url
@@ -61,7 +88,7 @@ function importCredentialKey(credential) {
     } catch (err) {
       throw new PasskeyError(
         ErrorCode.PUBLIC_KEY_UNSUPPORTED,
-        `authentication.finish: stored credential public key is unusable (${err.message})`,
+        `authentication.finish: stored credential public key is unusable (${/** @type {Error} */ (err).message})`,
       );
     }
     // The COSE key names its own algorithm; a stored one must agree.
@@ -85,7 +112,7 @@ function importCredentialKey(credential) {
     } catch (err) {
       throw new PasskeyError(
         ErrorCode.PUBLIC_KEY_UNSUPPORTED,
-        `authentication.finish: stored credential JWK is unusable (${err.message})`,
+        `authentication.finish: stored credential JWK is unusable (${/** @type {Error} */ (err).message})`,
       );
     }
     assertKeyMatchesAlgorithm(publicKey, credential.algorithm);
@@ -111,7 +138,7 @@ function decodeStoredCose(credential) {
     } catch (err) {
       throw new PasskeyError(
         ErrorCode.PUBLIC_KEY_UNSUPPORTED,
-        `authentication.finish: credential.publicKeyBase64Url is not valid base64url (${err.message})`,
+        `authentication.finish: credential.publicKeyBase64Url is not valid base64url (${/** @type {Error} */ (err).message})`,
       );
     }
   }
@@ -121,7 +148,7 @@ function decodeStoredCose(credential) {
   } catch (err) {
     throw new PasskeyError(
       ErrorCode.PUBLIC_KEY_UNSUPPORTED,
-      `authentication.finish: stored credential public key is not valid COSE (${err.message})`,
+      `authentication.finish: stored credential public key is not valid COSE (${/** @type {Error} */ (err).message})`,
     );
   }
   if (!(cose instanceof Map)) {
@@ -151,7 +178,7 @@ function matchUserHandle(userHandle, storedHandle) {
     expected = isString(storedHandle) ? base64url.decode(storedHandle) : Buffer.from(storedHandle);
   } catch (err) {
     throw invalidArgument(
-      `authentication.finish: credential.userHandle must be a base64url string or bytes (${err.message})`,
+      `authentication.finish: credential.userHandle must be a base64url string or bytes (${/** @type {Error} */ (err).message})`,
       { cause: err },
     );
   }
@@ -337,20 +364,23 @@ export async function finish(params) {
   if (resolveCredential !== undefined && (typeof resolveCredential !== 'function' || credential !== undefined)) {
     throw invalidArgument(`${CALLER}: pass either credential or resolveCredential (a function), not both`);
   }
-  const presentedId = isString(response.rawId) ? response.rawId : response.id;
+  const envelope = /** @type {AssertionResponse} */ (response);
+  const presentedId = isString(envelope.rawId) ? envelope.rawId : envelope.id;
   if (resolveCredential === undefined) {
     assertStoredCredential(credential, presentedId, expectedUserId);
   } else if (!isString(presentedId)) {
     throw invalidArgument(`${CALLER}: response.id is required`);
   }
 
-  const clientDataJSON = decodeB64uField(response.response.clientDataJSON, 'clientDataJSON', CALLER);
-  const authDataBytes = decodeB64uField(response.response.authenticatorData, 'authenticatorData', CALLER);
-  const signature = decodeB64uField(response.response.signature, 'signature', CALLER);
-  const userHandle = response.response.userHandle
-    ? decodeB64uField(response.response.userHandle, 'userHandle', CALLER)
+  const clientDataJSON = decodeB64uField(envelope.response.clientDataJSON, 'clientDataJSON', CALLER);
+  const authDataBytes = decodeB64uField(envelope.response.authenticatorData, 'authenticatorData', CALLER);
+  const signature = decodeB64uField(envelope.response.signature, 'signature', CALLER);
+  const userHandle = envelope.response.userHandle
+    ? decodeB64uField(envelope.response.userHandle, 'userHandle', CALLER)
     : null;
-  let userHandleVerified = resolveCredential === undefined && matchUserHandle(userHandle, credential.userHandle);
+  let userHandleVerified =
+    resolveCredential === undefined &&
+    matchUserHandle(userHandle, /** @type {StoredCredential} */ (credential).userHandle);
   const clientData = verifyClientData(
     {
       clientDataJSON,
@@ -420,10 +450,10 @@ export async function finish(params) {
     // A reported rollback must not lower the stored counter.
     newCounter: cloneWarning ? stored.counter : authData.signCount,
     cloneWarning,
-    credentialId: response.id ?? response.rawId,
+    credentialId: /** @type {string} */ (envelope.id ?? envelope.rawId),
     userHandle: userHandleVerified || returnUnverifiedUserHandle ? userHandle : null,
     userHandleVerified,
-    ...ceremonyResult({ authData, clientData, clientExtensionResults: response.clientExtensionResults, rpId }),
+    ...ceremonyResult({ authData, clientData, clientExtensionResults: envelope.clientExtensionResults, rpId }),
     ...(resolveCredential === undefined ? {} : { credential: stored }),
   };
 }

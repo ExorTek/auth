@@ -29,12 +29,7 @@ import { invalidArgument, attestationInvalid } from '../internal/guards.js';
 import { assertAttStmtMap, readAlgAndSig, readX5c, assertCertAaguidMatches, resolveTrustPath } from './_common.js';
 
 /**
- * @param {object} params
- * @param {Map<unknown, unknown>} params.attStmt
- * @param {Uint8Array} params.authDataBytes  raw authData for signature-input reassembly
- * @param {Uint8Array} params.clientDataHash SHA-256(clientDataJSON)
- * @param {import('../webauthn/auth-data.js').AttestedCredentialData} params.attestedCredentialData
- * @param {Array<import('node:crypto').X509Certificate>} [params.trustAnchors]
+ * @param {import('./_common.js').AttestationInput & { requireSubjectFields?: boolean }} params
  * @returns {{
  *   format: 'packed',
  *   trustPath: 'self' | 'trust-anchor' | 'no-anchor',
@@ -100,7 +95,7 @@ export function verifyPacked({
   try {
     extensions = listExtensions(x5cRaw[0]);
   } catch (err) {
-    throw attestationInvalid(`packed attestation: ${err.message}`, { cause: err });
+    throw attestationInvalid(`packed attestation: ${/** @type {Error} */ (err).message}`, { cause: err });
   }
   if (extensions.some(e => e.oid === AAGUID_EXTENSION_OID && e.critical)) {
     throw attestationInvalid('packed attestation: the AAGUID extension must not be marked critical (§8.2.1)');

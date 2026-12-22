@@ -32,12 +32,7 @@ import { assertAttStmtMap, readSig, ec2P256Point, assertLeafIsP256, resolveTrust
 const ES256 = -7;
 
 /**
- * @param {object} params
- * @param {Map<unknown, unknown>} params.attStmt
- * @param {Uint8Array} params.authDataBytes
- * @param {Uint8Array} params.clientDataHash
- * @param {import('../webauthn/auth-data.js').AttestedCredentialData} params.attestedCredentialData
- * @param {Array<unknown>} [params.trustAnchors]
+ * @param {import('./_common.js').AttestationInput} params
  * @returns {{ format: 'fido-u2f', trustPath: 'trust-anchor' | 'no-anchor', certChain: import('node:crypto').X509Certificate[] }}
  */
 export function verifyFidoU2f({
@@ -63,7 +58,7 @@ export function verifyFidoU2f({
   const kty = coseKey.get(COSE_LABEL.KTY);
   const alg = coseKey.get(COSE_LABEL.ALG);
   const crv = coseKey.get(COSE_EC2.CRV);
-  if (kty !== COSE_KTY.EC2 || alg !== ES256 || EC_CURVE[crv] !== 'P-256') {
+  if (kty !== COSE_KTY.EC2 || alg !== ES256 || EC_CURVE[/** @type {keyof typeof EC_CURVE} */ (crv)] !== 'P-256') {
     throw attestationInvalid(
       `fido-u2f attestation: credential public key must be EC2 / ES256 / P-256 (got kty=${kty}, alg=${alg}, crv=${crv})`,
     );

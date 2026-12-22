@@ -49,15 +49,14 @@ const LEAF_CN = 'attest.android.com';
 const DEFAULT_TIMESTAMP_WINDOW_MS = 5 * 60_000; // 5 minutes either side
 
 /**
- * @param {object} params
- * @param {Map<unknown, unknown>} params.attStmt
- * @param {Uint8Array} params.authDataBytes
- * @param {Uint8Array} params.clientDataHash
- * @param {Array<unknown>} [params.trustAnchors]
- * @param {boolean} [params.enforceCtsCheck=true]  matches
- *   `attestationSafetyNetEnforceCTSCheck` from `@simplewebauthn/server` v13.2
- * @param {number} [params.timestampWindowMs]  ± tolerance
- * @param {number} [params.now]  epoch ms; defaults to `Date.now()`
+ * @param {Omit<import('./_common.js').AttestationInput, 'attestedCredentialData'> & {
+ *   enforceCtsCheck?: boolean,
+ *   timestampWindowMs?: number,
+ *   now?: number,
+ * }} params
+ *   `enforceCtsCheck` (default `true`) matches `attestationSafetyNetEnforceCTSCheck`
+ *   from `@simplewebauthn/server` v13.2; `timestampWindowMs` is the tolerance
+ *   either side of `now` (epoch ms, defaults to `Date.now()`).
  * @returns {{
  *   format: 'android-safetynet',
  *   trustPath: 'trust-anchor' | 'no-anchor',

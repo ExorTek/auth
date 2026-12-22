@@ -29,27 +29,40 @@ const TPM_HASH_ALG = /** @type {const} */ ({
   0x000d: { node: 'sha512', length: 64 },
 });
 
+/**
+ * @typedef {{ kind: 'rsa', modulus: Uint8Array, exponent: number }
+ *   | { kind: 'ec', curve: string, x: Uint8Array, y: Uint8Array }} TpmPublicKey
+ */
+
+/** @param {Uint8Array} bytes */
 const tpmReader = bytes =>
   new ByteReader(bytes, (n, offset) => attestationInvalid(`tpm: TPM struct truncated (need ${n} at offset ${offset})`));
 
-/** Read a TPM2B: 2-byte length + `length` bytes. */
+/**
+ * Read a TPM2B: 2-byte length + `length` bytes.
+ *
+ * @param {ByteReader} r
+ */
 const readTpm2b = r => r.view(r.u16());
 
 /**
  * Parse a TPMT_PUBLIC blob. Returns the algorithm identifier and the
  * key material in a shape ready to compare against a COSE key.
+ *
+ * @param {Uint8Array} bytes
  */
 export function parsePubArea(bytes) {
   const r = tpmReader(bytes);
   const type = r.u16();
   const nameAlgTpm = r.u16();
-  const nameAlg = TPM_HASH_ALG[nameAlgTpm];
+  const nameAlg = TPM_HASH_ALG[/** @type {keyof typeof TPM_HASH_ALG} */ (nameAlgTpm)];
   if (!nameAlg) {
     throw attestationInvalid(`tpm: pubArea nameAlg 0x${nameAlgTpm.toString(16)} not supported`);
   }
   r.u32(); // objectAttributes — we don't use it beyond parsing
   readTpm2b(r); // authPolicy
 
+  /** @type {TpmPublicKey} */
   let key;
   if (type === TPM_ALG_RSA) {
     // TPMS_RSA_PARMS
@@ -84,7 +97,7 @@ export function parsePubArea(bytes) {
       throw attestationInvalid('tpm: pubArea ECC scheme must be TPM_ALG_NULL');
     }
     const curveId = r.u16();
-    const curveName = TPM_ECC_CURVE[curveId];
+    const curveName = TPM_ECC_CURVE[/** @type {keyof typeof TPM_ECC_CURVE} */ (curveId)];
     if (!curveName) {
       throw attestationInvalid(`tpm: pubArea ECC curveID 0x${curveId.toString(16)} not supported`);
     }
@@ -107,6 +120,8 @@ export function parsePubArea(bytes) {
 
 /**
  * Parse a TPMS_ATTEST (certInfo). We only support TPM_ST_ATTEST_CERTIFY.
+ *
+ * @param {Uint8Array} bytes
  */
 export function parseCertInfo(bytes) {
   const r = tpmReader(bytes);
@@ -137,6 +152,10 @@ export function parseCertInfo(bytes) {
 /**
  * Compute the TPM "name" of a public area:
  *   name = nameAlg (2 bytes big-endian) || Hash_nameAlg(pubArea)
+ *
+ * @param {Uint8Array} pubAreaBytes
+ * @param {{ node: string }} nameAlg
+ * @param {number} nameAlgTpm
  */
 export function computeName(pubAreaBytes, nameAlg, nameAlgTpm) {
   const digest = createHash(nameAlg.node).update(pubAreaBytes).digest();

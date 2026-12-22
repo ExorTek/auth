@@ -164,9 +164,12 @@ function assertCriticalExtensionsKnown(cert, position, allowed) {
   try {
     extensions = listExtensions(new Uint8Array(cert.raw));
   } catch (err) {
-    throw attestationInvalid(`x509.verifyChain: certificate ${position} has malformed extensions (${err.message})`, {
-      cause: err,
-    });
+    throw attestationInvalid(
+      `x509.verifyChain: certificate ${position} has malformed extensions (${/** @type {Error} */ (err).message})`,
+      {
+        cause: err,
+      },
+    );
   }
   for (const { oid, critical } of extensions) {
     if (critical && !KNOWN_CRITICAL_OIDS.has(oid) && !allowed.has(oid)) {
@@ -418,7 +421,7 @@ export function verifyChain({
  * @returns {PasskeyError}
  */
 export function chainFailure(prefix, err) {
-  const message = err instanceof Error ? err.message : String(err);
+  const message = err instanceof Error ? /** @type {Error} */ (err).message : String(err);
   const code = err instanceof PasskeyError && err.code ? err.code : ErrorCode.ATTESTATION_INVALID;
   return new PasskeyError(code, `${prefix}: ${message}`, { cause: err });
 }

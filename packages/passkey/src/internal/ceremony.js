@@ -39,7 +39,10 @@ export function decodeB64uField(value, field, caller) {
   try {
     return new Uint8Array(base64url.decode(value));
   } catch (err) {
-    throw invalidArgument(`${caller}: response.${field} is not valid base64url (${err.message})`, { cause: err });
+    throw invalidArgument(
+      `${caller}: response.${field} is not valid base64url (${/** @type {Error} */ (err).message})`,
+      { cause: err },
+    );
   }
 }
 
@@ -100,7 +103,9 @@ export function verifyClientData(params, caller) {
   try {
     clientData = parseClientData(clientDataJSON);
   } catch (err) {
-    throw new PasskeyError(ErrorCode.CLIENT_DATA_INVALID, `${caller}: ${err.message}`, { cause: err });
+    throw new PasskeyError(ErrorCode.CLIENT_DATA_INVALID, `${caller}: ${/** @type {Error} */ (err).message}`, {
+      cause: err,
+    });
   }
   if (clientData.type !== expectedType) {
     throw new PasskeyError(
@@ -155,7 +160,7 @@ export function ceremonyResult({ authData, clientData, clientExtensionResults, r
     deviceType: deviceTypeFromFlags(authData.flags),
     backedUp: authData.flags.bs,
     extensionResults: {
-      client: readClientExtensionResults(/** @type {Record<string, unknown>} */ (clientExtensionResults)),
+      client: readClientExtensionResults(/** @type {Record<string, any>} */ (clientExtensionResults)),
       authenticator: readAuthenticatorExtensions(authData.extensions),
     },
     clientData: { origin: clientData.origin, crossOrigin: clientData.crossOrigin, topOrigin: clientData.topOrigin },

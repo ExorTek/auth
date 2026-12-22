@@ -70,6 +70,16 @@ const OKP_CURVE = /** @type {const} */ ({
 });
 
 /**
+ * @typedef {object} CoseAlgorithm
+ * @property {string} name
+ * @property {number} kty
+ * @property {string | null} hash
+ * @property {string | null} nodeAlgorithm
+ * @property {string} [curve]
+ * @property {import('node:crypto').SigningOptions} verifyOptions
+ */
+
+/**
  * COSE algorithm identifiers WebAuthn implementations actually use.
  * Anything outside this table is rejected at import time — a
  * silently-accepted RS1 (SHA-1 with RSA) would be a real risk.
@@ -83,77 +93,79 @@ const OKP_CURVE = /** @type {const} */ ({
  *   - `verifyOptions`: extras to spread into `crypto.verify` call
  *      site (PSS padding / saltLength, ECDSA DER encoding).
  */
-export const ALGORITHMS = Object.freeze({
-  // Elliptic curve — signatures are ASN.1 DER encoded per COSE §8.1.
-  '-7': {
-    name: 'ES256',
-    kty: COSE_KTY.EC2,
-    hash: 'sha256',
-    nodeAlgorithm: 'SHA256',
-    curve: 'P-256',
-    verifyOptions: { dsaEncoding: 'der' },
-  },
-  '-35': {
-    name: 'ES384',
-    kty: COSE_KTY.EC2,
-    hash: 'sha384',
-    nodeAlgorithm: 'SHA384',
-    curve: 'P-384',
-    verifyOptions: { dsaEncoding: 'der' },
-  },
-  '-36': {
-    name: 'ES512',
-    kty: COSE_KTY.EC2,
-    hash: 'sha512',
-    nodeAlgorithm: 'SHA512',
-    curve: 'P-521',
-    verifyOptions: { dsaEncoding: 'der' },
-  },
+export const ALGORITHMS = Object.freeze(
+  /** @type {Record<string, CoseAlgorithm>} */ ({
+    // Elliptic curve — signatures are ASN.1 DER encoded per COSE §8.1.
+    '-7': {
+      name: 'ES256',
+      kty: COSE_KTY.EC2,
+      hash: 'sha256',
+      nodeAlgorithm: 'SHA256',
+      curve: 'P-256',
+      verifyOptions: { dsaEncoding: 'der' },
+    },
+    '-35': {
+      name: 'ES384',
+      kty: COSE_KTY.EC2,
+      hash: 'sha384',
+      nodeAlgorithm: 'SHA384',
+      curve: 'P-384',
+      verifyOptions: { dsaEncoding: 'der' },
+    },
+    '-36': {
+      name: 'ES512',
+      kty: COSE_KTY.EC2,
+      hash: 'sha512',
+      nodeAlgorithm: 'SHA512',
+      curve: 'P-521',
+      verifyOptions: { dsaEncoding: 'der' },
+    },
 
-  // Edwards-curve — Ed25519 / Ed448 verify without a separate digest.
-  '-8': { name: 'EdDSA', kty: COSE_KTY.OKP, hash: null, nodeAlgorithm: null, curve: 'Ed25519', verifyOptions: {} },
+    // Edwards-curve — Ed25519 / Ed448 verify without a separate digest.
+    '-8': { name: 'EdDSA', kty: COSE_KTY.OKP, hash: null, nodeAlgorithm: null, curve: 'Ed25519', verifyOptions: {} },
 
-  // Fully-specified ids (RFC 9864): the curve is part of the algorithm.
-  '-9': {
-    name: 'ESP256',
-    kty: COSE_KTY.EC2,
-    hash: 'sha256',
-    nodeAlgorithm: 'SHA256',
-    curve: 'P-256',
-    verifyOptions: { dsaEncoding: 'der' },
-  },
-  '-19': { name: 'Ed25519', kty: COSE_KTY.OKP, hash: null, nodeAlgorithm: null, curve: 'Ed25519', verifyOptions: {} },
-  '-53': { name: 'Ed448', kty: COSE_KTY.OKP, hash: null, nodeAlgorithm: null, curve: 'Ed448', verifyOptions: {} },
+    // Fully-specified ids (RFC 9864): the curve is part of the algorithm.
+    '-9': {
+      name: 'ESP256',
+      kty: COSE_KTY.EC2,
+      hash: 'sha256',
+      nodeAlgorithm: 'SHA256',
+      curve: 'P-256',
+      verifyOptions: { dsaEncoding: 'der' },
+    },
+    '-19': { name: 'Ed25519', kty: COSE_KTY.OKP, hash: null, nodeAlgorithm: null, curve: 'Ed25519', verifyOptions: {} },
+    '-53': { name: 'Ed448', kty: COSE_KTY.OKP, hash: null, nodeAlgorithm: null, curve: 'Ed448', verifyOptions: {} },
 
-  // RSA PKCS#1 v1.5 — RS256 is the WebAuthn common case for Windows Hello / TPM.
-  '-257': { name: 'RS256', kty: COSE_KTY.RSA, hash: 'sha256', nodeAlgorithm: 'RSA-SHA256', verifyOptions: {} },
-  '-258': { name: 'RS384', kty: COSE_KTY.RSA, hash: 'sha384', nodeAlgorithm: 'RSA-SHA384', verifyOptions: {} },
-  '-259': { name: 'RS512', kty: COSE_KTY.RSA, hash: 'sha512', nodeAlgorithm: 'RSA-SHA512', verifyOptions: {} },
+    // RSA PKCS#1 v1.5 — RS256 is the WebAuthn common case for Windows Hello / TPM.
+    '-257': { name: 'RS256', kty: COSE_KTY.RSA, hash: 'sha256', nodeAlgorithm: 'RSA-SHA256', verifyOptions: {} },
+    '-258': { name: 'RS384', kty: COSE_KTY.RSA, hash: 'sha384', nodeAlgorithm: 'RSA-SHA384', verifyOptions: {} },
+    '-259': { name: 'RS512', kty: COSE_KTY.RSA, hash: 'sha512', nodeAlgorithm: 'RSA-SHA512', verifyOptions: {} },
 
-  // RSASSA-PSS — same digest, PSS padding, salt length = hash length
-  // (RFC 8230 §3 requires the salt length to equal the hash length).
-  '-37': {
-    name: 'PS256',
-    kty: COSE_KTY.RSA,
-    hash: 'sha256',
-    nodeAlgorithm: 'SHA256',
-    verifyOptions: { padding: 6 /* RSA_PKCS1_PSS_PADDING */, saltLength: 32 },
-  },
-  '-38': {
-    name: 'PS384',
-    kty: COSE_KTY.RSA,
-    hash: 'sha384',
-    nodeAlgorithm: 'SHA384',
-    verifyOptions: { padding: 6, saltLength: 48 },
-  },
-  '-39': {
-    name: 'PS512',
-    kty: COSE_KTY.RSA,
-    hash: 'sha512',
-    nodeAlgorithm: 'SHA512',
-    verifyOptions: { padding: 6, saltLength: 64 },
-  },
-});
+    // RSASSA-PSS — same digest, PSS padding, salt length = hash length
+    // (RFC 8230 §3 requires the salt length to equal the hash length).
+    '-37': {
+      name: 'PS256',
+      kty: COSE_KTY.RSA,
+      hash: 'sha256',
+      nodeAlgorithm: 'SHA256',
+      verifyOptions: { padding: 6 /* RSA_PKCS1_PSS_PADDING */, saltLength: 32 },
+    },
+    '-38': {
+      name: 'PS384',
+      kty: COSE_KTY.RSA,
+      hash: 'sha384',
+      nodeAlgorithm: 'SHA384',
+      verifyOptions: { padding: 6, saltLength: 48 },
+    },
+    '-39': {
+      name: 'PS512',
+      kty: COSE_KTY.RSA,
+      hash: 'sha512',
+      nodeAlgorithm: 'SHA512',
+      verifyOptions: { padding: 6, saltLength: 64 },
+    },
+  }),
+);
 
 /**
  * Default supportedAlgorithms list used by `registration.begin` and
@@ -232,9 +244,13 @@ export function importCoseKey(coseKey) {
   return { algorithm: alg, name: params.name, publicKey, jwk };
 }
 
+/**
+ * @param {Map<any, any>} coseKey
+ * @param {CoseAlgorithm} params
+ */
 function ec2ToJwk(coseKey, params) {
   const crvId = coseKey.get(COSE_EC2.CRV);
-  const crv = EC_CURVE[crvId];
+  const crv = EC_CURVE[/** @type {keyof typeof EC_CURVE} */ (crvId)];
   if (!crv) {
     throw new PasskeyError(ErrorCode.PUBLIC_KEY_UNSUPPORTED, `cose EC2: unsupported curve ${String(crvId)}`);
   }
@@ -259,9 +275,13 @@ function ec2ToJwk(coseKey, params) {
   return { kty: 'EC', crv, x: b64u(x), y: b64u(y) };
 }
 
+/**
+ * @param {Map<any, any>} coseKey
+ * @param {CoseAlgorithm} params
+ */
 function okpToJwk(coseKey, params) {
   const crvId = coseKey.get(OKP.CRV);
-  const crv = OKP_CURVE[crvId];
+  const crv = OKP_CURVE[/** @type {keyof typeof OKP_CURVE} */ (crvId)];
   if (!crv) {
     throw new PasskeyError(ErrorCode.PUBLIC_KEY_UNSUPPORTED, `cose OKP: unsupported curve ${String(crvId)}`);
   }
@@ -296,6 +316,7 @@ function stripLeadingZeros(bytes) {
   return bytes.subarray(start);
 }
 
+/** @param {Map<any, any>} coseKey */
 function rsaToJwk(coseKey) {
   const n = coseKey.get(COSE_RSA.N);
   const e = coseKey.get(COSE_RSA.E);
@@ -358,7 +379,10 @@ export function assertKeyMatchesAlgorithm(publicKey, algId) {
       throw mismatch();
     }
   } else if (params.curve) {
-    if (type !== 'ec' || publicKey.asymmetricKeyDetails?.namedCurve !== NODE_CURVES[params.curve]) {
+    if (
+      type !== 'ec' ||
+      publicKey.asymmetricKeyDetails?.namedCurve !== NODE_CURVES[/** @type {keyof typeof NODE_CURVES} */ (params.curve)]
+    ) {
       throw mismatch();
     }
   } else if (type !== 'rsa' && type !== 'rsa-pss') {
