@@ -194,10 +194,12 @@ function parseOidcParams(params, state) {
   }
   let maxAge;
   if (params.max_age !== undefined) {
-    if (typeof params.max_age !== 'string' || !/^\d{1,10}$/.test(params.max_age)) {
+    // A string when form-encoded, a JSON number in a request object (OIDC Core §6.1).
+    const raw = params.max_age;
+    maxAge = typeof raw === 'string' && /^\d{1,10}$/.test(raw) ? Number(raw) : raw;
+    if (!isInteger(maxAge) || maxAge < 0) {
       throw fail('max_age must be a non-negative integer number of seconds');
     }
-    maxAge = Number(params.max_age);
   }
   let display;
   if (params.display !== undefined) {
