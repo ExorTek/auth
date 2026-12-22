@@ -6,6 +6,7 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 export default createConfig(pkg, {
   entries: {
     index: 'src/index.js',
+    stores: 'src/stores/index.js',
     'stores/redis': 'src/stores/redis.js',
     'trusted-device': 'src/trusted-device.js',
     fastify: 'src/middleware/fastify.js',

@@ -274,7 +274,7 @@ Eviction does not stop an attacker who spreads sessions over many accounts: rate
 ### Redis (subpath)
 
 ```js
-import { redisStore } from '@exortek/session/stores/redis';
+import { redisStore } from '@exortek/session/stores/redis'; // also on '@exortek/session/stores'
 import Redis from 'ioredis';
 
 const client = new Redis(process.env.REDIS_URL);

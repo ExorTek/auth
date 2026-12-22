@@ -229,6 +229,52 @@ plumbing. Genuinely different shapes (session's anonymous-first eviction,
 security's bucket compare-and-set) stay in their package — shared owns the
 mechanics, the package owns its domain.
 
+### Store and factory conventions
+
+The stateful packages (apikey, challenge, magic-link, opaque, session) grew their own names for the same ideas. New
+surface follows the left column. Existing names are not renamed outside a major: add an alias where that is
+non-breaking, otherwise list the difference below.
+
+| Concept | Convention |
+| --- | --- |
+| Create / check | `create<Thing>` / `verify<Thing>` |
+| Revoke | `revoke…`, `revokeAllFor<Owner>` |
+| Store read | `get(id)` |
+| "Happened" marker on a record | `<verb>edAt`, ms epoch (`revokedAt`, `consumedAt`) |
+| Lifetime option | `expiresIn`; a duration string or **milliseconds** |
+| Expiry in a result | `expiresAt`, ms epoch number |
+| Caller data | `metadata`, the same name in and out |
+| Signing secret | `secret`, at least 32 bytes; an array, newest first, where rotation is supported |
+| Testing clock | `now` option |
+| Bad prefix | `INVALID_PREFIX` |
+| Store failure | verify-type functions return `reason: 'store_unavailable'`; everything else throws the package error with `code: 'STORE_ERROR'` (`STORE_FULL` when at capacity) and the store's error on `cause` |
+| Subpaths | `./stores`, `./express`, `./fastify` |
+| Memory store shutdown | `_stop()` |
+
+Recorded exceptions (candidates for each package's next major):
+
+- `session`: bare-number durations are **seconds**; lifetime is `ttl` + `idleTtl` (two clocks); caller data is
+  `claims`; the revoked marker is a boolean `revoked`; `manager.verify` returns a session or `null`, so a store failure
+  throws `STORE_ERROR`; `redisStore` also stays on `./stores/redis`.
+- `apikey`, `magic-link`: the store read is `getById`. `apikey` calls its secrets `peppers` (at least 16 bytes).
+  `./middleware/express` and `./middleware/fastify` remain next to the short subpaths.
+- `challenge`: `metadata` comes back as `payload.meta`, expiry as `payload.exp` in seconds (wire claims); a bad prefix
+  is `INVALID_ARGUMENT`.
+- `opaque`: the functions are unprefixed (`create`, `verify`, `revoke`); `create` returns `expiresAt` as a `Date`; a
+  bad prefix is `INVALID_ARGUMENT`. `stop()` remains next to `_stop()`.
+- `consume` defaults to `false` in `challenge` and `true` in `magic-link`.
+- Secret rotation is not supported by `challenge` and `magic-link`.
+
+Memory store capacity also differs on purpose, by what losing an entry would cost:
+
+| Package | Cap option (default) | When full |
+| --- | --- | --- |
+| challenge | `maxKeys` (10 000) | refuse the new marker: dropping one would reopen a replay window |
+| magic-link | `maxRecords` (100 000), `maxRateKeys` (10 000) | reclaim consumed / expired links, else refuse; evict only under-limit counters |
+| opaque | `maxEntries` (100 000) | reclaim expired tokens, else refuse |
+| session | `maxSessions` (100 000), `maxSessionsPerUser` (50) | evict: anonymous first, then the busiest user's oldest |
+| apikey | none | keys are long-lived records, not a cache |
+
 ## Modern JOSE conventions
 
 The JOSE packages (`jwk`, `jws`, `jwt`, `jwe`, `jwks`) diverge from `jose`

@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+
+import * as publicApi from '../src/index.js';
 import { randomBytes } from 'node:crypto';
 
 import { DEFAULT_PREFIX, decode, newJti, sign } from '../src/token.js';
@@ -76,4 +78,8 @@ test('decode: token minted with prefix A cannot be verified under prefix B', () 
   // Wrong prefix → treated as malformed (prefix check fails before HMAC).
   assert.deepEqual(decode(token, SECRET, DEFAULT_PREFIX), { reason: 'malformed' });
   assert.deepEqual(decode(token, SECRET, 'other_prefix'), { reason: 'malformed' });
+});
+
+test('DEFAULT_PREFIX is exported like in magic-link', () => {
+  assert.equal(publicApi.DEFAULT_PREFIX, 'chall_v1');
 });

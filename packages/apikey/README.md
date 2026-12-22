@@ -197,7 +197,7 @@ parseApiKey('sk_live_A2X4…_QM5…');
 
 ```js
 import express from 'express';
-import { apiKeyMiddleware } from '@exortek/apikey/middleware/express';
+import { apiKeyMiddleware } from '@exortek/apikey/middleware/express'; // or '@exortek/apikey/express'
 import { memoryStore } from '@exortek/apikey/stores';
 
 const app = express();
@@ -216,7 +216,7 @@ app.get('/v1/whoami', (req, res) => res.json(req.apiKey));
 
 ```js
 import Fastify from 'fastify';
-import { apiKeyPlugin } from '@exortek/apikey/middleware/fastify';
+import { apiKeyPlugin } from '@exortek/apikey/middleware/fastify'; // or '@exortek/apikey/fastify'
 import { memoryStore } from '@exortek/apikey/stores';
 
 const app = Fastify();
