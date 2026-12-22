@@ -1,4 +1,5 @@
-import { hotp, _verifyHotpForward } from './hotp.js';
+import { hotp } from './hotp.js';
+import { verifyHotpForward } from './internal/hotp-core.js';
 import { invalidArgument, assertNonEmptyString } from './internal/guards.js';
 import { decodeSecret } from './secret.js';
 import { createHash } from 'node:crypto';
@@ -201,7 +202,7 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
   // Symmetric skew window mapped onto a forward-only HOTP scan: try every
   // counter in [start, end]. Uses the shared core directly (not verifyHotp)
   // so the span — up to 2×window — isn't rejected by HOTP's [0, 10] guard.
-  const matched = _verifyHotpForward(
+  const matched = verifyHotpForward(
     code,
     secret,
     start,

@@ -1,7 +1,6 @@
 import { CryptoError, ErrorCode } from '../errors.js';
-import { assertNonNegativeInt, assertString } from '../internal/guards.js';
+import { assertString } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
-import crypto from 'node:crypto';
 
 /** Standard base64 alphabet (RFC 4648 §4), with optional `=` padding to a multiple of 4. */
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -49,9 +48,4 @@ export function decode(input) {
     );
   }
   return Buffer.from(input, 'base64');
-}
-
-export function randomBase64(size) {
-  assertNonNegativeInt(size, 'size');
-  return crypto.randomBytes(size).toString('base64');
 }
