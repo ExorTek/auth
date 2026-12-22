@@ -557,6 +557,22 @@ test('slowDown: caps delay at maxDelayMs', async () => {
   store._stop();
 });
 
+test('slowDown: reset points at the window boundary', async () => {
+  const realNow = Date.now;
+  const windowStart = 60_000 * 1000;
+  Date.now = () => windowStart + 59_000;
+  const store = rateLimit.stores.memory();
+  try {
+    const throttle = slowDown({ store, window: '60s', delayAfter: 5, delayMs: 10 });
+    const result = await throttle.check({ key: 'u' });
+    assert.equal(result.reset.getTime(), windowStart + 60_000);
+    assert.equal(result.retryAfter, null);
+  } finally {
+    Date.now = realNow;
+    store._stop();
+  }
+});
+
 test('slowDown: rejects invalid config', () => {
   const store = rateLimit.stores.memory();
   assert.throws(() => slowDown({ store, window: '1m', delayAfter: -1, delayMs: 10 }), SecurityError);
