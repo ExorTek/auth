@@ -26,9 +26,9 @@
  * callback route MUST sit at the `callback` template given to createOAuth.
  */
 import { appendSetCookieExpress } from '@exortek/shared/http';
-import { isFunction, isInteger } from '@exortek/shared/predicates';
+import { isFunction } from '@exortek/shared/predicates';
 
-import { createLoginFlow, needsPostCallback } from './core.js';
+import { createLoginFlow, needsPostCallback, apiErrorResponse } from './core.js';
 
 /**
  * Build the `{ start, callback }` Express handlers for the login flow —
@@ -126,7 +126,6 @@ function onError(cfg, req, res, err, next) {
     return next(err);
   }
   // An api client expects JSON; the same body the Fastify adapter sends.
-  const error = /** @type {any} */ (err);
-  const status = isInteger(error.status) ? error.status : 500;
-  return res.status(status).json({ error: error.code ?? 'oauth_error', error_description: error.message });
+  const { status, body } = apiErrorResponse(err);
+  return res.status(status).json(body);
 }

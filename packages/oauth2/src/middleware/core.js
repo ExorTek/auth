@@ -520,3 +520,20 @@ export function createLoginFlow(config) {
 
   return { config: cfg, start, callback };
 }
+
+/**
+ * The `api` mode answer to a failed flow. Only a client-side {@link OAuth2Error}
+ * is described; any other message may carry internals (a driver error thrown
+ * by `onSuccess`, an upstream failure), so it never reaches the response.
+ *
+ * @param {unknown} error
+ * @returns {{ status: number, body: { error: string, error_description: string } }}
+ */
+export function apiErrorResponse(error) {
+  const known = error instanceof OAuth2Error;
+  const status = known && isInteger(error.status) ? error.status : 500;
+  if (known && status < 500) {
+    return { status, body: { error: error.code, error_description: error.message } };
+  }
+  return { status, body: { error: 'server_error', error_description: 'the server could not complete the request' } };
+}

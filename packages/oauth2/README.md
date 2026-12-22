@@ -128,7 +128,9 @@ app.get('/auth/:provider/callback', login.callback); // must match createOAuth's
 ```
 
 A failed `api` login answers `{ error, error_description }` with the error's
-status on both frameworks. In `web` mode Express passes the error to
+status on both frameworks. A server-side failure answers `server_error` with a
+fixed description; use `onError` to log the original error (Fastify also writes
+it to `request.log`). In `web` mode Express passes the error to
 `next(err)`. `onError` replaces either default.
 
 Prefer one call? `mountOAuthLogin(app, { oauth, cookie: { secret } })` registers

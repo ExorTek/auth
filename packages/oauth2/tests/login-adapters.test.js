@@ -156,3 +156,42 @@ test('express: onError can restore the old api-mode behaviour with next()', asyn
   assert.equal(res.status, 419);
   assert.equal(res.text, 'INVALID_ARGUMENT');
 });
+
+const SECRET_MESSAGE = 'connect ECONNREFUSED postgres://admin:hunter2@db.internal';
+
+for (const [name, build] of [
+  ['express', expressApp],
+  ['fastify', fastifyApp],
+]) {
+  const callback = async (send, path = '/auth/google/callback') => {
+    const start = JSON.parse((await send({ method: 'POST', url: '/auth/google', body: {} })).text);
+    return send({ method: 'POST', url: path, body: { session: start.session, state: 's', code: 'c' } });
+  };
+  const generic = { error: 'server_error', error_description: 'the server could not complete the request' };
+
+  test(`${name}: an api answer never echoes the message of an unexpected error`, async t => {
+    const send = await build(t, {
+      mode: 'api',
+      secret: SECRET,
+      // A foreign 4xx status does not make its message safe to send.
+      onSuccess: () => {
+        throw Object.assign(new Error(SECRET_MESSAGE), { status: 403, code: 'E_DB' });
+      },
+    });
+    const res = await callback(send);
+    assert.equal(res.status, 500);
+    assert.deepEqual(JSON.parse(res.text), generic);
+  });
+
+  test(`${name}: an api answer hides a server-side OAuth2Error but keeps its status`, async t => {
+    const oauth = {
+      ...fakeOauth(),
+      callback: async () => {
+        throw new OAuth2Error(ErrorCode.TOKEN_EXCHANGE_FAILED, SECRET_MESSAGE);
+      },
+    };
+    const res = await callback(await build(t, { oauth, mode: 'api', secret: SECRET }));
+    assert.equal(res.status, 502);
+    assert.deepEqual(JSON.parse(res.text), generic);
+  });
+}
