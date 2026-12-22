@@ -1,14 +1,6 @@
-import { detectBot } from '../bots.js';
+import { botDeniedBody, normalizeBotGuardOptions, runBotGuard } from './core.js';
 
-/**
- * @typedef {Object} BotGuardOptions
- * @property {string[]} [allow] — categories to always allow (overrides deny)
- * @property {string[]} [deny] — categories to block
- * @property {boolean} [denyAll=false] — block all detected bots
- * @property {number} [status=403] — HTTP status for blocked requests
- * @property {(bot: import('../bots.js').BotInfo, req: unknown) => unknown} [onBlocked]
- * @property {(bot: import('../bots.js').BotInfo, req: unknown) => void} [onAllowed]
- */
+/** @typedef {import('./core.js').BotGuardOptions} BotGuardOptions */
 
 /**
  * Express middleware that blocks bots by category.
@@ -33,33 +25,21 @@ import { detectBot } from '../bots.js';
  * @returns {Function}
  */
 export function botGuard(options) {
-  const opts = {
-    status: 403,
-    ...options,
-  };
-
-  const allowSet = opts.allow ? new Set(opts.allow) : null;
-  const denySet = opts.deny ? new Set(opts.deny) : null;
+  const opts = normalizeBotGuardOptions(options);
 
   return function botGuardMiddleware(req, res, next) {
-    const ua = req.headers['user-agent'] || '';
-    const bot = detectBot(ua);
-
+    const { bot, blocked } = runBotGuard(req.headers['user-agent'], opts);
     if (!bot) {
       next();
       return;
     }
-
-    const blocked = opts.denyAll
-      ? !allowSet?.has(bot.category)
-      : denySet?.has(bot.category) && !allowSet?.has(bot.category);
 
     if (blocked) {
       if (opts.onBlocked) {
         opts.onBlocked(bot, req);
       }
       res.writeHead(opts.status, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'bot_denied', category: bot.category }));
+      res.end(JSON.stringify(botDeniedBody(bot)));
       return;
     }
 

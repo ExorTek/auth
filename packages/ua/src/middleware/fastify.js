@@ -1,18 +1,9 @@
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
 import { mergeVary } from '@exortek/shared/http';
-import { parse, ACCEPT_CH, VARY_CH } from '../index.js';
-import { detectBot } from '../bots.js';
+import { ACCEPT_CH, VARY_CH } from '../index.js';
+import { botDeniedBody, normalizeUaOptions, runUa } from './core.js';
 
-/**
- * @typedef {Object} UAPluginOptions
- * @property {boolean} [clientHints=true]
- * @property {boolean} [sendAcceptCH=true]
- * @property {boolean} [detectBots=true]
- * @property {string} [property='ua']
- * @property {(ua: string) => void} [onUnknown]
- * @property {(bot: import('../bots.js').BotInfo, req: unknown) => boolean|void} [onBot]
- * @property {(result: object, req: unknown) => void} [onParsed]
- */
+/** @typedef {import('./core.js').UAMiddlewareOptions} UAPluginOptions */
 
 /**
  * Fastify plugin that parses the User-Agent and attaches
@@ -32,13 +23,7 @@ import { detectBot } from '../bots.js';
  */
 export const uaPlugin = fastifyPlugin(
   async function uaPluginFn(fastify, options) {
-    const opts = {
-      clientHints: true,
-      sendAcceptCH: true,
-      detectBots: true,
-      property: 'ua',
-      ...options,
-    };
+    const opts = normalizeUaOptions(options);
 
     fastify.decorateRequest(opts.property, null);
 
@@ -53,31 +38,10 @@ export const uaPlugin = fastifyPlugin(
     }
 
     fastify.addHook('onRequest', async (request, reply) => {
-      const ua = request.headers['user-agent'] || '';
-      const parsed = parse(ua, {
-        headers: opts.clientHints ? request.headers : undefined,
-        clientHints: opts.clientHints,
-      });
-
-      const bot = opts.detectBots ? detectBot(ua) : null;
-      // Copy the lazy getters rather than spreading them — a spread reads every
-      // getter and runs every parser, though most handlers read one field.
-      const result = Object.defineProperties({}, Object.getOwnPropertyDescriptors(parsed));
-      result.bot = bot;
-
-      if (bot && opts.onBot) {
-        if (opts.onBot(bot, request) === true) {
-          reply.code(403).send({ error: 'bot_denied', category: bot.category });
-          return;
-        }
-      }
-
-      if (opts.onUnknown && !result.browser.name && !bot) {
-        opts.onUnknown(ua);
-      }
-
-      if (opts.onParsed) {
-        opts.onParsed(result, request);
+      const { result, bot, denied } = runUa(request.headers, opts, request);
+      if (denied) {
+        reply.code(403).send(botDeniedBody(bot));
+        return;
       }
 
       request[opts.property] = result;

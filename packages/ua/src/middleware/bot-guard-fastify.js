@@ -1,15 +1,7 @@
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
-import { detectBot } from '../bots.js';
+import { botDeniedBody, normalizeBotGuardOptions, runBotGuard } from './core.js';
 
-/**
- * @typedef {Object} BotGuardPluginOptions
- * @property {string[]} [allow] — categories to always allow (overrides deny)
- * @property {string[]} [deny] — categories to block
- * @property {boolean} [denyAll=false] — block all detected bots
- * @property {number} [status=403] — HTTP status for blocked requests
- * @property {(bot: import('../bots.js').BotInfo, req: unknown) => unknown} [onBlocked]
- * @property {(bot: import('../bots.js').BotInfo, req: unknown) => void} [onAllowed]
- */
+/** @typedef {import('./core.js').BotGuardOptions} BotGuardPluginOptions */
 
 /**
  * Fastify plugin that blocks bots by category.
@@ -28,31 +20,19 @@ import { detectBot } from '../bots.js';
  */
 export const botGuardPlugin = fastifyPlugin(
   async function botGuardPluginFn(fastify, options) {
-    const opts = {
-      status: 403,
-      ...options,
-    };
-
-    const allowSet = opts.allow ? new Set(opts.allow) : null;
-    const denySet = opts.deny ? new Set(opts.deny) : null;
+    const opts = normalizeBotGuardOptions(options);
 
     fastify.addHook('onRequest', async (request, reply) => {
-      const ua = request.headers['user-agent'] || '';
-      const bot = detectBot(ua);
-
+      const { bot, blocked } = runBotGuard(request.headers['user-agent'], opts);
       if (!bot) {
         return;
       }
-
-      const blocked = opts.denyAll
-        ? !allowSet?.has(bot.category)
-        : denySet?.has(bot.category) && !allowSet?.has(bot.category);
 
       if (blocked) {
         if (opts.onBlocked) {
           opts.onBlocked(bot, request);
         }
-        reply.code(opts.status).send({ error: 'bot_denied', category: bot.category });
+        reply.code(opts.status).send(botDeniedBody(bot));
         return;
       }
 

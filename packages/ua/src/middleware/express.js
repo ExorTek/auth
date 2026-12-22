@@ -1,17 +1,8 @@
 import { mergeVary } from '@exortek/shared/http';
-import { parse, ACCEPT_CH, VARY_CH } from '../index.js';
-import { detectBot } from '../bots.js';
+import { ACCEPT_CH, VARY_CH } from '../index.js';
+import { botDeniedBody, normalizeUaOptions, runUa } from './core.js';
 
-/**
- * @typedef {Object} UAMiddlewareOptions
- * @property {boolean} [clientHints=true]
- * @property {boolean} [sendAcceptCH=true]
- * @property {boolean} [detectBots=true]
- * @property {string} [property='ua']
- * @property {(ua: string) => void} [onUnknown]
- * @property {(bot: import('../bots.js').BotInfo, req: unknown) => boolean|void} [onBot]
- * @property {(result: object, req: unknown) => void} [onParsed]
- */
+/** @typedef {import('./core.js').UAMiddlewareOptions} UAMiddlewareOptions */
 
 /**
  * Express middleware that parses the User-Agent and attaches
@@ -32,13 +23,7 @@ import { detectBot } from '../bots.js';
  * @returns {Function}
  */
 export function uaMiddleware(options) {
-  const opts = {
-    clientHints: true,
-    sendAcceptCH: true,
-    detectBots: true,
-    property: 'ua',
-    ...options,
-  };
+  const opts = normalizeUaOptions(options);
 
   return function uaParser(req, res, next) {
     if (opts.sendAcceptCH && opts.clientHints) {
@@ -50,32 +35,11 @@ export function uaMiddleware(options) {
       }
     }
 
-    const ua = req.headers['user-agent'] || '';
-    const parsed = parse(ua, {
-      headers: opts.clientHints ? req.headers : undefined,
-      clientHints: opts.clientHints,
-    });
-
-    const bot = opts.detectBots ? detectBot(ua) : null;
-    // Copy the lazy getters rather than spreading them — a spread reads every
-    // getter and runs every parser, though most handlers read one field.
-    const result = Object.defineProperties({}, Object.getOwnPropertyDescriptors(parsed));
-    result.bot = bot;
-
-    if (bot && opts.onBot) {
-      if (opts.onBot(bot, req) === true) {
-        res.writeHead(403, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'bot_denied', category: bot.category }));
-        return;
-      }
-    }
-
-    if (opts.onUnknown && !result.browser.name && !bot) {
-      opts.onUnknown(ua);
-    }
-
-    if (opts.onParsed) {
-      opts.onParsed(result, req);
+    const { result, bot, denied } = runUa(req.headers, opts, req);
+    if (denied) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(botDeniedBody(bot)));
+      return;
     }
 
     req[opts.property] = result;
