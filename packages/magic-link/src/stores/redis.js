@@ -21,9 +21,13 @@ import { assertRedisClient } from '@exortek/shared/redis-guard';
 import { isObject, isString } from '@exortek/shared/predicates';
 import { createRedisIncrStore } from '@exortek/shared/incr-store';
 import { evalScript } from '@exortek/shared/redis-helpers';
+import { runStoreOp } from '@exortek/shared/store-error';
 import { createRedisRecordStore } from '@exortek/shared/record-store';
 
+import { MagicLinkError, ErrorCode } from '../errors.js';
 import { invalidArgument } from '../internal/guards.js';
+
+const storeError = (message, extra) => new MagicLinkError(ErrorCode.STORE_ERROR, message, extra);
 
 // Atomic consume: only flips consumedAt if the record exists and
 // hasn't been consumed yet. Returns 1 on success, 0 otherwise.
@@ -61,9 +65,7 @@ return 1
  * @returns {import('../index.js').MagicLinkStore}
  */
 export function redisStore(client, options = {}) {
-  const wrap = msg => {
-    throw invalidArgument(`redisStore.client: ${msg}`);
-  };
+  const wrap = msg => invalidArgument(`redisStore.client: ${msg}`);
   assertRedisClient(client, ['eval', 'get', 'set', 'del'], wrap);
 
   const keyPrefix = options.keyPrefix ?? 'mlink:';
@@ -76,13 +78,17 @@ export function redisStore(client, options = {}) {
     indexPrefix: 'e:',
     ttl: true,
     wrap,
+    wrapRuntime: storeError,
   });
 
-  const incrStore = createRedisIncrStore(client, { keyPrefix: `${keyPrefix}rate:` }, wrap);
+  const incrStore = createRedisIncrStore(client, { keyPrefix: `${keyPrefix}rate:`, wrapRuntime: storeError }, wrap);
 
   // Local functions, not `this.x`, so methods work when destructured.
+  // `consume` runs its own script, outside the shared stores.
   async function consume(id) {
-    const raw = await evalScript(client, CONSUME_SCRIPT, [rk(id)], [String(Date.now())]);
+    const raw = await runStoreOp('magic-link.consume: EVAL', storeError, () =>
+      evalScript(client, CONSUME_SCRIPT, [rk(id)], [String(Date.now())]),
+    );
     return Number(raw) === 1;
   }
 
