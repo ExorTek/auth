@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMagicLink, revokeAllForEmail, MagicLinkError } from '../src/index.js';
+import { memoryStore } from '../src/stores/memory.js';
 import { redisStore } from '../src/stores/redis.js';
 
 const driverError = new Error('connection reset');
@@ -38,4 +39,11 @@ test('a failing record read is STORE_ERROR', async () => {
 
 test('a failing consume EVAL is STORE_ERROR', async () => {
   await assert.rejects(redisStore(client).consume('a'), isStoreError);
+});
+
+test('memoryStore rejects bad maxRateKeys with MagicLinkError', () => {
+  assert.throws(
+    () => memoryStore({ maxRateKeys: 0 }),
+    err => err instanceof MagicLinkError && err.code === 'INVALID_ARGUMENT',
+  );
 });
