@@ -1,7 +1,7 @@
 /**
  * In-memory Redis client doubles for store unit tests that only need to see
- * which call dialect a store picks (`ioredis` positional EX vs `node-redis`
- * options-object EX) without a live server.
+ * which call dialect a store picks (`ioredis` positional PX vs `node-redis`
+ * options-object PX) without a live server.
  *
  * Not part of any published bundle — `@exortek/shared` is private, and
  * nothing under `src/` imports this file.
@@ -37,7 +37,7 @@ export function createIoredisStringClient() {
 }
 
 /**
- * node-redis-style string client (`set(key, value, { EX })`).
+ * node-redis-style string client (`set(key, value, { PX })`).
  *
  * @returns {{ client: any, setCalls: Array<{ key: string, value: string, opts: any }> }}
  */

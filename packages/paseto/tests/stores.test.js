@@ -59,21 +59,21 @@ test('memory: markUsed stamps usedAt once (CAS semantics)', async () => {
 
 // redis — mock clients
 
-test('redis: ioredis-style client uses positional EX', async () => {
+test('redis: ioredis-style client uses positional PX', async () => {
   const { client, setCalls } = createIoredisStringClient();
 
   const store = createStore('redis', { client, keyPrefix: 'test:' });
   await store.add('key1', NOW() + 60, { familyId: 'F1' });
   assert.equal(setCalls[0].key, 'test:key1');
-  assert.equal(setCalls[0].rest[0], 'EX');
+  assert.equal(setCalls[0].rest[0], 'PX');
   assert.equal((await store.get('key1')).metadata.familyId, 'F1');
 });
 
-test('redis: node-redis-style client uses options-object EX', async () => {
+test('redis: node-redis-style client uses options-object PX', async () => {
   const { client, setCalls } = createNodeRedisStringClient();
   const store = createStore('redis', { client, keyPrefix: 'test:' });
   await store.add('k2', NOW() + 60);
-  assert.equal(setCalls[0].opts.EX > 0, true);
+  assert.equal(setCalls[0].opts.PX > 0, true);
 });
 
 test('redis: markUsed dispatches the right EVAL form per dialect', async () => {

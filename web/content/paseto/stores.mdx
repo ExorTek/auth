@@ -43,10 +43,10 @@ const store = createStore('memory', {
 const store = createStore('redis', { client, keyPrefix: 'paseto:rt:' });
 ```
 
-Both `ioredis` (`set(k, v, 'EX', ttl)`) and `redis@4`
-(`set(k, v, { EX: ttl })`) are supported; the dialect is detected at
+Both `ioredis` (`set(k, v, 'PX', ttl)`) and `redis@4`
+(`set(k, v, { PX: ttl })`) are supported; the dialect is detected at
 runtime and can be forced with `dialect: 'ioredis' | 'node-redis'`. TTL
-is native (`EX` seconds), so no interval GC. Rotation is atomic via a Lua
+is native (`PX`), so no interval GC. Rotation is atomic via a Lua
 compare-and-swap `markUsed`, making cross-process reuse detection safe.
 `deleteAll(filter)` uses `SCAN` — large deployments should track family
 membership out of band.

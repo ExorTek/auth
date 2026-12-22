@@ -153,24 +153,24 @@ test('createStore: unknown kind raises INVALID_ARGUMENT', () => {
 });
 
 // redis store — mock client (dialect detection + basic ops)
-test('redis: ioredis-style client — positional EX', async () => {
+test('redis: ioredis-style client — positional PX', async () => {
   const { client, setCalls } = createIoredisStringClient();
 
   const store = createStore('redis', { client, keyPrefix: 'test:' });
   await store.add('key1', NOW() + 60, { family: 'F1' });
   assert.equal(setCalls[0].key, 'test:key1');
-  assert.equal(setCalls[0].rest[0], 'EX'); // ioredis positional
+  assert.equal(setCalls[0].rest[0], 'PX'); // ioredis positional
   const record = await store.get('key1');
   assert.ok(record);
   assert.equal(record.metadata.family, 'F1');
 });
 
-test('redis: node-redis-style client — options object EX', async () => {
+test('redis: node-redis-style client — options object PX', async () => {
   const { client, setCalls } = createNodeRedisStringClient();
 
   const store = createStore('redis', { client, keyPrefix: 'test:' });
   await store.add('k2', NOW() + 60);
-  assert.equal(setCalls[0].opts.EX > 0, true);
+  assert.equal(setCalls[0].opts.PX > 0, true);
 });
 
 test('redis: missing client raises STORE_ERROR', () => {
@@ -240,6 +240,6 @@ test('createRedisStore: exported from stores, accepts explicit dialect', async (
   const store = createRedisStore({ client, keyPrefix: 'd:', dialect: 'node-redis' });
   await store.add('k', NOW() + 60);
   assert.equal(setCalls[0].key, 'd:k');
-  assert.equal(setCalls[0].opts.EX > 0, true);
+  assert.equal(setCalls[0].opts.PX > 0, true);
   assert.equal(await store.has('k'), true);
 });

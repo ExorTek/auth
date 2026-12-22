@@ -424,11 +424,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
           await helpers.sadd(familyKey(fam), fullKey);
           await helpers.expireAtLeast(familyKey(fam), ttl * 1000);
         }
-        if (dialect === 'ioredis') {
-          await client.set(fullKey, payload, 'EX', ttl);
-        } else {
-          await client.set(fullKey, payload, { EX: ttl });
-        }
+        await helpers.setWithTTL(fullKey, payload, ttl * 1000);
       } catch (err) {
         throw fail(`redis-store.add: SET failed — ${errorMessage(err)}`, err);
       }
