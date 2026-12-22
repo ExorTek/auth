@@ -13,6 +13,7 @@
 import { isString, isUndefined } from './predicates.js';
 import { assertRedisClient } from './redis-guard.js';
 import { createRedisHelpers } from './redis-helpers.js';
+import { runStoreOp } from './store-error.js';
 
 // Memory
 
@@ -148,7 +149,8 @@ export function createMemoryRecordStore(config) {
  * @property {(record: object, parsedTomb: object) => object} [applyTombstone]
  *   Required when `tombstones: true`. Receives the parsed record and
  *   the parsed tombstone — must mutate and return the record.
- * @property {(msg: string) => never} [wrap]
+ * @property {import('./asserts.js').WrapFn} [wrap]  Error factory for client validation.
+ * @property {import('./store-error.js').WrapRuntimeFn} [wrapRuntime]  Error factory for driver failures.
  */
 
 /**
@@ -169,11 +171,7 @@ export function createMemoryRecordStore(config) {
  * }}
  */
 export function createRedisRecordStore(client, config) {
-  const wrap =
-    config.wrap ??
-    (msg => {
-      throw new TypeError(msg);
-    });
+  const wrap = config.wrap ?? (msg => new TypeError(msg));
   assertRedisClient(client, ['get', 'set', 'del'], wrap);
 
   const {
@@ -187,7 +185,25 @@ export function createRedisRecordStore(client, config) {
     applyTombstone,
   } = config;
 
-  const helpers = createRedisHelpers(client);
+  // Every command goes through these, so no driver error leaves the store raw.
+  const guard =
+    (name, command) =>
+    (...args) =>
+      runStoreOp(`record-store.${name}`, config.wrapRuntime, () => command(...args));
+  const raw = createRedisHelpers(client);
+  const helpers = {
+    ...raw,
+    mget: guard('mget', raw.mget),
+    sadd: guard('sadd', raw.sadd),
+    srem: guard('srem', raw.srem),
+    expireAtLeast: guard('expireAtLeast', raw.expireAtLeast),
+    smembers: guard('smembers', raw.smembers),
+    setWithTTL: guard('setWithTTL', raw.setWithTTL),
+    setPlain: guard('setPlain', raw.setPlain),
+    setKeepTTL: guard('setKeepTTL', raw.setKeepTTL),
+    setIfAbsent: guard('setIfAbsent', raw.setIfAbsent),
+  };
+  const get = guard('get', key => client.get(key));
 
   const rk = id => `${keyPrefix}${id}`;
   const revk = id => `${keyPrefix}${tombstonePrefix}${id}`;
@@ -210,7 +226,7 @@ export function createRedisRecordStore(client, config) {
       const record = helpers.parseRecord(rawRecord);
       return record ? overlayTombstone(record, rawTomb) : null;
     }
-    return helpers.parseRecord(await client.get(rk(id)));
+    return helpers.parseRecord(await get(rk(id)));
   }
 
   async function writeRecord(record, ttlMs) {

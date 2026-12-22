@@ -13,6 +13,7 @@ import { createBoundedMap } from './bounded-map.js';
 import { isFunction, isInteger } from './predicates.js';
 import { assertRedisClient } from './redis-guard.js';
 import { evalScript } from './redis-helpers.js';
+import { runStoreOp } from './store-error.js';
 
 // Memory
 
@@ -24,20 +25,16 @@ import { evalScript } from './redis-helpers.js';
 
 /**
  * @param {MemoryIncrStoreOptions} [options]
- * @param {(msg: string) => never} [wrap]  Error factory for validation.
+ * @param {import('./asserts.js').WrapFn} [wrap]  Error factory for validation.
  * @returns {{ incr: (key: string, ttlMs: number, hint?: { limit?: number }) => Promise<{ count: number, expiresAt: number }>, _size: () => number, _stop: () => void }}
  */
 export function createMemoryIncrStore(options = {}, wrap) {
-  const fail =
-    wrap ??
-    (msg => {
-      throw new TypeError(msg);
-    });
+  const fail = wrap ?? (msg => new TypeError(msg));
   const maxKeys = options.maxKeys ?? 10_000;
   const sweepMs = options.sweepMs ?? 60_000;
 
   if (!isInteger(sweepMs) || sweepMs < 1000) {
-    fail(`memoryIncrStore.sweepMs must be an integer >= 1000; got ${sweepMs}`);
+    throw fail(`memoryIncrStore.sweepMs must be an integer >= 1000; got ${sweepMs}`);
   }
 
   // A key without a limit hint is a single-use marker or an unbounded
@@ -112,42 +109,25 @@ return { count, pttl }
 /**
  * @typedef {object} RedisIncrStoreOptions
  * @property {string} [keyPrefix='']  Prepended to every key.
+ * @property {import('./store-error.js').WrapRuntimeFn} [wrapRuntime]  Error factory for EVAL failures.
  */
 
 /**
  * @param {object} client
  * @param {RedisIncrStoreOptions} [options]
- * @param {(msg: string) => never} [wrap]  Error factory for assertRedisClient.
+ * @param {import('./asserts.js').WrapFn} [wrap]  Error factory for assertRedisClient.
  * @returns {{ incr: (key: string, ttlMs: number) => Promise<{ count: number, expiresAt: number }> }}
  */
 export function createRedisIncrStore(client, options = {}, wrap) {
-  assertRedisClient(
-    client,
-    ['eval'],
-    wrap ??
-      (msg => {
-        throw new TypeError(msg);
-      }),
-  );
+  assertRedisClient(client, ['eval'], wrap ?? (msg => new TypeError(msg)));
   const keyPrefix = options.keyPrefix ?? '';
   const k = key => `${keyPrefix}${key}`;
 
   return {
     async incr(key, ttlMs) {
-      let raw;
-      try {
-        raw = await evalScript(client, INCR_SCRIPT, [k(key)], [String(Math.max(1, Math.ceil(ttlMs)))]);
-      } catch (err) {
-        // Surface driver failures as the binding package's own error rather
-        // than letting a raw `ErrorReply` escape — callers branch on
-        // `err instanceof <Pkg>Error` and on `err.code`, and a driver error
-        // satisfies neither.
-        const message = `incr-store.incr: EVAL failed — ${err instanceof Error ? err.message : String(err)}`;
-        if (wrap) {
-          wrap(message, { cause: err });
-        }
-        throw err;
-      }
+      const raw = await runStoreOp('incr-store.incr: EVAL', options.wrapRuntime, () =>
+        evalScript(client, INCR_SCRIPT, [k(key)], [String(Math.max(1, Math.ceil(ttlMs)))]),
+      );
       const arr = Array.isArray(raw) ? raw : [raw, ttlMs];
       const count = Number(arr[0]);
       const pttl = Number(arr[1]);

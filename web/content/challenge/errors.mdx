@@ -30,6 +30,7 @@ try {
 | ------------------- | ---- | ----------- |
 | `INVALID_ARGUMENT`  | 400  | Options object is missing, misshapen, or violates an invariant (e.g. `singleUse: true` without a store, non-positive `expiresIn`, non-plain `metadata`). |
 | `INVALID_SECRET`    | 400  | The secret is under 32 raw bytes, or not a string / Buffer / Uint8Array. |
+| `STORE_ERROR`       | 500  | A Redis store command failed. `verifyChallenge` does not throw it; it returns `store_unavailable`. |
 
 <a id="never-throws"></a>
 ## What is **not** thrown

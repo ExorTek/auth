@@ -27,6 +27,8 @@ import { createMemoryIncrStore } from '@exortek/shared/incr-store';
 import { StoreFullError, STORE_FULL } from '@exortek/shared/bounded-map';
 import { isFunction } from '@exortek/shared/predicates';
 
+import { invalidArgument } from '../internal/guards.js';
+
 /**
  * Records are swept once they expire, and the store holds at most
  * `maxRecords` — a link that is never clicked must not stay in memory
@@ -43,7 +45,7 @@ export function memoryStore(options = {}) {
     indexField: 'email',
     copyStrategy: 'deep',
   });
-  const incrStore = createMemoryIncrStore({ maxKeys: maxRateKeys });
+  const incrStore = createMemoryIncrStore({ maxKeys: maxRateKeys }, invalidArgument);
   let lastFullSweep = 0;
 
   function drop(id) {

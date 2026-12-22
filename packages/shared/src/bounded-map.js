@@ -49,27 +49,23 @@ export function isStoreFull(err) {
 /**
  * @template V
  * @param {BoundedMapOptions<V>} options
- * @param {(msg: string) => never} [wrap]  Error factory for option validation.
+ * @param {import('./asserts.js').WrapFn} [wrap]  Error factory for option validation.
  */
 export function createBoundedMap(options, wrap) {
-  const fail =
-    wrap ??
-    (msg => {
-      throw new TypeError(msg);
-    });
+  const fail = wrap ?? (msg => new TypeError(msg));
   const maxKeys = options.maxKeys ?? 10_000;
   const name = options.name ?? 'store';
   const { isExpired } = options;
   const isProtected = options.isProtected ?? (() => true);
 
   if (!isInteger(maxKeys) || maxKeys < 1) {
-    fail(`${name}.maxKeys must be a positive integer; got ${maxKeys}`);
+    throw fail(`${name}.maxKeys must be a positive integer; got ${maxKeys}`);
   }
   if (!isFunction(isExpired)) {
-    fail(`${name}.isExpired must be a function`);
+    throw fail(`${name}.isExpired must be a function`);
   }
   if (!isFunction(isProtected)) {
-    fail(`${name}.isProtected must be a function`);
+    throw fail(`${name}.isProtected must be a function`);
   }
 
   /** @type {Map<string, V>} */

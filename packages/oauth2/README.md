@@ -289,7 +289,8 @@ private or link-local addresses are refused.
 ## Error handling
 
 Every failure throws `OAuth2Error` with a stable `ErrorCode`. Branch on
-`code`, never on the message.
+`code`, never on the message. The Redis refresh and replay stores reject with
+`STORE_ERROR` when a Redis command fails; the driver error is on `err.cause`.
 
 ```js
 import { OAuth2Error, ErrorCode } from '@exortek/oauth2';
