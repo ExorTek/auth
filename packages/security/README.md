@@ -78,6 +78,19 @@ enable trust proxy (Express `app.set('trust proxy', …)`, Fastify `trustProxy`)
 it, the app sees `http://` while the browser sends `https://`, and the request is judged by the allowlist. The low-level
 `cors()` function never sees the host, so it applies the allowlist only.
 
+### Header defaults
+
+`headers()` sends `X-Frame-Options: DENY` with CSP `frame-ancestors 'none'`, and no `Cross-Origin-Embedder-Policy`. Opt
+in to what you need:
+
+```js
+headers({
+  crossOriginEmbedderPolicy: true, // require-corp
+  contentSecurityPolicy: { directives: { frameAncestors: ["'self'"] } }, // same-origin framing needs both
+  frameguard: 'SAMEORIGIN',
+});
+```
+
 ## Modules
 
 | Module                           | Purpose                                                                                                                                                                                                                                                              |

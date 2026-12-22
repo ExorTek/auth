@@ -67,6 +67,7 @@ const map = headers({
   contentSecurityPolicy: {
     directives: {
       scriptSrc: ["'self'", 'https://cdn.example.com'],
+      frameAncestors: ["'self'"], // default is 'none'
     },
   },
   frameguard: 'SAMEORIGIN',
