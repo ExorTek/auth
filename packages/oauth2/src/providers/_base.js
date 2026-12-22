@@ -290,7 +290,14 @@ export async function buildAuthorization(provider, opts) {
  *   clockTolerance?: string|number,
  *   unverifiedEmail?: 'omit'|'warn'|'reject',
  * }} opts
- * @returns {Promise<{ tokens: Record<string, unknown>, user: NormalizedUser, warnings: Warning[] }>}
+ * @returns {Promise<{
+ *   tokens: Record<string, unknown>,
+ *   user: NormalizedUser,
+ *   warnings: Warning[],
+ *   idTokenClaims: Record<string, unknown> | undefined,
+ *   userinfo: Record<string, unknown> | undefined,
+ * }>}  `idTokenClaims` is the verified id_token payload (OIDC only); `userinfo`
+ *   is the userinfo endpoint response as received, when it was called.
  */
 export async function handleCallback(provider, opts) {
   const { query, session, redirectUri } = opts;
@@ -436,6 +443,8 @@ export async function handleCallback(provider, opts) {
   // and layer the userinfo endpoint on top when there is one.
   /** @type {Record<string, unknown>} */
   let raw = idClaims ? { ...idClaims } : {};
+  /** @type {Record<string, unknown> | undefined} */
+  let userinfo;
   if (isNonEmptyString(ep.userinfoEndpoint) && isNonEmptyString(tokens.access_token)) {
     const info = await getJson(
       ep.userinfoEndpoint,
@@ -446,6 +455,7 @@ export async function handleCallback(provider, opts) {
     if (idClaims && isNonEmptyString(info.sub) && info.sub !== idClaims.sub) {
       throw new OAuth2Error(ErrorCode.SUB_MISMATCH, 'userinfo sub does not match the id_token sub');
     }
+    userinfo = info;
     raw = { ...raw, ...info };
 
     // github-style secondary email fetch.
@@ -494,7 +504,7 @@ export async function handleCallback(provider, opts) {
 
   /** @type {NormalizedUser} */
   const user = { ...fields, provider: provider.id, raw };
-  return { tokens, user, warnings };
+  return { tokens, user, warnings, idTokenClaims: idClaims, userinfo };
 }
 
 // SCOPES

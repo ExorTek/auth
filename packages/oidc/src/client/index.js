@@ -15,7 +15,6 @@
  * token verification.
  */
 import { createOAuth, defineProvider, discover, mapStandardClaims } from '@exortek/oauth2';
-import { decode } from '@exortek/jwt';
 import { parseDuration } from '@exortek/shared/duration';
 import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 
@@ -137,9 +136,9 @@ export function createClient(config) {
 
     /**
      * Complete the flow: validate the callback, exchange the code, verify the
-     * `id_token`, and fetch UserInfo. Signature / `nonce` / `iss` / `aud`
-     * are already checked inside the oauth2 hub; `decode` here only reads the
-     * now-trusted payload (no second network hop).
+     * `id_token`, and fetch UserInfo. `claims` is the `id_token` payload the
+     * oauth2 hub verified; `userinfo` is the UserInfo response as received
+     * (`undefined` when the OP has no UserInfo endpoint).
      *
      * When the request asked for `max_age` / `acr_values` (pass the same
      * values here, or set them once on the client config), the id_token must
@@ -150,15 +149,15 @@ export function createClient(config) {
      * @param {Record<string, unknown>} query   the callback query params
      * @param {{ session?: string, sessionBinding?: string, maxAge?: number, acrValues?: string }} [options]
      *   `sessionBinding` must equal the value given to `authorize`.
-     * @returns {Promise<{ idToken: string, claims: Record<string, unknown>, userinfo: Record<string, unknown>, user: object, tokens: Record<string, unknown>, warnings: object[] }>}
+     * @returns {Promise<{ idToken: string, claims: Record<string, unknown>, userinfo: Record<string, unknown> | undefined, user: object, tokens: Record<string, unknown>, warnings: object[] }>}
      */
     async handleCallback(query, options = {}) {
-      const { tokens, user, warnings } = await oauth.callback('oidc', query, {
+      const { tokens, user, warnings, idTokenClaims, userinfo } = await oauth.callback('oidc', query, {
         session: options.session,
         sessionBinding: options.sessionBinding,
       });
       const idToken = /** @type {string} */ (tokens.id_token);
-      const claims = decode(idToken).payload;
+      const claims = /** @type {Record<string, unknown>} */ (idTokenClaims);
       assertAuthenticationRequirements(claims, {
         maxAge: options.maxAge ?? config.maxAge,
         acrValues: options.acrValues ?? config.acrValues,
@@ -167,7 +166,7 @@ export function createClient(config) {
       return {
         idToken,
         claims,
-        userinfo: /** @type {Record<string, unknown>} */ (user).raw,
+        userinfo,
         user,
         tokens,
         warnings,

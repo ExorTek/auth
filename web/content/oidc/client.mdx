@@ -82,7 +82,8 @@ can't pass a stale or weaker login off as the one you asked for.
 |-------|------|
 | `idToken` | The raw `id_token` (already verified). |
 | `claims` | The verified `id_token` payload. |
-| `userinfo` | The merged profile (`id_token` claims + UserInfo, `sub`-matched). |
+| `userinfo` | The UserInfo response as received (`sub`-matched), or `undefined` without a UserInfo endpoint. |
+| `user` | The normalized profile; `user.raw` is the `id_token` claims with UserInfo merged over them. |
 | `tokens` | The raw token response (`access_token`, `refresh_token`, …). |
 
 ## `refresh` / `revoke`
