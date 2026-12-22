@@ -55,3 +55,14 @@ test('create: a bad or non-positive expiresIn is an OpaqueError', async () => {
     );
   }
 });
+
+test('verify accepts the now hook create takes', async () => {
+  const memory = memoryStore();
+  try {
+    const { token } = await create({ format: 'hex', store: memory, expiresIn: '1h', now: Date.now() });
+    assert.equal((await verify(token, { store: memory })).valid, true);
+    assert.equal((await verify(token, { store: memory, now: Date.now() + 7_200_000 })).valid, false);
+  } finally {
+    memory.stop();
+  }
+});

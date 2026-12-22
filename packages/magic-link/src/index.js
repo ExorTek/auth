@@ -355,7 +355,7 @@ export async function verifyMagicLink(token, options) {
  * implement `listByEmail`.
  *
  * @param {string} email
- * @param {{ store: MagicLinkStore }} options
+ * @param {{ store: MagicLinkStore, now?: number }} options
  * @returns {Promise<MagicLinkRecord[]>}
  */
 export async function listPendingForEmail(email, options) {
@@ -367,7 +367,7 @@ export async function listPendingForEmail(email, options) {
   if (!isFunction(options.store.listByEmail)) {
     throw invalidArgument('listPendingForEmail requires store.listByEmail — the memory + Redis stores support it');
   }
-  const now = Date.now();
+  const now = _now(options.now);
   const rows =
     (await callStore('listPendingForEmail.store.listByEmail', () => options.store.listByEmail(normalized))) ?? [];
   return rows.filter(r => !r.consumedAt && r.expiresAt > now);

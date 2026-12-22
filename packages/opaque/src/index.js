@@ -85,6 +85,7 @@ export async function create(options) {
  * @typedef {object} VerifyOptions
  * @property {OpaqueStore} store
  * @property {import('@exortek/crypto').HashAlgorithm} [hashAlgo='sha256']
+ * @property {number} [now]   Override `Date.now()` for testing.
  */
 
 /**
@@ -112,7 +113,7 @@ export async function verify(token, options) {
 async function lookup(token, options) {
   assertNonEmptyString(token, 'verify.token');
   assertObject(options, 'verify.options');
-  const { store, hashAlgo = 'sha256' } = options;
+  const { store, hashAlgo = 'sha256', now = Date.now() } = options;
   assertObject(store, 'verify.options.store');
 
   const hashedToken = hashToken(token, hashAlgo);
@@ -121,7 +122,7 @@ async function lookup(token, options) {
     return { valid: false, reason: 'not_found' };
   }
   const { [EXP_FIELD]: exp, ...metadata } = record;
-  if (typeof exp === 'number' && exp <= Date.now()) {
+  if (typeof exp === 'number' && exp <= now) {
     // Same outcome as unknown/revoked: expiry must not be a distinguishable state.
     return { valid: false, reason: 'not_found' };
   }

@@ -46,3 +46,11 @@ test('a failure while trimming older links is a STORE_ERROR, not a raw driver er
   const put = async () => {};
   await assert.rejects(createMagicLink({ ...options, maxPendingPerEmail: 1, store: { ...store, put } }), isStoreError);
 });
+
+test('listPendingForEmail accepts the now hook the other calls take', async () => {
+  const expiresAt = 2_000;
+  const listByEmail = async () => [{ id: 'a', email: 'a@x.com', createdAt: 0, expiresAt }];
+  const at = now => listPendingForEmail('a@x.com', { store: { ...store, listByEmail }, now });
+  assert.equal((await at(1_000)).length, 1);
+  assert.equal((await at(3_000)).length, 0);
+});
