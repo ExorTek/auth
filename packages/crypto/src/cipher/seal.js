@@ -4,14 +4,13 @@ import { assertBytesOrString, assertOptionalObject, invalidArgument } from '../i
 import { hkdf } from '../kdf/hkdf.js';
 import { toBuffer } from '../internal/bytes.js';
 import { parseDuration } from '@exortek/shared/duration';
+import { GCM_IV_BYTES, GCM_TAG_BYTES, gcmDecrypt, gcmEncrypt } from '../internal/aes-gcm.js';
 import { decodeStrict } from '../internal/token-encoding.js';
 import { isArray, isBoolean, isBuffer, isObject, isString, isUndefined } from '@exortek/shared/predicates';
 
 const VERSION = 0x01;
-const IV_LEN = 12;
 const EXP_LEN = 8;
-const TAG_LEN = 16;
-const HEADER_LEN = 1 + IV_LEN + EXP_LEN;
+const HEADER_LEN = 1 + GCM_IV_BYTES + EXP_LEN;
 const HKDF_INFO = Buffer.from('exortek-crypto-seal-v1', 'utf8');
 
 /**
@@ -133,15 +132,12 @@ export function seal(payload, secret, options) {
   const context = _assertContext(options.context);
   const plaintext = _serialise(payload);
   const key = _deriveKey(secret, context);
-  const iv = crypto.randomBytes(IV_LEN);
+  const iv = crypto.randomBytes(GCM_IV_BYTES);
   const header = Buffer.alloc(HEADER_LEN);
   header[0] = VERSION;
   iv.copy(header, 1);
-  header.writeBigUInt64BE(BigInt(expiresAt), 1 + IV_LEN);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  cipher.setAAD(header);
-  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-  const tag = cipher.getAuthTag();
+  header.writeBigUInt64BE(BigInt(expiresAt), 1 + GCM_IV_BYTES);
+  const { ciphertext, tag } = gcmEncrypt(key, iv, plaintext, header);
   return Buffer.concat([header, ciphertext, tag]).toString('base64url');
 }
 
@@ -201,10 +197,10 @@ export function unseal(token, secret, options) {
   assertOptionalObject(options, 'options');
   const context = _assertContext(options?.context);
   const bytes = decodeStrict(token, ErrorCode.TOKEN_MALFORMED);
-  if (bytes.length < HEADER_LEN + TAG_LEN) {
+  if (bytes.length < HEADER_LEN + GCM_TAG_BYTES) {
     throw new CryptoError(
       ErrorCode.TOKEN_MALFORMED,
-      `token is truncated — need at least ${HEADER_LEN + TAG_LEN} bytes after base64url decode, got ${bytes.length}. Ensure the value was not clipped by URL length limits or logging redaction.`,
+      `token is truncated — need at least ${HEADER_LEN + GCM_TAG_BYTES} bytes after base64url decode, got ${bytes.length}. Ensure the value was not clipped by URL length limits or logging redaction.`,
     );
   }
   if (bytes[0] !== VERSION) {
@@ -213,21 +209,18 @@ export function unseal(token, secret, options) {
       `unknown token version 0x${bytes[0].toString(16)} (this library emits 0x${VERSION.toString(16).padStart(2, '0')}). The token was probably not produced by @exortek/crypto.`,
     );
   }
-  const iv = bytes.subarray(1, 1 + IV_LEN);
-  const expiresAt = Number(bytes.readBigUInt64BE(1 + IV_LEN));
+  const iv = bytes.subarray(1, 1 + GCM_IV_BYTES);
+  const expiresAt = Number(bytes.readBigUInt64BE(1 + GCM_IV_BYTES));
   const header = bytes.subarray(0, HEADER_LEN);
-  const tag = bytes.subarray(bytes.length - TAG_LEN);
-  const ciphertext = bytes.subarray(HEADER_LEN, bytes.length - TAG_LEN);
+  const tag = bytes.subarray(bytes.length - GCM_TAG_BYTES);
+  const ciphertext = bytes.subarray(HEADER_LEN, bytes.length - GCM_TAG_BYTES);
 
   let plaintext = null;
   let lastCause;
   for (const s of secrets) {
     const key = _deriveKey(s, context);
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_LEN });
-    decipher.setAAD(header);
-    decipher.setAuthTag(tag);
     try {
-      plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+      plaintext = gcmDecrypt(key, iv, ciphertext, tag, header);
       break;
     } catch (cause) {
       lastCause = cause;

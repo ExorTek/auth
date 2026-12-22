@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
 import { assertBytes, assertBytesOrString, assertObject, assertOptionalObject } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
+import { GCM_IV_BYTES, GCM_TAG_BYTES, gcmDecrypt, gcmEncrypt } from '../internal/aes-gcm.js';
 import { encryptAsymmetric, decryptAsymmetric } from './asymmetric.js';
 
 /**
@@ -55,10 +56,8 @@ export function encryptHybrid(data, publicKey, options) {
 
   // Fresh 256-bit AES key + 96-bit IV.
   const aesKey = crypto.randomBytes(32);
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', aesKey, iv);
-  const ciphertext = Buffer.concat([cipher.update(toBuffer(data, 'data')), cipher.final()]);
-  const tag = cipher.getAuthTag();
+  const iv = crypto.randomBytes(GCM_IV_BYTES);
+  const { ciphertext, tag } = gcmEncrypt(aesKey, iv, toBuffer(data, 'data'));
 
   const encryptedKey = encryptAsymmetric(aesKey, publicKey, { algo });
   return { encryptedKey, iv, tag, ciphertext };
@@ -93,7 +92,7 @@ export function decryptHybrid(envelope, privateKey, options) {
   const algo = options?.algo ?? 'rsa-oaep-256';
 
   // Pin the GCM tag (and IV) length — a truncated tag must not verify.
-  if (envelope.iv.length !== 12 || envelope.tag.length !== 16) {
+  if (envelope.iv.length !== GCM_IV_BYTES || envelope.tag.length !== GCM_TAG_BYTES) {
     throw new CryptoError(
       ErrorCode.DECRYPT_FAILED,
       `hybrid envelope needs a 12-byte iv and a 16-byte tag; got iv ${envelope.iv.length}, tag ${envelope.tag.length}`,
@@ -101,9 +100,7 @@ export function decryptHybrid(envelope, privateKey, options) {
   }
   const aesKey = decryptAsymmetric(envelope.encryptedKey, privateKey, { algo });
   try {
-    const decipher = crypto.createDecipheriv('aes-256-gcm', aesKey, envelope.iv, { authTagLength: 16 });
-    decipher.setAuthTag(envelope.tag);
-    return Buffer.concat([decipher.update(envelope.ciphertext), decipher.final()]);
+    return gcmDecrypt(aesKey, envelope.iv, envelope.ciphertext, envelope.tag);
   } catch (err) {
     throw new CryptoError(
       ErrorCode.DECRYPT_FAILED,
