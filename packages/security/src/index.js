@@ -2,7 +2,7 @@ export * as csrf from './csrf/index.js';
 export { rateLimit } from './rate-limit/index.js';
 export { headers, cspNonce } from './headers/index.js';
 export { cors } from './cors/index.js';
-export { safeRedirect, extractReturnUrl, isSameOrigin } from './redirect/index.js';
+export { safeRedirect, createSafeRedirect, extractReturnUrl, isSameOrigin } from './redirect/index.js';
 
 export {
   getClientIp,

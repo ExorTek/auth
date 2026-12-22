@@ -36,12 +36,35 @@ import { hostMatches, isValidHostname } from '../internal/hosts.js';
  *                              | 'relative-not-allowed'`). Useful for logging.
  */
 
+/**
+ * A guard with its options already validated. Keys of `overrides` replace the
+ * factory's value for that call only; a key left `undefined` or `null` keeps
+ * it. Invalid overrides throw, like invalid factory options.
+ *
+ * @typedef {(target: unknown, overrides?: SafeRedirectOptions) => SafeRedirectResult} SafeRedirector
+ */
+
+/**
+ * @typedef {object} RedirectPolicy
+ * @property {string} defaultTo
+ * @property {Set<string>} allowedSchemes
+ * @property {string[] | null} allowedHosts
+ * @property {boolean} allowRelative
+ */
+
 // Schemes that are UNCONDITIONALLY dangerous. Even if a caller misconfigures
 // their allowlist to include one of these, `safeRedirect` still refuses —
 // silently swapping an XSS vector into the fallback URL is safer than
 // respecting the option verbatim.
 const HARD_BAN_SCHEMES = new Set(['javascript', 'data', 'vbscript', 'file', 'blob']);
-const DEFAULT_ALLOWED_SCHEMES = ['https'];
+
+/** @type {Readonly<RedirectPolicy>} */
+const DEFAULT_POLICY = Object.freeze({
+  defaultTo: '/',
+  allowedSchemes: new Set(['https']),
+  allowedHosts: null,
+  allowRelative: true,
+});
 
 /**
  * @param {unknown} hosts
@@ -80,41 +103,19 @@ function unsafe(defaultTo, reason) {
 }
 
 /**
- * Guard against open-redirect abuse.
+ * Validate and copy the options into a policy. Keys that are absent take the
+ * value from `base`.
  *
- * Given a user-supplied redirect target (e.g. `?next=...`), return either
- * that target (if it passes every check) or a safe fallback. Never trust
- * the input value on its own — always redirect to `result.url`.
- *
- *   const result = safeRedirect(req.query.next, {
- *     allowedHosts: ['app.example.com', '*.example.com'],
- *     defaultTo: '/dashboard',
- *   })
- *   if (!result.safe) log.warn({ reason: result.reason, next: req.query.next })
- *   res.redirect(result.url)
- *
- * Rejected inputs (the returned `reason` codes):
- *   - `empty`               — missing / non-string
- *   - `illegal-chars`       — whitespace, control chars, backslashes, or an
- *                             encoded `/` or `\` (`%2f`, `%5c`) in a path
- *   - `protocol-relative`   — `//evil.com/foo` (browsers resolve to host),
- *                             also after dot segments: `/..//evil.com`
- *   - `relative-not-allowed`— path input while `allowRelative: false`
- *   - `malformed`           — URL constructor threw
- *   - `scheme`              — scheme not in allowlist, or hard-banned
- *   - `userinfo`            — `https://evil@safe.com` phishing trick
- *   - `host`                — hostname not in `allowedHosts`, or not a valid
- *                             DNS name / IP literal (`*`, `_`, trailing dot)
- *
- * @param {unknown} input                           The user-supplied redirect target.
- * @param {SafeRedirectOptions} [options]
- * @returns {SafeRedirectResult}
+ * @param {SafeRedirectOptions} options
+ * @param {Readonly<RedirectPolicy>} base
+ * @returns {RedirectPolicy}
  */
-export function safeRedirect(input, options = {}) {
-  const defaultTo = options.defaultTo ?? '/';
-  const allowedSchemes = new Set((options.allowedSchemes ?? DEFAULT_ALLOWED_SCHEMES).map(s => s.toLowerCase()));
-  const allowedHosts = normalizeHosts(options.allowedHosts);
-  const allowRelative = options.allowRelative !== false;
+function compilePolicy(options, base) {
+  const defaultTo = options.defaultTo ?? base.defaultTo;
+  const schemes = options.allowedSchemes ?? null;
+  const allowedSchemes = schemes === null ? base.allowedSchemes : new Set(schemes.map(s => s.toLowerCase()));
+  const allowedHosts = normalizeHosts(options.allowedHosts) ?? base.allowedHosts;
+  const allowRelative = (options.allowRelative ?? base.allowRelative) !== false;
 
   // Even the fallback shouldn't be attacker-friendly — reject configs that
   // set a defaultTo we ourselves wouldn't produce.
@@ -123,6 +124,16 @@ export function safeRedirect(input, options = {}) {
       `safeRedirect: defaultTo must be a same-origin path starting with '/'; got ${JSON.stringify(defaultTo)}`,
     );
   }
+  return { defaultTo, allowedSchemes, allowedHosts, allowRelative };
+}
+
+/**
+ * @param {unknown} input
+ * @param {Readonly<RedirectPolicy>} policy
+ * @returns {SafeRedirectResult}
+ */
+function checkTarget(input, policy) {
+  const { defaultTo, allowedSchemes, allowedHosts, allowRelative } = policy;
 
   if (typeof input !== 'string' || input.length === 0) {
     return unsafe(defaultTo, 'empty');
@@ -191,4 +202,58 @@ export function safeRedirect(input, options = {}) {
   }
 
   return { safe: true, url: parsed.toString() };
+}
+
+/**
+ * Build a {@link safeRedirect} guard once and reuse it: the options are
+ * validated and copied here, so a bad configuration fails at boot and changing
+ * the object afterwards has no effect.
+ *
+ *   const redirect = createSafeRedirect({ allowedHosts: ['app.example.com'] })
+ *   res.redirect(redirect(req.query.next).url)
+ *   res.redirect(redirect(req.query.next, { defaultTo: '/dashboard' }).url)
+ *
+ * Overrides are part of your configuration — never build them from request data.
+ *
+ * @param {SafeRedirectOptions} [options]
+ * @returns {SafeRedirector}
+ */
+export function createSafeRedirect(options = {}) {
+  const policy = compilePolicy(options, DEFAULT_POLICY);
+  return (target, overrides) => checkTarget(target, overrides ? compilePolicy(overrides, policy) : policy);
+}
+
+/**
+ * Guard against open-redirect abuse.
+ *
+ * Given a user-supplied redirect target (e.g. `?next=...`), return either
+ * that target (if it passes every check) or a safe fallback. Never trust
+ * the input value on its own — always redirect to `result.url`.
+ *
+ *   const result = safeRedirect(req.query.next, {
+ *     allowedHosts: ['app.example.com', '*.example.com'],
+ *     defaultTo: '/dashboard',
+ *   })
+ *   if (!result.safe) log.warn({ reason: result.reason, next: req.query.next })
+ *   res.redirect(result.url)
+ *
+ * Rejected inputs (the returned `reason` codes):
+ *   - `empty`               — missing / non-string
+ *   - `illegal-chars`       — whitespace, control chars, backslashes, or an
+ *                             encoded `/` or `\` (`%2f`, `%5c`) in a path
+ *   - `protocol-relative`   — `//evil.com/foo` (browsers resolve to host),
+ *                             also after dot segments: `/..//evil.com`
+ *   - `relative-not-allowed`— path input while `allowRelative: false`
+ *   - `malformed`           — URL constructor threw
+ *   - `scheme`              — scheme not in allowlist, or hard-banned
+ *   - `userinfo`            — `https://evil@safe.com` phishing trick
+ *   - `host`                — hostname not in `allowedHosts`, or not a valid
+ *                             DNS name / IP literal (`*`, `_`, trailing dot)
+ *
+ * @param {unknown} input                           The user-supplied redirect target.
+ * @param {SafeRedirectOptions} [options]
+ * @returns {SafeRedirectResult}
+ */
+export function safeRedirect(input, options = {}) {
+  return createSafeRedirect(options)(input);
 }

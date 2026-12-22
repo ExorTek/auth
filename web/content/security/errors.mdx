@@ -87,7 +87,7 @@ decision (`false`, an `{ allowed: false }` object, a deny), never a throw — se
 | `csrf.verify` / `verifyForSession`   | never throws for auth outcomes — return `false`                                                       |
 | `headers`                            | `INVALID_ARGUMENT` (bad HSTS preload eligibility, invalid CSP source, ALLOW-FROM frameguard, bad `cspNonce` size)          |
 | `cors`                               | `INVALID_ARGUMENT` (`credentials: true` + reflect-any, bad maxAge, non-2xx `optionsSuccessStatus`)    |
-| `safeRedirect`                       | `INVALID_ARGUMENT` (bad `defaultTo`, non-string `allowedHosts` entries) — the _input_ never throws    |
+| `safeRedirect`, `createSafeRedirect` | `INVALID_ARGUMENT` (bad `defaultTo`, non-string `allowedHosts` entries) — the _input_ never throws    |
 | `rateLimit.*`                        | `INVALID_ARGUMENT` (bad options); `STORE_ERROR` from `check()` when a Redis store command fails       |
 | `safeJoin`                           | `PATH_TRAVERSAL`                                                                                       |
 | `safeJsonParse` (`mode: 'throw'`)    | `BODY_TOO_LARGE`                                                                                       |

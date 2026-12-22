@@ -1,9 +1,10 @@
 import { isArray, isString } from '@exortek/shared/predicates';
 
-export { safeRedirect } from './safe-redirect.js';
+export { safeRedirect, createSafeRedirect } from './safe-redirect.js';
 
 /** @typedef {import('./safe-redirect.js').SafeRedirectOptions} SafeRedirectOptions */
 /** @typedef {import('./safe-redirect.js').SafeRedirectResult} SafeRedirectResult */
+/** @typedef {import('./safe-redirect.js').SafeRedirector} SafeRedirector */
 
 /**
  * @typedef {object} ExtractReturnUrlOptions
