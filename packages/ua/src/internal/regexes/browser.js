@@ -234,7 +234,8 @@ export const browserRules = [
   [
     [
       NAME,
-      str => {
+      (/** @type {string} */ str) => {
+        /** @type {Record<string, string>} */
         const map = {
           YahooMobile: 'Yahoo Mail',
           YahooMail: 'Yahoo Mail',

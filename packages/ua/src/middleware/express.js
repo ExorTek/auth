@@ -24,7 +24,7 @@ import { botDeniedBody, normalizeUaOptions, runUa } from './core.js';
 export function uaMiddleware(options) {
   const opts = normalizeUaOptions(options);
 
-  return function uaParser(req, res, next) {
+  return function uaParser(/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) {
     if (opts.sendAcceptCH && opts.clientHints) {
       res.setHeader('Accept-CH', opts.hintsValue);
       if (res.appendHeader) {
@@ -36,7 +36,7 @@ export function uaMiddleware(options) {
 
     const { result, bot, denied } = runUa(req.headers, opts, req);
     if (denied) {
-      sendNodeJson(res, 403, botDeniedBody(bot));
+      sendNodeJson(res, 403, botDeniedBody(/** @type {import('../bots.js').BotInfo} */ (bot)));
       return;
     }
 

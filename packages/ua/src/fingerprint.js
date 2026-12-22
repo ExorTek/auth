@@ -102,8 +102,9 @@ export function createFingerprint(input, options) {
  * @returns {string}
  */
 export function fingerprintRequest(req, options) {
-  const ua = req.headers?.['user-agent'] || '';
+  const headers = /** @type {{ headers?: Record<string, string> }} */ (req).headers;
+  const ua = headers?.['user-agent'] || '';
   const ip = readRequestIp(req) ?? '';
 
-  return createFingerprint({ ua, headers: req.headers || {}, ip }, options);
+  return createFingerprint({ ua, headers: headers || {}, ip }, options);
 }

@@ -20,9 +20,9 @@ const LOW_ENTROPY_HINTS = [CH_UA, CH_UA_MOBILE, CH_UA_PLATFORM];
  * @property {boolean} [clientHints=true]
  * @property {boolean} [sendAcceptCH=true]
  * @property {boolean} [detectBots=true]
- * @property {string} [attach='ua'] — request property that receives the result
- * @property {string} [property] — alias of `attach`, kept for compatibility
- * @property {'all' | string[]} [hints] — Client Hints to ask for, vary on and parse. Default: the
+ * @property {string} [attach='ua'] - request property that receives the result
+ * @property {string} [property] - alias of `attach`, kept for compatibility
+ * @property {'all' | string[]} [hints] - Client Hints to ask for, vary on and parse. Default: the
  *   low-entropy `sec-ch-ua`, `sec-ch-ua-mobile`, `sec-ch-ua-platform`
  * @property {(ua: string) => void} [onUnknown]
  * @property {(bot: import('../bots.js').BotInfo, req: unknown) => boolean|void} [onBot]
@@ -31,11 +31,11 @@ const LOW_ENTROPY_HINTS = [CH_UA, CH_UA_MOBILE, CH_UA_PLATFORM];
 
 /**
  * @typedef {Object} BotGuardOptions
- * @property {string[]} [allow] — categories to always allow (overrides deny)
- * @property {string[]} [deny] — categories to block
- * @property {boolean} [denyAll=false] — block all detected bots
- * @property {number} [status=403] — HTTP status for blocked requests
- * @property {true | import('../internal/verify-crawler.js').VerifyOptions} [verify] — check claimed search-engine
+ * @property {string[]} [allow] - categories to always allow (overrides deny)
+ * @property {string[]} [deny] - categories to block
+ * @property {boolean} [denyAll=false] - block all detected bots
+ * @property {number} [status=403] - HTTP status for blocked requests
+ * @property {true | import('../internal/verify-crawler.js').VerifyOptions} [verify] - check claimed search-engine
  *   crawlers by forward-confirmed reverse DNS; impostors are blocked. Off by default
  * @property {(bot: import('../bots.js').BotInfo, req: unknown) => unknown} [onBlocked]
  * @property {(bot: import('../bots.js').BotInfo, req: unknown) => void} [onAllowed]
@@ -109,7 +109,9 @@ export function runUa(headers, opts, req) {
   const bot = opts.detectBots ? detectBot(ua) : null;
   // Copy the lazy getters rather than spreading them — a spread reads every
   // getter and runs every parser, though most handlers read one field.
-  const result = Object.defineProperties({}, Object.getOwnPropertyDescriptors(parsed));
+  const result = /** @type {import('../index.js').UAResult & { bot: import('../bots.js').BotInfo | null }} */ (
+    Object.defineProperties({}, Object.getOwnPropertyDescriptors(parsed))
+  );
   result.bot = bot;
 
   if (bot && opts.onBot && opts.onBot(bot, req) === true) {
@@ -136,7 +138,10 @@ export function normalizeBotGuardOptions(options) {
     ...opts,
     allowSet: opts.allow ? new Set(opts.allow) : null,
     denySet: opts.deny ? new Set(opts.deny) : null,
-    verifier: opts.verify === undefined || opts.verify === false ? null : createCrawlerVerifier(opts.verify),
+    verifier:
+      opts.verify === undefined || /** @type {unknown} */ (opts.verify) === false
+        ? null
+        : createCrawlerVerifier(opts.verify),
   };
 }
 
@@ -163,7 +168,7 @@ export function runBotGuard(userAgent, opts) {
  * @returns {Promise<{ bot: import('../bots.js').BotInfo & { verification?: string }, blocked: boolean }>}
  */
 export async function verifyClaim(bot, req, opts) {
-  const { verifier } = opts;
+  const verifier = /** @type {NonNullable<typeof opts.verifier>} */ (opts.verifier);
   const domains = verifier.domainsFor(bot.name);
   if (!domains) {
     return { bot, blocked: false };

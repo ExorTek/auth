@@ -29,7 +29,7 @@ export function satisfies(result, conditions) {
     return false;
   }
   const bName = browser.name.toLowerCase();
-  const bMajor = parseInt(browser.major, 10);
+  const bMajor = parseInt(/** @type {string} */ (browser.major), 10);
   if (isNaN(bMajor)) {
     return false;
   }
@@ -55,15 +55,15 @@ export function satisfies(result, conditions) {
   return false;
 }
 
-function matchBrowserName(actual, target) {
+function matchBrowserName(/** @type {string} */ actual, /** @type {string} */ target) {
   const t = target.toLowerCase();
   if (actual === t) {
     return true;
   }
-  return BROWSER_ALIASES[t]?.includes(actual) || false;
+  return BROWSER_ALIASES[/** @type {keyof typeof BROWSER_ALIASES} */ (t)]?.includes(actual) || false;
 }
 
-function evalCondition(major, condition) {
+function evalCondition(/** @type {number} */ major, /** @type {string} */ condition) {
   const m = condition.match(/^([><=!]+)\s*(\d+)$/);
   if (!m) {
     return false;

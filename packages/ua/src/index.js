@@ -35,7 +35,7 @@ const CH_KEYS = [
   CH_UA_FORM_FACTORS,
 ];
 
-function buildCacheKey(ua, headers) {
+function buildCacheKey(/** @type {string} */ ua, /** @type {Record<string, string>} */ headers) {
   let key = ua;
   for (const k of CH_KEYS) {
     const v = headers[k] ?? headers[k.toLowerCase()];
@@ -119,7 +119,7 @@ export function parse(ua, options) {
   const safe = sanitizeUA(ua);
   const useHints = options?.clientHints !== false;
   const hasHints = useHints && options?.headers;
-  const cacheKey = hasHints ? buildCacheKey(safe, options.headers) : safe;
+  const cacheKey = hasHints ? buildCacheKey(safe, /** @type {Record<string, string>} */ (options?.headers)) : safe;
 
   const cached = parseCache.get(cacheKey);
   if (cached) {
@@ -130,8 +130,17 @@ export function parse(ua, options) {
   // The hint headers are read up front (cheap, and the cached result must
   // not keep a reference to the request's headers); each section is still
   // parsed — and hints applied — only when first read.
-  const ch = hasHints ? parseClientHints(options.headers) : null;
-  let _browser, _os, _device, _engine, _cpu;
+  const ch = hasHints ? parseClientHints(/** @type {Record<string, string>} */ (options?.headers)) : null;
+  /** @type {BrowserResult | undefined} */
+  let _browser;
+  /** @type {OSResult | undefined} */
+  let _os;
+  /** @type {DeviceResult | undefined} */
+  let _device;
+  /** @type {EngineResult | undefined} */
+  let _engine;
+  /** @type {CPUResult | undefined} */
+  let _cpu;
 
   const result = {
     ua: safe,

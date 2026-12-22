@@ -21,25 +21,28 @@ import { botDeniedBody, normalizeUaOptions, runUa } from './core.js';
  * @param {UAPluginOptions} options
  */
 export const uaPlugin = fastifyPlugin(
-  async function uaPluginFn(fastify, options) {
+  async function uaPluginFn(/** @type {any} */ fastify, /** @type {UAPluginOptions} */ options) {
     const opts = normalizeUaOptions(options);
 
     fastify.decorateRequest(opts.attach, null);
 
     if (opts.sendAcceptCH && opts.clientHints) {
-      fastify.addHook('onSend', async (_req, reply, payload) => {
-        if (!reply.hasHeader('Accept-CH')) {
-          reply.header('Accept-CH', opts.hintsValue);
-          reply.header('Vary', mergeVary(reply.getHeader('Vary'), opts.hintsValue));
-        }
-        return payload;
-      });
+      fastify.addHook(
+        'onSend',
+        async (/** @type {any} */ _req, /** @type {any} */ reply, /** @type {unknown} */ payload) => {
+          if (!reply.hasHeader('Accept-CH')) {
+            reply.header('Accept-CH', opts.hintsValue);
+            reply.header('Vary', mergeVary(reply.getHeader('Vary'), opts.hintsValue));
+          }
+          return payload;
+        },
+      );
     }
 
-    fastify.addHook('onRequest', async (request, reply) => {
+    fastify.addHook('onRequest', async (/** @type {any} */ request, /** @type {any} */ reply) => {
       const { result, bot, denied } = runUa(request.headers, opts, request);
       if (denied) {
-        reply.code(403).send(botDeniedBody(bot));
+        reply.code(403).send(botDeniedBody(/** @type {import('../bots.js').BotInfo} */ (bot)));
         return;
       }
 

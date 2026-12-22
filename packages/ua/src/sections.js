@@ -13,7 +13,7 @@ const deviceHints = buildHintIndex(deviceRules);
 const engineHints = buildHintIndex(engineRules);
 const cpuHints = buildHintIndex(cpuRules);
 
-export function runBrowser(safe, lower) {
+export function runBrowser(/** @type {string} */ safe, /** @type {string} */ lower) {
   const raw = applyRulesFiltered(safe, lower, browserRules, browserHints);
   if (raw.version) {
     raw.major = majorize(raw.version);
@@ -26,22 +26,22 @@ export function runBrowser(safe, lower) {
   };
 }
 
-export function runOS(safe, lower) {
+export function runOS(/** @type {string} */ safe, /** @type {string} */ lower) {
   const raw = applyRulesFiltered(safe, lower, osRules, osHints);
   return { name: raw.name, version: raw.version };
 }
 
-export function runDevice(safe, lower) {
+export function runDevice(/** @type {string} */ safe, /** @type {string} */ lower) {
   const raw = applyRulesFiltered(safe, lower, deviceRules, deviceHints);
   return { type: raw.type, vendor: raw.vendor, model: raw.model };
 }
 
-export function runEngine(safe, lower) {
+export function runEngine(/** @type {string} */ safe, /** @type {string} */ lower) {
   const raw = applyRulesFiltered(safe, lower, engineRules, engineHints);
   return { name: raw.name, version: raw.version };
 }
 
-export function runCPU(safe, lower) {
+export function runCPU(/** @type {string} */ safe, /** @type {string} */ lower) {
   const raw = applyRulesFiltered(safe, lower, cpuRules, cpuHints);
   return { architecture: raw.architecture };
 }

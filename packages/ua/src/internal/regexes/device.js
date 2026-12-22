@@ -40,7 +40,7 @@ export const deviceRules = [
     MODEL,
     [
       TYPE,
-      v => {
+      (/** @type {string} */ v) => {
         const l = lower(v);
         if (l === 'mobile') {
           return MOBILE;

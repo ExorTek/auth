@@ -25,7 +25,7 @@ export const osRules = [
   [/(windows nt) (6\.[23]); arm/i],
   [
     [NAME, /N/, 'R'],
-    [VERSION, v => mapStr(v, windowsVersionMap)],
+    [VERSION, (/** @type {string} */ v) => mapStr(v, windowsVersionMap)],
   ],
 
   [
@@ -36,7 +36,7 @@ export const osRules = [
 
   [/windows nt ?([\d.)]*)/i, /\bwin(?=3| ?9|n)(?:nt| 9x )?([\d.;]*)/i],
   [
-    [VERSION, v => mapStr(v.replace(/[;)]/g, ''), windowsVersionMap)],
+    [VERSION, (/** @type {string} */ v) => mapStr(v.replace(/[;)]/g, ''), windowsVersionMap)],
     [NAME, WINDOWS],
   ],
 

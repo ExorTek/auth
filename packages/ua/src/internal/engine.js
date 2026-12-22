@@ -17,7 +17,7 @@ import { isString, isArray, isFunction } from '@exortek/shared/predicates';
 
 const MIN_HINT_LEN = 3;
 
-function extractHint(regex) {
+function extractHint(/** @type {RegExp} */ regex) {
   const src = regex.source;
 
   // Skip regexes with any alternation — branch keywords are unreliable
@@ -46,8 +46,8 @@ function extractHint(regex) {
  * keyword hint from its regexes. Rules with no extractable hint
  * are marked null (always run).
  *
- * @param {Array} ruleset
- * @returns {Array<string|null>}
+ * @param {any[]} ruleset
+ * @returns {Array<string[]|null>}
  */
 export function buildHintIndex(ruleset) {
   const hints = [];
@@ -78,8 +78,8 @@ export function buildHintIndex(ruleset) {
  *
  * @param {string} ua
  * @param {string} uaLower - pre-lowercased UA
- * @param {Array} ruleset
- * @param {Array<string|null>} hints
+ * @param {any[]} ruleset
+ * @param {Array<string[]|null>} hints
  * @returns {Record<string, string|undefined>}
  */
 export function applyRulesFiltered(ua, uaLower, ruleset, hints) {
@@ -87,6 +87,7 @@ export function applyRulesFiltered(ua, uaLower, ruleset, hints) {
     return {};
   }
 
+  /** @type {Record<string, any>} */
   const result = {};
 
   for (let i = 0, h = 0; i < ruleset.length; i += 2, h++) {

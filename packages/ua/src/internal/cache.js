@@ -6,7 +6,7 @@ export class LRUCache {
     this.map = new Map();
   }
 
-  get(key) {
+  get(/** @type {any} */ key) {
     if (!this.map.has(key)) {
       return undefined;
     }
@@ -16,7 +16,7 @@ export class LRUCache {
     return val;
   }
 
-  set(key, val) {
+  set(/** @type {any} */ key, /** @type {any} */ val) {
     if (this.map.has(key)) {
       this.map.delete(key);
     } else if (this.map.size >= this.max) {

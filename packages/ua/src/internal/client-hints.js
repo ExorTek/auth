@@ -64,7 +64,7 @@ export function parseClientHints(headers) {
     return {};
   }
 
-  const get = name => headers[name] ?? undefined;
+  const get = (/** @type {string} */ name) => headers[name] ?? undefined;
 
   const mobileRaw = get(CH_UA_MOBILE);
   const ffRaw = get(CH_UA_FORM_FACTORS);
@@ -77,7 +77,9 @@ export function parseClientHints(headers) {
     platform: parseHeaderValue(get(CH_UA_PLATFORM)),
     platformVersion: parseHeaderValue(get(CH_UA_PLATFORM_VERSION)),
     architecture: parseHeaderValue(get(CH_UA_ARCH)),
-    formFactors: ffRaw ? parseBrandList(ffRaw)?.map(b => b.brand || b) : undefined,
+    formFactors: ffRaw
+      ? /** @type {string[] | undefined} */ (parseBrandList(ffRaw)?.map(b => b.brand || b))
+      : undefined,
     bitness: parseHeaderValue(get(CH_UA_BITNESS)),
   };
 }
