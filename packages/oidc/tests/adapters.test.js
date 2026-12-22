@@ -329,6 +329,28 @@ describe('oidc flow cookie hardening', () => {
   });
 });
 
+describe('client express onError', () => {
+  it('receives start and callback failures instead of next()', async () => {
+    const failing = {
+      authorize: async () => {
+        throw new Error('start failed');
+      },
+      handleCallback: async () => ({}),
+    };
+    const seen = [];
+    const { start, callback } = oidcLogin({
+      client: failing,
+      cookie: { secret: 'oidc-flow-secret-0123456789abcdef-xyz' },
+      onError: ({ error }) => seen.push(error.message),
+    });
+    const res = { getHeader: () => undefined, setHeader: () => {} };
+    const next = () => assert.fail('next() must not run');
+    await start({}, res, next);
+    await callback({ headers: {}, query: {} }, res, next);
+    assert.deepEqual(seen, ['start failed', 'missing or tampered flow cookie']);
+  });
+});
+
 describe('client express login cookies', () => {
   it('keeps cookies set earlier in the chain', async () => {
     const app = express();
