@@ -253,3 +253,33 @@ test('headers(): valid csp directives and static values still pass', () => {
   assert.match(h['Content-Security-Policy'], /report-uri \/r/);
   assert.equal(h['Referrer-Policy'], 'strict-origin-when-cross-origin');
 });
+
+test('headers(): permissions-policy feature names are validated', () => {
+  for (const name of ['cam\tera', 'camera\r\n', 'a b', 'camera=*, usb', 'a;b', 'kamerа', '1usb', '', 'Camera']) {
+    assertInvalid(() => headers({ permissionsPolicy: { features: { [name]: [] } } }));
+  }
+});
+
+test('headers(): permissions-policy origins are validated', () => {
+  const bad = [
+    'a\tb',
+    'a\r\nb',
+    'a\0b',
+    'a b',
+    'a"b',
+    'a\\b',
+    'a,b',
+    'a;b',
+    'https://exämple.com',
+    'https://ı.test',
+    '',
+  ];
+  for (const origin of [...bad, 1, null]) {
+    assertInvalid(() => headers({ permissionsPolicy: { camera: [origin] } }));
+  }
+});
+
+test('headers(): valid permissions-policy still passes', () => {
+  const h = headers({ permissionsPolicy: { camera: [], displayCapture: ['self', 'https://*.example.com:8443'] } });
+  assert.equal(h['Permissions-Policy'], 'camera=(), display-capture=(self "https://*.example.com:8443")');
+});

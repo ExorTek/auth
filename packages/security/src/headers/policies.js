@@ -1,4 +1,4 @@
-import { isArray, isObject, isString } from '@exortek/shared/predicates';
+import { isArray, isNonEmptyString, isObject, isString } from '@exortek/shared/predicates';
 
 import { SecurityError, ErrorCode } from '../internal/errors.js';
 import { invalidArgument } from '../internal/guards.js';
@@ -31,6 +31,12 @@ function kebab(camel) {
 // Control characters would split the header (CR / LF) or corrupt it (NUL).
 const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
 const DIRECTIVE_NAME = /^[a-z][a-z0-9-]*$/;
+// A Permissions-Policy feature is an RFC 8941 dictionary key; this is the
+// narrower set that registered feature names use.
+const FEATURE_NAME = /^[a-z][a-z0-9-]*$/;
+// An origin is emitted inside a quoted string in a comma-separated list:
+// visible ASCII only, without quotes, backslashes or delimiters.
+const UNSAFE_ORIGIN_CHARS = /[^\x21-\x7e]|["\\,;]/;
 
 function assertNoControlChars(value, label) {
   if (CONTROL_CHARS.test(value)) {
@@ -239,8 +245,17 @@ export function buildPermissionsPolicy(options) {
         `permissionsPolicy feature '${feature}' allowlist must be an array; got ${typeof allowlist}`,
       );
     }
+    const wire = kebab(feature);
+    if (!FEATURE_NAME.test(wire)) {
+      throw invalidArgument(`permissionsPolicy feature name ${JSON.stringify(wire)} must match ${FEATURE_NAME}`);
+    }
     const serialized = allowlist
       .map(origin => {
+        if (!isNonEmptyString(origin) || UNSAFE_ORIGIN_CHARS.test(origin)) {
+          throw invalidArgument(
+            `permissionsPolicy feature '${wire}' has an invalid origin: ${JSON.stringify(origin)} (visible ASCII, no quotes, backslashes, commas or semicolons)`,
+          );
+        }
         if (origin === 'self' || origin === '*') {
           return origin;
         }
@@ -248,7 +263,7 @@ export function buildPermissionsPolicy(options) {
         return `"${origin}"`;
       })
       .join(' ');
-    parts.push(`${kebab(feature)}=(${serialized})`);
+    parts.push(`${wire}=(${serialized})`);
   }
   return { name: 'Permissions-Policy', value: parts.join(', ') };
 }
