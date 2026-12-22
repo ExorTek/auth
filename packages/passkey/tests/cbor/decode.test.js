@@ -349,3 +349,12 @@ describe('CBOR — non-minimal u64 lengths that fit', () => {
     assert.deepEqual(decode(h(`bb${u64One}0102`)), decode(h('a10102')));
   });
 });
+
+describe('CBOR — byte strings are copies', () => {
+  test('a Buffer input is not aliased by the decoded byte string', () => {
+    const input = Buffer.from([0x43, 1, 2, 3]);
+    const out = decode(input);
+    input.fill(0);
+    assert.deepEqual([...out], [1, 2, 3]);
+  });
+});

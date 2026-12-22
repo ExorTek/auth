@@ -67,13 +67,13 @@ export class ByteReader {
   }
 
   /**
-   * The next `n` bytes through `slice`: a copy for a plain `Uint8Array`.
+   * A copy of the next `n` bytes. Not `source.slice`: for a `Buffer` that is a
+   * view over the caller's memory.
    *
    * @param {number} n
    */
   bytes(n) {
-    const start = this.take(n);
-    return this.source.slice(start, start + n);
+    return new Uint8Array(this.view(n));
   }
 
   /**
