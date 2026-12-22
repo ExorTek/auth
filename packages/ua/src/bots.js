@@ -1,7 +1,8 @@
 import { applyRulesFiltered, buildHintIndex } from './internal/engine.js';
 import { sanitizeUA, lower } from './internal/helpers.js';
 import { BOT_CATEGORY } from './internal/constants.js';
-import { crawlerRules, fetcherRules, cliRules, libraryRules, botTaxonomy } from './internal/regexes/bots.js';
+import { crawlerRules, fetcherRules, cliRules, libraryRules } from './internal/regexes/bots.js';
+import { botTaxonomy } from './internal/data/bot-taxonomy.js';
 import { botCache } from './internal/cache.js';
 
 const allBotRules = [...crawlerRules, ...fetcherRules, ...cliRules, ...libraryRules];
@@ -19,6 +20,18 @@ const botHints = buildHintIndex(allBotRules);
  * @property {string} category
  * @property {BotConfidence} confidence
  */
+
+/**
+ * A version and a specific category each add to how sure the match is.
+ *
+ * @param {boolean} hasVersion
+ * @param {string} category
+ * @returns {BotConfidence}
+ */
+function confidenceOf(hasVersion, category) {
+  const specific = category !== BOT_CATEGORY.GENERIC;
+  return hasVersion && specific ? 'high' : hasVersion || specific ? 'medium' : 'low';
+}
 
 /**
  * Detect whether a UA string belongs to a bot / crawler / fetcher.
@@ -54,8 +67,7 @@ export function detectBot(ua) {
   const nameLower = lower(name);
   const category = botTaxonomy[nameLower] || BOT_CATEGORY.GENERIC;
   const hasVersion = !!result.version;
-  const isGeneric = category === BOT_CATEGORY.GENERIC;
-  const confidence = hasVersion && !isGeneric ? 'high' : hasVersion || !isGeneric ? 'medium' : 'low';
+  const confidence = confidenceOf(hasVersion, category);
 
   const info = {
     name,
@@ -182,8 +194,7 @@ export function createBotDetector(extraPatterns) {
           version: ver,
           type: 'crawler',
           category: cat,
-          confidence:
-            ver && cat !== BOT_CATEGORY.GENERIC ? 'high' : ver || cat !== BOT_CATEGORY.GENERIC ? 'medium' : 'low',
+          confidence: confidenceOf(!!ver, cat),
         };
       }
     }
