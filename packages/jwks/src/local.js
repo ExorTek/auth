@@ -143,7 +143,7 @@ function generateForAlg(kty, alg, use, options) {
 function assertSigningKey(jwk, alg) {
   try {
     validate(jwk, { requirePrivate: true });
-    createPrivateKey({ key: /** @type {import('node:crypto').JsonWebKey} */ (jwk), format: 'jwk' });
+    createPrivateKey({ key: /** @type {import('node:crypto').webcrypto.JsonWebKey} */ (jwk), format: 'jwk' });
   } catch (err) {
     throw invalidArgument(`addKey: not a usable private key (${err instanceof Error ? err.message : err})`, {
       cause: err,

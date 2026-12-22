@@ -93,7 +93,8 @@ export async function exportPEM(key, format) {
       'exportPEM.key: passing a private KeyObject with format="spki" is ambiguous — extract the public key first with createPublicKey(privateKey)',
     );
   }
-  const out = key.export({ format: 'pem', type: chosen });
+  // @types/node 26 types PEM export as string; older typings say string | Buffer.
+  const out = /** @type {string | Buffer} */ (key.export({ format: 'pem', type: chosen }));
   return isString(out) ? out : out.toString('utf8');
 }
 
