@@ -107,6 +107,9 @@ export function createOAuth(config) {
   }
 
   return {
+    /** How long a flow session is accepted, in ms (`security.maxAuthAge`). */
+    maxAuthAgeMs,
+
     /**
      * Begin the flow. Returns the authorization `url` to redirect to and
      * an opaque `session` string to stash (cookie / store). When a store

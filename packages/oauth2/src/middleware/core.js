@@ -21,10 +21,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 import { encrypt as jweEncrypt, decrypt as jweDecrypt } from '@exortek/jwe';
+import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '@exortek/shared/cookie';
 import { hmac } from '@exortek/shared/hmac';
 import { encode as base64urlEncode } from '@exortek/shared/base64url';
 import { timingSafeEqualString } from '@exortek/shared/timing-safe';
-import { isFunction, isInteger, isNonEmptyString, isObject, isString } from '@exortek/shared/predicates';
+import { isFunction, isInteger, isNonEmptyString, isNumber, isObject, isString } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 
@@ -41,7 +42,8 @@ const BINDING_COOKIE_NAME = 'oauth_bind';
 const BINDING_BYTES = 32;
 
 /** @typedef {ReturnType<typeof normalizeLoginConfig>} ResolvedLoginConfig */
-const DEFAULT_MAX_AGE_SEC = 600; // 10 minutes — matches the default maxAuthAge
+// For a hub that does not say how long it accepts a session: createOAuth's default.
+const DEFAULT_MAX_AGE_SEC = 600; // 10 minutes
 
 /**
  * @typedef {'web' | 'api'} LoginMode
@@ -137,13 +139,19 @@ export function normalizeLoginConfig(config) {
       // `lax` lets the provider's top-level redirect carry the cookie back.
       sameSite: cookie.sameSite ?? 'lax',
       secure: cookieSecure,
-      maxAge: isInteger(cookie.maxAge) ? cookie.maxAge : DEFAULT_MAX_AGE_SEC,
+      // The cookie must not expire before the session inside it does.
+      maxAge: isInteger(cookie.maxAge) ? cookie.maxAge : sessionMaxAgeSec(config.oauth),
     },
     scope: config.scope,
     onSuccess: config.onSuccess,
     onError: config.onError,
     attach: isNonEmptyString(config.attach) ? config.attach : 'oauth',
   });
+}
+
+/** @param {{ maxAuthAgeMs?: number }} oauth @returns {number} */
+function sessionMaxAgeSec(oauth) {
+  return isNumber(oauth.maxAuthAgeMs) ? Math.ceil(oauth.maxAuthAgeMs / 1000) : DEFAULT_MAX_AGE_SEC;
 }
 
 /**
@@ -438,16 +446,94 @@ async function unprotectSession(config, raw) {
 }
 
 /**
- * `web`-mode handoff: `onSuccess` if given, else attach to `req[attach]`
- * and continue (Express middleware chaining).
- *
- * @param {ReturnType<typeof normalizeLoginConfig>} config
- * @param {object} req @param {object} res @param {object} result @param {() => unknown} next
+ * @typedef {Object} LoginOutcome  what an adapter has to send
+ * @property {'redirect' | 'json' | 'result' | 'error'} type
+ * @property {string[]} setCookies               serialised `Set-Cookie` values to append
+ * @property {string} [location]                 `redirect`
+ * @property {object} [json]                     `json`: the body; `result`: the default body, without tokens
+ * @property {Record<string, any>} [result]      `result`: everything `onSuccess` receives
+ * @property {any} [error]                       `error`
  */
-export function handoff(config, req, res, result, next) {
-  if (isFunction(config.onSuccess)) {
-    return config.onSuccess({ req, res, ...result });
+
+/**
+ * The login flow of one config, free of any framework: adapters read the
+ * native request, call `start` / `callback` and send the outcome.
+ *
+ * @param {LoginConfig} config
+ */
+export function createLoginFlow(config) {
+  const cfg = normalizeLoginConfig(config);
+  const api = cfg.mode === 'api';
+  const expire = name => serialiseDeleteCookie(name, { path: cfg.cookieOptions.path });
+
+  /**
+   * @param {{ provider: string }} request
+   * @returns {Promise<LoginOutcome>}
+   */
+  async function start({ provider }) {
+    try {
+      const { authorizeUrl, session, warnings, setCookie } = await startLogin(cfg, provider);
+      if (api) {
+        return { type: 'json', json: { authorizeUrl, session, warnings }, setCookies: [] };
+      }
+      const setCookies = setCookie ? [serialiseCookie(setCookie.name, setCookie.value, setCookie.options)] : [];
+      return { type: 'redirect', location: authorizeUrl, setCookies };
+    } catch (error) {
+      return { type: 'error', error, setCookies: [] };
+    }
   }
-  req[config.attach] = result;
-  return next();
+
+  /**
+   * @param {object} request
+   * @param {string} request.provider
+   * @param {string} [request.method]              web mode: the HTTP method of the callback
+   * @param {Record<string, unknown>} [request.query]
+   * @param {unknown} [request.body]               api mode: `{ session, code, state, … }`
+   * @param {string} [request.cookieHeader]
+   * @param {any} [request.form]                   web mode POST: what {@link readFormBody} reads
+   * @returns {Promise<LoginOutcome>}
+   */
+  async function callback({ provider, method, query, body, cookieHeader, form }) {
+    try {
+      let done;
+      if (api) {
+        const { session, ...fields } = /** @type {Record<string, any>} */ (isObject(body) ? body : {});
+        done = await completeLogin(cfg, provider, fields, { session });
+      } else {
+        const cookies = parseCookies(cookieHeader);
+        const fields = method === 'POST' ? await readFormBody(form) : query;
+        done = await completeLogin(cfg, provider, fields, {
+          cookieValue: cookies[cfg.cookieName],
+          bindingValue: cookies[cfg.bindingCookieName],
+          method,
+        });
+      }
+      const result = /** @type {Record<string, any>} */ (done.result);
+      // The default body never carries the provider tokens.
+      const json = { user: result.user, warnings: result.warnings, provider: result.provider };
+      return { type: 'result', result, json, setCookies: done.clearCookie ? [expire(done.clearCookie)] : [] };
+    } catch (error) {
+      const setCookies = cfg.failureClearCookie ? [expire(cfg.failureClearCookie)] : [];
+      return { type: 'error', error, setCookies };
+    }
+  }
+
+  return { config: cfg, start, callback };
+}
+
+/**
+ * The JSON answer to a failed flow, when the adapter writes one itself. Only a client-side {@link OAuth2Error}
+ * is described; any other message may carry internals (a driver error thrown
+ * by `onSuccess`, an upstream failure), so it never reaches the response.
+ *
+ * @param {unknown} error
+ * @returns {{ status: number, body: { error: string, error_description: string } }}
+ */
+export function errorAnswer(error) {
+  const known = error instanceof OAuth2Error;
+  const status = known && isInteger(error.status) ? error.status : 500;
+  if (known && status < 500) {
+    return { status, body: { error: error.code, error_description: error.message } };
+  }
+  return { status, body: { error: 'server_error', error_description: 'the server could not complete the request' } };
 }

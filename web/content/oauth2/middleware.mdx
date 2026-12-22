@@ -132,7 +132,7 @@ app.post('/auth/:provider/callback', login.callback); // body: { session, ...que
 | `secret`       | —                           | protects the client-held session; **required** in `api` mode, ≥ 32 bytes (as is `cookie.secret`) |
 | `seal`         | `'sign'`                    | `'sign'` (HMAC) or `'jwe'` (also encrypts the session)   |
 | `onSuccess`    | redirect / JSON             | `({ req, res, user, tokens })` — Fastify: `{ request, reply, … }` |
-| `onError`      | `next(err)` / 400           | `({ req, res, error })`                                  |
+| `onError`      | web: Express `next(err)`, Fastify JSON · api: JSON | `({ req, res, error })`. The JSON is `{ error, error_description }` with the error's status; server-side failures say only `server_error` |
 
 <Callout type="info">
   `seal: 'jwe'` encrypts the flow session (via `@exortek/jwe`) so the

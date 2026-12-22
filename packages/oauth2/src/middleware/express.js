@@ -25,11 +25,10 @@
  * core; the adapter only moves the session and shapes the response. The
  * callback route MUST sit at the `callback` template given to createOAuth.
  */
-import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '@exortek/shared/cookie';
 import { appendSetCookieExpress } from '@exortek/shared/http';
-import { isFunction, isObject } from '@exortek/shared/predicates';
+import { isFunction } from '@exortek/shared/predicates';
 
-import { normalizeLoginConfig, startLogin, completeLogin, handoff, needsPostCallback, readFormBody } from './core.js';
+import { createLoginFlow, needsPostCallback, errorAnswer } from './core.js';
 
 /**
  * Build the `{ start, callback }` Express handlers for the login flow —
@@ -41,12 +40,22 @@ import { normalizeLoginConfig, startLogin, completeLogin, handoff, needsPostCall
  * @returns {{ start: Function, callback: Function, method: 'get'|'post', loginPath: string, callbackPath: string }}
  */
 export function oauthLogin(config) {
-  const cfg = normalizeLoginConfig(config);
-  const api = cfg.mode === 'api';
+  const flow = createLoginFlow(config);
+  const cfg = flow.config;
   return {
-    start: api ? apiStart(cfg) : webStart(cfg),
-    callback: api ? apiCallback(cfg) : webCallback(cfg),
-    method: api ? 'post' : 'get',
+    start: async (req, res, next) => send(cfg, await flow.start({ provider: req.params.provider }), req, res, next),
+    callback: async (req, res, next) => {
+      const outcome = await flow.callback({
+        provider: req.params.provider,
+        method: req.method,
+        query: req.query,
+        body: req.body,
+        cookieHeader: req.headers?.cookie,
+        form: req,
+      });
+      return send(cfg, outcome, req, res, next);
+    },
+    method: cfg.mode === 'api' ? 'post' : 'get',
     loginPath: cfg.loginPath,
     callbackPath: cfg.callbackPath,
   };
@@ -68,75 +77,41 @@ export function mountOAuthLogin(app, config) {
   app[method](loginPath, start);
 }
 
-// WEB (browser redirect + cookie / store)
+// SEND
 
-function webStart(cfg) {
-  return async function start(req, res, next) {
-    try {
-      const { authorizeUrl, setCookie } = await startLogin(cfg, req.params.provider, {});
-      if (setCookie) {
-        appendSetCookieExpress(res, serialiseCookie(setCookie.name, setCookie.value, setCookie.options));
-      }
-      res.redirect(authorizeUrl);
-    } catch (err) {
-      onError(cfg, req, res, err, next);
+/**
+ * Apply a {@link import('./core.js').LoginOutcome} to an Express response.
+ *
+ * @param {ReturnType<typeof createLoginFlow>['config']} cfg
+ * @param {import('./core.js').LoginOutcome} outcome
+ * @param {any} req @param {any} res @param {Function} next
+ */
+function send(cfg, outcome, req, res, next) {
+  for (const cookie of outcome.setCookies) {
+    appendSetCookieExpress(res, cookie);
+  }
+  if (outcome.type === 'redirect') {
+    return res.redirect(outcome.location);
+  }
+  if (outcome.type === 'json') {
+    return res.json(outcome.json);
+  }
+  if (outcome.type === 'error') {
+    return onError(cfg, req, res, outcome.error, next);
+  }
+  try {
+    if (isFunction(cfg.onSuccess)) {
+      return cfg.onSuccess({ req, res, ...outcome.result });
     }
-  };
-}
-
-function webCallback(cfg) {
-  return async function callback(req, res, next) {
-    try {
-      const cookies = parseCookies(req.headers.cookie);
-      const query = req.method === 'POST' ? await readFormBody(req) : req.query;
-      const { result, clearCookie } = await completeLogin(cfg, req.params.provider, query, {
-        cookieValue: cookies[cfg.cookieName],
-        bindingValue: cookies[cfg.bindingCookieName],
-        method: req.method,
-      });
-      if (clearCookie) {
-        appendSetCookieExpress(res, serialiseDeleteCookie(clearCookie, { path: cfg.cookieOptions.path }));
-      }
-      handoff(cfg, req, res, result, next);
-    } catch (err) {
-      if (cfg.failureClearCookie) {
-        appendSetCookieExpress(res, serialiseDeleteCookie(cfg.failureClearCookie, { path: cfg.cookieOptions.path }));
-      }
-      onError(cfg, req, res, err, next);
+    // api: the client receives the resolved identity; web: attach and continue.
+    if (cfg.mode === 'api') {
+      return res.json(outcome.json);
     }
-  };
-}
-
-// API (JSON, client-held session)
-
-function apiStart(cfg) {
-  return async function start(req, res, next) {
-    try {
-      const { authorizeUrl, session, warnings } = await startLogin(cfg, req.params.provider, {});
-      res.json({ authorizeUrl, session, warnings });
-    } catch (err) {
-      onError(cfg, req, res, err, next);
-    }
-  };
-}
-
-function apiCallback(cfg) {
-  return async function callback(req, res, next) {
-    try {
-      const body = isObject(req.body) ? req.body : {};
-      const { session, ...query } = body;
-      const { result } = await completeLogin(cfg, req.params.provider, query, { session });
-      if (isFunction(cfg.onSuccess)) {
-        return cfg.onSuccess({ req, res, ...result });
-      }
-      // Default: the client (a mobile app / SPA) receives the resolved
-      // identity; a dev wanting the provider tokens returns them from
-      // their own `onSuccess`.
-      res.json({ user: result.user, warnings: result.warnings, provider: result.provider });
-    } catch (err) {
-      onError(cfg, req, res, err, next);
-    }
-  };
+    req[cfg.attach] = outcome.result;
+    return next();
+  } catch (err) {
+    return onError(cfg, req, res, err, next);
+  }
 }
 
 /**
@@ -147,5 +122,10 @@ function onError(cfg, req, res, err, next) {
   if (isFunction(cfg.onError)) {
     return cfg.onError({ req, res, error: err });
   }
-  next(err);
+  if (cfg.mode !== 'api') {
+    return next(err);
+  }
+  // An api client expects JSON; the same body the Fastify adapter sends.
+  const { status, body } = errorAnswer(err);
+  return res.status(status).json(body);
 }

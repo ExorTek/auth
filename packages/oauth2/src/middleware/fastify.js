@@ -13,17 +13,9 @@
  * template given to createOAuth.
  */
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
-import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '@exortek/shared/cookie';
-import { isFunction, isInteger, isObject } from '@exortek/shared/predicates';
+import { isFunction } from '@exortek/shared/predicates';
 
-import {
-  normalizeLoginConfig,
-  startLogin,
-  completeLogin,
-  needsPostCallback,
-  readFormBody,
-  MAX_FORM_BODY_BYTES,
-} from './core.js';
+import { createLoginFlow, needsPostCallback, errorAnswer, MAX_FORM_BODY_BYTES } from './core.js';
 
 /**
  * @param {any} fastify
@@ -64,102 +56,73 @@ async function oauthLoginPluginFn(fastify, options) {
  * @returns {{ start: Function, callback: Function, method: 'get'|'post', loginPath: string, callbackPath: string }}
  */
 export function oauthLogin(config) {
-  const cfg = normalizeLoginConfig(config);
-  const api = cfg.mode === 'api';
+  const flow = createLoginFlow(config);
+  const cfg = flow.config;
   return {
-    start: guard(cfg, api ? apiStart(cfg) : webStart(cfg)),
-    callback: guard(cfg, api ? apiCallback(cfg) : webCallback(cfg)),
-    method: api ? 'post' : 'get',
+    start: async (request, reply) => send(cfg, await flow.start({ provider: request.params.provider }), request, reply),
+    callback: async (request, reply) => {
+      const outcome = await flow.callback({
+        provider: request.params.provider,
+        method: request.method,
+        query: request.query,
+        body: request.body,
+        cookieHeader: request.headers.cookie,
+        form: { headers: request.headers, body: request.body },
+      });
+      return send(cfg, outcome, request, reply);
+    },
+    method: cfg.mode === 'api' ? 'post' : 'get',
     loginPath: cfg.loginPath,
     callbackPath: cfg.callbackPath,
   };
 }
 
-function webStart(cfg) {
-  return async (request, reply) => {
-    const { authorizeUrl, setCookie } = await startLogin(cfg, request.params.provider, {});
-    if (setCookie) {
-      reply.header('set-cookie', serialiseCookie(setCookie.name, setCookie.value, setCookie.options));
-    }
-    return reply.redirect(authorizeUrl);
-  };
-}
-
-function webCallback(cfg) {
-  return async (request, reply) => {
-    const cookies = parseCookies(request.headers.cookie);
-    let done;
-    try {
-      const query =
-        request.method === 'POST'
-          ? await readFormBody({ headers: request.headers, body: request.body })
-          : request.query;
-      done = await completeLogin(cfg, request.params.provider, query, {
-        cookieValue: cookies[cfg.cookieName],
-        bindingValue: cookies[cfg.bindingCookieName],
-        method: request.method,
-      });
-    } catch (error) {
-      if (cfg.failureClearCookie) {
-        reply.header('set-cookie', serialiseDeleteCookie(cfg.failureClearCookie, { path: cfg.cookieOptions.path }));
-      }
-      throw error;
-    }
-    const { result, clearCookie } = done;
-    if (clearCookie) {
-      reply.header('set-cookie', serialiseDeleteCookie(clearCookie, { path: cfg.cookieOptions.path }));
-    }
-    return finishHandoff(cfg, request, reply, result);
-  };
-}
-
-function apiStart(cfg) {
-  return async (request, reply) => {
-    const { authorizeUrl, session, warnings } = await startLogin(cfg, request.params.provider, {});
-    return reply.send({ authorizeUrl, session, warnings });
-  };
-}
-
-function apiCallback(cfg) {
-  return async (request, reply) => {
-    const body = isObject(request.body) ? request.body : {};
-    const { session, ...query } = body;
-    const { result } = await completeLogin(cfg, request.params.provider, query, { session });
-    return finishHandoff(cfg, request, reply, result);
-  };
-}
-
 /**
- * Per-route error handling — a flow failure becomes the caller's
- * `onError` or a typed reply, without a global `setErrorHandler` that
- * would swallow the rest of the app's errors.
+ * Apply a {@link import('./core.js').LoginOutcome} to a Fastify reply. Errors
+ * are answered per route, without a global `setErrorHandler` that would
+ * swallow the rest of the app's errors.
  *
- * @param {ReturnType<typeof normalizeLoginConfig>} cfg
- * @param {(request: any, reply: any) => Promise<unknown>} handler
+ * @param {ReturnType<typeof createLoginFlow>['config']} cfg
+ * @param {import('./core.js').LoginOutcome} outcome
+ * @param {any} request @param {any} reply
  */
-function guard(cfg, handler) {
-  return async (request, reply) => {
-    try {
-      return await handler(request, reply);
-    } catch (error) {
-      if (isFunction(cfg.onError)) {
-        return cfg.onError({ request, reply, error });
-      }
-      const status = isInteger(error.status) ? error.status : 500;
-      return reply.status(status).send({ error: error.code ?? 'oauth_error', error_description: error.message });
+async function send(cfg, outcome, request, reply) {
+  for (const cookie of outcome.setCookies) {
+    reply.header('set-cookie', cookie);
+  }
+  if (outcome.type === 'redirect') {
+    return reply.redirect(outcome.location);
+  }
+  if (outcome.type === 'json') {
+    return reply.send(outcome.json);
+  }
+  if (outcome.type === 'error') {
+    return onError(cfg, request, reply, outcome.error);
+  }
+  try {
+    if (isFunction(cfg.onSuccess)) {
+      return await cfg.onSuccess({ request, reply, ...outcome.result });
     }
-  };
+    return reply.send(outcome.json);
+  } catch (error) {
+    return onError(cfg, request, reply, error);
+  }
 }
 
 /**
- * @param {ReturnType<typeof normalizeLoginConfig>} cfg
- * @param {any} request @param {any} reply @param {object} result
+ * @param {ReturnType<typeof createLoginFlow>['config']} cfg
+ * @param {any} request @param {any} reply @param {any} error
  */
-function finishHandoff(cfg, request, reply, result) {
-  if (isFunction(cfg.onSuccess)) {
-    return cfg.onSuccess({ request, reply, ...result });
+function onError(cfg, request, reply, error) {
+  if (isFunction(cfg.onError)) {
+    return cfg.onError({ request, reply, error });
   }
-  return reply.send({ user: result.user, warnings: result.warnings, provider: result.provider });
+  const { status, body } = errorAnswer(error);
+  if (status >= 500) {
+    // The response no longer says what failed, so the server log has to.
+    request.log?.error({ err: error }, 'oauth2 login failed');
+  }
+  return reply.status(status).send(body);
 }
 
 export const oauthLoginPlugin = fastifyPlugin(oauthLoginPluginFn, {
