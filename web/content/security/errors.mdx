@@ -61,7 +61,7 @@ try {
 ## `ErrorCode`
 
 Codes are **stable across minor versions** — new codes may be added; existing codes are never renamed or repurposed.
-`@exortek/security` throws exactly 4 codes; every CSRF / CORS / rate-limit / redirect auth outcome is a returned
+`@exortek/security` throws exactly 5 codes; every CSRF / CORS / rate-limit / redirect auth outcome is a returned
 decision (`false`, an `{ allowed: false }` object, a deny), never a throw — see the Callout above.
 
 | Code               | Meaning                                                                                       |
@@ -70,12 +70,13 @@ decision (`false`, an `{ allowed: false }` object, a deny), never a throw — se
 | `PATH_TRAVERSAL`    | `safeJoin` refused a segment that would escape the base directory, or a NUL byte in a segment. |
 | `BODY_TOO_LARGE`    | `safeJsonParse` input exceeded `maxBytes` (only in `mode: 'throw'`).                            |
 | `REQUEST_TIMEOUT`   | `timeout()` hit its deadline, or its `signal` aborted.                                          |
+| `STORE_ERROR`       | A Redis rate-limit store command failed; the driver error is on `err.cause`.                  |
 
 <Callout type="warning">
-  All four codes carry HTTP status **400** — `SecurityError.statuses` is an empty map, so every instance falls
-  through to `defaultStatus: 400` unless a caller passes `{ status: ... }` at the throw site, which nothing in this
-  package currently does. Don't assume `REQUEST_TIMEOUT` is a 504 or `BODY_TOO_LARGE` is a 413 — check `err.status`
-  if you need to be sure, or map `err.code` yourself (see below).
+  `STORE_ERROR` carries HTTP status **500**. Every other code carries **400** — the `defaultStatus` — unless a caller
+  passes `{ status: ... }` at the throw site, which nothing in this package currently does. Don't assume
+  `REQUEST_TIMEOUT` is a 504 or `BODY_TOO_LARGE` is a 413 — check `err.status` if you need to be sure, or map `err.code`
+  yourself (see below).
 </Callout>
 
 ## Which code comes from where?
@@ -87,7 +88,7 @@ decision (`false`, an `{ allowed: false }` object, a deny), never a throw — se
 | `headers`                            | `INVALID_ARGUMENT` (bad HSTS preload eligibility, invalid CSP source, ALLOW-FROM frameguard)          |
 | `cors`                               | `INVALID_ARGUMENT` (`credentials: true` + reflect-any, bad maxAge, non-2xx `optionsSuccessStatus`)    |
 | `safeRedirect`                       | `INVALID_ARGUMENT` (bad `defaultTo`, non-string `allowedHosts` entries) — the _input_ never throws    |
-| `rateLimit.*`                        | `INVALID_ARGUMENT` (bad options), no throws from `check()` itself                                     |
+| `rateLimit.*`                        | `INVALID_ARGUMENT` (bad options); `STORE_ERROR` from `check()` when a Redis store command fails       |
 | `safeJoin`                           | `PATH_TRAVERSAL`                                                                                       |
 | `safeJsonParse` (`mode: 'throw'`)    | `BODY_TOO_LARGE`                                                                                       |
 | `timeout()`                          | `REQUEST_TIMEOUT`                                                                                       |

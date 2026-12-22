@@ -149,7 +149,7 @@ try {
 }
 ```
 
-Codes: `INVALID_ARGUMENT`, `PATH_TRAVERSAL`, `BODY_TOO_LARGE`, `REQUEST_TIMEOUT`.
+Codes: `INVALID_ARGUMENT`, `PATH_TRAVERSAL`, `BODY_TOO_LARGE`, `REQUEST_TIMEOUT`, `STORE_ERROR` (a Redis rate-limit command failed; `500`, driver error on `err.cause`).
 
 ## Highlights
 

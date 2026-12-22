@@ -1,8 +1,15 @@
 import { assertRedisClient } from '@exortek/shared/redis-guard';
 import { createRedisHelpers } from '@exortek/shared/redis-helpers';
 import { isArray, isFunction } from '@exortek/shared/predicates';
+import { runStoreOp } from '@exortek/shared/store-error';
 
+import { ErrorCode, SecurityError } from '../../internal/errors.js';
 import { invalidArgument } from '../../internal/guards.js';
+
+const storeError = (message, extra) => new SecurityError(ErrorCode.STORE_ERROR, message, extra);
+
+// Every command goes through this, so no driver error leaves the store raw.
+const guard = (label, operation) => runStoreOp(label, storeError, operation);
 
 const INCR_SCRIPT = `
 local key = KEYS[1]
@@ -100,6 +107,9 @@ return 1
  * both scripts are registered once as named commands. Subsequent calls go
  * out as `EVALSHA`, saving the script body on every request.
  *
+ * Errors: a failed command rejects with `SecurityError` `STORE_ERROR` (driver
+ * error on `cause`), so a limiter check fails rather than letting it through.
+ *
  * Namespacing: every key is prefixed with `rl:` by default so this adapter
  * doesn't collide with your application keys. Configurable via `prefix`.
  *
@@ -134,7 +144,7 @@ export function redisStore(client, options = {}) {
     }
   }
 
-  async function runIncr(fullKey, ttlMs) {
+  async function runIncrRaw(fullKey, ttlMs) {
     if (useDefined) {
       return client.exortekRlIncr(fullKey, ttlMs);
     }
@@ -147,7 +157,7 @@ export function redisStore(client, options = {}) {
     return client.eval(INCR_SCRIPT, { keys: [fullKey], arguments: [String(ttlMs)] });
   }
 
-  async function runRead(fullKey) {
+  async function runReadRaw(fullKey) {
     if (useDefined) {
       return client.exortekRlRead(fullKey);
     }
@@ -157,7 +167,7 @@ export function redisStore(client, options = {}) {
     return client.eval(READ_SCRIPT, { keys: [fullKey], arguments: [] });
   }
 
-  async function runDecr(fullKey) {
+  async function runDecrRaw(fullKey) {
     if (useDefined) {
       return client.exortekRlDecr(fullKey);
     }
@@ -167,7 +177,7 @@ export function redisStore(client, options = {}) {
     return client.eval(DECR_SCRIPT, { keys: [fullKey], arguments: [] });
   }
 
-  async function runCas(fullKey, expected, value, ttlMs) {
+  async function runCasRaw(fullKey, expected, value, ttlMs) {
     if (useDefined) {
       return client.exortekRlCas(fullKey, expected, value, ttlMs);
     }
@@ -176,6 +186,12 @@ export function redisStore(client, options = {}) {
     }
     return client.eval(CAS_SCRIPT, { keys: [fullKey], arguments: [expected, String(value), String(ttlMs)] });
   }
+
+  const runIncr = (...args) => guard('redisStore.incr: EVAL', () => runIncrRaw(...args));
+  const runRead = (...args) => guard('redisStore.read: EVAL', () => runReadRaw(...args));
+  const runDecr = (...args) => guard('redisStore.decr: EVAL', () => runDecrRaw(...args));
+  const runCas = (...args) => guard('redisStore.compareAndSet: EVAL', () => runCasRaw(...args));
+  const del = key => guard('redisStore.delete: DEL', () => client.del(k(key)));
 
   function parsePair(raw) {
     // Response shape: [count, ttl] but Upstash may return strings.
@@ -219,7 +235,7 @@ export function redisStore(client, options = {}) {
       // Dispatched per driver: node-redis takes `{ PX }` and silently
       // ignores the ioredis-style positional `'PX', ttl` — storing the key
       // with no expiry, which made every `withBan` ban unenforceable.
-      await helpers.setWithTTL(k(key), String(count), ttlMs);
+      await guard('redisStore.set: SET', () => helpers.setWithTTL(k(key), String(count), ttlMs));
     },
 
     async decr(key) {
@@ -232,11 +248,11 @@ export function redisStore(client, options = {}) {
     },
 
     async delete(key) {
-      await client.del(k(key));
+      await del(key);
     },
 
     async reset(key) {
-      await client.del(k(key));
+      await del(key);
     },
   };
 }
