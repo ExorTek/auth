@@ -1,6 +1,7 @@
 import { OtpError, ErrorCode } from './internal/errors.js';
 import { assertNonEmptyString, assertObject, invalidArgument } from './internal/guards.js';
 import { isInteger, isString, isUndefined } from '@exortek/shared/predicates';
+import { isDigits, isPeriod, SUPPORTED_ALGORITHMS } from './internal/params.js';
 
 // Google's Key URI Format (the de facto QR standard used by every
 // mainstream 2FA app) only lists SHA1 / SHA256 / SHA512. SHA224 and
@@ -67,10 +68,10 @@ export function provisioningUri(options) {
       throw invalidArgument("provisioningUri.options.issuer must not contain ':'");
     }
   }
-  if (!isUndefined(options.digits) && (!isInteger(options.digits) || options.digits < 6 || options.digits > 10)) {
+  if (!isUndefined(options.digits) && !isDigits(options.digits)) {
     throw invalidArgument('provisioningUri.options.digits must be an integer from 6 to 10');
   }
-  if (!isUndefined(options.period) && (!isInteger(options.period) || options.period < 1 || options.period > 3600)) {
+  if (!isUndefined(options.period) && !isPeriod(options.period)) {
     throw invalidArgument('provisioningUri.options.period must be an integer from 1 to 3600');
   }
   if (options.algorithm && !URI_SUPPORTED_ALGORITHMS.has(options.algorithm)) {
@@ -122,6 +123,15 @@ export function provisioningUri(options) {
   return `otpauth://${type}/${label}?${params.join('&')}`;
 }
 
+// `parseInt` would read '6abc' as 6 and '30.5' as 30. Anything that is not a
+// plain run of digits comes back as NaN, which every range check refuses.
+function parseInteger(raw) {
+  if (!raw) {
+    return undefined;
+  }
+  return /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+}
+
 /**
  * @typedef {object} ParsedProvisioning
  * @property {'totp' | 'hotp'} type
@@ -129,7 +139,7 @@ export function provisioningUri(options) {
  *                                     "Issuer:" prefix (if any) is stripped.
  * @property {string} secret           Base32, unpadded — pass straight into `totp` / `hotp`.
  * @property {string | undefined} issuer
- * @property {6 | 7 | 8 | undefined} digits
+ * @property {6 | 7 | 8 | 9 | 10 | undefined} digits
  * @property {number | undefined} period    TOTP only.
  * @property {number | undefined} counter   HOTP only.
  * @property {'SHA1' | 'SHA224' | 'SHA256' | 'SHA384' | 'SHA512' | undefined} algorithm
@@ -140,8 +150,10 @@ export function provisioningUri(options) {
  * inverse of {@link provisioningUri}. Handy for migration flows where
  * you decode a QR the user scanned from another app.
  *
- * Returns `null` for anything that isn't a well-formed provisioning
- * URI. Never throws on malformed input.
+ * Returns `null` for anything that isn't a well-formed provisioning URI,
+ * including an `algorithm`, `digits`, `period` or `counter` that
+ * {@link provisioningUri}, `hotp` or `totp` would refuse. Never throws on
+ * malformed input.
  *
  *   const info = parseProvisioningUri(qrPayload)
  *   if (!info) return res.status(400).end('invalid QR')
@@ -203,17 +215,21 @@ export function parseProvisioningUri(input) {
   const algorithmRaw = params.get('algorithm');
   const algorithm = algorithmRaw ? algorithmRaw.toUpperCase() : undefined;
 
-  const digitsRaw = params.get('digits');
-  const digits = digitsRaw ? Number.parseInt(digitsRaw, 10) : undefined;
+  const digits = parseInteger(params.get('digits'));
+  const period = parseInteger(params.get('period'));
+  const counter = parseInteger(params.get('counter'));
 
-  const periodRaw = params.get('period');
-  const period = periodRaw ? Number.parseInt(periodRaw, 10) : undefined;
-
-  const counterRaw = params.get('counter');
-  const counter = counterRaw ? Number.parseInt(counterRaw, 10) : undefined;
+  if (
+    (algorithm !== undefined && !SUPPORTED_ALGORITHMS.has(algorithm)) ||
+    (digits !== undefined && !isDigits(digits)) ||
+    (period !== undefined && !isPeriod(period)) ||
+    (counter !== undefined && !Number.isSafeInteger(counter))
+  ) {
+    return null;
+  }
 
   // HOTP MUST carry a counter; without one the QR is unusable.
-  if (type === 'hotp' && (counter === undefined || Number.isNaN(counter))) {
+  if (type === 'hotp' && counter === undefined) {
     return null;
   }
 
@@ -222,9 +238,9 @@ export function parseProvisioningUri(input) {
     label,
     secret,
     issuer,
-    algorithm: algorithm && algorithm !== '' ? algorithm : undefined,
-    digits: Number.isFinite(digits) && digits > 0 ? digits : undefined,
-    period: Number.isFinite(period) && period > 0 ? period : undefined,
-    counter: Number.isFinite(counter) ? counter : undefined,
+    algorithm,
+    digits: /** @type {ParsedProvisioning['digits']} */ (digits),
+    period,
+    counter,
   };
 }

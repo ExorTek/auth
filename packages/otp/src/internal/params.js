@@ -33,19 +33,27 @@ export function assertAlgorithm(algorithm) {
   }
 }
 
+export function isDigits(digits) {
+  return Number.isInteger(digits) && digits >= 6 && digits <= 10;
+}
+
+export function isPeriod(period) {
+  return Number.isInteger(period) && period >= 1 && period <= 3600;
+}
+
 export function assertDigits(digits) {
   // RFC 4226 mandates a minimum of 6; the upper bound is dictated by the
   // 31-bit dynamic-truncation output (2^31 = 2,147,483,648). Codes with
   // 10 digits are the widest useful width — Bitwarden / 1Password accept
   // them. Values above 10 would emit non-uniform digits (leading digit
   // always 0/1) and we refuse rather than produce a subtly biased code.
-  if (!Number.isInteger(digits) || digits < 6 || digits > 10) {
+  if (!isDigits(digits)) {
     throw invalidArgument(`hotp.options.digits must be an integer in [6, 10]; got ${digits}`);
   }
 }
 
 export function assertPeriod(period) {
-  if (!Number.isInteger(period) || period < 1 || period > 3600) {
+  if (!isPeriod(period)) {
     throw invalidArgument(`totp.options.period must be an integer in [1, 3600] seconds; got ${period}`);
   }
 }
