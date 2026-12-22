@@ -67,7 +67,10 @@ createServer({
 
 Assertion-based methods (`*_jwt`) require an `exp`, bound the accepted
 lifetime, and reject a replayed `jti`. mTLS methods also sender-constrain
-the token via `cnf.x5t#S256`.
+the token via `cnf.x5t#S256`, unless a DPoP proof binds it instead. When the
+server offers an mTLS method, its metadata includes
+`tls_client_certificate_bound_access_tokens: true` (RFC 8705 §3.3). There are no
+separate mTLS endpoints, so `mtls_endpoint_aliases` is not published.
 
 `tls_client_auth` only trusts a certificate whose chain the TLS layer
 verified (`socket.authorized`) — the express / fastify adapters pass it

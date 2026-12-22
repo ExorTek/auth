@@ -326,3 +326,18 @@ test('a confidential client cannot authenticate with the wrong method', async ()
   );
   assert.equal(res.error, 'invalid_client');
 });
+
+test('metadata advertises certificate-bound access tokens only with an mTLS client auth method (RFC 8705 §3.3)', () => {
+  for (const [tokenEndpointAuthMethod, extra] of [
+    ['tls_client_auth', { tlsClientAuthSubjectDn: 'CN=svc' }],
+    ['self_signed_tls_client_auth', { certificateThumbprint: 'thumb' }],
+  ]) {
+    const { server } = buildServer({
+      clients: [{ clientId: 'svc', tokenEndpointAuthMethod, redirectUris: ['https://c.example.com/cb'], ...extra }],
+    });
+    assert.equal(server.metadataDocument().tls_client_certificate_bound_access_tokens, true, tokenEndpointAuthMethod);
+  }
+  const doc = buildServer().server.metadataDocument();
+  assert.equal(doc.tls_client_certificate_bound_access_tokens, undefined);
+  assert.equal(doc.mtls_endpoint_aliases, undefined);
+});

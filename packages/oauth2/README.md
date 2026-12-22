@@ -179,6 +179,9 @@ A few of those are deliberately strict:
   fastify adapters pass `socket.authorized` through; on a bare `node:http`
   listener set `clientCertificateAuthorized: socket.authorized` on the request
   descriptor yourself.
+- **Certificate-bound tokens.** mTLS clients get `cnf.x5t#S256` access tokens
+  (unless DPoP binds them), and metadata then includes
+  `tls_client_certificate_bound_access_tokens: true` (RFC 8705 §3.3).
 - **Signed requests.** `security: { requireSignedRequestObject: true }` (every
   client) or `requireSignedRequestObject: true` on one client refuses
   authorization requests that are not a signed request object (RFC 9101
@@ -186,6 +189,24 @@ A few of those are deliberately strict:
   setting.
 - **Redirect URIs** must be `https`, loopback `http`, or a reverse-domain
   private-use scheme (`com.example.app:/cb`), with no fragment.
+
+### Seeing why a request failed
+
+The response tells the client little on purpose. `onError` tells you the rest:
+
+```js
+createServer({
+  /* … */
+  onError: (err, { endpoint }) => logger.warn({ endpoint, reason: err.detail ?? err.message, err }),
+});
+```
+
+It runs once for every failed request, both protocol errors (`ServerError`) and
+unexpected ones (answered as `server_error` by the adapters). `err.detail`, when
+present, holds the precise reason. Messages can contain text from your database
+or Redis driver, so treat the log as sensitive. The hook cannot change the
+response: its return value and anything it throws are ignored. Expected
+answers such as `authorization_pending` during device-flow polling also reach it.
 
 ### Storage (read this before you run two instances)
 

@@ -70,6 +70,11 @@ export function buildMetadata(config) {
   if (config.requireSignedRequestObject === true) {
     doc.require_signed_request_object = true;
   }
+  // RFC 8705 §3.3: certificate-authenticated clients get `cnf.x5t#S256` tokens.
+  // No `mtls_endpoint_aliases`: mTLS uses the same endpoints as everything else.
+  if (authMethods.includes('tls_client_auth') || authMethods.includes('self_signed_tls_client_auth')) {
+    doc.tls_client_certificate_bound_access_tokens = true;
+  }
   if (isArray(config.authorizationDetailsTypes) && config.authorizationDetailsTypes.length > 0) {
     doc.authorization_details_types_supported = config.authorizationDetailsTypes;
   }

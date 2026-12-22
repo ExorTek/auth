@@ -11,7 +11,7 @@
  * handler only once the user has authenticated and approved the request.
  * A `null` result is treated as the user declining (`access_denied`).
  */
-import { isArray, isInteger, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
+import { isArray, isInteger, isNonEmptyString, isNumber, isObject, isString } from '@exortek/shared/predicates';
 
 import { randomState } from '../../internal/state.js';
 import { ProtocolError, ServerError } from '../errors.js';
@@ -179,6 +179,9 @@ export function createAuthorizeHandler(config) {
 
 // OIDC REQUEST PARAMETERS
 
+// Largest max_age either encoding accepts (10 decimal digits).
+const MAX_AGE_LIMIT = 9_999_999_999;
+
 /**
  * Parse the OIDC Core §3.1.2.1 parameters the authorization server acts on.
  * Only called for `openid` requests; plain OAuth requests ignore them.
@@ -194,10 +197,13 @@ function parseOidcParams(params, state) {
   }
   let maxAge;
   if (params.max_age !== undefined) {
-    if (typeof params.max_age !== 'string' || !/^\d{1,10}$/.test(params.max_age)) {
+    // A string when form-encoded, a JSON number in a request object (OIDC Core §6.1).
+    // Both forms share one ceiling: at most 10 digits.
+    const raw = params.max_age;
+    maxAge = isString(raw) && /^\d{1,10}$/.test(raw) ? Number(raw) : raw;
+    if (!isInteger(maxAge) || maxAge < 0 || maxAge > MAX_AGE_LIMIT) {
       throw fail('max_age must be a non-negative integer number of seconds');
     }
-    maxAge = Number(params.max_age);
   }
   let display;
   if (params.display !== undefined) {
