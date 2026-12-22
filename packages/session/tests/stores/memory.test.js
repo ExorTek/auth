@@ -219,3 +219,97 @@ test('listByUser and update return copies too', async () => {
   assert.equal((await store.get('c2')).claims.n, 1);
   store._stop();
 });
+
+test('a full store evicts the busiest user, not the globally oldest session', async () => {
+  const store = memoryStore({ maxSessions: 5 });
+  await store.put(makeRecord({ sid: 'b', uid: 'b' }));
+  await store.put(makeRecord({ sid: 'c', uid: 'c' }));
+  for (const sid of ['a1', 'a2', 'a3']) {
+    await store.put(makeRecord({ sid, uid: 'a' }));
+  }
+
+  await store.put(makeRecord({ sid: 'd', uid: 'd' }));
+  assert.equal(await store.get('a1'), null, "the busiest user's oldest session goes");
+  for (const sid of ['b', 'c', 'a2', 'a3', 'd']) {
+    assert.ok(await store.get(sid), sid);
+  }
+  store._stop();
+});
+
+test('the busiest user loses their least-recently-used session, not the first issued', async () => {
+  const store = memoryStore({ maxSessions: 4 });
+  await store.put(makeRecord({ sid: 'b', uid: 'b' }));
+  for (const sid of ['a1', 'a2', 'a3']) {
+    await store.put(makeRecord({ sid, uid: 'a' }));
+  }
+  await store.update('a1', { lastSeenAt: Date.now() });
+
+  await store.put(makeRecord({ sid: 'c', uid: 'c' }));
+  assert.equal(await store.get('a2'), null);
+  assert.ok(await store.get('a1'));
+  assert.ok(await store.get('b'));
+  store._stop();
+});
+
+test('anonymous sessions are still evicted before the busiest user', async () => {
+  const store = memoryStore({ maxSessions: 4 });
+  for (const sid of ['a1', 'a2', 'a3']) {
+    await store.put(makeRecord({ sid, uid: 'a' }));
+  }
+  await store.put(makeRecord({ sid: 'anon', uid: null, isAnonymous: true }));
+
+  await store.put(makeRecord({ sid: 'b', uid: 'b' }));
+  assert.equal(await store.get('anon'), null);
+  assert.equal(await store.countActive('a'), 3);
+  store._stop();
+});
+
+test('users tied for busiest are picked in the order they reached that count', async () => {
+  const store = memoryStore({ maxSessions: 5 });
+  await store.put(makeRecord({ sid: 'solo', uid: 'solo' }));
+  for (const [sid, uid] of [
+    ['x1', 'x'],
+    ['y1', 'y'],
+    ['x2', 'x'],
+    ['y2', 'y'],
+  ]) {
+    await store.put(makeRecord({ sid, uid }));
+  }
+
+  await store.put(makeRecord({ sid: 'n1', uid: 'n1' }));
+  assert.equal(await store.get('x1'), null, 'x reached two sessions first');
+  await store.put(makeRecord({ sid: 'n2', uid: 'n2' }));
+  assert.equal(await store.get('y1'), null, 'y is now the only busiest user');
+  assert.ok(await store.get('solo'));
+  store._stop();
+});
+
+test('with one session per user a full store falls back to global LRU', async () => {
+  const store = memoryStore({ maxSessions: 3 });
+  for (const uid of ['a', 'b', 'c']) {
+    await store.put(makeRecord({ sid: uid, uid }));
+  }
+  await store.update('a', { lastSeenAt: Date.now() });
+
+  await store.put(makeRecord({ sid: 'd', uid: 'd' }));
+  assert.equal(await store.get('b'), null);
+  assert.ok(await store.get('a'));
+  assert.ok(await store.get('c'));
+  store._stop();
+});
+
+test('busiest-user tracking follows uid changes and sweeps', async () => {
+  const store = memoryStore({ maxSessions: 4 });
+  await store.put(makeRecord({ sid: 'b', uid: 'b' }));
+  await store.put(makeRecord({ sid: 'a1', uid: 'a' }));
+  await store.put(makeRecord({ sid: 'a2', uid: 'a' }));
+  await store.put(makeRecord({ sid: 'a3', uid: 'a' }));
+  await store.update('a2', { uid: 'c' });
+  await store.update('a3', { uid: 'c' });
+  await store.update('a1', { uid: 'c' });
+
+  await store.put(makeRecord({ sid: 'd', uid: 'd' }));
+  assert.equal(await store.get('a2'), null, 'c holds three sessions and pays');
+  assert.ok(await store.get('b'));
+  store._stop();
+});

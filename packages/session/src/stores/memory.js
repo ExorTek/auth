@@ -65,11 +65,16 @@ import { ErrorCode, SessionError } from '../errors.js';
  *   filling process memory. When hit, expired/revoked entries are swept
  *   first; if still full, the least-recently-seen ANONYMOUS session is
  *   evicted before any authenticated one — so an anonymous-session
- *   flood can't force-logout real users. With `anonymous: true`, still
- *   pair this store with an IP rate limit on session creation.
+ *   flood can't force-logout real users. With no anonymous session left,
+ *   the user holding the most sessions loses their own least-recently-used
+ *   one; the global LRU applies only when no user holds more than one.
+ *   Among equally busy users, the one who reached that count first pays.
+ *   With `anonymous: true`, still pair this store with an IP rate limit on
+ *   session creation, and rate-limit logins: eviction does not stop an
+ *   attacker who spreads sessions over many accounts.
  * @property {number} [maxSessionsPerUser=50]
  *   Cap on stored sessions per user. A user going over it loses their own
- *   oldest session, so one account logging in over and over cannot fill
+ *   least-recently-used session, so one account logging in over and over cannot fill
  *   the store and push other users' sessions out. Pair it with a login
  *   rate limit; `concurrentLimit` on the manager is the stricter,
  *   user-facing version of the same idea.
@@ -113,8 +118,17 @@ export function memoryStore(options = {}) {
 
   /** @type {Map<string, SessionRecord>} */
   const map = new Map();
-  /** @type {Map<string, Set<string>>} — user → set(sid) */
+  /** @type {Map<string, Set<string>>} — user → set(sid), least-recently-seen first */
   const byUser = new Map();
+  /**
+   * Users bucketed by how many sessions they hold, so a full store finds the
+   * busiest one without scanning. A count only ever moves by one, which keeps
+   * `busiestCount` exact in O(1).
+   *
+   * @type {Map<number, Set<string>>} — session count → set(uid)
+   */
+  const byCount = new Map();
+  let busiestCount = 0;
   /** @type {Set<string>} anonymous sids, least-recently-seen first */
   const anonymous = new Set();
   let lastSweepAt = 0;
@@ -179,11 +193,42 @@ export function memoryStore(options = {}) {
       evict(oldestAnonymous.value);
       return;
     }
+    // Next, make the busiest user pay: otherwise one account logging in
+    // over and over pushes everyone else's sessions out. O(1) — first user
+    // of the top bucket, first (LRU) sid of that user.
+    if (busiestCount > 1) {
+      const uid = byCount.get(busiestCount).values().next().value;
+      evict(byUser.get(uid).values().next().value);
+      return;
+    }
+    // Nobody holds more than one session, so fall back to the global LRU.
     // The map is kept in least-recently-seen order (update() re-inserts
     // on touch), so its first key is the LRU session.
     const oldest = map.keys().next();
     if (!oldest.done) {
       evict(oldest.value);
+    }
+  }
+
+  /** Move `uid` between count buckets; `from` and `to` differ by one. */
+  function recount(uid, from, to) {
+    const previous = byCount.get(from);
+    if (previous) {
+      previous.delete(uid);
+      if (previous.size === 0) {
+        byCount.delete(from);
+      }
+    }
+    if (to > 0) {
+      let bucket = byCount.get(to);
+      if (!bucket) {
+        bucket = new Set();
+        byCount.set(to, bucket);
+      }
+      bucket.add(uid);
+    }
+    if (to > busiestCount || (from === busiestCount && !byCount.has(from))) {
+      busiestCount = to;
     }
   }
 
@@ -197,6 +242,7 @@ export function memoryStore(options = {}) {
       byUser.set(rec.uid, set);
     }
     set.add(rec.sid);
+    recount(rec.uid, set.size - 1, set.size);
   }
 
   function removeIndex(rec) {
@@ -204,12 +250,20 @@ export function memoryStore(options = {}) {
       return;
     }
     const set = byUser.get(rec.uid);
-    if (!set) {
+    if (!set || !set.delete(rec.sid)) {
       return;
     }
-    set.delete(rec.sid);
+    recount(rec.uid, set.size + 1, set.size);
     if (set.size === 0) {
       byUser.delete(rec.uid);
+    }
+  }
+
+  /** Make `rec` its user's most-recently-seen session. */
+  function touchIndex(rec) {
+    const set = byUser.get(rec.uid);
+    if (set?.delete(rec.sid)) {
+      set.add(rec.sid);
     }
   }
 
@@ -231,8 +285,8 @@ export function memoryStore(options = {}) {
       if (existing) {
         removeIndex(existing);
       } else {
-        // A user over their own cap loses their oldest session first, so
-        // the global LRU below is not what a login flood ends up evicting.
+        // A user over their own cap loses their least-recently-used session
+        // first, so a login flood never grows past the cap.
         const own = record.uid == null ? undefined : byUser.get(record.uid);
         if (own && own.size >= maxSessionsPerUser) {
           evict(own.values().next().value);
@@ -263,6 +317,7 @@ export function memoryStore(options = {}) {
       const touched = !isUndefined(patch.lastSeenAt);
       if (touched) {
         map.delete(sid);
+        touchIndex(next);
       }
       map.set(sid, next);
       trackAnonymous(next, touched);
