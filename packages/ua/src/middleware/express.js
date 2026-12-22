@@ -1,4 +1,4 @@
-import { mergeVary } from '@exortek/shared/http';
+import { mergeVary, sendNodeJson } from '@exortek/shared/http';
 import { botDeniedBody, normalizeUaOptions, runUa } from './core.js';
 
 /** @typedef {import('./core.js').UAMiddlewareOptions} UAMiddlewareOptions */
@@ -36,8 +36,7 @@ export function uaMiddleware(options) {
 
     const { result, bot, denied } = runUa(req.headers, opts, req);
     if (denied) {
-      res.writeHead(403, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(botDeniedBody(bot)));
+      sendNodeJson(res, 403, botDeniedBody(bot));
       return;
     }
 

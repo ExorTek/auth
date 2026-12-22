@@ -183,3 +183,47 @@ export function queryParamsOf(url) {
   const at = typeof url === 'string' ? url.indexOf('?') : -1;
   return new URLSearchParams(at === -1 ? '' : /** @type {string} */ (url).slice(at + 1));
 }
+
+/**
+ * Write a framework-neutral `{ status, headers, body }` to an Express response.
+ * The body is already serialized.
+ *
+ * @param {any} res
+ * @param {{ status: number, headers: Record<string, string | string[]>, body?: unknown }} out
+ * @returns {void}
+ */
+export function sendExpressResponse(res, out) {
+  res.status(out.status);
+  for (const [name, value] of Object.entries(out.headers)) {
+    res.setHeader(name, value);
+  }
+  res.send(out.body);
+}
+
+/**
+ * {@link sendExpressResponse} for a Fastify reply.
+ *
+ * @param {any} reply
+ * @param {{ status: number, headers: Record<string, string | string[]>, body?: unknown }} out
+ * @returns {void}
+ */
+export function sendFastifyResponse(reply, out) {
+  reply.status(out.status);
+  for (const [name, value] of Object.entries(out.headers)) {
+    reply.header(name, value);
+  }
+  reply.send(out.body);
+}
+
+/**
+ * Answer with a JSON body on a plain Node (or Express) response.
+ *
+ * @param {any} res
+ * @param {number} status
+ * @param {unknown} body
+ * @returns {void}
+ */
+export function sendNodeJson(res, status, body) {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(body));
+}

@@ -15,7 +15,7 @@
 import { fastifyPlugin } from '@exortek/shared/fastify-plugin';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 
-import { pathOf } from '@exortek/shared/http';
+import { pathOf, sendFastifyResponse } from '@exortek/shared/http';
 import { serverError } from '../internal/http-io.js';
 import { providerRoutes } from './routes.js';
 
@@ -38,11 +38,7 @@ function adapt(handler) {
     } catch {
       out = serverError();
     }
-    reply.status(out.status);
-    for (const [name, value] of Object.entries(out.headers)) {
-      reply.header(name, value);
-    }
-    reply.send(out.body);
+    sendFastifyResponse(reply, out);
   };
 }
 
