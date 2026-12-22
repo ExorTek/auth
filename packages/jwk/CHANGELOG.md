@@ -1,5 +1,21 @@
 # @exortek/jwk
 
+## 1.1.0
+
+### Minor Changes
+
+- 92f0698: Export `./package.json` so tooling can read the package manifest, matching `@exortek/jwks`.
+- 9e107ff: **Behaviour change.** `generate('oct')` returns `{ secretJwk, privateJwk }` and no longer a `publicJwk`: a symmetric key has no public half, and handing the secret back under that name invited publishing it. `validate` now rejects RSA keys with a modulus under 2048 bits (option `minModulusBits` to change the floor), an even or `< 3` exponent, and multi-prime keys with `oth`, which Node cannot import.
+
+### Patch Changes
+
+- 698d3b7: Build each package's typed base64url codec from one shared binding. Decode failures in `@exortek/jws`, `@exortek/jwe` and `@exortek/jwt` now carry the original error as `cause`. `@exortek/paseto` now throws `PasetoError` with `INVALID_ARGUMENT` when it is asked to base64url-encode something that is not bytes, instead of a bare `TypeError`.
+- 8143167: `ImportJWKOptions.alg` is marked `@deprecated`. It was never read and has no effect.
+- 8e7a8b9: `generate` validates `kid`, `use`, `alg` and `key_ops` before generating a key, as `exportJWK` already did. An invalid `use` or a non-array `key_ops` now throws `INVALID_ARGUMENT` instead of producing a malformed JWK. Both functions share one metadata schema.
+- d486aeb: `thumbprint`, `canonicalise` and `validate` look up `kty`, `crv` and the digest with `Object.hasOwn`, so `constructor` / `__proto__` / `toString` now fail with `UNSUPPORTED_KTY`, `UNSUPPORTED_CURVE` or `UNSUPPORTED_ALGORITHM` instead of a `TypeError` or a raw OpenSSL error.
+- 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
+- 17e257c: Internal: the JWK curve parameter tables now have one definition site instead of being repeated across packages. No behaviour change.
+
 ## 1.0.5
 
 ### Patch Changes

@@ -1,5 +1,47 @@
 # @exortek/session
 
+## 2.1.0
+
+### Minor Changes
+
+- 3bd8662: Security: revoked trusted devices and a missing `await` can no longer slip through.
+  
+  - `trustedDevice.verify()` now throws `INVALID_ARGUMENT` when `revokedBefore` returns a Promise, and returns `false` when it returns anything other than a finite number, `null` or `undefined`. Previously an async `revokedBefore` (database, Redis) was silently ignored, so revoked devices kept skipping the second factor. The new `trustedDevice.verifyAsync()` awaits `revokedBefore`, and fails closed if it rejects.
+  - `res.clearSessionCookie()` (Express) and `reply.clearSessionCookie()` (Fastify) write the delete-cookie header before revoking. Calling it without `await` before sending the response used to throw `ERR_HTTP_HEADERS_SENT` inside a floating promise and exit the process. Callers who await still see a store failure. The session manager gains `deleteCookie()`.
+- 1b4c418: New `ErrorCode.STORE_ERROR` (500). Redis store: a failing Redis command is now `SessionError` `STORE_ERROR` (driver error on `cause`) instead of the raw driver error.
+- 6358439: Security: atomic rotation on shared stores, token purpose binding, browser-session cookies, and a safer memory store.
+  
+  - **Rotation is single-use across processes.** Stores may implement an optional `consume(sid, reason)` that resolves `true` for exactly one caller. `rotate()` uses it when present, so two workers rotating one cookie no longer both mint a successor. The Redis store implements it with `SET NX`; a custom store can pass it through. The loser gets `SESSION_NOT_FOUND`.
+  - **Sealed tokens carry a purpose.** Session tokens are written with `typ: 'sess'` and trusted-device cookies with `typ: 'td'`, and each reader requires its own value, so a trusted-device cookie that carries a `sid` no longer decodes as a session token. **Behaviour change:** session cookies issued by an earlier version have no `typ` and are refused once, so those users sign in again.
+  - **Only `rememberMe` sessions get a persistent cookie.** `Max-Age` is now emitted only when `rememberMe` is true; other sessions (and impersonation sessions) end with the browser session. Server-side expiry is unchanged, and `rotate()` keeps the cookie kind. **Behaviour change:** apps that relied on every session cookie persisting will see plain logins end when the browser closes.
+  - **Memory store:** new `maxSessionsPerUser` (default 50) so one account cannot fill the store and evict other users; records are copied in and out so mutating `session.claims` no longer changes a stored session without `update()`.
+
+### Patch Changes
+
+- 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
+- ca3e7e9: Cookie name prefixes `__Host-` and `__Secure-` are now matched case-insensitively, as browsers match them (RFC 6265bis). A name such as `__host-sid` with `secure: false`, a `domain` or a `path` other than `/` now throws when the cookie is serialised. Before, it was emitted and the browser silently dropped it.
+- 1938f66: The Fastify plugin no longer duplicates `Set-Cookie` headers. When the reply already carried a cookie, `setSessionCookie` and `clearSessionCookie` sent the earlier cookies a second time.
+- fc8c84c: Document the `impersonationReason` field on the `SessionRecord` type.
+- edc196e: Memory store: a full store no longer logs out other users to make room for one busy account. With no anonymous session left to evict, it now drops the least-recently-used session of the user holding the most sessions (ties: whoever reached that count first), and falls back to the global LRU only when no user holds more than one. The `maxSessionsPerUser` cap also drops the user's least-recently-used session rather than the first one issued.
+  
+  This does not replace rate limiting: an attacker spreading sessions over many accounts can still fill the store, so throttle the login endpoint.
+- 02df338: Session and trusted-device cookies accept `cookie.partitioned: true` and emit the `Partitioned` attribute (CHIPS), including on the clearing cookie. It was silently ignored before. `partitioned` with `secure: false` throws `INVALID_ARGUMENT`.
+- 2d65912: The Redis store's `countActive` now works when destructured from the store object. Before, it threw a `TypeError`.
+- 0a2f6e7: Duration options with an unknown unit (for example `'5 parsecs'`) are now rejected by config validation instead of by the later parse step. The error class and code (`INVALID_ARGUMENT`) are unchanged; the message differs. The validation regex is also no longer quadratic on long whitespace input.
+- Updated dependencies [452df30]
+- Updated dependencies [452df30]
+- Updated dependencies [452df30]
+- Updated dependencies [941ed73]
+- Updated dependencies [a17b596]
+- Updated dependencies [e12243f]
+- Updated dependencies [452df30]
+- Updated dependencies [452df30]
+- Updated dependencies [53d477f]
+- Updated dependencies [452df30]
+- Updated dependencies [33065ab]
+- Updated dependencies [80350ab]
+  - @exortek/crypto@2.1.0
+
 ## 2.0.0
 
 ### Major Changes

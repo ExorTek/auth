@@ -1,5 +1,34 @@
 # @exortek/opaque
 
+## 2.1.0
+
+### Minor Changes
+
+- 1b4c418: New `ErrorCode.STORE_ERROR` (500). Redis store: a failing Redis command is now `OpaqueError` `STORE_ERROR` (driver error on `cause`) instead of the raw driver error.
+- 3d0a6d0: `generate()` no longer treats names from `Object.prototype` as formats: `format: 'toString'` used to return the constant `"[object Object]"` and `generator: 'toString'` returned `usr_[object Undefined]`; both now throw `INVALID_ARGUMENT`.
+  
+  `create` stores the absolute expiry in the record (reserved key `_exp`) and `verify` enforces it and strips it from the returned `metadata`, so a custom store that ignores `expiresIn` can no longer keep an expired token alive. An expired token still reports `{ valid: false, reason: 'not_found' }`. Records written before this change carry no `_exp` and keep working; metadata passed to `create` may not use the key `_exp`.
+  
+  **Behaviour change.** `memoryStore` copies records on the way in and out (mutating a verified `metadata` no longer rewrites the stored token) and no longer evicts the oldest live token at `maxEntries`: expired entries are dropped first, and if the store is still full `set` throws `STORE_FULL` (`err.code`, HTTP 503). Callers that relied on silent FIFO eviction must raise `maxEntries` or use `redisStore`.
+
+### Patch Changes
+
+- 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
+- eb14065: Declare `ioredis` and `redis` as optional peer dependencies (the Redis stores accept either client) and export `./package.json`, matching `@exortek/session` and `@exortek/paseto`.
+- Updated dependencies [452df30]
+- Updated dependencies [452df30]
+- Updated dependencies [452df30]
+- Updated dependencies [941ed73]
+- Updated dependencies [a17b596]
+- Updated dependencies [e12243f]
+- Updated dependencies [452df30]
+- Updated dependencies [452df30]
+- Updated dependencies [53d477f]
+- Updated dependencies [452df30]
+- Updated dependencies [33065ab]
+- Updated dependencies [80350ab]
+  - @exortek/crypto@2.1.0
+
 ## 2.0.0
 
 ### Major Changes

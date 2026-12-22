@@ -1,5 +1,32 @@
 # @exortek/jwks
 
+## 1.2.0
+
+### Minor Changes
+
+- 74edc61: Security: the remote resolver no longer lets an encryption-only key verify signatures. A JWK whose `use` is not `sig`, or whose `key_ops` lacks `verify`, is refused with `KID_NOT_FOUND`. **Behaviour change:** sets that relied on such a key for verification must publish it with `use: "sig"` (or no `use`).
+  
+  Feature: keys without a `kid` and duplicate `kid`s are now kept. A token without `kid` must declare `alg` and is accepted only when exactly one key matches; duplicate kids are disambiguated by `alg`, and any remaining ambiguity is refused rather than guessed.
+- 9e107ff: **Behaviour change.** A local key set now defaults a generated key's `kid` to its RFC 7638 thumbprint instead of `alg-<time>-<counter>`, which two instances could mint for different keys. `addKey` checks the key at once (valid private JWK, `use` absent or `sig`, `alg` that fits the key type and curve) and throws `INVALID_ARGUMENT`, instead of publishing a bad key that only failed at first `resolve`. A key whose `alg` differs from the token's is reported as the new `ALG_MISMATCH` code (401) instead of `KID_NOT_FOUND`.
+- 4ff4d2d: Security: a remote JWKS no longer serves an expired key set after a failed refetch unless `staleWhileError` is set. Previously, with the default `staleWhileError: false`, calls inside `cooldownMs` after a failed refetch were verified against the expired cache, so a rotated-out key kept working while the endpoint was unreachable. Those calls now fail with `FETCH_FAILED`. New `maxStale` option bounds how long past `cacheTtl` stale keys may be served with `staleWhileError: true` (default unbounded, the previous behaviour).
+
+### Patch Changes
+
+- b26cc2c: Fix the `resolver` usage example in the `@exortek/jwks` remote resolver docs, which showed a `jws.verify` call shape that does not exist, and list the JSON serialization in the `@exortek/jwe` package description.
+- 9e107ff: Error messages for a failed JWKS fetch name only the origin and path of the endpoint. Credentials (`user:pass@`) and the query string, where tokens tend to live, no longer end up in logs. The same redaction now applies to the other packages that fetch through the shared capped fetch (OAuth 2.0 / OIDC discovery, the Have I Been Pwned lookup).
+- c14ef33: `createRemoteJWKS` throws `JwksError` with code `INVALID_ARGUMENT` for an unparsable URI instead of a raw `TypeError` (`ERR_INVALID_URL`). The original error is kept as `cause`.
+- 8e7a8b9: `rotate` keeps the `use` of the key it retires instead of always writing `sig`. `createLocalKeySet` and `rotate` accept `ES256K` (secp256k1), which `jws` and `jwt` already sign with.
+- 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
+- Updated dependencies [698d3b7]
+- Updated dependencies [8143167]
+- Updated dependencies [92f0698]
+- Updated dependencies [8e7a8b9]
+- Updated dependencies [9e107ff]
+- Updated dependencies [d486aeb]
+- Updated dependencies [80350ab]
+- Updated dependencies [17e257c]
+  - @exortek/jwk@1.1.0
+
 ## 1.1.2
 
 ### Patch Changes

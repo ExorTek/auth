@@ -1,5 +1,21 @@
 # @exortek/apikey
 
+## 1.3.0
+
+### Minor Changes
+
+- 452df30: **Behaviour change.** The middleware answers every key-dependent 401 with `{ error: 'invalid_api_key' }` and a missing scope with 403 `{ error: 'insufficient_scope' }`; the bearer scheme sends `WWW-Authenticate` (RFC 6750). Before, the body named the reason (`not_found` vs `bad_secret`), an existence oracle for key ids. Set `exposeReason: true` to get the old body back; the new `onFailure(ctx, verifyResult)` hook receives the real reason for logging.
+
+### Patch Changes
+
+- 2d65912: `maskApiKey` is deprecated. It is the same function as `mask`; use `mask`. The alias is removed in the next major.
+- 452df30: The in-memory store now deep-copies records on the way in and out, and `verifyApiKey` returns a frozen `scopes` array. Before, a handler that did `req.apiKey.scopes.push('admin:*')` permanently widened the stored key for every later request in single-process and test setups.
+- e51dc36: The Redis store now reports the revocation time stored in the tombstone as `revokedAt`. Before, a record overwritten by a concurrent update showed the time of each read instead.
+- f04ac7e: Redis store: a failing Redis command now rejects with `STORE_ERROR` (500, driver error on `cause`) instead of the raw driver error.
+- 2e630f1: The middleware reads the `Authorization` header with the same Bearer parser as the rest of the toolkit: the scheme and the key must be separated by a space, not a tab.
+- 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
+- eb14065: Declare `ioredis` and `redis` as optional peer dependencies (the Redis stores accept either client) and export `./package.json`, matching `@exortek/session` and `@exortek/paseto`.
+
 ## 1.2.0
 
 ### Minor Changes

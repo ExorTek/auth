@@ -1,5 +1,36 @@
 # @exortek/magic-link
 
+## 3.1.0
+
+### Minor Changes
+
+- 3bd8662: Security: the memory store no longer loses pending links or locks issuance under a flood.
+  
+  - A pending link is never evicted. Previously, once `maxRecords` was reached the oldest record was dropped, so a flood of requests turned a victim's link into `not_found`. The store now reclaims consumed and expired records, and otherwise refuses the new record.
+  - Rate counters past their `maxPerEmail` cap are protected and counters under it can be evicted, so 10 000 distinct emails no longer lock every `createMagicLink` call. `memoryStore({ maxRateKeys })` sizes the counter table.
+  - A full store surfaces as the new `MagicLinkError` code `STORE_FULL` (status 503), separate from `STORE_ERROR`. **Behaviour change:** code that handled a full store as a generic error should handle `STORE_FULL`.
+  - New opt-in `maxPendingPerEmail` on `createMagicLink` revokes the oldest pending links beyond the cap. Nothing is revoked unless you set it.
+- 452df30: **Behaviour change.** `createMagicLink` refuses an `expiresIn` above `maxExpiresIn` (default `'24h'`), so a typo like `'365d'` cannot mint a year-long login link. Raise the ceiling explicitly for longer links. The option docs now say a bare number is milliseconds.
+- 452df30: **Behaviour change.** `createMagicLink` accepts `redirectTo` only as a same-origin path (`/dashboard`) unless its origin is listed in the new `allowedRedirectOrigins`; absolute URLs, `//host`, `javascript:`, backslashes and control characters throw `INVALID_ARGUMENT`. `baseUrl` must be `https:` (`http:` only for localhost or with `allowInsecureBaseUrl`). Before, a forgotten check in the caller turned the stored `redirectTo` into a post-login open redirect. The email digest comparisons are timing-safe.
+- 6065968: Separate the signing key from the email-hashing key. The secret was used directly for both the token tag and the `eh` email hash; two sub-keys are now derived from it (`HMAC(secret, 'exortek/magic-link/v2/sig')` and `HMAC(secret, 'exortek/magic-link/v2/email')`), and new tokens carry the `mlink_v2` prefix.
+  
+  Compatibility:
+  
+  - `mlink_v1` links issued before the upgrade still verify until they expire, including links with a custom `prefix`. No store migration is needed.
+  - `DEFAULT_PREFIX` is now `'mlink_v2'`. Passing `prefix: 'mlink_v1'` is treated as the default, so new links are `mlink_v2`.
+  - `hashEmailValue(secret, email)` returns the new keyed hash, so its output differs from earlier releases. Recompute any value you stored from it.
+  - Older releases cannot verify new links. During a rolling deploy, a link minted by an upgraded instance fails on one that has not been upgraded yet.
+
+### Patch Changes
+
+- f04ac7e: `memoryStore` now rejects an invalid `maxRateKeys` with `MagicLinkError` `INVALID_ARGUMENT` instead of a `TypeError`.
+- 2d65912: The Redis store's `revokeByEmail` now works when destructured from the store object. Before, it threw a `TypeError`.
+- f04ac7e: Redis store: EVAL failures are now `STORE_ERROR` (500, driver error on `cause`) instead of `INVALID_ARGUMENT`. Other failing Redis commands, `consume` included, also reject with `STORE_ERROR` instead of the raw driver error.
+- 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
+- 1f6fbbb: The in-memory counter store now throws a typed error (`code: 'STORE_FULL'`) instead of a bare `Error` when every slot holds a live key. Live keys are still never evicted.
+- 33065ab: Fix: the Redis per-owner index set (magic-link's per-email `e:` set) now expires with the records it lists. It was created without a TTL, so it grew for as long as the key existed in Redis. The set's lifetime is raised to the longest TTL of the records added to it and never shortened, and entries for expired records are still pruned lazily on read.
+- eb14065: Declare `ioredis` and `redis` as optional peer dependencies (the Redis stores accept either client) and export `./package.json`, matching `@exortek/session` and `@exortek/paseto`.
+
 ## 3.0.0
 
 ### Major Changes
