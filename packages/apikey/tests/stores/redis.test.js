@@ -186,3 +186,42 @@ test('revoke: unknown id → false, without touching the store', async () => {
   const store = redisStore(fakeClient());
   assert.equal(await store.revoke('missing'), false);
 });
+
+test('revoke: a record lost to a stale update reports the tombstone time, not the read time', async t => {
+  const client = fakeClient();
+  const store = redisStore(client);
+  await store.put(newRecord('k1', 'u1'));
+  const stale = client.kv.get('apikey:k1');
+
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  assert.equal(await store.revoke('k1', 'leaked'), true);
+  const revoked = await store.getById('k1');
+  assert.equal(revoked.revokedAt, 1_000_000);
+
+  // An in-flight update on another worker writes back the pre-revoke copy.
+  client.kv.set('apikey:k1', stale);
+  t.mock.timers.setTime(5_000_000);
+
+  const read = await store.getById('k1');
+  assert.equal(read.revokedAt, 1_000_000);
+  assert.equal(read.revokedReason, 'leaked');
+  const [listed] = await store.listByUser('u1');
+  assert.equal(listed.revokedAt, 1_000_000);
+});
+
+test('revokeAllForUser: record and tombstone share one timestamp', async t => {
+  const client = fakeClient();
+  const store = redisStore(client);
+  await store.put(newRecord('k1', 'u1'));
+  await store.put(newRecord('k2', 'u1'));
+  const stale = client.kv.get('apikey:k2');
+
+  t.mock.timers.enable({ apis: ['Date'], now: 2_000_000 });
+  assert.equal(await store.revokeAllForUser('u1', 'offboarded'), 2);
+  client.kv.set('apikey:k2', stale);
+  t.mock.timers.setTime(9_000_000);
+
+  const read = await store.getById('k2');
+  assert.equal(read.revokedAt, 2_000_000);
+  assert.equal((await store.getById('k1')).revokedAt, 2_000_000);
+});

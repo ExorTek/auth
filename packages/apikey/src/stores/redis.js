@@ -24,7 +24,7 @@
  * be lost to a lost-update race.
  */
 
-import { isString } from '@exortek/shared/predicates';
+import { isNumber, isString } from '@exortek/shared/predicates';
 import { createRedisRecordStore } from '@exortek/shared/record-store';
 
 import { invalidArgument } from '../internal/guards.js';
@@ -50,7 +50,9 @@ export function redisStore(client, options = {}) {
     tombstonePrefix: 'rev:',
     indexPrefix: 'u:',
     applyTombstone(record, tomb) {
-      record.revokedAt = record.revokedAt ?? Date.now();
+      // The tombstone carries the revocation time; Date.now() only covers
+      // tombstones written before `at` was recorded.
+      record.revokedAt = record.revokedAt ?? (isNumber(tomb.at) ? tomb.at : Date.now());
       if (isString(tomb.reason) && record.revokedReason === undefined) {
         record.revokedReason = tomb.reason;
       }
@@ -72,8 +74,9 @@ export function redisStore(client, options = {}) {
       if (!existing || existing.revokedAt) {
         return false;
       }
-      await store.writeTombstone(id, { reason: reason ?? null, at: Date.now() });
-      existing.revokedAt = Date.now();
+      const at = Date.now();
+      await store.writeTombstone(id, { reason: reason ?? null, at });
+      existing.revokedAt = at;
       if (isString(reason)) {
         existing.revokedReason = reason;
       }
@@ -85,15 +88,16 @@ export function redisStore(client, options = {}) {
       const pairs = await store.fetchIndexRecords(userId);
       let count = 0;
       const writes = [];
+      const at = Date.now();
       for (const [id, record] of pairs) {
         if (!record || record.revokedAt) {
           continue;
         }
-        record.revokedAt = Date.now();
+        record.revokedAt = at;
         if (isString(reason)) {
           record.revokedReason = reason;
         }
-        writes.push(store.writeTombstone(id, { reason: reason ?? null, at: Date.now() }));
+        writes.push(store.writeTombstone(id, { reason: reason ?? null, at }));
         writes.push(store.writeRecord(record));
         count += 1;
       }
