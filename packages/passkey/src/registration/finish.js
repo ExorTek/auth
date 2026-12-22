@@ -358,14 +358,16 @@ export async function finish(params) {
       requireMetadata: requireMetadata === true,
     }));
   }
+  const formatOptions = resolveAttestationOptions(fmt, attestationOptions);
   let attestationReport;
   try {
     attestationReport = verifier({
-      trustAnchors: anchorsForFormat,
       allowCriticalExtensions,
       allowWeakCertAlgorithms,
-      ...resolveAttestationOptions(fmt, attestationOptions),
-      // What the authenticator sent goes last: options never replace it.
+      ...formatOptions,
+      // The resolved anchors (`trustAnchors` plus metadata roots) and what the
+      // authenticator sent go last: options never replace them.
+      trustAnchors: anchorsForFormat ?? formatOptions.trustAnchors,
       attStmt,
       authDataBytes,
       clientDataHash,
