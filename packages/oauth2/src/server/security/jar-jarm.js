@@ -77,14 +77,25 @@ export async function parseRequestObject(requestJwt, outerClientId, config) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, 'request object client_id does not match the request');
   }
 
-  const client = await config.registry.getClient(clientId);
-  if (!client) {
-    throw new ServerError(ProtocolError.INVALID_CLIENT, `unknown client ${JSON.stringify(clientId)}`);
-  }
-
   const alg = unverified.header?.alg;
   if (!isNonEmptyString(alg) || !REQUEST_OBJECT_ALGS.has(alg)) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, `request object alg ${JSON.stringify(alg)} is not accepted`);
+  }
+
+  // From here to a verified signature every failure answers the same, so an
+  // unknown client_id cannot be told apart from a registered one.
+  const unverifiable = (detail, cause) =>
+    new ServerError(ProtocolError.INVALID_REQUEST, 'request object signature is invalid', { detail, cause });
+
+  let client;
+  try {
+    client = await config.registry.getClient(clientId);
+  } catch (err) {
+    // A malformed registry record; a registry that is down stays a fault.
+    throw err instanceof ServerError ? unverifiable(err.message, err.cause) : err;
+  }
+  if (!client) {
+    throw unverifiable(`unknown client ${JSON.stringify(clientId)}`);
   }
 
   let payload;
@@ -92,16 +103,11 @@ export async function parseRequestObject(requestJwt, outerClientId, config) {
     const keys = await config.clientKeys(client);
     payload = (await jwtVerify(requestJwt, keys, { alg: [alg], audience: config.issuer })).payload;
   } catch (err) {
-    if (err instanceof ServerError) {
-      throw err;
-    }
-    // A `JwtError` is a bad signature; anything else (a remote JWKS that is
-    // down, a failing custom resolver) must not surface as a 500 either.
-    throw new ServerError(
-      ProtocolError.INVALID_REQUEST,
-      err instanceof JwtError ? 'request object signature is invalid' : 'client keys could not be resolved',
-      { cause: err },
-    );
+    // A `JwtError` is a bad signature; anything else (no registered keys, a
+    // remote JWKS that is down, a failing custom resolver) must not surface
+    // as a 500 either.
+    const expected = err instanceof JwtError || err instanceof ServerError;
+    throw unverifiable(expected ? err.message : 'client keys could not be resolved', err);
   }
 
   // RFC 9101 §6.1: the request object must carry `exp`. Bound its lifetime

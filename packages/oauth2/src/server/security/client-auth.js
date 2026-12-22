@@ -14,6 +14,11 @@
  * endpoint — this is the audience-injection mitigation (threat #19,
  * 2026 security-topics update), which also lets one assertion serve every
  * endpoint of the same AS.
+ *
+ * Until the caller has proved who it is, every `invalid_client` failure that
+ * involves a registration answers exactly like an unknown id, so a caller
+ * cannot learn which ids are registered or how. The precise reason is kept on
+ * `err.detail`.
  */
 import { createHash } from 'node:crypto';
 
@@ -30,6 +35,8 @@ const JWT_BEARER_ASSERTION = 'urn:ietf:params:oauth:client-assertion-type:jwt-be
 // RFC 7523 §3 requires `exp`; bound its reach so the jti replay guard
 // actually covers the token's whole life.
 const MAX_ASSERTION_LIFETIME_MS = 300_000; // 5 minutes
+// The one answer for every failure that involves a registration.
+const INVALID_CREDENTIALS = 'invalid client credentials';
 const ASSERTION_ALGS = new Set([
   'ES256',
   'ES384',
@@ -62,12 +69,16 @@ export async function authenticateClient(req, config) {
   if (!isNonEmptyString(clientId)) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'client authentication required');
   }
-  const client = await config.registry.getClient(clientId);
-  if (!client) {
-    // Same answer as a wrong secret, so client ids cannot be enumerated.
-    throw new ServerError(ProtocolError.INVALID_CLIENT, 'invalid client credentials');
-  }
+  return asClientFailure(async () => verifyClient(req, creds, await findClient(config, clientId)));
+}
 
+/**
+ * @param {import('../request.js').ServerRequest} req
+ * @param {ReturnType<typeof readClientCredentials>} creds
+ * @param {import('../clients.js').Client} client
+ * @returns {Promise<import('../clients.js').Client>}
+ */
+async function verifyClient(req, creds, client) {
   // The registered method drives verification — a client can never be
   // authenticated by a weaker method than it registered (Decision #0).
   const method = client.tokenEndpointAuthMethod;
@@ -109,6 +120,41 @@ export function certificateConfirmation(req, client) {
   return undefined;
 }
 
+// UNIFORM FAILURE
+
+/**
+ * Run the part of authentication that depends on the registration, replacing
+ * any `invalid_client` with the one public answer. Other errors (a store that
+ * is down) pass through.
+ *
+ * @template T
+ * @param {() => Promise<T>} authenticate
+ * @returns {Promise<T>}
+ */
+async function asClientFailure(authenticate) {
+  try {
+    return await authenticate();
+  } catch (err) {
+    if (err instanceof ServerError && err.code === ProtocolError.INVALID_CLIENT) {
+      throw new ServerError(err.code, INVALID_CREDENTIALS, { detail: err.detail ?? err.message, cause: err.cause });
+    }
+    throw err;
+  }
+}
+
+/**
+ * @param {Record<string, any>} config
+ * @param {string} clientId
+ * @returns {Promise<import('../clients.js').Client>}
+ */
+async function findClient(config, clientId) {
+  const client = await config.registry.getClient(clientId);
+  if (!client) {
+    throw new ServerError(ProtocolError.INVALID_CLIENT, `unknown client ${JSON.stringify(clientId)}`);
+  }
+  return client;
+}
+
 // SECRET
 
 /**
@@ -117,12 +163,12 @@ export function certificateConfirmation(req, client) {
  */
 function verifySecret(presented, registered) {
   if (!isNonEmptyString(presented) || !isNonEmptyString(registered)) {
-    throw new ServerError(ProtocolError.INVALID_CLIENT, 'invalid client credentials');
+    throw new ServerError(ProtocolError.INVALID_CLIENT, INVALID_CREDENTIALS);
   }
   const a = Buffer.from(presented, 'utf8');
   const b = Buffer.from(registered, 'utf8');
   if (a.length !== b.length || !timingSafeEqual(a, b)) {
-    throw new ServerError(ProtocolError.INVALID_CLIENT, 'invalid client credentials');
+    throw new ServerError(ProtocolError.INVALID_CLIENT, INVALID_CREDENTIALS);
   }
 }
 
@@ -159,17 +205,39 @@ async function authenticateAssertion(req, config, assertionType) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion iss and sub must both equal the client_id');
   }
 
-  const client = await config.registry.getClient(clientId);
-  if (!client) {
-    // Same answer as a wrong secret, so client ids cannot be enumerated.
-    throw new ServerError(ProtocolError.INVALID_CLIENT, 'invalid client credentials');
+  const { client, payload } = await asClientFailure(async () =>
+    verifyAssertion(config, assertion, unverified.header?.alg, await findClient(config, clientId)),
+  );
+
+  // Past this point the caller has proved it holds the client's key, so a
+  // specific reason reveals nothing about which ids are registered.
+
+  // RFC 7523 §3: `exp` is REQUIRED, and a short life keeps the jti replay
+  // cache meaningful. `jwtVerify` enforces exp only when present, so check
+  // presence + bound here.
+  if (!isNumber(payload.exp)) {
+    throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion must set exp');
+  }
+  if (payload.exp * 1000 - Date.now() > MAX_ASSERTION_LIFETIME_MS) {
+    throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion lifetime exceeds the accepted maximum');
   }
 
+  await assertSingleUse(client.clientId, payload.jti, config.replay);
+  return client;
+}
+
+/**
+ * @param {Record<string, any>} config
+ * @param {string} assertion
+ * @param {string | undefined} alg   from the unverified header
+ * @param {import('../clients.js').Client} client
+ * @returns {Promise<{ client: import('../clients.js').Client, payload: Record<string, any> }>}
+ */
+async function verifyAssertion(config, assertion, alg, client) {
   // Resolve the verification key + alg per the registered method. These
   // pre-checks throw outside the try below, so the only exception the
   // catch handles is a genuine verification failure from `jwtVerify`.
   const method = client.tokenEndpointAuthMethod;
-  const alg = unverified.header?.alg;
   /** @type {import('node:crypto').KeyObject | Buffer | Function} */
   let keyish;
   if (method === 'client_secret_jwt') {
@@ -188,7 +256,7 @@ async function authenticateAssertion(req, config, assertionType) {
   } else {
     throw new ServerError(
       ProtocolError.INVALID_CLIENT,
-      `client ${JSON.stringify(clientId)} is not registered for assertion authentication`,
+      `client ${JSON.stringify(client.clientId)} is not registered for assertion authentication`,
     );
   }
 
@@ -208,19 +276,7 @@ async function authenticateAssertion(req, config, assertionType) {
       { cause: err },
     );
   }
-
-  // RFC 7523 §3: `exp` is REQUIRED, and a short life keeps the jti replay
-  // cache meaningful. `jwtVerify` enforces exp only when present, so check
-  // presence + bound here.
-  if (!isNumber(payload.exp)) {
-    throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion must set exp');
-  }
-  if (payload.exp * 1000 - Date.now() > MAX_ASSERTION_LIFETIME_MS) {
-    throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion lifetime exceeds the accepted maximum');
-  }
-
-  await assertSingleUse(client.clientId, payload.jti, config.replay);
-  return client;
+  return { client, payload };
 }
 
 /**

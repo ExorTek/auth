@@ -42,7 +42,10 @@ export function createIntrospectHandler(config) {
 
       const client = await authenticateClient(req, config);
       if (client.isPublic && config.introspection?.allowPublicClients !== true) {
-        throw new ServerError(ProtocolError.INVALID_CLIENT, 'introspection requires a confidential client');
+        // Same answer as an unknown client, so a public client id is not confirmed.
+        throw new ServerError(ProtocolError.INVALID_CLIENT, 'invalid client credentials', {
+          detail: 'introspection requires a confidential client',
+        });
       }
 
       const token = req.form.token;
