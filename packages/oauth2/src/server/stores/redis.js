@@ -26,11 +26,15 @@ import { createRedisHelpers, evalScript } from '@exortek/shared/redis-helpers';
 import { createRedisRecordStore } from '@exortek/shared/record-store';
 import { createRedisIncrStore } from '@exortek/shared/incr-store';
 import { isFunction } from '@exortek/shared/predicates';
+import { runStoreOp } from '@exortek/shared/store-error';
 
 import { ErrorCode, OAuth2Error } from '../../internal/errors.js';
 import { invalidArgument } from '../../internal/guards.js';
 
 const storeError = (message, extra) => new OAuth2Error(ErrorCode.STORE_ERROR, message, extra);
+
+// Every direct command goes through this, so no driver error leaves a store raw.
+const guard = (label, operation) => runStoreOp(label, storeError, operation);
 
 const DEFAULT_PREFIX = 'oauth2:';
 // Claim-key lifetime for a family that carries no expiry (legacy records).
@@ -82,25 +86,28 @@ function singleUseStore(client, prefix) {
   const getDel = resolveGetDel(client);
   return {
     async save(key, record, ttlMs) {
-      await helpers.setWithTTL(prefix + key, JSON.stringify(record), ttlMs);
+      const value = JSON.stringify(record);
+      await guard('single-use.save: SET', () => helpers.setWithTTL(prefix + key, value, ttlMs));
     },
     async consume(key) {
-      const raw = await getDel(prefix + key);
+      const raw = await guard('single-use.consume: GETDEL', () => getDel(prefix + key));
       return helpers.parseRecord(raw) ?? undefined;
     },
     async peek(key) {
-      return helpers.parseRecord(await client.get(prefix + key)) ?? undefined;
+      return helpers.parseRecord(await guard('single-use.peek: GET', () => client.get(prefix + key))) ?? undefined;
     },
     // Claim without deleting: the record stays until its TTL, and a
     // `SET NX` marker decides which caller is first — a replay still reads
     // the record (and its familyId) so it can revoke what was issued.
     async redeem(key) {
-      const record = helpers.parseRecord(await client.get(prefix + key));
+      const record = helpers.parseRecord(await guard('single-use.redeem: GET', () => client.get(prefix + key)));
       if (!record) {
         return undefined;
       }
       const ttl = await remainingTtlMs(client, prefix + key);
-      const first = await helpers.setIfAbsent(`${prefix}redeemed:${key}`, '1', ttl);
+      const first = await guard('single-use.redeem: SET NX', () =>
+        helpers.setIfAbsent(`${prefix}redeemed:${key}`, '1', ttl),
+      );
       return { record, replayed: !first };
     },
   };
@@ -110,7 +117,7 @@ function singleUseStore(client, prefix) {
 // report one (the marker only needs to outlive the record).
 async function remainingTtlMs(client, key) {
   const pttl = isFunction(client.pttl) ? client.pttl.bind(client) : client.pTTL?.bind(client);
-  const ms = pttl ? await pttl(key) : -1;
+  const ms = pttl ? await guard('single-use.redeem: PTTL', () => pttl(key)) : -1;
   return Number.isFinite(ms) && ms > 0 ? ms : REDEEM_FALLBACK_TTL_MS;
 }
 
@@ -211,25 +218,28 @@ export function createRedisDeviceStore(client, options = {}) {
   const uk = userCode => `${prefix}u:${userCode}`;
   const pk = deviceCode => `${prefix}d:${deviceCode}:polled`;
   const helpers = createRedisHelpers(client);
+  const get = key => guard('device: GET', () => client.get(key));
+  const del = key => guard('device: DEL', () => client.del(key));
+  const setWithTTL = (key, value, ttlMs) => guard('device: SET', () => helpers.setWithTTL(key, value, ttlMs));
 
   const self = {
     async save(record, ttlMs) {
       const expiresAt = Date.now() + ttlMs;
-      await helpers.setWithTTL(dk(record.deviceCode), JSON.stringify({ ...record, expiresAt }), ttlMs);
-      await helpers.setWithTTL(uk(record.userCode), record.deviceCode, ttlMs);
+      await setWithTTL(dk(record.deviceCode), JSON.stringify({ ...record, expiresAt }), ttlMs);
+      await setWithTTL(uk(record.userCode), record.deviceCode, ttlMs);
     },
     async getByDeviceCode(deviceCode) {
-      const record = helpers.parseRecord(await client.get(dk(deviceCode))) ?? undefined;
+      const record = helpers.parseRecord(await get(dk(deviceCode))) ?? undefined;
       if (!record) {
         return undefined;
       }
       // `lastPolledAt` lives on its own key so a poll never rewrites the
       // record a concurrent approve / deny is updating.
-      const polled = Number(await client.get(pk(deviceCode)));
+      const polled = Number(await get(pk(deviceCode)));
       return polled ? { ...record, lastPolledAt: polled } : record;
     },
     async getByUserCode(userCode) {
-      const deviceCode = await client.get(uk(userCode));
+      const deviceCode = await get(uk(userCode));
       if (deviceCode == null) {
         return undefined;
       }
@@ -245,7 +255,7 @@ export function createRedisDeviceStore(client, options = {}) {
       const { lastPolledAt, ...rest } = patch;
       if (lastPolledAt !== undefined) {
         const remaining = Math.max(1, (existing.expiresAt ?? Date.now() + 1000) - Date.now());
-        await helpers.setWithTTL(pk(deviceCode), String(lastPolledAt), remaining);
+        await setWithTTL(pk(deviceCode), String(lastPolledAt), remaining);
       }
       if (Object.keys(rest).length === 0) {
         return;
@@ -255,17 +265,18 @@ export function createRedisDeviceStore(client, options = {}) {
         return;
       }
       const { lastPolledAt: _drop, ...stored } = existing;
-      await helpers.setKeepTTL(dk(deviceCode), JSON.stringify({ ...stored, ...rest }));
+      const value = JSON.stringify({ ...stored, ...rest });
+      await guard('device: SET KEEPTTL', () => helpers.setKeepTTL(dk(deviceCode), value));
       if (rest.status === 'redeemed' || rest.status === 'denied') {
-        await client.del(uk(existing.userCode));
+        await del(uk(existing.userCode));
       }
     },
     async delete(deviceCode) {
       const existing = await self.getByDeviceCode(deviceCode);
-      await client.del(dk(deviceCode));
-      await client.del(pk(deviceCode));
+      await del(dk(deviceCode));
+      await del(pk(deviceCode));
       if (existing) {
-        await client.del(uk(existing.userCode));
+        await del(uk(existing.userCode));
       }
     },
     // Single redemption across nodes: the first poll to create the redeem
@@ -276,7 +287,8 @@ export function createRedisDeviceStore(client, options = {}) {
         return false;
       }
       const ttlMs = Math.max(1, (existing.expiresAt ?? Date.now() + 1000) - Date.now());
-      if (!(await helpers.setIfAbsent(`${dk(deviceCode)}:redeemed`, '1', ttlMs))) {
+      const claim = () => helpers.setIfAbsent(`${dk(deviceCode)}:redeemed`, '1', ttlMs);
+      if (!(await guard('device: SET NX', claim))) {
         return false;
       }
       await self.update(deviceCode, { status: 'redeemed' });
@@ -299,10 +311,10 @@ export function createRedisRevocationStore(client, options = {}) {
   const helpers = createRedisHelpers(client);
   return {
     async revoke(key, ttlMs) {
-      await helpers.setWithTTL(prefix + key, '1', ttlMs);
+      await guard('revocation.revoke: SET', () => helpers.setWithTTL(prefix + key, '1', ttlMs));
     },
     async isRevoked(key) {
-      return (await client.get(prefix + key)) !== null;
+      return (await guard('revocation.isRevoked: GET', () => client.get(prefix + key))) !== null;
     },
   };
 }
