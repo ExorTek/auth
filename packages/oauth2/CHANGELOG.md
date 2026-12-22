@@ -1,5 +1,21 @@
 # @exortek/oauth2
 
+## 3.1.0
+
+### Minor Changes
+
+- 92f57c3: Add `close()` to the authorization server returned by `createServer`. It stops the sweep timers of the in-memory stores the server built itself, so a server that is shut down or rebuilt no longer leaves timers running. Stores passed in `stores` are not touched. It is safe to call more than once.
+
+### Patch Changes
+
+- 92f57c3: The published type declarations are now type-checked against the source. Several public types that used to resolve to `any` are now concrete: `ResolvedProvider`, the `jwksOptions` provider option (which pointed at a type `@exortek/jwks` does not export from its root) and the `stores` of `createServer`. `OAuthConfig.baseUrl` and `callback` are now optional, as they already were at runtime when every provider sets `redirectUri`. TypeScript code that relied on the loose types may need adjusting; runtime behaviour is unchanged.
+- Updated dependencies [a2ebc66]
+- Updated dependencies [c96051d]
+- Updated dependencies [c96051d]
+- Updated dependencies [c96051d]
+  - @exortek/paseto@3.1.0
+  - @exortek/jwt@3.1.0
+
 ## 3.0.0
 
 ### Major Changes

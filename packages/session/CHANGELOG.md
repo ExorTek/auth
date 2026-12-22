@@ -1,5 +1,13 @@
 # @exortek/session
 
+## 2.1.1
+
+### Patch Changes
+
+- d5ca847: Type declarations are more precise. `customStore()` now returns `SessionStore`, so its result can be passed to `createSessionManager({ store })` from TypeScript without a cast. `rotate()` declares its `claims` / `now` options and returns `previousId` as a `string`. No runtime change.
+- Updated dependencies [c428632]
+  - @exortek/crypto@3.0.1
+
 ## 2.1.0
 
 ### Minor Changes
