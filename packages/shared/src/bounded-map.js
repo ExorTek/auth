@@ -38,6 +38,22 @@ export function isStoreFull(err) {
 }
 
 /**
+ * Background sweep that never keeps the process alive. The caller validates
+ * `sweepMs`.
+ *
+ * @param {() => unknown} fn
+ * @param {number} sweepMs
+ * @returns {{ stop: () => void }}
+ */
+export function createSweeper(fn, sweepMs) {
+  const timer = setInterval(fn, sweepMs);
+  if (isFunction(timer.unref)) {
+    timer.unref();
+  }
+  return { stop: () => clearInterval(timer) };
+}
+
+/**
  * @template V
  * @typedef {object} BoundedMapOptions
  * @property {number} [maxKeys=10000]  Hard cap on entries.

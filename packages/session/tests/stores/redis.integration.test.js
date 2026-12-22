@@ -11,6 +11,7 @@
 import assert from 'node:assert/strict';
 
 import { forEachRedisDriver } from '@exortek/shared/test-helpers/redis-drivers';
+import { assertStoreIsolation } from '@exortek/shared/test-helpers/store-contract';
 
 import { redisStore } from '../../src/stores/redis.js';
 
@@ -95,5 +96,17 @@ forEachRedisDriver('session redis store', ({ test, client, ns, raw }) => {
 
     const members = await raw.smembers(`${prefix}u:u5`);
     assert.ok(!members.includes('ghost'), 'dead index entry should be pruned');
+  });
+
+  test('shares no object with its caller (same as memory)', async () => {
+    const store = redisStore(client(), { keyPrefix: ns('contract') });
+    await assertStoreIsolation({
+      put: claims => store.put({ sid: 's1', uid: 'u1', claims, expiresAt: Date.now() + 60_000, lastSeenAt: 1 }),
+      get: async () => (await store.get('s1')).claims,
+    });
+    await assertStoreIsolation({
+      put: claims => store.put({ sid: 's2', uid: 'u2', claims, expiresAt: Date.now() + 60_000, lastSeenAt: 1 }),
+      get: async () => (await store.listByUser('u2'))[0].claims,
+    });
   });
 });

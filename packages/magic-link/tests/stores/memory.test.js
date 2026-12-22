@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { assertStoreIsolation } from '@exortek/shared/test-helpers/store-contract';
+
 import { memoryStore } from '../../src/stores/memory.js';
+import { MagicLinkError } from '../../src/errors.js';
 
 function record(id, email, extras = {}) {
   return {
@@ -151,4 +154,64 @@ test('memoryStore reclaims consumed and expired links to make room', async () =>
   } finally {
     store._stop();
   }
+});
+
+test('rejects maxRecords / sweepMs that are not positive integers', () => {
+  for (const options of [{ maxRecords: 0 }, { maxRecords: 1.5 }, { sweepMs: 0 }, { sweepMs: -5 }]) {
+    assert.throws(
+      () => memoryStore(options),
+      err => err instanceof MagicLinkError && err.code === 'INVALID_ARGUMENT',
+      JSON.stringify(options),
+    );
+  }
+});
+
+// The Redis store gives a record without expiresAt a 60 s TTL, rejects one
+// without an id, and has already dropped expired records when revoking.
+test('a record put without expiresAt is swept after 60 s, like in Redis', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 });
+  const store = memoryStore({ sweepMs: 1_000 });
+  try {
+    await store.put({ id: 'id1', email: 'a@x.com', createdAt: Date.now() });
+    t.mock.timers.tick(59_000);
+    assert.ok(await store.getById('id1'));
+    t.mock.timers.tick(2_000);
+    assert.equal(await store.getById('id1'), null);
+    assert.equal(store._size(), 0);
+  } finally {
+    store._stop();
+  }
+});
+
+test('put rejects a record without a string id, like in Redis', async () => {
+  const store = memoryStore();
+  try {
+    await assert.rejects(store.put({ email: 'a@x.com' }), err => err.code === 'INVALID_ARGUMENT');
+  } finally {
+    store._stop();
+  }
+});
+
+test('revokeByEmail does not count records that already expired, like in Redis', async () => {
+  const store = memoryStore();
+  try {
+    await store.put(record('old', 'a@x.com', { expiresAt: Date.now() - 1 }));
+    await store.put(record('new', 'a@x.com'));
+    assert.equal(await store.revokeByEmail('a@x.com'), 1);
+  } finally {
+    store._stop();
+  }
+});
+
+test('memory store shares no object with its caller (same as Redis)', async () => {
+  const store = memoryStore();
+  await assertStoreIsolation({
+    put: metadata => store.put({ id: 'id1', email: 'a@x.com', expiresAt: Date.now() + 60_000, metadata }),
+    get: async () => (await store.getById('id1')).metadata,
+  });
+  await assertStoreIsolation({
+    put: metadata => store.put({ id: 'id2', email: 'b@x.com', expiresAt: Date.now() + 60_000, metadata }),
+    get: async () => (await store.listByEmail('b@x.com'))[0].metadata,
+  });
+  store._stop();
 });

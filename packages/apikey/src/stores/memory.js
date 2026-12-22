@@ -6,9 +6,8 @@
  * {@link redisStore} or bring your own DB-backed implementation of
  * `ApiKeyStore`.
  *
- * Backed by two Maps: one keyed by `id` (the primary lookup path),
- * one keyed by `userId` holding a `Set<id>` reverse index for
- * `listByUser` / `revokeAllForUser`. Both are pruned on write.
+ * Built on the shared record store: keyed by `id` (the primary lookup path)
+ * with a `userId` reverse index for `listByUser` / `revokeAllForUser`.
  */
 
 import { isString } from '@exortek/shared/predicates';
@@ -24,42 +23,27 @@ export function memoryStore() {
     copyStrategy: 'deep',
   });
 
+  function markRevoked(record, at, reason) {
+    if (record.revokedAt) {
+      return false;
+    }
+    record.revokedAt = at;
+    if (isString(reason)) {
+      record.revokedReason = reason;
+    }
+    return true;
+  }
+
   return {
     put: record => store.put(record),
     getById: id => store.getById(id),
     update: (id, patch) => store.update(id, patch),
     listByUser: userId => store.listByIndex(userId),
-
-    async revoke(id, reason) {
-      const existing = store.byId.get(id);
-      if (!existing || existing.revokedAt) {
-        return false;
-      }
-      existing.revokedAt = Date.now();
-      if (isString(reason)) {
-        existing.revokedReason = reason;
-      }
-      return true;
-    },
+    revoke: (id, reason) => store.mutate(id, record => markRevoked(record, Date.now(), reason)),
 
     async revokeAllForUser(userId, reason) {
-      const set = store.byIndex.get(userId);
-      if (!set) {
-        return 0;
-      }
-      const now = Date.now();
-      let count = 0;
-      for (const id of set) {
-        const record = store.byId.get(id);
-        if (record && !record.revokedAt) {
-          record.revokedAt = now;
-          if (isString(reason)) {
-            record.revokedReason = reason;
-          }
-          count += 1;
-        }
-      }
-      return count;
+      const at = Date.now();
+      return store.mutateByIndex(userId, record => markRevoked(record, at, reason));
     },
 
     _size: () => store._size(),

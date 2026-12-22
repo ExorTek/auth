@@ -16,18 +16,18 @@
  * `maxRateKeys` for your peak request rate, and put an IP rate limit in
  * front of the request endpoint.
  *
- * Two indexes: `byId` (Map of id → record) is the primary lookup;
- * `byEmail` (Map of email → Set<id>) powers `listByEmail` and
- * `revokeByEmail`. Rate-limit counters delegate to the shared
- * IncrStore from `@exortek/shared/incr-store`.
+ * Records live in the shared record store (indexed by id and email);
+ * rate-limit counters delegate to the shared IncrStore.
  */
 
 import { createMemoryRecordStore } from '@exortek/shared/record-store';
 import { createMemoryIncrStore } from '@exortek/shared/incr-store';
-import { StoreFullError, STORE_FULL } from '@exortek/shared/bounded-map';
-import { isFunction } from '@exortek/shared/predicates';
+import { createSweeper } from '@exortek/shared/bounded-map';
+import { isObject, isString } from '@exortek/shared/predicates';
 
-import { invalidArgument } from '../internal/guards.js';
+import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
+
+const NO_EXPIRY_TTL_MS = 60_000;
 
 /**
  * Records are swept once they expire, and the store holds at most
@@ -40,98 +40,58 @@ import { invalidArgument } from '../internal/guards.js';
  */
 export function memoryStore(options = {}) {
   const { maxRecords = 100_000, sweepMs = 60_000, maxRateKeys = 10_000 } = options;
+  assertPositiveInt(maxRecords, 'memoryStore.options.maxRecords');
+  assertPositiveInt(sweepMs, 'memoryStore.options.sweepMs');
   const store = createMemoryRecordStore({
     idField: 'id',
     indexField: 'email',
     copyStrategy: 'deep',
+    capacity: {
+      max: maxRecords,
+      name: 'magic-link memoryStore',
+      isReclaimable: (record, now) => Boolean(record.consumedAt) || isExpired(record, now),
+    },
   });
+  // A record without `expiresAt` gets the same 60 s the Redis store gives it.
+  const deadlines = new WeakMap();
   const incrStore = createMemoryIncrStore({ maxKeys: maxRateKeys }, invalidArgument);
-  let lastFullSweep = 0;
+  const sweeper = createSweeper(() => store.sweep(isExpired), sweepMs);
 
-  function drop(id) {
-    const record = store.byId.get(id);
-    store.byId.delete(id);
-    const set = record ? store.byIndex.get(record.email) : undefined;
-    set?.delete(id);
-    if (set?.size === 0) {
-      store.byIndex.delete(record.email);
+  function isExpired(record, now) {
+    if (record.expiresAt !== undefined) {
+      return record.expiresAt <= now;
     }
+    return deadlines.get(record) <= now;
   }
 
-  function isReclaimable(record, now) {
-    return Boolean(record.consumedAt) || record.expiresAt <= now;
-  }
-
-  // Free every consumed or expired record. At most once a second, so a
-  // flood against a full store cannot turn each request into an O(n) scan.
-  function makeRoom() {
-    if (store.byId.size < maxRecords) {
-      return;
+  function markConsumed(record, now) {
+    if (record.consumedAt) {
+      return false;
     }
-    const now = Date.now();
-    if (now - lastFullSweep >= 1000) {
-      lastFullSweep = now;
-      for (const [id, record] of store.byId) {
-        if (isReclaimable(record, now)) {
-          drop(id);
-        }
-      }
-    }
-    if (store.byId.size >= maxRecords) {
-      throw new StoreFullError(
-        STORE_FULL,
-        `magic-link memoryStore: all ${maxRecords} records are pending — refusing the new link (raise maxRecords or use a shared store)`,
-        { details: { maxRecords } },
-      );
-    }
-  }
-
-  const timer = setInterval(() => {
-    const now = Date.now();
-    for (const [id, record] of store.byId) {
-      if (record.expiresAt <= now) {
-        drop(id);
-      }
-    }
-  }, sweepMs);
-  if (isFunction(timer.unref)) {
-    timer.unref();
+    record.consumedAt = now;
+    return true;
   }
 
   return {
     async put(record) {
-      if (!store.byId.has(record.id)) {
-        makeRoom();
+      if (!isObject(record) || !isString(record.id)) {
+        throw invalidArgument('memoryStore.put.record.id must be a string');
       }
       await store.put(record);
+      if (record.expiresAt === undefined) {
+        await store.mutate(record.id, stored => {
+          deadlines.set(stored, Date.now() + NO_EXPIRY_TTL_MS);
+          return false;
+        });
+      }
     },
     getById: id => store.getById(id),
     listByEmail: email => store.listByIndex(email),
-
-    async consume(id) {
-      const existing = store.byId.get(id);
-      if (!existing || existing.consumedAt) {
-        return false;
-      }
-      existing.consumedAt = Date.now();
-      return true;
-    },
+    consume: id => store.mutate(id, record => markConsumed(record, Date.now())),
 
     async revokeByEmail(email) {
-      const set = store.byIndex.get(email);
-      if (!set) {
-        return 0;
-      }
       const now = Date.now();
-      let count = 0;
-      for (const id of set) {
-        const record = store.byId.get(id);
-        if (record && !record.consumedAt) {
-          record.consumedAt = now;
-          count += 1;
-        }
-      }
-      return count;
+      return store.mutateByIndex(email, record => !isExpired(record, now) && markConsumed(record, now));
     },
 
     async incrRate(email, ttlMs, hint) {
@@ -140,7 +100,7 @@ export function memoryStore(options = {}) {
 
     _size: () => store._size(),
     _stop: () => {
-      clearInterval(timer);
+      sweeper.stop();
       incrStore._stop();
     },
   };

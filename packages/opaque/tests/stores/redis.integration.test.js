@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 
 import { forEachRedisDriver } from '@exortek/shared/test-helpers/redis-drivers';
+import { assertStoreIsolation } from '@exortek/shared/test-helpers/store-contract';
 
 import { redisStore } from '../../src/stores/redis.js';
 
@@ -34,5 +35,13 @@ forEachRedisDriver('opaque redis store', ({ test, client, ns }) => {
     assert.equal(await store.delete('hash1'), true);
     assert.equal(await store.get('hash1'), null);
     assert.equal(await store.delete('hash1'), false);
+  });
+
+  test('shares no object with its caller (same as memory)', async () => {
+    const store = redisStore(client(), { keyPrefix: ns('contract') });
+    await assertStoreIsolation({
+      put: value => store.set('h1', value),
+      get: () => store.get('h1'),
+    });
   });
 });

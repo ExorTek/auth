@@ -83,13 +83,73 @@ describe('createMemoryRecordStore', () => {
     assert.deepEqual(await store.listByIndex('nobody'), []);
   });
 
-  test('byId and byIndex are exposed for domain-specific methods', async () => {
+  test('delete removes the record and its index entry', async () => {
     const store = createMemoryRecordStore({ idField: 'id', indexField: 'userId' });
     await store.put({ id: 'k1', userId: 'u1' });
-    assert.ok(store.byId instanceof Map);
-    assert.ok(store.byIndex instanceof Map);
-    assert.ok(store.byId.has('k1'));
-    assert.ok(store.byIndex.get('u1').has('k1'));
+    assert.equal(await store.delete('k1'), true);
+    assert.equal(await store.delete('k1'), false);
+    assert.deepEqual(await store.listByIndex('u1'), []);
+    assert.equal(store._size(), 0);
+  });
+
+  test('mutate changes the stored record in place and reports what fn did', async () => {
+    const store = createMemoryRecordStore({ idField: 'id', indexField: 'userId', copyStrategy: 'deep' });
+    await store.put({ id: 'k1', userId: 'u1', uses: 0 });
+    assert.equal(
+      await store.mutate('k1', r => {
+        r.uses += 1;
+        return true;
+      }),
+      true,
+    );
+    assert.equal((await store.getById('k1')).uses, 1);
+    assert.equal(await store.mutate('k1', () => false), false);
+    assert.equal(await store.mutate('nope', () => true), false);
+  });
+
+  test('mutateByIndex counts changed records and skips exceptId', async () => {
+    const store = createMemoryRecordStore({ idField: 'id', indexField: 'userId' });
+    await store.put({ id: 'k1', userId: 'u1' });
+    await store.put({ id: 'k2', userId: 'u1' });
+    await store.put({ id: 'k3', userId: 'u2' });
+    const mark = r => {
+      r.off = true;
+      return true;
+    };
+    assert.equal(await store.mutateByIndex('u1', mark, { exceptId: 'k1' }), 1);
+    assert.equal((await store.getById('k1')).off, undefined);
+    assert.equal((await store.getById('k2')).off, true);
+    assert.equal((await store.getById('k3')).off, undefined);
+    assert.equal(await store.mutateByIndex('nobody', mark), 0);
+  });
+
+  test('capacity: reclaims dead records first, then refuses only new ids', async () => {
+    const store = createMemoryRecordStore({
+      idField: 'id',
+      indexField: 'userId',
+      capacity: { max: 2, name: 't', isReclaimable: r => r.dead === true },
+    });
+    await store.put({ id: 'k1', userId: 'u1', dead: true });
+    await store.put({ id: 'k2', userId: 'u1' });
+    await store.put({ id: 'k3', userId: 'u1' });
+    assert.equal(await store.getById('k1'), null);
+    await assert.rejects(store.put({ id: 'k4', userId: 'u1' }), err => err.code === 'STORE_FULL');
+    await store.put({ id: 'k2', userId: 'u1', name: 'overwrite' });
+    assert.equal(store._size(), 2);
+  });
+
+  test('sweep removes what isDead accepts, index entries included', async () => {
+    const store = createMemoryRecordStore({ idField: 'id', indexField: 'userId' });
+    await store.put({ id: 'k1', userId: 'u1', dead: true });
+    await store.put({ id: 'k2', userId: 'u1' });
+    assert.equal(
+      store.sweep(r => r.dead === true),
+      1,
+    );
+    assert.deepEqual(
+      (await store.listByIndex('u1')).map(r => r.id),
+      ['k2'],
+    );
   });
 
   test('_size tracks entries', async () => {

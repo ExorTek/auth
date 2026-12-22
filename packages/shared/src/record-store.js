@@ -10,6 +10,7 @@
  * provide the common put/get/update/list + index management.
  */
 
+import { StoreFullError, STORE_FULL } from './bounded-map.js';
 import { isString, isUndefined } from './predicates.js';
 import { assertRedisClient } from './redis-guard.js';
 import { createRedisHelpers } from './redis-helpers.js';
@@ -22,6 +23,10 @@ import { runStoreOp } from './store-error.js';
  * @property {string} idField         Primary key field name ('id' | 'sid').
  * @property {string} indexField      Secondary index field name ('userId' | 'email' | 'uid').
  * @property {'shallow' | 'deep' | 'none'} [copyStrategy='shallow']
+ * @property {{ max: number, isReclaimable: (record: object, now: number) => boolean, name: string }} [capacity]
+ *   Cap on stored records. A new record beyond `max` first reclaims every record
+ *   `isReclaimable` accepts (at most once a second), then is refused with a
+ *   `StoreFullError`. Without `capacity` the store is unbounded.
  */
 
 /**
@@ -31,13 +36,16 @@ import { runStoreOp } from './store-error.js';
  *   getById: (id: string) => Promise<object|null>,
  *   update: (id: string, patch: object) => Promise<object|null>,
  *   listByIndex: (indexValue: string) => Promise<object[]>,
- *   byId: Map<string, object>,
- *   byIndex: Map<string, Set<string>>,
+ *   delete: (id: string) => Promise<boolean>,
+ *   mutate: (id: string, fn: (record: any) => boolean) => Promise<boolean>,
+ *   mutateByIndex: (indexValue: string, fn: (record: any) => boolean, options?: { exceptId?: string }) => Promise<number>,
+ *   sweep: (isDead: (record: any, now: number) => boolean) => number,
  *   _size: () => number,
  * }}
  */
 export function createMemoryRecordStore(config) {
-  const { idField, indexField, copyStrategy = 'shallow' } = config;
+  const { idField, indexField, copyStrategy = 'shallow', capacity } = config;
+  let lastFullSweep = 0;
 
   /** @type {Map<string, object>} */
   const byId = new Map();
@@ -80,13 +88,55 @@ export function createMemoryRecordStore(config) {
     }
   }
 
-  return {
-    byId,
-    byIndex,
+  function remove(id) {
+    const record = byId.get(id);
+    if (!record) {
+      return false;
+    }
+    byId.delete(id);
+    removeIndex(record[indexField], id);
+    return true;
+  }
 
+  function sweep(isDead) {
+    const now = Date.now();
+    let removed = 0;
+    for (const [id, record] of byId) {
+      if (isDead(record, now)) {
+        remove(id);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
+  // At most one full scan a second, so a flood against a full store cannot
+  // turn each request into an O(n) walk.
+  function ensureRoom() {
+    if (!capacity || byId.size < capacity.max) {
+      return;
+    }
+    const now = Date.now();
+    if (now - lastFullSweep >= 1000) {
+      lastFullSweep = now;
+      sweep(capacity.isReclaimable);
+    }
+    if (byId.size >= capacity.max) {
+      throw new StoreFullError(
+        STORE_FULL,
+        `${capacity.name}: all ${capacity.max} records are live — refusing the new one (raise the cap or use a shared store)`,
+        { details: { max: capacity.max } },
+      );
+    }
+  }
+
+  return {
     async put(record) {
       const id = record[idField];
       const previous = byId.get(id);
+      if (!previous) {
+        ensureRoom();
+      }
       // Overwriting a record under a different owner must drop the old
       // owner's index entry, or the old owner keeps listing it.
       if (previous && previous[indexField] !== record[indexField]) {
@@ -131,6 +181,31 @@ export function createMemoryRecordStore(config) {
       return out;
     },
 
+    async delete(id) {
+      return remove(id);
+    },
+
+    // `mutate` / `mutateByIndex` hand `fn` the stored record itself. There is
+    // no await between the read and the write, so a check-and-set inside `fn`
+    // is atomic. `fn` returns whether it changed the record and must leave the
+    // id and index fields alone (use `update` for those).
+    async mutate(id, fn) {
+      const record = byId.get(id);
+      return record ? fn(record) === true : false;
+    },
+
+    async mutateByIndex(indexValue, fn, { exceptId } = {}) {
+      let count = 0;
+      for (const id of byIndex.get(indexValue) ?? []) {
+        const record = byId.get(id);
+        if (record && id !== exceptId && fn(record) === true) {
+          count += 1;
+        }
+      }
+      return count;
+    },
+
+    sweep,
     _size: () => byId.size,
   };
 }
