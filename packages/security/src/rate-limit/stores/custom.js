@@ -23,8 +23,8 @@ import { invalidArgument } from '../../internal/guards.js';
  *     `tokenBucket` / `leakyBucket` become race-free under concurrency.
  *
  * The algorithms pass an optional trailing hint to `incr` (`{ limit }`) and
- * to `set`, `decr` and `compareAndSet` (`{ protect }`), marking keys a
- * bounded store should not evict. It is forwarded as is; ignore it if your
+ * to `set`, `decr` and `compareAndSet` (`{ protect }`; `sliding` may add
+ * `protectKey`, a second key), marking keys a bounded store should not evict. It is forwarded as is; ignore it if your
  * backend does not evict.
  *
  * Atomicity guarantee: `incr` must be atomic across concurrent callers. On

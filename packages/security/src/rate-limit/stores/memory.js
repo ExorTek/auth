@@ -11,7 +11,8 @@
  * is NOT protected is evicted. A key is protected while it is holding a
  * caller back: an active ban (`set` with `{ protect: true }`), a counter
  * past its limit (`incr` with `{ limit }`), a throttled sliding window
- * (`decr` with `{ protect: true }`) or an exhausted bucket
+ * (`decr` with `{ protect: true }`, plus the previous window named by
+ * `protectKey`) or an exhausted bucket
  * (`compareAndSet` with `{ protect: true }`). When every key is protected
  * only the new key is refused, with a `StoreFullError` (`code:
  * 'STORE_FULL'`); existing keys keep working. Callers who write without a
@@ -93,6 +94,14 @@ export function memoryStore(options = {}) {
     return entry;
   }
 
+  // Protect a second key without touching its count, TTL or LRU position.
+  function protectExisting(key) {
+    const entry = key === undefined ? null : peekFresh(key);
+    if (entry) {
+      entry.protect = true;
+    }
+  }
+
   return {
     async get(key) {
       const entry = touchFresh(key);
@@ -127,6 +136,7 @@ export function memoryStore(options = {}) {
       // `incr`. The slot it frees makes the re-insert infallible.
       map.delete(key);
       map.set(key, { count, expiresAt: now() + ttlMs, protect: hint?.protect === true });
+      protectExisting(hint?.protectKey);
     },
 
     // Atomic decrement of an existing key — used by `sliding` to roll back
@@ -135,6 +145,7 @@ export function memoryStore(options = {}) {
     // LRU position: a rollback isn't fresh activity. Single-threaded JS
     // makes the read-modify-write here atomic by construction.
     async decr(key, hint) {
+      protectExisting(hint?.protectKey);
       const entry = peekFresh(key);
       if (entry && isNumber(entry.count) && entry.count > 0) {
         entry.count -= 1;

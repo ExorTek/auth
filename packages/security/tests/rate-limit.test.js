@@ -796,6 +796,38 @@ test('memoryStore: a throttled sliding key is not evicted', async () => {
   }
 });
 
+test('memoryStore: the previous window of a throttled sliding key is not evicted', async () => {
+  const realNow = Date.now;
+  const windowStart = 60_000 * 1000;
+  let now = windowStart;
+  Date.now = () => now;
+  try {
+    for (const decr of [true, false]) {
+      now = windowStart;
+      const memory = rateLimit.stores.memory({ maxKeys: 4 });
+      // Without `decr`, sliding rolls back through `set`.
+      const store = decr ? memory : { ...memory, decr: undefined };
+      const limiter = rateLimit.sliding({ requests: 2, window: '60s', store });
+      // Spend the whole budget without ever being rejected.
+      await limiter.check({ key: 'a' });
+      await limiter.check({ key: 'a' });
+      // Next window: rejected only because of the previous bucket.
+      now = windowStart + 61_000;
+      assert.equal((await limiter.check({ key: 'a' })).allowed, false);
+      for (let i = 0; i < 10; i++) {
+        await store.incr(`flood-${i}`, 60_000);
+      }
+      assert.equal((await limiter.check({ key: 'a' })).allowed, false);
+      // Once the window stops counting, the caller is let through again.
+      now = windowStart + 120_000;
+      assert.equal((await limiter.check({ key: 'a' })).allowed, true);
+      memory._stop();
+    }
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 test('fixed: reset and retryAfter point at the window boundary', async () => {
   const realNow = Date.now;
   const windowStart = 60_000 * 1000;
