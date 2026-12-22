@@ -16,18 +16,26 @@ interface; ship one that matches your deployment shape.
 ```js
 import { sessionStore } from '@exortek/session';
 const store = sessionStore.memory({
-  maxSessions: 100_000,   // absolute cap; oldest by lastSeenAt is evicted
-  maxSessionsPerUser: 50, // a user over the cap loses their own oldest session first
+  maxSessions: 100_000,   // absolute cap; see the eviction order below
+  maxSessionsPerUser: 50, // over the cap, a user loses their least-recently-used session
   sweepMs:     60_000,    // periodic scan for expired records
 });
 ```
 
 - Single-process only. Restart wipes everything.
-- Eviction policy prefers **expired/revoked**, then **anonymous**,
-  then the oldest authenticated record — so an anonymous-session flood
-  cannot log real users out.
-- LRU is enforced via `Map` insertion-order (delete-and-set on touch),
-  which keeps eviction O(1) instead of a full scan.
+- A full store makes room in this order: **expired/revoked** entries,
+  then the least-recently-seen **anonymous** session, then the
+  least-recently-used session of the **user holding the most sessions**
+  (ties: whoever reached that count first), and only when no user holds
+  more than one, the globally least-recently-seen session. An anonymous
+  flood or a single account logging in repeatedly therefore costs itself
+  first.
+- Eviction is not a login throttle: an attacker with many accounts can
+  still fill the store, so rate-limit the login endpoint too.
+- LRU order comes from `Map` / `Set` insertion order (delete-and-set on
+  touch) and users are bucketed by session count, so picking a victim is
+  O(1). Only the sweep of expired entries is O(n), at most once a second
+  on a full store.
 
 Use for dev, integration tests, and single-node deploys where you
 accept the "sessions die on restart" trade.
