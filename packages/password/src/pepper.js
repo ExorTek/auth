@@ -78,15 +78,25 @@ export function createPepper(config) {
     return bytes;
   });
   const hashName = config.hash ?? 'sha256';
-  const encoding = config.encoding ?? 'base64';
+  const encoding = /** @type {import('node:crypto').BinaryToTextEncoding} */ (config.encoding ?? 'base64');
 
   // The password is normalized (NFKC, NUL check, length cap) before the
   // HMAC, exactly as the unpeppered path does — otherwise the same visible
   // password typed with composed vs decomposed characters peppered to two
   // different values, and an unbounded input went straight into the HMAC.
+  /**
+   * @param {Buffer} secretBytes
+   * @param {string | Buffer | Uint8Array} password
+   * @returns {string}
+   */
   const wrapWith = (secretBytes, password) =>
     createHmac(hashName, secretBytes).update(normalizePassword(password)).digest(encoding);
   // Hashes minted before normalization was applied: the raw bytes.
+  /**
+   * @param {Buffer} secretBytes
+   * @param {string | Buffer | Uint8Array} password
+   * @returns {string}
+   */
   const wrapLegacy = (secretBytes, password) =>
     createHmac(hashName, secretBytes).update(toBuffer(password, 'password')).digest(encoding);
 

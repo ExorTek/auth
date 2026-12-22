@@ -117,6 +117,7 @@ export function strength(password, options = {}) {
     };
   }
   const normalized = password.normalize('NFKC');
+  /** @type {Weakness[]} */
   const weaknesses = [];
 
   if (normalized.length < 8) {
@@ -351,7 +352,7 @@ function matchCommonPassword(lower) {
  */
 function isListedThroughLeet(list, word) {
   return LEET_TABLES.some(table => {
-    const plain = word.replace(/[@$013457]/g, char => table[char]);
+    const plain = word.replace(/[@$013457]/g, char => table[/** @type {keyof typeof table} */ (char)]);
     return plain !== word && list.has(plain);
   });
 }

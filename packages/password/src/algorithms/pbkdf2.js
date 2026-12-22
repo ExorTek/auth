@@ -165,6 +165,7 @@ export function needsRehash(phcHash, target = {}) {
   return gotIterations < wantIterations || gotKeyLength < wantKeyLength;
 }
 
+/** @param {string} hashName */
 function assertHash(hashName) {
   if (!SUPPORTED_HASHES.has(hashName)) {
     throw new PasswordError(

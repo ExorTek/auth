@@ -86,6 +86,7 @@ export function parseHash(input) {
   if (!salt || !hash) {
     return null;
   }
+  /** @type {Record<string, string | number>} */
   const params = {};
   for (const segment of rest) {
     if (segment.length === 0) {
@@ -137,7 +138,7 @@ export function parseHash(input) {
  */
 export function serialiseHash(record) {
   assertObject(record, 'serialiseHash.record');
-  if (record.algorithm === 'bcrypt') {
+  if (/** @type {string} */ (record.algorithm) === 'bcrypt') {
     throw invalidArgument(
       'serialiseHash.record.algorithm: bcrypt uses a non-PHC format — take the string the bcrypt library returned directly',
     );
@@ -145,7 +146,7 @@ export function serialiseHash(record) {
   if (!KNOWN_ALGORITHMS.has(record.algorithm)) {
     throw new PasswordError(ErrorCode.UNSUPPORTED_ALGORITHM, `serialiseHash: unknown algorithm '${record.algorithm}'`);
   }
-  const params = record.params ?? {};
+  const params = /** @type {Record<string, string | number>} */ (record.params ?? {});
   const version = params.v;
   const paramEntries = Object.entries(params).filter(([k]) => k !== 'v');
   const paramSegment = paramEntries.map(([k, v]) => `${k}=${v}`).join(',');

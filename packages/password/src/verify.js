@@ -11,6 +11,7 @@ import { DEFAULT_VERIFY_LIMITS } from './internal/limits.js';
 // Static route table — one lookup, no runtime allocations. The bcrypt
 // entry accepts an extra option pass-through for `mode`; the others
 // ignore extras.
+/** @type {Readonly<Record<string, (pw: string | Buffer | Uint8Array, phc: string, opts?: VerifyOptions) => Promise<boolean>>>} */
 const ROUTES = Object.freeze({
   scrypt: (pw, phc, opts) => scrypt.verify(pw, phc, { limits: opts?.limits }),
   'pbkdf2-sha256': (pw, phc, opts) => pbkdf2.verify(pw, phc, { limits: opts?.limits }),
@@ -137,6 +138,11 @@ const UNBOUNDED_LIMITS = Object.freeze(
   Object.fromEntries(Object.keys(DEFAULT_VERIFY_LIMITS).map(key => [key, Number.MAX_SAFE_INTEGER])),
 );
 
+/**
+ * @param {DecoyAlgorithm} algorithm
+ * @param {object} input  Hash options of that algorithm.
+ * @returns {Promise<string>}
+ */
 function mintDecoy(algorithm, input) {
   const params = { ...input, limits: UNBOUNDED_LIMITS };
   if (algorithm === 'scrypt') {
@@ -146,7 +152,10 @@ function mintDecoy(algorithm, input) {
     return bcrypt.hash(DECOY_PASSWORD, params);
   }
   if (algorithm === 'pbkdf2-sha256' || algorithm === 'pbkdf2-sha512') {
-    return pbkdf2.hash(DECOY_PASSWORD, { ...params, hash: algorithm.slice('pbkdf2-'.length) });
+    return pbkdf2.hash(DECOY_PASSWORD, {
+      ...params,
+      hash: /** @type {'sha256' | 'sha512'} */ (algorithm.slice('pbkdf2-'.length)),
+    });
   }
   return argon2.hash(DECOY_PASSWORD, { ...params, type: algorithm });
 }
@@ -180,12 +189,17 @@ export function createDecoy(algorithm, params = {}) {
   return pending;
 }
 
+/**
+ * @param {ConstantTimeVerifyOptions['decoy'] | null} decoy
+ * @returns {Promise<string>}
+ */
 async function resolveDecoy(decoy) {
   if (isString(decoy) && decoy.length > 0) {
     return decoy;
   }
   if (decoy !== undefined && decoy !== null) {
-    return createDecoy(decoy.algorithm, decoy.params);
+    const spec = /** @type {{ algorithm: DecoyAlgorithm, params?: object }} */ (decoy);
+    return createDecoy(spec.algorithm, spec.params);
   }
   if (!decoyWarned) {
     decoyWarned = true;

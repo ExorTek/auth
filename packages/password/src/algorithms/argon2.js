@@ -86,6 +86,7 @@ export const argon2Defaults = DEFAULTS;
 // `hash`/`verify` becomes a synchronous property read + a thrown error
 // (rather than another try/catch through `await import`) when the peer
 // is missing.
+/** @type {any} */
 let impl = null;
 let probed = false;
 
@@ -109,6 +110,7 @@ async function loadArgon2() {
   return impl;
 }
 
+/** @param {unknown} [cause] */
 function missingPeerError(cause) {
   return new PasswordError(
     ErrorCode.MISSING_PEER_DEP,
@@ -117,6 +119,11 @@ function missingPeerError(cause) {
   );
 }
 
+/**
+ * @param {any} impl  The loaded `argon2` module.
+ * @param {Argon2Type} type
+ * @returns {number}
+ */
 function typeToArgon2Enum(impl, type) {
   const argon2Enum = impl.argon2id !== undefined ? impl : impl.default;
   const map = {
@@ -159,6 +166,7 @@ export async function hash(password, options = {}) {
   const pwBytes = normalizePassword(password);
   const impl = await loadArgon2();
 
+  /** @type {{ type: number, memoryCost: number, timeCost: number, parallelism: number, hashLength: number, saltLength: number, salt?: Buffer }} */
   const argonOptions = {
     type: typeToArgon2Enum(impl, type),
     memoryCost,
@@ -217,7 +225,7 @@ export async function verify(password, phcHash, options = {}) {
   if (
     !record ||
     !record.hash ||
-    !withinVerifyLimits(record.params, resolveVerifyLimits(options.limits)) ||
+    !withinVerifyLimits(/** @type {Record<string, string>} */ (record.params), resolveVerifyLimits(options.limits)) ||
     !isSaneHashLength(record.hash)
   ) {
     return false;
@@ -277,6 +285,7 @@ export function needsRehash(phcHash, target = {}) {
   );
 }
 
+/** @param {string} type */
 function assertType(type) {
   if (!SUPPORTED_TYPES.has(type)) {
     throw new PasswordError(

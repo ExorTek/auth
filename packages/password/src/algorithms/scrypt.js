@@ -13,7 +13,11 @@ import {
   scryptViolation,
 } from '../internal/limits.js';
 
-const scryptAsync = promisify(scryptCb);
+// The cast picks the overload with options; `promisify` types only the last one without.
+const scryptAsync =
+  /** @type {(password: import('node:crypto').BinaryLike, salt: import('node:crypto').BinaryLike, keylen: number, options: import('node:crypto').ScryptOptions) => Promise<Buffer>} */ (
+    promisify(scryptCb)
+  );
 
 // OWASP Password Storage Cheat Sheet (2024): scrypt with N=2^17, r=8, p=1.
 // N is the CPU/memory cost — 2^17 = 131,072 iterations. The
@@ -202,6 +206,7 @@ export function needsRehash(phcHash, target = {}) {
   return gotN < wantN || gotR < wantR || gotP < wantP || gotKeyLength < wantKeyLength;
 }
 
+/** @param {number} N */
 function assertN(N) {
   if (!isPowerOfTwo(N) || N < 2) {
     throw invalidArgument(
