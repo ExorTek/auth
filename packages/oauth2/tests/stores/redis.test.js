@@ -197,3 +197,18 @@ test('redis device store: delete removes the record, polled marker and user_code
   assert.equal(await store.getByDeviceCode('d1'), undefined);
   assert.equal(await store.getByUserCode('ABCD-EFGH'), undefined);
 });
+
+test('redis stores refuse a missing or non-Redis client when built, not on first use', () => {
+  const builders = [
+    createRedisAuthCodeStore,
+    createRedisParStore,
+    createRedisDeviceStore,
+    createRedisRevocationStore,
+    createRedisRefreshStore,
+  ];
+  for (const build of builders) {
+    for (const client of [undefined, null, 'redis://localhost', {}]) {
+      assert.throws(() => build(client), { code: 'INVALID_ARGUMENT' }, `${build.name} ${JSON.stringify(client)}`);
+    }
+  }
+});

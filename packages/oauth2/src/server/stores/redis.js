@@ -25,6 +25,7 @@
 import { createRedisHelpers, evalScript } from '@exortek/shared/redis-helpers';
 import { createRedisRecordStore } from '@exortek/shared/record-store';
 import { createRedisIncrStore } from '@exortek/shared/incr-store';
+import { assertRedisClient } from '@exortek/shared/redis-guard';
 import { isFunction } from '@exortek/shared/predicates';
 import { runStoreOp } from '@exortek/shared/store-error';
 
@@ -82,6 +83,7 @@ function resolveGetDel(client) {
  * @returns {{ save: Function, consume: Function, peek: Function }}
  */
 function singleUseStore(client, prefix) {
+  assertRedisClient(client, ['get', 'set'], invalidArgument);
   const helpers = createRedisHelpers(client);
   const getDel = resolveGetDel(client);
   return {
@@ -213,6 +215,7 @@ export function createRedisRefreshStore(client, options = {}) {
  * @returns {import('../stores.js').DeviceStore}
  */
 export function createRedisDeviceStore(client, options = {}) {
+  assertRedisClient(client, ['get', 'set', 'del'], invalidArgument);
   const prefix = `${options.keyPrefix ?? DEFAULT_PREFIX}device:`;
   const dk = deviceCode => `${prefix}d:${deviceCode}`;
   const uk = userCode => `${prefix}u:${userCode}`;
@@ -307,6 +310,7 @@ export function createRedisDeviceStore(client, options = {}) {
  * @returns {import('../stores.js').RevocationStore}
  */
 export function createRedisRevocationStore(client, options = {}) {
+  assertRedisClient(client, ['get', 'set'], invalidArgument);
   const prefix = `${options.keyPrefix ?? DEFAULT_PREFIX}revoked:`;
   const helpers = createRedisHelpers(client);
   return {
