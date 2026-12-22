@@ -10,7 +10,7 @@ import { parseDuration } from './internal/duration.js';
 import { serialiseCookie, serialiseDeleteCookie } from './cookie.js';
 import { computeFingerprint, readIp, readUserAgent } from './fingerprint.js';
 import { deriveDeviceLabel } from './device-label.js';
-import { readCookie } from './internal/request.js';
+import { readCookie, splitCookieConfig } from './internal/request.js';
 import { createKeyMutex } from './internal/mutex.js';
 
 const SessionManagerConfigSchema = object({
@@ -150,9 +150,7 @@ export function createSessionManager(config) {
       `createSessionManager: idleTtl (${idleTtlMs}ms) cannot exceed ttl (${ttlMs}ms)`,
     );
   }
-  const cookieName = config.cookie?.name ?? '__Host-sid';
-  const cookieOptions = { ...config.cookie };
-  delete cookieOptions.name;
+  const { name: cookieName, options: cookieOptions } = splitCookieConfig(config.cookie, '__Host-sid');
   const store = config.store ?? memoryStore();
   const anonymousAllowed = config.anonymous === true;
   // Rolling-touch sampling: writing lastSeenAt on every request is one

@@ -4,8 +4,8 @@ import { isArray, isBytes, isFunction, isString } from '@exortek/shared/predicat
 import { assertNonEmptyString, assertObject, invalidArgument } from './internal/guards.js';
 import { assertSecretLength } from './internal/secret.js';
 import { serialiseCookie, serialiseDeleteCookie } from './cookie.js';
-import { parseDuration } from './internal/duration.js';
-import { readCookie } from './internal/request.js';
+import { parseDuration, sealTtlSeconds } from './internal/duration.js';
+import { readCookie, splitCookieConfig } from './internal/request.js';
 
 // Purpose tag: a session token must not pass as a device cookie, nor the reverse.
 const TRUSTED_DEVICE_TYP = 'td';
@@ -49,9 +49,7 @@ export function createTrustedDeviceCookie(config) {
   if (revokedBefore !== undefined && !isFunction(revokedBefore)) {
     throw invalidArgument('createTrustedDeviceCookie.config.revokedBefore must be a function');
   }
-  const cookieName = config.cookie?.name ?? '__Host-td';
-  const cookieOptions = { ...config.cookie };
-  delete cookieOptions.name;
+  const { name: cookieName, options: cookieOptions } = splitCookieConfig(config.cookie, '__Host-td');
 
   // The cookie checks that need no revocation lookup. Returns the payload
   // of a valid, unexpired cookie that belongs to `userId`, else null.
@@ -109,7 +107,7 @@ export function createTrustedDeviceCookie(config) {
         exp: now + ttlMs,
         typ: TRUSTED_DEVICE_TYP,
       };
-      const token = seal(payload, secret[0], { ttl: Math.max(1, Math.ceil(ttlMs / 1000)), now });
+      const token = seal(payload, secret[0], { ttl: sealTtlSeconds(ttlMs), now });
       return serialiseCookie(cookieName, token, {
         ...cookieOptions,
         maxAge: Math.floor(ttlMs / 1000),

@@ -32,3 +32,18 @@ export function readCookie(req, name) {
   const header = readHeader(req, 'cookie');
   return header ? parseCookies(header)[name] : undefined;
 }
+
+/**
+ * Split a `config.cookie` object into the cookie name and the options
+ * handed to the serialiser.
+ *
+ * @param {(import('../cookie.js').CookieOptions & { name?: string }) | undefined} cookie
+ * @param {string} defaultName
+ * @returns {{ name: string, options: import('../cookie.js').CookieOptions }}
+ */
+export function splitCookieConfig(cookie, defaultName) {
+  const name = cookie?.name ?? defaultName;
+  const options = { ...cookie };
+  delete options.name;
+  return { name, options };
+}

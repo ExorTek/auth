@@ -62,3 +62,14 @@ export function parseDuration(input, name = 'duration') {
   }
   throw invalidArgument(`${name}: must be a positive integer of seconds or a duration string (got ${typeof input})`);
 }
+
+/**
+ * Convert a lifetime in milliseconds to the whole seconds `seal` takes.
+ * Rounds up so a token never expires before the intended instant.
+ *
+ * @param {number} ttlMs
+ * @returns {number}
+ */
+export function sealTtlSeconds(ttlMs) {
+  return Math.max(1, Math.ceil(ttlMs / 1000));
+}

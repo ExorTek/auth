@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { seal, unseal } from '@exortek/crypto';
 import { CryptoError, ErrorCode as CryptoErrorCode } from '@exortek/crypto';
 import { SessionError, ErrorCode } from './errors.js';
+import { sealTtlSeconds } from './internal/duration.js';
 
 /**
  * The sealed cookie carries only what `verify()` reads back — the sid
@@ -54,11 +55,7 @@ export function encodeToken(payload, secret, options = {}) {
       `encodeToken: payload.exp must be in the future; got ${payload.exp} for now=${now}`,
     );
   }
-  // seal takes ttl in seconds (or a duration string). Round up to avoid
-  // an off-by-one where the token expires 1 ms before the intended
-  // `exp`.
-  const ttlSeconds = Math.max(1, Math.ceil(ttlMs / 1000));
-  return seal({ ...payload, typ: SESSION_TYP }, secret, { ttl: ttlSeconds, now });
+  return seal({ ...payload, typ: SESSION_TYP }, secret, { ttl: sealTtlSeconds(ttlMs), now });
 }
 
 /**
