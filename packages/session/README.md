@@ -231,6 +231,11 @@ if (trusted.verify(req, userId)) {
 }
 ```
 
+Each cookie carries a device id (`issue(userId, { deviceId })`, random when omitted; `readDeviceId(req, userId)`
+reads it). Pass `isDeviceRevoked(userId, deviceId)` to forget one device, and check with `verifyAsync()` when it reads a
+database. Only a returned `false` keeps the device, and cookies issued before device ids existed are refused once the
+hook is set.
+
 ### Session events (audit trail)
 
 ```js

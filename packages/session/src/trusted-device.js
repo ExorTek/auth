@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { seal, unseal } from '@exortek/crypto';
 import { isArray, isBytes, isFunction, isString } from '@exortek/shared/predicates';
 
@@ -27,6 +29,7 @@ const TRUSTED_DEVICE_TYP = 'td';
  *   ttl:      string | number,           // e.g. '30d'
  *   cookie?:  Omit<import('./cookie.js').CookieOptions, 'maxAge' | 'expires'> & { name?: string },
  *   revokedBefore?: (userId: string) => number | undefined | null | Promise<number | undefined | null>,  // epoch ms; cookies issued earlier are refused. A Promise needs verifyAsync()
+ *   isDeviceRevoked?: (userId: string, deviceId: string) => boolean | Promise<boolean>,  // only `false` keeps the device; cookies without a device id are refused. A Promise needs verifyAsync()
  * }} config
  */
 export function createTrustedDeviceCookie(config) {
@@ -48,6 +51,10 @@ export function createTrustedDeviceCookie(config) {
   const revokedBefore = config.revokedBefore;
   if (revokedBefore !== undefined && !isFunction(revokedBefore)) {
     throw invalidArgument('createTrustedDeviceCookie.config.revokedBefore must be a function');
+  }
+  const isDeviceRevoked = config.isDeviceRevoked;
+  if (isDeviceRevoked !== undefined && !isFunction(isDeviceRevoked)) {
+    throw invalidArgument('createTrustedDeviceCookie.config.isDeviceRevoked must be a function');
   }
   const { name: cookieName, options: cookieOptions } = splitCookieConfig(config.cookie, '__Host-td');
 
@@ -81,28 +88,51 @@ export function createTrustedDeviceCookie(config) {
     return typeof payload.iat !== 'number' || payload.iat < cutoff;
   }
 
+  // Sync path: a Promise is truthy and unreadable, so it is a programmer error.
+  function settled(value, hook) {
+    if (!isPromiseLike(value)) {
+      return value;
+    }
+    // Observe it so the discarded promise cannot surface as an unhandled
+    // rejection on top of the error below.
+    Promise.resolve(value).catch(() => {});
+    throw invalidArgument(
+      `createTrustedDeviceCookie.config.${hook} returned a Promise — use trustedDevice.verifyAsync()`,
+    );
+  }
+
+  function hasDeviceId(payload) {
+    return isString(payload.did) && payload.did.length > 0;
+  }
+
   return {
     /**
      * Mint a trusted-device cookie for a user. Call this at 2FA completion
      * when the user ticked "remember me on this device".
      *
-     * `extraClaims` keys named `uid`, `iat`, or `exp` are ignored — the
-     * reserved fields always win.
+     * `deviceId` names this device for `isDeviceRevoked`; a random one is
+     * generated when omitted.
+     *
+     * `extraClaims` keys named `uid`, `did`, `iat`, or `exp` are ignored —
+     * the reserved fields always win.
      *
      * @param {string} userId
-     * @param {{ now?: number, extraClaims?: object }} [options]
+     * @param {{ now?: number, deviceId?: string, extraClaims?: object }} [options]
      * @returns {string}   Set-Cookie header value.
      */
     issue(userId, options = {}) {
       assertNonEmptyString(userId, 'trustedDevice.issue.userId');
       const now = options.now ?? Date.now();
+      const deviceId = options.deviceId ?? randomUUID();
+      assertNonEmptyString(deviceId, 'trustedDevice.issue.options.deviceId');
       // Reserved fields are written AFTER the extraClaims spread so a
       // caller-supplied (possibly user-influenced) claims object can
-      // never clobber uid/iat/exp — extraClaims.uid overriding the
+      // never clobber uid/did/iat/exp — extraClaims.uid overriding the
       // userId argument would let one user's cookie verify as another's.
       const payload = {
         ...(options.extraClaims ?? {}),
         uid: userId,
+        did: deviceId,
         iat: now,
         exp: now + ttlMs,
         typ: TRUSTED_DEVICE_TYP,
@@ -143,22 +173,30 @@ export function createTrustedDeviceCookie(config) {
         } catch {
           return false;
         }
+        cutoff = settled(cutoff, 'revokedBefore');
       }
-      if (isPromiseLike(cutoff)) {
-        // Observe it so the discarded promise cannot surface as an
-        // unhandled rejection on top of the error below.
-        Promise.resolve(cutoff).catch(() => {});
-        throw invalidArgument(
-          'createTrustedDeviceCookie.config.revokedBefore returned a Promise — use trustedDevice.verifyAsync()',
-        );
+      if (isRevoked(cutoff, payload)) {
+        return false;
       }
-      return !isRevoked(cutoff, payload);
+      if (!isDeviceRevoked) {
+        return true;
+      }
+      if (!hasDeviceId(payload)) {
+        return false;
+      }
+      let revoked;
+      try {
+        revoked = isDeviceRevoked(userId, payload.did);
+      } catch {
+        return false;
+      }
+      return settled(revoked, 'isDeviceRevoked') === false;
     },
 
     /**
      * Same as {@link verify}, but awaits `revokedBefore` so it can read a
-     * database or Redis ("forget all devices" timestamp). Never throws: a
-     * rejecting or malformed `revokedBefore` fails closed with `false`.
+     * database or Redis ("forget all devices" timestamp), and `isDeviceRevoked`.
+     * Never throws: a rejecting or malformed hook fails closed with `false`.
      *
      * @param {any} req
      * @param {string} userId
@@ -178,7 +216,35 @@ export function createTrustedDeviceCookie(config) {
           return false;
         }
       }
-      return !isRevoked(cutoff, payload);
+      if (isRevoked(cutoff, payload)) {
+        return false;
+      }
+      if (!isDeviceRevoked) {
+        return true;
+      }
+      if (!hasDeviceId(payload)) {
+        return false;
+      }
+      try {
+        return (await isDeviceRevoked(userId, payload.did)) === false;
+      } catch {
+        return false;
+      }
+    },
+
+    /**
+     * The device id in the request's cookie, for listing or forgetting
+     * devices. Checks the seal, expiry and owner, not revocation: use
+     * {@link verify} to decide anything.
+     *
+     * @param {any} req
+     * @param {string} userId
+     * @param {{ now?: number }} [options]
+     * @returns {string | null}
+     */
+    readDeviceId(req, userId, options = {}) {
+      const payload = readPayload(req, userId, options.now ?? Date.now());
+      return payload && hasDeviceId(payload) ? payload.did : null;
     },
 
     /**

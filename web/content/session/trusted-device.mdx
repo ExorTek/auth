@@ -92,16 +92,36 @@ app.post('/auth/totp', async (req, res) => {
 
 ## API
 
-### `trusted.issue(userId, { now?, extraClaims? })`
+### `trusted.issue(userId, { now?, deviceId?, extraClaims? })`
 
 Returns a full `Set-Cookie` value that installs the trusted-device
 cookie for `userId`.
 
 - **`extraClaims`** — free-form key/value pairs stored alongside
-  `uid` in the sealed payload. Reserved fields (`uid`, `iat`, `exp`)
+  `uid` in the sealed payload. Reserved fields (`uid`, `did`, `iat`, `exp`)
   cannot be overwritten by `extraClaims` — the manager writes them
   *after* the spread on purpose so a user-supplied "device name" form
   can't smuggle in a wrong `uid` and bypass 2FA for another account.
+
+- **`deviceId`** — names this device; a random one is generated when
+  omitted. Store it if your UI lets users forget a single device.
+
+### Forgetting one device
+
+```js
+const trusted = createTrustedDeviceCookie({
+  secret: process.env.TD_SECRET,
+  ttl: '30d',
+  isDeviceRevoked: async (userId, deviceId) => db.revokedDevices.exists(userId, deviceId),
+});
+
+const ok = await trusted.verifyAsync(req, user.id);
+const deviceId = trusted.readDeviceId(req, user.id); // null without a valid cookie
+```
+
+Only a returned `false` keeps the device: a thrown error or any other
+value refuses it. Cookies issued before device ids existed are refused
+once the hook is set, so those users do 2FA once more.
 
 ### `trusted.verify(req, userId, { now? })`
 
