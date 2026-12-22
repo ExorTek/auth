@@ -93,6 +93,10 @@ export function slowDown(config) {
   };
 }
 
+/**
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
 function sleep(ms) {
   return new Promise(r => {
     const t = setTimeout(r, ms);

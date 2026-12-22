@@ -20,5 +20,11 @@ export function leakyBucket(config) {
   assertBucketOptions(config, 'leakyBucket');
   const { capacity, leakRate, store } = config;
   const ns = namespacePrefix(config, 'leakyBucket', `${capacity}-${leakRate}`);
-  return createBucketLimiter({ kind: 'leakyBucket', capacity, ratePerSec: leakRate, store, ns });
+  return createBucketLimiter({
+    kind: 'leakyBucket',
+    capacity,
+    ratePerSec: /** @type {number} */ (leakRate),
+    store,
+    ns,
+  });
 }

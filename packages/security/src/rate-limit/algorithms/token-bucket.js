@@ -16,5 +16,11 @@ export function tokenBucket(config) {
   assertBucketOptions(config, 'tokenBucket');
   const { capacity, refillRate, store } = config;
   const ns = namespacePrefix(config, 'tokenBucket', `${capacity}-${refillRate}`);
-  return createBucketLimiter({ kind: 'tokenBucket', capacity, ratePerSec: refillRate, store, ns });
+  return createBucketLimiter({
+    kind: 'tokenBucket',
+    capacity,
+    ratePerSec: /** @type {number} */ (refillRate),
+    store,
+    ns,
+  });
 }
