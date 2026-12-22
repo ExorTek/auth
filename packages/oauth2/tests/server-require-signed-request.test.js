@@ -155,6 +155,13 @@ test('a request object claim cannot forge the signed marker of a pushed request'
   assert.equal(saved[1].signed_request_object, true);
 });
 
+test('metadata advertises require_signed_request_object only when required server-wide', () => {
+  assert.equal(server({ required: true }).metadataDocument().require_signed_request_object, true);
+  assert.equal('require_signed_request_object' in server().metadataDocument(), false);
+  assert.equal('require_signed_request_object' in server({ required: false }).metadataDocument(), false);
+  assert.equal('require_signed_request_object' in server({ client: true }).metadataDocument(), false);
+});
+
 test('configuration rejects a non-boolean requireSignedRequestObject', () => {
   for (const value of ['true', 1, null, {}]) {
     assert.throws(() => server({ required: value }), { code: 'INVALID_ARGUMENT' });

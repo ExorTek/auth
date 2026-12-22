@@ -66,6 +66,10 @@ export function buildMetadata(config) {
   // parameter is not.
   doc.request_parameter_supported = true;
   doc.claims_parameter_supported = false;
+  // RFC 9101 §10.5: advertised only when every client must send one.
+  if (config.requireSignedRequestObject === true) {
+    doc.require_signed_request_object = true;
+  }
   if (isArray(config.authorizationDetailsTypes) && config.authorizationDetailsTypes.length > 0) {
     doc.authorization_details_types_supported = config.authorizationDetailsTypes;
   }
