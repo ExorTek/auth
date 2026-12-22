@@ -13,8 +13,9 @@
  * from Express's native `req`/`res`, and mounts each endpoint at the path the
  * discovery document advertises.
  */
+import { pathOf } from '@exortek/shared/http';
 import { serverError } from '../internal/http-io.js';
-import { pathOf, providerRoutes } from './routes.js';
+import { providerRoutes } from './routes.js';
 
 /**
  * Wrap a single provider handler as an Express `(req, res)` handler.

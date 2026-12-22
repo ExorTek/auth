@@ -18,6 +18,7 @@
  * @property {Record<string, string>} headers
  * @property {string} body
  */
+import { lowerCaseHeaderNames, normalizeHeaders } from '@exortek/shared/http';
 import { isObject } from '@exortek/shared/predicates';
 
 /**
@@ -30,13 +31,7 @@ import { isObject } from '@exortek/shared/predicates';
 export function normalizeRequest(raw = {}) {
   const method = typeof raw.method === 'string' ? raw.method.toUpperCase() : 'GET';
 
-  /** @type {Record<string, string>} */
-  const headers = {};
-  if (isObject(raw.headers)) {
-    for (const [name, value] of Object.entries(raw.headers)) {
-      headers[name.toLowerCase()] = Array.isArray(value) ? value.join(', ') : String(value);
-    }
-  }
+  const headers = normalizeHeaders(raw.headers);
 
   /** @type {Record<string, string>} */
   const query = {};
@@ -80,7 +75,7 @@ export function normalizeRequest(raw = {}) {
 export function jsonResponse(status, payload, headers = {}) {
   return {
     status,
-    headers: { 'content-type': 'application/json', ...lower(headers) },
+    headers: { 'content-type': 'application/json', ...lowerCaseHeaderNames(headers) },
     body: JSON.stringify(payload),
   };
 }
@@ -110,7 +105,7 @@ export function serverError() {
 export function htmlResponse(status, html, headers = {}) {
   return {
     status,
-    headers: { 'content-type': 'text/html; charset=utf-8', ...lower(headers) },
+    headers: { 'content-type': 'text/html; charset=utf-8', ...lowerCaseHeaderNames(headers) },
     body: html,
   };
 }
@@ -123,15 +118,5 @@ export function htmlResponse(status, html, headers = {}) {
  * @returns {OidcResponse}
  */
 export function redirectResponse(location, headers = {}) {
-  return { status: 302, headers: { location, ...lower(headers) }, body: '' };
-}
-
-/** @param {Record<string, string>} headers */
-function lower(headers) {
-  /** @type {Record<string, string>} */
-  const out = {};
-  for (const [name, value] of Object.entries(headers)) {
-    out[name.toLowerCase()] = value;
-  }
-  return out;
+  return { status: 302, headers: { location, ...lowerCaseHeaderNames(headers) }, body: '' };
 }

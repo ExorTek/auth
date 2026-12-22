@@ -4,7 +4,7 @@
  * belongs in the framework file, not here.
  */
 
-import { isFunction, isString } from './predicates.js';
+import { isArray, isFunction, isObject, isString } from './predicates.js';
 
 /**
  * Append a `Set-Cookie` value to an existing header value, returning
@@ -114,4 +114,60 @@ export function parseBearer(headerValue) {
   }
   const token = headerValue.slice(idx + 1).trim();
   return token.length ? token : null;
+}
+
+/**
+ * Request headers with lower-cased names and string values. A repeated header
+ * arrives as an array and is joined per RFC 9110 §5.3.
+ *
+ * @param {Record<string, unknown> | undefined | null} headers
+ * @returns {Record<string, string>}
+ */
+export function normalizeHeaders(headers) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  if (!isObject(headers)) {
+    return out;
+  }
+  for (const [name, value] of Object.entries(headers)) {
+    out[name.toLowerCase()] = isArray(value) ? value.join(', ') : String(value);
+  }
+  return out;
+}
+
+/**
+ * Lower-case the names of response headers, keeping the values, so a later
+ * `content-type` or `location` replaces the caller's instead of duplicating it.
+ *
+ * @param {Record<string, string> | undefined | null} headers
+ * @returns {Record<string, string>}
+ */
+export function lowerCaseHeaderNames(headers) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  if (!isObject(headers)) {
+    return out;
+  }
+  for (const [name, value] of Object.entries(headers)) {
+    out[name.toLowerCase()] = value;
+  }
+  return out;
+}
+
+/**
+ * The path portion of an endpoint URL (absolute or already a path), used by
+ * framework adapters to mount a route where the metadata says it lives.
+ *
+ * @param {unknown} url
+ * @returns {string}
+ */
+export function pathOf(url) {
+  if (!isString(url)) {
+    return '/';
+  }
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url.startsWith('/') ? url : `/${url}`;
+  }
 }

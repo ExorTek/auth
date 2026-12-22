@@ -12,7 +12,8 @@
  * material (Basic header, body credentials, `client_assertion`, DPoP
  * proof, client TLS cert) for `security/client-auth.js` to resolve.
  */
-import { isArray, isNonEmptyString, isNullish, isObject, isString } from '@exortek/shared/predicates';
+import { normalizeHeaders } from '@exortek/shared/http';
+import { isNonEmptyString, isNullish, isObject, isString } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from './errors.js';
 
@@ -50,7 +51,7 @@ export function normalizeRequest(raw) {
   }
 
   const method = isNonEmptyString(raw.method) ? raw.method.toUpperCase() : 'GET';
-  const headers = lowerCaseHeaders(raw.headers);
+  const headers = normalizeHeaders(raw.headers);
   const query = raw.query !== undefined ? flattenParams(raw.query) : queryFromUrl(raw.url);
   const form = parseBody(raw.body, headers['content-type']);
 
@@ -68,25 +69,6 @@ export function normalizeRequest(raw) {
       return Object.hasOwn(form, name) ? form[name] : query[name];
     },
   };
-}
-
-// HEADERS
-
-/**
- * @param {Record<string, string | string[]> | undefined} headers
- * @returns {Record<string, string>}
- */
-function lowerCaseHeaders(headers) {
-  /** @type {Record<string, string>} */
-  const out = {};
-  if (!isObject(headers)) {
-    return out;
-  }
-  for (const [name, value] of Object.entries(headers)) {
-    // A repeated header arrives as an array; join per RFC 9110 §5.3.
-    out[name.toLowerCase()] = isArray(value) ? value.join(', ') : String(value);
-  }
-  return out;
 }
 
 // QUERY / BODY

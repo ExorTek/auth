@@ -1,7 +1,14 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { appendSetCookieHeader, mergeVary, parseBearer } from '../src/http.js';
+import {
+  appendSetCookieHeader,
+  mergeVary,
+  parseBearer,
+  normalizeHeaders,
+  lowerCaseHeaderNames,
+  pathOf,
+} from '../src/http.js';
 
 describe('appendSetCookieHeader', () => {
   test('undefined → returns new value as string', () => {
@@ -64,4 +71,19 @@ test('parseBearer returns null for anything else', () => {
   for (const value of [undefined, null, '', 'Bearer', 'Bearer ', 'Bearer\tabc', 'Basic abc']) {
     assert.equal(parseBearer(value), null);
   }
+});
+
+test('normalizeHeaders lower-cases names, joins repeats and ignores a missing object', () => {
+  assert.deepEqual(normalizeHeaders({ Accept: ['a', 'b'], 'X-N': 1 }), { accept: 'a, b', 'x-n': '1' });
+  assert.deepEqual(normalizeHeaders(undefined), {});
+});
+
+test('lowerCaseHeaderNames keeps values', () => {
+  assert.deepEqual(lowerCaseHeaderNames({ 'Set-Cookie': 'a=1' }), { 'set-cookie': 'a=1' });
+});
+
+test('pathOf takes the path of a URL or a path', () => {
+  assert.equal(pathOf('https://as.example.com/oauth/token?x=1'), '/oauth/token');
+  assert.equal(pathOf('token'), '/token');
+  assert.equal(pathOf(undefined), '/');
 });

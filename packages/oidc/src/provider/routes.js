@@ -4,6 +4,7 @@
  * advertises, so the table is derived from `provider.metadata()` — mount only
  * what is announced, at the path the metadata names.
  */
+import { pathOf } from '@exortek/shared/http';
 import { isNonEmptyString } from '@exortek/shared/predicates';
 
 /**
@@ -43,21 +44,4 @@ export function providerRoutes(provider) {
     };
   }
   return routes;
-}
-
-/**
- * The path portion of an advertised endpoint URL (absolute or already a path).
- *
- * @param {unknown} url
- * @returns {string}
- */
-export function pathOf(url) {
-  if (!isNonEmptyString(url)) {
-    return '/';
-  }
-  try {
-    return new URL(url).pathname;
-  } catch {
-    return url.startsWith('/') ? url : `/${url}`;
-  }
 }

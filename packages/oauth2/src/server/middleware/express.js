@@ -15,10 +15,10 @@
  * `{ status, headers, body }` response. This adapter only translates
  * to/from Express's native `req`/`res`.
  */
+import { pathOf } from '@exortek/shared/http';
 import { isFunction } from '@exortek/shared/predicates';
 
 import { errorResponse } from '../response.js';
-import { pathOf } from './path-of.js';
 
 /**
  * Wrap a single server handler as an Express `(req, res)` handler.
