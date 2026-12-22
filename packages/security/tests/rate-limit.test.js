@@ -165,6 +165,26 @@ test('customStore: validates required methods', () => {
   assert.throws(() => rateLimit.stores.custom({ get: () => {}, incr: () => {}, set: () => {} }), SecurityError);
 });
 
+test('customStore: forwards the incr limit hint and the compareAndSet protect hint', async () => {
+  const seen = {};
+  const store = rateLimit.stores.custom({
+    get: () => null,
+    incr: (_key, _ttlMs, hint) => {
+      seen.incr = hint;
+      return { count: 1, expiresAt: Date.now() + 1000 };
+    },
+    set: () => {},
+    delete: () => {},
+    compareAndSet: (_key, _expected, _value, _ttlMs, hint) => {
+      seen.compareAndSet = hint;
+      return true;
+    },
+  });
+  await store.incr('k', 1000, { limit: 5 });
+  await store.compareAndSet('k', null, 'v', 1000, { protect: true });
+  assert.deepEqual(seen, { incr: { limit: 5 }, compareAndSet: { protect: true } });
+});
+
 test('customStore: read falls back to get when omitted', async () => {
   let getCalls = 0;
   const store = rateLimit.stores.custom({

@@ -1,6 +1,6 @@
 import { isArray } from '@exortek/shared/predicates';
 
-import { SecurityError, ErrorCode } from '../internal/errors.js';
+import { invalidArgument } from '../internal/guards.js';
 import { assertLimiter } from './options.js';
 
 /**
@@ -17,10 +17,7 @@ import { assertLimiter } from './options.js';
  */
 export function multi(config) {
   if (!config || !isArray(config.limiters) || config.limiters.length === 0) {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
-      'rateLimit.multi: config.limiters must be a non-empty array of limiter objects',
-    );
+    throw invalidArgument('rateLimit.multi: config.limiters must be a non-empty array of limiter objects');
   }
   for (const [i, limiter] of config.limiters.entries()) {
     assertLimiter(limiter, `rateLimit.multi: limiters[${i}]`);

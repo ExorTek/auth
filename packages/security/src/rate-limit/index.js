@@ -106,7 +106,7 @@ import { withBan } from './with-ban.js';
  *   - `multi({ limiters })`                        layered quotas (AND)
  *
  * Stores:
- *   - `stores.memory({ maxKeys, sweepMs })`        in-process (default)
+ *   - `stores.memory({ maxKeys, sweepMs })`        in-process, single node
  *   - `stores.custom(impl)`                        bring-your-own backend
  *   - `stores.redis(client, { prefix })`           ioredis/node-redis/Upstash
  */

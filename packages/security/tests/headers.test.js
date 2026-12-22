@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { headers, cspNonce, SecurityError } from '../src/index.js';
+import { headers, cspNonce, SecurityError, ErrorCode } from '../src/index.js';
 
 // defaults
 
@@ -200,9 +200,12 @@ test('cspNonce: default is 16 bytes base64 (~22 chars)', () => {
 });
 
 test('cspNonce: rejects sizes outside 8..64', () => {
-  assert.throws(() => cspNonce(4), TypeError);
-  assert.throws(() => cspNonce(128), TypeError);
-  assert.throws(() => cspNonce(1.5), TypeError);
+  for (const bytes of [4, 128, 1.5]) {
+    assert.throws(
+      () => cspNonce(bytes),
+      err => err instanceof SecurityError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+  }
 });
 
 test('cspNonce: usable in a CSP directive', () => {

@@ -15,6 +15,7 @@ import {
   buildPermissionsPolicy,
 } from './policies.js';
 import { randomBytes } from '../util/bytes.js';
+import { invalidArgument } from '../internal/guards.js';
 
 /**
  * CSP directive map. Keys are camelCase; values are arrays of source
@@ -145,7 +146,7 @@ export function headers(options = {}) {
  */
 export function cspNonce(bytes = 16) {
   if (!Number.isInteger(bytes) || bytes < 8 || bytes > 64) {
-    throw new TypeError(`cspNonce: bytes must be an integer between 8 and 64; got ${bytes}`);
+    throw invalidArgument(`cspNonce: bytes must be an integer between 8 and 64; got ${bytes}`);
   }
   return randomBytes(bytes).toString('base64');
 }

@@ -25,8 +25,7 @@
 import { randomBytes, timingSafeEqual } from '../util/bytes.js';
 import { encodeBase64Url } from '../util/base64url.js';
 import { hmacBase64Url } from '../util/hmac.js';
-import { SecurityError, ErrorCode } from '../internal/errors.js';
-import { assertNonEmptyString } from '../internal/guards.js';
+import { assertNonEmptyString, invalidArgument } from '../internal/guards.js';
 import { assertSecret } from '../internal/csrf-secret.js';
 
 const DEFAULT_TOKEN_BYTES = 32;
@@ -34,10 +33,7 @@ const DEFAULT_TOKEN_BYTES = 32;
 function resolveTokenLength(options) {
   const length = options.length ?? DEFAULT_TOKEN_BYTES;
   if (!Number.isInteger(length) || length < 16 || length > 128) {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
-      `options.length must be an integer between 16 and 128 bytes; got ${length}`,
-    );
+    throw invalidArgument(`options.length must be an integer between 16 and 128 bytes; got ${length}`);
   }
   return length;
 }

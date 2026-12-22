@@ -1,6 +1,6 @@
 import { isArray, isString } from '@exortek/shared/predicates';
 
-import { SecurityError, ErrorCode } from '../internal/errors.js';
+import { invalidArgument } from '../internal/guards.js';
 
 /**
  * @typedef {object} SafeRedirectOptions
@@ -49,10 +49,7 @@ function normalizeHosts(hosts) {
   const list = isArray(hosts) ? hosts : [hosts];
   return list.map(h => {
     if (typeof h !== 'string' || h.length === 0) {
-      throw new SecurityError(
-        ErrorCode.INVALID_ARGUMENT,
-        `safeRedirect: allowedHosts entries must be non-empty strings; got ${JSON.stringify(h)}`,
-      );
+      throw invalidArgument(`safeRedirect: allowedHosts entries must be non-empty strings; got ${JSON.stringify(h)}`);
     }
     return h.toLowerCase();
   });
@@ -129,8 +126,7 @@ export function safeRedirect(input, options = {}) {
   // Even the fallback shouldn't be attacker-friendly — reject configs that
   // set a defaultTo we ourselves wouldn't produce.
   if (typeof defaultTo !== 'string' || !defaultTo.startsWith('/')) {
-    throw new SecurityError(
-      ErrorCode.INVALID_ARGUMENT,
+    throw invalidArgument(
       `safeRedirect: defaultTo must be a same-origin path starting with '/'; got ${JSON.stringify(defaultTo)}`,
     );
   }
