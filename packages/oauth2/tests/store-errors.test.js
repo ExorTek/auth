@@ -8,6 +8,13 @@ import {
   createRedisReplayStore,
   createRedisRevocationStore,
 } from '../src/server/index.js';
+import {
+  createAttemptStore,
+  createAuthCodeStore,
+  createDeviceStore,
+  createParStore,
+  createRevocationStore,
+} from '../src/server/stores.js';
 import { OAuth2Error } from '../src/internal/errors.js';
 
 const driverError = new Error('connection reset');
@@ -84,4 +91,19 @@ test('revocation store: a driver failure is STORE_ERROR', async () => {
   const store = createRedisRevocationStore(client);
   await assert.rejects(store.revoke('k', 1000), isStoreError);
   await assert.rejects(store.isRevoked('k'), isStoreError);
+});
+
+test('memory stores: a bad maxKeys is INVALID_ARGUMENT', () => {
+  for (const create of [
+    createAttemptStore,
+    createAuthCodeStore,
+    createParStore,
+    createDeviceStore,
+    createRevocationStore,
+  ]) {
+    assert.throws(
+      () => create({ maxKeys: 0 }),
+      err => err instanceof OAuth2Error && err.code === 'INVALID_ARGUMENT',
+    );
+  }
 });
