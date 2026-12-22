@@ -13,6 +13,19 @@ import { attestationInvalid } from '../internal/guards.js';
 const AAGUID_OID = '1.3.6.1.4.1.45724.1.1.4';
 
 /**
+ * What `registration.finish` hands every attestation verifier.
+ *
+ * @typedef {object} AttestationInput
+ * @property {Map<unknown, unknown>} attStmt
+ * @property {Uint8Array} authDataBytes  raw authData for signature-input reassembly
+ * @property {Uint8Array} clientDataHash SHA-256(clientDataJSON)
+ * @property {import('../webauthn/auth-data.js').AttestedCredentialData} attestedCredentialData
+ * @property {Array<unknown>} [trustAnchors]
+ * @property {string[]} [allowCriticalExtensions]
+ * @property {boolean} [allowWeakCertAlgorithms]
+ */
+
+/**
  * @param {unknown} attStmt
  * @param {string} label
  */
@@ -72,7 +85,7 @@ export function readX5c(attStmt, label) {
  * @param {object} params
  * @param {import('node:crypto').X509Certificate[]} params.chain
  * @param {Array<unknown>} [params.trustAnchors]
- * @param {boolean} [params.allowCriticalExtensions]
+ * @param {string[]} [params.allowCriticalExtensions]
  * @param {boolean} [params.allowWeakCertAlgorithms]
  * @param {string} label
  * @returns {'trust-anchor' | 'no-anchor'}
@@ -156,7 +169,10 @@ export function uncompressedPoint(x, y) {
  * @returns {Uint8Array}
  */
 export function ec2P256Point(coseKey, label) {
-  if (coseKey.get(COSE_LABEL.KTY) !== COSE_KTY.EC2 || EC_CURVE[coseKey.get(COSE_EC2.CRV)] !== 'P-256') {
+  if (
+    coseKey.get(COSE_LABEL.KTY) !== COSE_KTY.EC2 ||
+    EC_CURVE[/** @type {keyof typeof EC_CURVE} */ (coseKey.get(COSE_EC2.CRV))] !== 'P-256'
+  ) {
     throw attestationInvalid(`${label}: credential key must be EC2 / P-256`);
   }
   const x = coseKey.get(COSE_EC2.X);

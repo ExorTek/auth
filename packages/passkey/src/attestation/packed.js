@@ -29,84 +29,57 @@ import { invalidArgument, attestationInvalid } from '../internal/guards.js';
 import { assertAttStmtMap, readAlgAndSig, readX5c, assertCertAaguidMatches, resolveTrustPath } from './_common.js';
 
 /**
+ * Self attestation: the credential key signs for itself.
+ *
  * @param {object} params
- * @param {Map<unknown, unknown>} params.attStmt
- * @param {Uint8Array} params.authDataBytes  raw authData for signature-input reassembly
- * @param {Uint8Array} params.clientDataHash SHA-256(clientDataJSON)
+ * @param {number} params.alg
+ * @param {Uint8Array} params.sig
+ * @param {ReturnType<typeof algorithmForId>} params.algParams
+ * @param {Uint8Array} params.signed  authData || clientDataHash
  * @param {import('../webauthn/auth-data.js').AttestedCredentialData} params.attestedCredentialData
- * @param {Array<import('node:crypto').X509Certificate>} [params.trustAnchors]
- * @returns {{
- *   format: 'packed',
- *   trustPath: 'self' | 'trust-anchor' | 'no-anchor',
- *   certChain?: import('node:crypto').X509Certificate[],
- *   aaguidExtensionOk?: boolean,
- * }}
+ * @returns {{ format: 'packed', trustPath: 'self' }}
  */
-export function verifyPacked({
-  attStmt,
-  authDataBytes,
-  clientDataHash,
-  attestedCredentialData,
-  trustAnchors,
-  allowCriticalExtensions,
-  allowWeakCertAlgorithms,
-  requireSubjectFields = true,
-}) {
-  assertAttStmtMap(attStmt, 'packed attestation');
-  const { alg, sig } = readAlgAndSig(attStmt, 'packed attestation');
-  const x5cValue = attStmt.get('x5c');
-
-  const algParams = algorithmForId(alg);
-  const signed = concat(authDataBytes, clientDataHash);
-
-  if (x5cValue === undefined) {
-    // Self attestation.
-    // alg MUST match credentialPublicKey.alg (WebAuthn L3 §8.2 step 3.1).
-    const credAlg = attestedCredentialData.credentialPublicKey.get(COSE_LABEL.ALG);
-    if (credAlg !== alg) {
-      throw attestationInvalid(
-        `packed self-attestation: attStmt.alg (${alg}) does not match credentialPublicKey.alg (${credAlg})`,
-      );
-    }
-    const { publicKey } = importCoseKey(attestedCredentialData.credentialPublicKey);
-    if (!verifyCoseSignature(publicKey, algParams, signed, sig)) {
-      throw new PasskeyError(
-        ErrorCode.SIGNATURE_INVALID,
-        'packed self-attestation: signature does not verify against credential public key',
-      );
-    }
-    return { format: 'packed', trustPath: 'self' };
-  }
-
-  // Full attestation with x5c.
-  const x5cRaw = readX5c(attStmt, 'packed attestation');
-  const chain = x5cRaw.map(der => parseCert(der, 'packed'));
-  const leaf = chain[0];
-
-  // Signature verifies with the leaf certificate's public key.
-  if (!verifyCoseSignature(leaf.publicKey, algParams, signed, sig)) {
-    throw new PasskeyError(
-      ErrorCode.SIGNATURE_INVALID,
-      'packed attestation: signature does not verify against leaf certificate',
+function verifySelfAttestation({ alg, sig, algParams, signed, attestedCredentialData }) {
+  // alg MUST match credentialPublicKey.alg (WebAuthn L3 §8.2 step 3.1).
+  const credAlg = attestedCredentialData.credentialPublicKey.get(COSE_LABEL.ALG);
+  if (credAlg !== alg) {
+    throw attestationInvalid(
+      `packed self-attestation: attStmt.alg (${alg}) does not match credentialPublicKey.alg (${credAlg})`,
     );
   }
-
-  if (!isBoolean(requireSubjectFields)) {
-    throw invalidArgument('packed attestation: requireSubjectFields must be a boolean');
+  const { publicKey } = importCoseKey(attestedCredentialData.credentialPublicKey);
+  if (!verifyCoseSignature(publicKey, algParams, signed, sig)) {
+    throw new PasskeyError(
+      ErrorCode.SIGNATURE_INVALID,
+      'packed self-attestation: signature does not verify against credential public key',
+    );
   }
+  return { format: 'packed', trustPath: 'self' };
+}
 
+/**
+ * The attestation certificate requirements of WebAuthn L3 §8.2 / §8.2.1.
+ *
+ * @param {object} params
+ * @param {import('node:crypto').X509Certificate} params.leaf
+ * @param {Uint8Array} params.leafDer
+ * @param {Uint8Array} params.aaguid  from authData
+ * @param {boolean} params.requireSubjectFields
+ * @returns {true | undefined} whether the leaf carries a matching AAGUID extension
+ */
+function assertLeafProfile({ leaf, leafDer, aaguid, requireSubjectFields }) {
   // The AAGUID extension MUST NOT be marked critical (WebAuthn L3 §8.2.1).
   let extensions;
   try {
-    extensions = listExtensions(x5cRaw[0]);
+    extensions = listExtensions(leafDer);
   } catch (err) {
-    throw attestationInvalid(`packed attestation: ${err.message}`, { cause: err });
+    throw attestationInvalid(`packed attestation: ${/** @type {Error} */ (err).message}`, { cause: err });
   }
   if (extensions.some(e => e.oid === AAGUID_EXTENSION_OID && e.critical)) {
     throw attestationInvalid('packed attestation: the AAGUID extension must not be marked critical (§8.2.1)');
   }
 
-  const aaguidExtensionOk = assertCertAaguidMatches(x5cRaw[0], attestedCredentialData.aaguid, 'packed attestation');
+  const aaguidExtensionOk = assertCertAaguidMatches(leafDer, aaguid, 'packed attestation');
 
   // Basic packed leaf-cert sanity per WebAuthn L3 §8.2 step 2.3:
   //   version=3, subject-OU="Authenticator Attestation", subject-CN/O
@@ -137,6 +110,62 @@ export function verifyPacked({
   if (leaf.ca === true) {
     throw attestationInvalid('packed attestation: leaf basicConstraints CA must be FALSE (§8.2 step 2.3)');
   }
+  return aaguidExtensionOk;
+}
+
+/**
+ * @param {import('./_common.js').AttestationInput & { requireSubjectFields?: boolean }} params
+ * @returns {{
+ *   format: 'packed',
+ *   trustPath: 'self' | 'trust-anchor' | 'no-anchor',
+ *   certChain?: import('node:crypto').X509Certificate[],
+ *   aaguidExtensionOk?: boolean,
+ * }}
+ */
+export function verifyPacked({
+  attStmt,
+  authDataBytes,
+  clientDataHash,
+  attestedCredentialData,
+  trustAnchors,
+  allowCriticalExtensions,
+  allowWeakCertAlgorithms,
+  requireSubjectFields = true,
+}) {
+  assertAttStmtMap(attStmt, 'packed attestation');
+  const { alg, sig } = readAlgAndSig(attStmt, 'packed attestation');
+  const x5cValue = attStmt.get('x5c');
+
+  const algParams = algorithmForId(alg);
+  const signed = concat(authDataBytes, clientDataHash);
+
+  if (x5cValue === undefined) {
+    return verifySelfAttestation({ alg, sig, algParams, signed, attestedCredentialData });
+  }
+
+  // Full attestation with x5c.
+  const x5cRaw = readX5c(attStmt, 'packed attestation');
+  const chain = x5cRaw.map(der => parseCert(der, 'packed'));
+  const leaf = chain[0];
+
+  // Signature verifies with the leaf certificate's public key.
+  if (!verifyCoseSignature(leaf.publicKey, algParams, signed, sig)) {
+    throw new PasskeyError(
+      ErrorCode.SIGNATURE_INVALID,
+      'packed attestation: signature does not verify against leaf certificate',
+    );
+  }
+
+  if (!isBoolean(requireSubjectFields)) {
+    throw invalidArgument('packed attestation: requireSubjectFields must be a boolean');
+  }
+
+  const aaguidExtensionOk = assertLeafProfile({
+    leaf,
+    leafDer: x5cRaw[0],
+    aaguid: attestedCredentialData.aaguid,
+    requireSubjectFields,
+  });
 
   const trustPath = resolveTrustPath(
     { chain, trustAnchors, allowCriticalExtensions, allowWeakCertAlgorithms },

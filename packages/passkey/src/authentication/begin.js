@@ -69,6 +69,7 @@ export async function begin(params) {
     prefix: params.challengePrefix,
   });
 
+  /** @type {Record<string, unknown>} */
   const options = {
     challenge: challengeBase64Url,
     timeout,

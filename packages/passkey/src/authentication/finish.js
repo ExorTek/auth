@@ -14,11 +14,8 @@
  *   8. counter monotonicity check (roll-back detection)
  */
 
-import { createPublicKey } from 'node:crypto';
-import * as base64url from '../internal/base64url.js';
 import { parseAuthData } from '../webauthn/auth-data.js';
-import { importCoseKey, algorithmForId, assertKeyMatchesAlgorithm, verifyCoseSignature } from '../cose/key.js';
-import { decode as decodeCbor } from '../cbor/decode.js';
+import { algorithmForId, verifyCoseSignature } from '../cose/key.js';
 import { consumePasskeyChallenge } from '../internal/challenge.js';
 import { concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
@@ -32,205 +29,96 @@ import {
   verifyRpAndFlags,
 } from '../internal/ceremony.js';
 import { invalidArgument } from '../internal/guards.js';
-import { isString, isObject, isInteger } from '@exortek/shared/predicates';
+import { assertStoredCredential, importCredentialKey, lookUpCredential, matchUserHandle } from './stored-credential.js';
+import { isString, isObject } from '@exortek/shared/predicates';
+
+/** @typedef {import('./stored-credential.js').StoredCredential} StoredCredential */
 
 const CALLER = 'authentication.finish';
 
-function importCredentialKey(credential) {
-  // The RP hands back whatever it stored at registration. Forms, in order:
-  // a ready KeyObject, the COSE Map, the raw COSE bytes (or their base64url
-  // string — the JSON-safe form), or the JWK plus its algorithm.
-  if (isObject(credential.publicKey) && 'export' in credential.publicKey) {
-    // Node's KeyObject exposes an `export` method — treat as ready.
-    if (!isInteger(credential.algorithm)) {
-      throw invalidArgument(
-        'authentication.finish: credential.algorithm (a COSE algorithm id) is required with a `publicKey` KeyObject',
-      );
-    }
-    assertKeyMatchesAlgorithm(credential.publicKey, credential.algorithm);
-    return { publicKey: credential.publicKey, algorithm: credential.algorithm };
+/**
+ * The fields of the `PublicKeyCredential` JSON this flow reads.
+ *
+ * @typedef {object} AssertionResponse
+ * @property {string} [id]
+ * @property {string} [rawId]
+ * @property {Record<string, unknown>} response
+ * @property {unknown} [clientExtensionResults]
+ */
+
+/**
+ * Check how the caller names the stored credential: a record or a resolver,
+ * not both. A record is bound to the assertion right away.
+ *
+ * @param {object} params
+ * @param {AssertionResponse} params.envelope
+ * @param {unknown} params.credential
+ * @param {unknown} params.resolveCredential
+ * @param {string | undefined} params.expectedUserId
+ * @returns {unknown} the credential id the assertion presents
+ */
+function assertCredentialSource({ envelope, credential, resolveCredential, expectedUserId }) {
+  if (resolveCredential !== undefined && (typeof resolveCredential !== 'function' || credential !== undefined)) {
+    throw invalidArgument(`${CALLER}: pass either credential or resolveCredential (a function), not both`);
   }
-  let cose = credential.publicKeyCose instanceof Map ? credential.publicKeyCose : undefined;
-  if (cose === undefined && (credential.publicKeyBytes !== undefined || credential.publicKeyBase64Url !== undefined)) {
-    cose = decodeStoredCose(credential);
+  const presentedId = isString(envelope.rawId) ? envelope.rawId : envelope.id;
+  if (resolveCredential === undefined) {
+    assertStoredCredential(credential, presentedId, expectedUserId);
+  } else if (!isString(presentedId)) {
+    throw invalidArgument(`${CALLER}: response.id is required`);
   }
-  if (cose !== undefined) {
-    let imported;
-    try {
-      imported = importCoseKey(cose);
-    } catch (err) {
-      throw new PasskeyError(
-        ErrorCode.PUBLIC_KEY_UNSUPPORTED,
-        `authentication.finish: stored credential public key is unusable (${err.message})`,
-      );
-    }
-    // The COSE key names its own algorithm; a stored one must agree.
-    if (credential.algorithm !== undefined && credential.algorithm !== imported.algorithm) {
-      throw new PasskeyError(
-        ErrorCode.UNSUPPORTED_ALGORITHM,
-        `authentication.finish: credential.algorithm (${credential.algorithm}) does not match the stored key (${imported.algorithm})`,
-      );
-    }
-    return { publicKey: imported.publicKey, algorithm: imported.algorithm };
-  }
-  if (isObject(credential.publicKeyJwk)) {
-    if (!isInteger(credential.algorithm)) {
-      throw invalidArgument(
-        'authentication.finish: credential.algorithm (a COSE algorithm id) is required with `publicKeyJwk`',
-      );
-    }
-    let publicKey;
-    try {
-      publicKey = createPublicKey({ key: credential.publicKeyJwk, format: 'jwk' });
-    } catch (err) {
-      throw new PasskeyError(
-        ErrorCode.PUBLIC_KEY_UNSUPPORTED,
-        `authentication.finish: stored credential JWK is unusable (${err.message})`,
-      );
-    }
-    assertKeyMatchesAlgorithm(publicKey, credential.algorithm);
-    return { publicKey, algorithm: credential.algorithm };
-  }
-  throw invalidArgument(
-    'authentication.finish: credential must expose one of `publicKeyBase64Url`, `publicKeyBytes`, `publicKeyJwk` (+ algorithm), `publicKeyCose` (COSE Map) or `publicKey` (Node KeyObject)',
-  );
+  return presentedId;
+}
+
+/** @param {Record<string, unknown>} fields  `response.response` */
+function decodeResponseFields(fields) {
+  return {
+    clientDataJSON: decodeB64uField(fields.clientDataJSON, 'clientDataJSON', CALLER),
+    authDataBytes: decodeB64uField(fields.authenticatorData, 'authenticatorData', CALLER),
+    signature: decodeB64uField(fields.signature, 'signature', CALLER),
+    userHandle: fields.userHandle ? decodeB64uField(fields.userHandle, 'userHandle', CALLER) : null,
+  };
 }
 
 /**
- * Decode the stored COSE key bytes (`publicKeyBytes`, or the base64url string
- * `publicKeyBase64Url`) into the Map `importCoseKey` takes.
+ * Signed input: authData || SHA-256(clientDataJSON)  — WebAuthn L3 §7.2 step 20.
  *
- * @param {{ publicKeyBytes?: Uint8Array, publicKeyBase64Url?: string }} credential
- * @returns {Map<unknown, unknown>}
+ * @param {any} stored  the stored credential record
+ * @param {{ authDataBytes: Uint8Array, clientDataJSON: Uint8Array, signature: Uint8Array }} assertion
  */
-function decodeStoredCose(credential) {
-  let bytes = credential.publicKeyBytes;
-  if (bytes === undefined) {
-    try {
-      bytes = new Uint8Array(base64url.decode(String(credential.publicKeyBase64Url)));
-    } catch (err) {
-      throw new PasskeyError(
-        ErrorCode.PUBLIC_KEY_UNSUPPORTED,
-        `authentication.finish: credential.publicKeyBase64Url is not valid base64url (${err.message})`,
-      );
-    }
-  }
-  let cose;
-  try {
-    cose = decodeCbor(bytes);
-  } catch (err) {
-    throw new PasskeyError(
-      ErrorCode.PUBLIC_KEY_UNSUPPORTED,
-      `authentication.finish: stored credential public key is not valid COSE (${err.message})`,
-    );
-  }
-  if (!(cose instanceof Map)) {
-    throw new PasskeyError(
-      ErrorCode.PUBLIC_KEY_UNSUPPORTED,
-      'authentication.finish: stored credential public key is not a COSE map',
-    );
-  }
-  return cose;
-}
+function verifyAssertionSignature(stored, { authDataBytes, clientDataJSON, signature }) {
+  const signedInput = concat(authDataBytes, sha256(clientDataJSON));
 
-/**
- * The assertion signature does not cover userHandle, so the client can put
- * anything there. It is only trustworthy once it matches the handle stored
- * with the credential.
- *
- * @param {Uint8Array | null} userHandle  from the assertion
- * @param {string | Uint8Array | undefined} storedHandle
- * @returns {boolean} whether there were two handles and they matched
- */
-function matchUserHandle(userHandle, storedHandle) {
-  if (!userHandle || storedHandle === undefined) {
-    return false;
-  }
-  let expected;
-  try {
-    expected = isString(storedHandle) ? base64url.decode(storedHandle) : Buffer.from(storedHandle);
-  } catch (err) {
-    throw invalidArgument(
-      `authentication.finish: credential.userHandle must be a base64url string or bytes (${err.message})`,
-      { cause: err },
-    );
-  }
-  if (!Buffer.from(userHandle).equals(expected)) {
-    throw new PasskeyError(
-      ErrorCode.CREDENTIAL_MISMATCH,
-      "authentication.finish: response.userHandle does not match the credential's userHandle",
-    );
-  }
-  return true;
-}
+  const { publicKey, algorithm } = importCredentialKey(stored);
+  const algParams = algorithmForId(algorithm);
 
-/**
- * Bind the assertion to the stored credential and that credential to the
- * user. Without these, an app that resolves "the credential" one way and "the
- * user" another (challenge user, userHandle) accepts an attacker's own passkey
- * as the victim's login.
- *
- * @param {any} credential  the stored record
- * @param {unknown} presentedId  the assertion's credential id
- * @param {string | undefined} expectedUserId
- */
-function assertStoredCredential(credential, presentedId, expectedUserId) {
-  if (!isObject(credential) || typeof credential.counter !== 'number') {
-    throw invalidArgument('authentication.finish: credential must include the stored counter (number)');
-  }
-  if (!isString(credential.id)) {
-    throw invalidArgument('authentication.finish: credential.id (base64url, as returned by registration) is required');
-  }
-  if (presentedId !== credential.id) {
+  if (!verifyCoseSignature(publicKey, algParams, signedInput, signature)) {
     throw new PasskeyError(
-      ErrorCode.CREDENTIAL_MISMATCH,
-      'authentication.finish: the assertion was made with a different credential than the one supplied',
+      ErrorCode.SIGNATURE_INVALID,
+      'authentication.finish: signature does not verify against stored credential public key',
     );
-  }
-  if (expectedUserId !== undefined) {
-    if (!isString(credential.userId)) {
-      throw invalidArgument(
-        'authentication.finish: credential.userId (the owner) is required when expectedUserId is set',
-      );
-    }
-    if (credential.userId !== expectedUserId) {
-      throw new PasskeyError(
-        ErrorCode.CREDENTIAL_MISMATCH,
-        'authentication.finish: the credential does not belong to expectedUserId',
-      );
-    }
   }
 }
 
 /**
- * Look the credential up for a discoverable login. Without `expectedUserId`
- * nothing has named the user yet, so WebAuthn L3 §7.2 step 6 requires the
- * assertion's userHandle to be present and to match the stored one.
+ * Counter monotonicity (WebAuthn L3 §7.2 step 21). Some authenticators keep
+ * counter at 0 forever — that's allowed only when the STORED counter is also 0;
+ * anything else must strictly increase.
  *
- * @param {(credentialId: string, userHandle: string | undefined) => unknown} resolveCredential
- * @param {string} presentedId
- * @param {Uint8Array | null} userHandle
- * @param {string | undefined} expectedUserId
- * @returns {Promise<any>}
+ * @param {number} received
+ * @param {number} stored
+ * @param {'throw' | 'report'} onCounterRollback
+ * @returns {boolean} the counter did not increase and the caller asked to be told
  */
-async function lookUpCredential(resolveCredential, presentedId, userHandle, expectedUserId) {
-  if (expectedUserId === undefined && userHandle === null) {
+function checkCounter(received, stored, onCounterRollback) {
+  const cloneWarning = !(received === 0 && stored === 0) && received <= stored;
+  if (cloneWarning && onCounterRollback === 'throw') {
     throw new PasskeyError(
-      ErrorCode.CREDENTIAL_MISMATCH,
-      'authentication.finish: the assertion carries no userHandle to identify the user — pass expectedUserId',
+      ErrorCode.COUNTER_ROLLBACK,
+      `authentication.finish: counter did not increase (stored=${stored}, received=${received}) — possible cloned authenticator`,
     );
   }
-  const credential = /** @type {any} */ (
-    await resolveCredential(presentedId, userHandle === null ? undefined : base64url.encode(userHandle))
-  );
-  if (credential === null || credential === undefined) {
-    throw new PasskeyError(ErrorCode.CREDENTIAL_MISMATCH, 'authentication.finish: unknown credential');
-  }
-  assertStoredCredential(credential, presentedId, expectedUserId);
-  if (expectedUserId === undefined && credential.userHandle === undefined) {
-    throw invalidArgument('authentication.finish: resolveCredential must return the stored userHandle');
-  }
-  return credential;
+  return cloneWarning;
 }
 
 /**
@@ -334,23 +222,14 @@ export async function finish(params) {
   if (onCounterRollback !== 'throw' && onCounterRollback !== 'report') {
     throw invalidArgument(`${CALLER}: onCounterRollback must be 'throw' or 'report'`);
   }
-  if (resolveCredential !== undefined && (typeof resolveCredential !== 'function' || credential !== undefined)) {
-    throw invalidArgument(`${CALLER}: pass either credential or resolveCredential (a function), not both`);
-  }
-  const presentedId = isString(response.rawId) ? response.rawId : response.id;
-  if (resolveCredential === undefined) {
-    assertStoredCredential(credential, presentedId, expectedUserId);
-  } else if (!isString(presentedId)) {
-    throw invalidArgument(`${CALLER}: response.id is required`);
-  }
+  const envelope = /** @type {AssertionResponse} */ (response);
+  const presentedId = assertCredentialSource({ envelope, credential, resolveCredential, expectedUserId });
 
-  const clientDataJSON = decodeB64uField(response.response.clientDataJSON, 'clientDataJSON', CALLER);
-  const authDataBytes = decodeB64uField(response.response.authenticatorData, 'authenticatorData', CALLER);
-  const signature = decodeB64uField(response.response.signature, 'signature', CALLER);
-  const userHandle = response.response.userHandle
-    ? decodeB64uField(response.response.userHandle, 'userHandle', CALLER)
-    : null;
-  let userHandleVerified = resolveCredential === undefined && matchUserHandle(userHandle, credential.userHandle);
+  const assertion = decodeResponseFields(envelope.response);
+  const { clientDataJSON, authDataBytes, userHandle } = assertion;
+  let userHandleVerified =
+    resolveCredential === undefined &&
+    matchUserHandle(userHandle, /** @type {StoredCredential} */ (credential).userHandle);
   const clientData = verifyClientData(
     {
       clientDataJSON,
@@ -390,40 +269,18 @@ export async function finish(params) {
     CALLER,
   );
 
-  // Signed input: authData || SHA-256(clientDataJSON)  — WebAuthn L3 §7.2 step 20.
-  const signedInput = concat(authDataBytes, sha256(clientDataJSON));
-
-  const { publicKey, algorithm } = importCredentialKey(stored);
-  const algParams = algorithmForId(algorithm);
-
-  if (!verifyCoseSignature(publicKey, algParams, signedInput, signature)) {
-    throw new PasskeyError(
-      ErrorCode.SIGNATURE_INVALID,
-      'authentication.finish: signature does not verify against stored credential public key',
-    );
-  }
-
-  // Counter monotonicity (WebAuthn L3 §7.2 step 21). Some
-  // authenticators keep counter at 0 forever — that's allowed only
-  // when the STORED counter is also 0; anything else must strictly
-  // increase.
-  const cloneWarning = !(authData.signCount === 0 && stored.counter === 0) && authData.signCount <= stored.counter;
-  if (cloneWarning && onCounterRollback === 'throw') {
-    throw new PasskeyError(
-      ErrorCode.COUNTER_ROLLBACK,
-      `authentication.finish: counter did not increase (stored=${stored.counter}, received=${authData.signCount}) — possible cloned authenticator`,
-    );
-  }
+  verifyAssertionSignature(stored, assertion);
+  const cloneWarning = checkCounter(authData.signCount, stored.counter, onCounterRollback);
 
   return {
     verified: true,
     // A reported rollback must not lower the stored counter.
     newCounter: cloneWarning ? stored.counter : authData.signCount,
     cloneWarning,
-    credentialId: response.id ?? response.rawId,
+    credentialId: /** @type {string} */ (envelope.id ?? envelope.rawId),
     userHandle: userHandleVerified || returnUnverifiedUserHandle ? userHandle : null,
     userHandleVerified,
-    ...ceremonyResult({ authData, clientData, clientExtensionResults: response.clientExtensionResults, rpId }),
+    ...ceremonyResult({ authData, clientData, clientExtensionResults: envelope.clientExtensionResults, rpId }),
     ...(resolveCredential === undefined ? {} : { credential: stored }),
   };
 }

@@ -27,27 +27,27 @@ import { isArray, isObject } from '@exortek/shared/predicates';
  * }}
  */
 export function parseCompactJwsWithX5c(compact, { code, label, algs }) {
-  const fail = message => new PasskeyError(code, `${label}: ${message}`);
+  const fail = (/** @type {string} */ message) => new PasskeyError(code, `${label}: ${message}`);
 
-  const decodeBytes = (str, segment) => {
+  const decodeBytes = (/** @type {string} */ str, /** @type {string} */ segment) => {
     try {
       return new Uint8Array(base64url.decode(str));
     } catch (err) {
-      throw fail(`JWS ${segment} is not valid base64url (${err.message})`);
+      throw fail(`JWS ${segment} is not valid base64url (${/** @type {Error} */ (err).message})`);
     }
   };
-  const decodeJsonSegment = (str, segment) => {
+  const decodeJsonSegment = (/** @type {string} */ str, /** @type {string} */ segment) => {
     const bytes = decodeBytes(str, segment);
     let text;
     try {
       text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     } catch (err) {
-      throw fail(`JWS ${segment} is not valid UTF-8 (${err.message})`);
+      throw fail(`JWS ${segment} is not valid UTF-8 (${/** @type {Error} */ (err).message})`);
     }
     try {
       return JSON.parse(text);
     } catch (err) {
-      throw fail(`JWS ${segment} is not valid JSON (${err.message})`);
+      throw fail(`JWS ${segment} is not valid JSON (${/** @type {Error} */ (err).message})`);
     }
   };
 
@@ -75,7 +75,7 @@ export function parseCompactJwsWithX5c(compact, { code, label, algs }) {
     try {
       return new X509Certificate(Buffer.from(b64, 'base64'));
     } catch (err) {
-      throw fail(`header.x5c[${i}] not a valid certificate (${err.message})`);
+      throw fail(`header.x5c[${i}] not a valid certificate (${/** @type {Error} */ (err).message})`);
     }
   });
 

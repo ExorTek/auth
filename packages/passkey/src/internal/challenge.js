@@ -46,7 +46,7 @@ async function asPasskeyError(call) {
     if (!(err instanceof ChallengeError)) {
       throw err;
     }
-    throw invalidArgument(`passkey: ${err.message}`, { cause: err });
+    throw invalidArgument(`passkey: ${/** @type {Error} */ (err).message}`, { cause: err });
   }
 }
 
@@ -74,7 +74,7 @@ export function readIssuedJti(token) {
   } catch (err) {
     throw new PasskeyError(
       ErrorCode.CHALLENGE_INVALID,
-      `passkey: challenge token payload not decodable (${err.message})`,
+      `passkey: challenge token payload not decodable (${/** @type {Error} */ (err).message})`,
     );
   }
   if (!payload || !isString(payload.jti) || payload.jti.length === 0) {

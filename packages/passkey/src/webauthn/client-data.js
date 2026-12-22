@@ -51,13 +51,19 @@ export function parseClientData(bytes) {
   try {
     text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch (err) {
-    throw new PasskeyError(ErrorCode.CLIENT_DATA_INVALID, `clientData: not valid UTF-8 (${err.message})`);
+    throw new PasskeyError(
+      ErrorCode.CLIENT_DATA_INVALID,
+      `clientData: not valid UTF-8 (${/** @type {Error} */ (err).message})`,
+    );
   }
   let parsed;
   try {
     parsed = JSON.parse(text);
   } catch (err) {
-    throw new PasskeyError(ErrorCode.CLIENT_DATA_INVALID, `clientData: not valid JSON (${err.message})`);
+    throw new PasskeyError(
+      ErrorCode.CLIENT_DATA_INVALID,
+      `clientData: not valid JSON (${/** @type {Error} */ (err).message})`,
+    );
   }
   if (!isObject(parsed)) {
     throw new PasskeyError(ErrorCode.CLIENT_DATA_INVALID, 'clientData: root must be a JSON object');
@@ -91,7 +97,7 @@ export function parseClientData(bytes) {
   } catch (err) {
     throw new PasskeyError(
       ErrorCode.CLIENT_DATA_INVALID,
-      `clientData: challenge is not valid base64url (${err.message})`,
+      `clientData: challenge is not valid base64url (${/** @type {Error} */ (err).message})`,
     );
   }
   if (challengeBytes.byteLength === 0) {

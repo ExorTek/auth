@@ -75,8 +75,8 @@ function readAppleNonce(certDer) {
 function leafPublicKeyUncompressed(leaf) {
   assertLeafIsP256(leaf, 'apple attestation');
   const jwk = leaf.publicKey.export({ format: 'jwk' });
-  const x = Buffer.from(jwk.x, 'base64url');
-  const y = Buffer.from(jwk.y, 'base64url');
+  const x = Buffer.from(/** @type {string} */ (jwk.x), 'base64url');
+  const y = Buffer.from(/** @type {string} */ (jwk.y), 'base64url');
   if (x.byteLength !== 32 || y.byteLength !== 32) {
     throw attestationInvalid('apple attestation: leaf EC coordinates are not 32 bytes');
   }
@@ -84,12 +84,7 @@ function leafPublicKeyUncompressed(leaf) {
 }
 
 /**
- * @param {object} params
- * @param {Map<unknown, unknown>} params.attStmt
- * @param {Uint8Array} params.authDataBytes
- * @param {Uint8Array} params.clientDataHash
- * @param {import('../webauthn/auth-data.js').AttestedCredentialData} params.attestedCredentialData
- * @param {Array<unknown>} [params.trustAnchors]
+ * @param {import('./_common.js').AttestationInput} params
  * @returns {{ format: 'apple', trustPath: 'trust-anchor' | 'no-anchor', certChain: import('node:crypto').X509Certificate[] }}
  */
 export function verifyApple({

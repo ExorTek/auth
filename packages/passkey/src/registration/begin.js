@@ -166,6 +166,7 @@ export async function begin(params) {
     prefix: params.challengePrefix,
   });
 
+  /** @type {Record<string, unknown>} */
   const options = {
     rp: { id: rp.id, name: rp.name },
     user: {

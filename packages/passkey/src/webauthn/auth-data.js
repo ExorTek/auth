@@ -67,6 +67,78 @@ export function formatAaguid(aaguid) {
  */
 
 /**
+ * The attested credential data block (§6.5.2), present iff the AT flag is set.
+ *
+ * @param {ByteReader} reader  positioned after the signature counter
+ * @param {Uint8Array} bytes  the whole authData
+ * @returns {AttestedCredentialData}
+ */
+function readAttestedCredentialData(reader, bytes) {
+  if (reader.remaining() < AAGUID_LEN + 2) {
+    throw new PasskeyError(
+      ErrorCode.AUTH_DATA_INVALID,
+      'authData: AT flag set but attested credential data is truncated',
+    );
+  }
+  const aaguid = reader.view(AAGUID_LEN);
+
+  const credIdLen = reader.u16();
+  if (credIdLen === 0) {
+    throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, 'authData: attested credential data credentialIdLength is 0');
+  }
+  if (credIdLen > MAX_CRED_ID_LEN) {
+    throw new PasskeyError(
+      ErrorCode.AUTH_DATA_INVALID,
+      `authData: credentialIdLength ${credIdLen} exceeds CTAP2 §11.2.2 max of ${MAX_CRED_ID_LEN}`,
+    );
+  }
+  if (reader.remaining() < credIdLen) {
+    throw new PasskeyError(
+      ErrorCode.AUTH_DATA_INVALID,
+      `authData: credentialId declares ${credIdLen} bytes but only ${reader.remaining()} left`,
+    );
+  }
+
+  const credentialId = reader.view(credIdLen);
+
+  // credentialPublicKey is a CBOR item; extensions may follow, so
+  // decodeWithLength reports how many bytes the key consumed.
+  const { value: pubKeyValue, bytesRead: keyBytes } = decodeWithLength(bytes.subarray(reader.offset));
+  if (!(pubKeyValue instanceof Map)) {
+    throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, 'authData: credentialPublicKey is not a CBOR map');
+  }
+  const credentialPublicKey = pubKeyValue;
+  const credentialPublicKeyBytes = reader.view(keyBytes);
+
+  return {
+    aaguid,
+    aaguidString: formatAaguid(aaguid),
+    credentialId,
+    credentialPublicKey,
+    credentialPublicKeyBytes,
+  };
+}
+
+/**
+ * The trailing extensions map, present iff the ED flag is set.
+ *
+ * @param {ByteReader} reader
+ * @param {Uint8Array} bytes  the whole authData
+ * @returns {Map<unknown, unknown>}
+ */
+function readExtensions(reader, bytes) {
+  if (reader.remaining() === 0) {
+    throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, 'authData: ED flag set but extensions block missing');
+  }
+  const { value: extValue, bytesRead: extBytes } = decodeWithLength(bytes.subarray(reader.offset));
+  if (!(extValue instanceof Map)) {
+    throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, 'authData: extensions is not a CBOR map');
+  }
+  reader.skip(extBytes);
+  return extValue;
+}
+
+/**
  * Parse an authenticator-data blob. Throws with an explicit reason
  * on any length / structure violation.
  *
@@ -94,66 +166,8 @@ export function parseAuthData(bytes) {
   const flags = decodeFlags(reader.u8());
   const signCount = reader.u32();
 
-  let attestedCredentialData = null;
-
-  if (flags.at) {
-    if (reader.remaining() < AAGUID_LEN + 2) {
-      throw new PasskeyError(
-        ErrorCode.AUTH_DATA_INVALID,
-        'authData: AT flag set but attested credential data is truncated',
-      );
-    }
-    const aaguid = reader.view(AAGUID_LEN);
-
-    const credIdLen = reader.u16();
-    if (credIdLen === 0) {
-      throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, 'authData: attested credential data credentialIdLength is 0');
-    }
-    if (credIdLen > MAX_CRED_ID_LEN) {
-      throw new PasskeyError(
-        ErrorCode.AUTH_DATA_INVALID,
-        `authData: credentialIdLength ${credIdLen} exceeds CTAP2 §11.2.2 max of ${MAX_CRED_ID_LEN}`,
-      );
-    }
-    if (reader.remaining() < credIdLen) {
-      throw new PasskeyError(
-        ErrorCode.AUTH_DATA_INVALID,
-        `authData: credentialId declares ${credIdLen} bytes but only ${reader.remaining()} left`,
-      );
-    }
-
-    const credentialId = reader.view(credIdLen);
-
-    // credentialPublicKey is a CBOR item; extensions may follow, so
-    // decodeWithLength reports how many bytes the key consumed.
-    const { value: pubKeyValue, bytesRead: keyBytes } = decodeWithLength(bytes.subarray(reader.offset));
-    if (!(pubKeyValue instanceof Map)) {
-      throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, 'authData: credentialPublicKey is not a CBOR map');
-    }
-    const credentialPublicKey = pubKeyValue;
-    const credentialPublicKeyBytes = reader.view(keyBytes);
-
-    attestedCredentialData = {
-      aaguid,
-      aaguidString: formatAaguid(aaguid),
-      credentialId,
-      credentialPublicKey,
-      credentialPublicKeyBytes,
-    };
-  }
-
-  let extensions = null;
-  if (flags.ed) {
-    if (reader.remaining() === 0) {
-      throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, 'authData: ED flag set but extensions block missing');
-    }
-    const { value: extValue, bytesRead: extBytes } = decodeWithLength(bytes.subarray(reader.offset));
-    if (!(extValue instanceof Map)) {
-      throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, 'authData: extensions is not a CBOR map');
-    }
-    extensions = extValue;
-    reader.skip(extBytes);
-  }
+  const attestedCredentialData = flags.at ? readAttestedCredentialData(reader, bytes) : null;
+  const extensions = flags.ed ? readExtensions(reader, bytes) : null;
 
   if (reader.remaining() !== 0) {
     throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, `authData: ${reader.remaining()} trailing byte(s) after parse`);

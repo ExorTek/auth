@@ -195,17 +195,13 @@ function readExplicitIntegerValue(item) {
   return value;
 }
 
+/** @param {import('node:crypto').KeyObject} keyObject */
 function spkiDer(keyObject) {
   return keyObject.export({ format: 'der', type: 'spki' });
 }
 
 /**
- * @param {object} params
- * @param {Map<unknown, unknown>} params.attStmt
- * @param {Uint8Array} params.authDataBytes
- * @param {Uint8Array} params.clientDataHash
- * @param {import('../webauthn/auth-data.js').AttestedCredentialData} params.attestedCredentialData
- * @param {Array<unknown>} [params.trustAnchors]
+ * @param {import('./_common.js').AttestationInput & { requireHardware?: boolean }} params
  * @returns {{
  *   format: 'android-key',
  *   trustPath: 'trust-anchor' | 'no-anchor',

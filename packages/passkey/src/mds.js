@@ -113,7 +113,7 @@ export function verifyMdsBlob(jwsCompact, options) {
     }
   }
 
-  return { header, payload, certChain: chain };
+  return { header, payload: /** @type {any} */ (payload), certChain: chain };
 }
 
 /**
@@ -172,7 +172,7 @@ export function buildAaguidIndex(mdsPayload) {
   // Keys come from the blob — no prototype for them to collide with.
   const out = Object.create(null);
   for (const entry of mdsPayload.entries) {
-    const statement = entry?.metadataStatement;
+    const statement = /** @type {any} */ (entry?.metadataStatement);
     if (!statement) {
       continue;
     }

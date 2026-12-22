@@ -13,12 +13,9 @@
  *   8. compile the credential record for storage
  */
 
-import * as base64url from '../internal/base64url.js';
-import { decode } from '../cbor/decode.js';
 import { parseAuthData } from '../webauthn/auth-data.js';
-import { importCoseKey, COSE_LABEL, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
+import { COSE_LABEL, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
 import { consumePasskeyChallenge } from '../internal/challenge.js';
-import { getVerifier, normaliseFmtKey, KNOWN_FORMATS } from '../attestation/index.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import {
   assertCeremonyConfig,
@@ -30,29 +27,13 @@ import {
   verifyRpAndFlags,
 } from '../internal/ceremony.js';
 import { invalidArgument, attestationInvalid } from '../internal/guards.js';
-import { applyMetadata, assertMetadataOptions } from './metadata.js';
-import { COMPROMISED_STATUSES } from '../mds.js';
-import { isString, isArray, isObject } from '@exortek/shared/predicates';
+import { assertMetadataOptions } from './metadata.js';
+import { decodeAttestationObject, assertAttestationAllowed } from './attestation-object.js';
+import { verifyAttestation } from './attestation-verify.js';
+import { toCredentialRecord, toRegistrationResult } from './credential-record.js';
+import { isObject } from '@exortek/shared/predicates';
 
-/**
- * Resolve the per-format options blob a caller supplied via
- * `attestationOptions`. The value at `attestationOptions[fmt]` wins;
- * a hyphen-stripped key (`androidsafetynet` for `android-safetynet`)
- * is accepted as a fallback for callers who prefer a single-word
- * config name. Returns an empty object when nothing matches.
- *
- * Exported for tests — the real code path calls this once per verify.
- *
- * @param {string} fmt
- * @param {Record<string, Record<string, unknown>> | undefined} attestationOptions
- * @returns {Record<string, unknown>}
- */
-export function resolveAttestationOptions(fmt, attestationOptions) {
-  if (!attestationOptions) {
-    return {};
-  }
-  return attestationOptions[fmt] ?? attestationOptions[normaliseFmtKey(fmt)] ?? {};
-}
+export { resolveAttestationOptions } from './attestation-verify.js';
 
 const CALLER = 'registration.finish';
 const DEFAULT_MAX_ATTESTATION_OBJECT_BYTES = 64 * 1024;
@@ -60,49 +41,53 @@ const DEFAULT_MAX_X5C = 5;
 const DEFAULT_MAX_X5C_CERT_BYTES = 4096;
 
 /**
- * @param {string[] | undefined} explicit
- * @param {Record<string, unknown>} trustAnchors
- * @param {Record<string, unknown>} attestationOptions
- * @returns {Set<string>}
+ * base64url-decode the two signed blobs of the response.
+ *
+ * @param {Record<string, unknown>} fields  `response.response`
+ * @param {number} maxAttestationObjectBytes
  */
-function resolveAllowedFormats(explicit, trustAnchors, attestationOptions) {
-  if (isArray(explicit)) {
-    return new Set(explicit);
+function decodeResponseFields(fields, maxAttestationObjectBytes) {
+  const clientDataJSON = decodeB64uField(fields.clientDataJSON, 'clientDataJSON', CALLER);
+  const attestationObjectBytes = decodeB64uField(fields.attestationObject, 'attestationObject', CALLER);
+  if (attestationObjectBytes.byteLength > maxAttestationObjectBytes) {
+    throw attestationInvalid(
+      `registration.finish: attestationObject is ${attestationObjectBytes.byteLength} bytes, over the ${maxAttestationObjectBytes}-byte limit`,
+    );
   }
-  const allowed = new Set(['none']);
-  for (const key of [...Object.keys(trustAnchors ?? {}), ...Object.keys(attestationOptions ?? {})]) {
-    allowed.add(key);
-    // Config keys may drop the dash (`fidou2f`); the wire fmt keeps it.
-    for (const fmt of KNOWN_FORMATS) {
-      if (normaliseFmtKey(fmt) === key) {
-        allowed.add(fmt);
-      }
-    }
-  }
-  return allowed;
+  return { clientDataJSON, attestationObjectBytes };
 }
 
 /**
- * @param {unknown} x5c
- * @param {number} maxCount
- * @param {number} maxCertBytes
+ * Registration authenticator data must carry the new credential.
+ *
+ * @param {Uint8Array} authDataBytes
  */
-function assertX5cBounds(x5c, maxCount, maxCertBytes) {
-  if (!isArray(x5c)) {
-    return;
-  }
-  if (x5c.length > maxCount) {
-    throw attestationInvalid(
-      `registration.finish: attStmt.x5c has ${x5c.length} certificates, over the limit of ${maxCount}`,
+function parseAttestedAuthData(authDataBytes) {
+  const authData = parseAuthData(authDataBytes);
+  const { attestedCredentialData } = authData;
+  if (!attestedCredentialData) {
+    throw new PasskeyError(
+      ErrorCode.AUTH_DATA_INVALID,
+      'registration.finish: authenticator data has no attested credential data (AT flag not set)',
     );
   }
-  for (const cert of x5c) {
-    if (cert instanceof Uint8Array && cert.byteLength > maxCertBytes) {
-      throw attestationInvalid(
-        `registration.finish: an x5c certificate is ${cert.byteLength} bytes, over the limit of ${maxCertBytes}`,
-      );
-    }
+  return { ...authData, attestedCredentialData };
+}
+
+/**
+ * @param {import('../webauthn/auth-data.js').AttestedCredentialData} attestedCredentialData
+ * @param {number[] | readonly number[]} supportedAlgorithms
+ * @returns {number} the credential key's COSE algorithm
+ */
+function assertSupportedAlgorithm(attestedCredentialData, supportedAlgorithms) {
+  const credAlg = /** @type {number} */ (attestedCredentialData.credentialPublicKey.get(COSE_LABEL.ALG));
+  if (!supportedAlgorithms.includes(credAlg)) {
+    throw new PasskeyError(
+      ErrorCode.UNSUPPORTED_ALGORITHM,
+      `registration.finish: credential algorithm ${credAlg} is not in supportedAlgorithms [${supportedAlgorithms.join(', ')}]`,
+    );
   }
+  return credAlg;
 }
 
 /**
@@ -245,13 +230,8 @@ export async function finish(params) {
   assertCredentialEnvelope(response, CALLER);
   assertCeremonyConfig({ challengeToken, expectedRpId, expectedOrigin }, CALLER);
 
-  const clientDataJSON = decodeB64uField(response.response.clientDataJSON, 'clientDataJSON', CALLER);
-  const attestationObjectBytes = decodeB64uField(response.response.attestationObject, 'attestationObject', CALLER);
-  if (attestationObjectBytes.byteLength > maxAttestationObjectBytes) {
-    throw attestationInvalid(
-      `registration.finish: attestationObject is ${attestationObjectBytes.byteLength} bytes, over the ${maxAttestationObjectBytes}-byte limit`,
-    );
-  }
+  const envelope = /** @type {{ response: Record<string, unknown>, clientExtensionResults?: unknown }} */ (response);
+  const { clientDataJSON, attestationObjectBytes } = decodeResponseFields(envelope.response, maxAttestationObjectBytes);
 
   const clientData = verifyClientData(
     {
@@ -277,169 +257,55 @@ export async function finish(params) {
     prefix: challengePrefix,
   });
 
-  // Attestation object
-  let attestationObject;
-  try {
-    attestationObject = decode(attestationObjectBytes);
-  } catch (err) {
-    throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, `registration.finish: attestationObject CBOR: ${err.message}`);
-  }
-  if (!(attestationObject instanceof Map)) {
-    throw new PasskeyError(ErrorCode.AUTH_DATA_INVALID, 'registration.finish: attestationObject must be a CBOR map');
-  }
-  const fmt = attestationObject.get('fmt');
-  const authDataBytes = attestationObject.get('authData');
-  const attStmt = attestationObject.get('attStmt');
-  if (!isString(fmt) || fmt.length === 0) {
-    throw new PasskeyError(
-      ErrorCode.AUTH_DATA_INVALID,
-      'registration.finish: attestationObject.fmt missing or not a string',
-    );
-  }
-  if (!(authDataBytes instanceof Uint8Array)) {
-    throw new PasskeyError(
-      ErrorCode.AUTH_DATA_INVALID,
-      'registration.finish: attestationObject.authData missing or not bytes',
-    );
-  }
-  if (!(attStmt instanceof Map)) {
-    throw new PasskeyError(
-      ErrorCode.AUTH_DATA_INVALID,
-      'registration.finish: attestationObject.attStmt missing or not a CBOR map',
-    );
-  }
+  const { fmt, authDataBytes, attStmt } = decodeAttestationObject(attestationObjectBytes);
+  assertAttestationAllowed({
+    fmt,
+    attStmt,
+    allowedAttestationFormats,
+    trustAnchors,
+    attestationOptions,
+    maxX5c,
+    maxX5cCertBytes,
+  });
 
-  // The client chose `fmt`; only run verifiers the RP opted into, and
-  // bound the certificate input before any verifier parses it.
-  const allowedFormats = resolveAllowedFormats(allowedAttestationFormats, trustAnchors, attestationOptions);
-  if (!allowedFormats.has(fmt)) {
-    throw new PasskeyError(
-      ErrorCode.UNSUPPORTED_ATTESTATION_FORMAT,
-      `registration.finish: attestation format "${fmt}" is not allowed (allowed: ${[...allowedFormats].join(', ')}); ` +
-        'pass allowedAttestationFormats to accept it',
-    );
-  }
-  assertX5cBounds(attStmt.get('x5c'), maxX5c, maxX5cCertBytes);
-
-  const authData = parseAuthData(authDataBytes);
-  if (!authData.attestedCredentialData) {
-    throw new PasskeyError(
-      ErrorCode.AUTH_DATA_INVALID,
-      'registration.finish: authenticator data has no attested credential data (AT flag not set)',
-    );
-  }
-
+  const authData = parseAttestedAuthData(authDataBytes);
   const rpId = verifyRpAndFlags(
     authData,
     expectedRpId,
     { requireUserVerification, requireBackupEligible, requireBackedUp },
     CALLER,
   );
+  const algorithm = assertSupportedAlgorithm(authData.attestedCredentialData, supportedAlgorithms);
 
-  // Algorithm allowlist
-  const credAlg = authData.attestedCredentialData.credentialPublicKey.get(COSE_LABEL.ALG);
-  if (!supportedAlgorithms.includes(credAlg)) {
-    throw new PasskeyError(
-      ErrorCode.UNSUPPORTED_ALGORITHM,
-      `registration.finish: credential algorithm ${credAlg} is not in supportedAlgorithms [${supportedAlgorithms.join(', ')}]`,
-    );
-  }
+  const attestationReport = verifyAttestation({
+    fmt,
+    attStmt,
+    attestedCredentialData: authData.attestedCredentialData,
+    authDataBytes,
+    clientDataHash: sha256(clientDataJSON),
+    trustAnchors,
+    attestationOptions,
+    requireTrustAnchor,
+    metadata,
+    rejectStatuses,
+    requireMetadata,
+    allowCriticalExtensions,
+    allowWeakCertAlgorithms,
+  });
 
-  // Attestation verification
-  const clientDataHash = sha256(clientDataJSON);
-  const verifier = getVerifier(fmt);
-  let anchorsForFormat = trustAnchors[fmt] ?? trustAnchors[normaliseFmtKey(fmt)];
-  if (metadata !== undefined) {
-    ({ anchors: anchorsForFormat } = applyMetadata({
-      metadata,
-      aaguid: authData.attestedCredentialData.aaguidString,
-      trustAnchors: anchorsForFormat,
-      rejectStatuses: rejectStatuses ?? COMPROMISED_STATUSES,
-      requireMetadata: requireMetadata === true,
-    }));
-  }
-  let attestationReport;
-  try {
-    attestationReport = verifier({
-      trustAnchors: anchorsForFormat,
-      allowCriticalExtensions,
-      allowWeakCertAlgorithms,
-      ...resolveAttestationOptions(fmt, attestationOptions),
-      // What the authenticator sent goes last: options never replace it.
-      attStmt,
-      authDataBytes,
-      clientDataHash,
-      attestedCredentialData: authData.attestedCredentialData,
-    });
-  } catch (err) {
-    if (err instanceof PasskeyError) {
-      throw err;
-    }
-    // Attacker-shaped input can make OpenSSL throw its own errors.
-    throw attestationInvalid(
-      `registration.finish: attestation format "${fmt}" could not be verified (${err.message})`,
-      { cause: err },
-    );
-  }
-
-  // Trust-anchor policy. Only a certificate chain verified to a caller-
-  // supplied root proves anything about the authenticator's make; every
-  // other outcome — an unanchored chain (`'no-anchor'`), `packed` self
-  // attestation (`'self'`, signed by the credential key itself) and
-  // `none` — proves nothing. `requireTrustAnchor` therefore accepts only
-  // `'trust-anchor'`; without it, unanchored attestation is accepted.
-  if (requireTrustAnchor && attestationReport.trustPath !== 'trust-anchor') {
-    throw new PasskeyError(
-      ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING,
-      `registration.finish: attestation format "${fmt}" was not verified against any trust anchor ` +
-        `(pass trustAnchors["${fmt}"], or drop requireTrustAnchor to accept unanchored attestation)`,
-    );
-  }
-
-  // Import credential public key so callers get a Node KeyObject
-  // ready for signature verify without re-decoding COSE bytes.
-  let importedKey;
-  try {
-    importedKey = importCoseKey(authData.attestedCredentialData.credentialPublicKey);
-  } catch (err) {
-    throw new PasskeyError(
-      ErrorCode.PUBLIC_KEY_UNSUPPORTED,
-      `registration.finish: credential public key could not be imported (${err.message})`,
-    );
-  }
-
-  const result = ceremonyResult({
+  const credential = toCredentialRecord({ authData, algorithm, transports: envelope.response.transports });
+  const ceremony = ceremonyResult({
     authData,
     clientData,
-    clientExtensionResults: response.clientExtensionResults,
+    clientExtensionResults: envelope.clientExtensionResults,
     rpId,
   });
 
-  return {
-    credential: {
-      id: base64url.encode(authData.attestedCredentialData.credentialId),
-      idBytes: authData.attestedCredentialData.credentialId,
-      publicKey: importedKey.publicKey,
-      publicKeyJwk: importedKey.jwk,
-      publicKeyCose: authData.attestedCredentialData.credentialPublicKey,
-      // The JSON-safe forms: store `publicKeyBase64Url` (a string) and pass it
-      // back to authentication.finish as `credential.publicKeyBase64Url`.
-      publicKeyBytes: authData.attestedCredentialData.credentialPublicKeyBytes,
-      publicKeyBase64Url: base64url.encode(authData.attestedCredentialData.credentialPublicKeyBytes),
-      algorithm: credAlg,
-      counter: authData.signCount,
-      transports: isArray(response.response.transports) ? response.response.transports : undefined,
-    },
-    // The WebAuthn user.id begin() encoded: store it with the credential
-    // and pass it back to authentication.finish as credential.userHandle.
-    userHandle: challengeUserId === undefined ? undefined : base64url.encode(new TextEncoder().encode(challengeUserId)),
-    aaguid: authData.attestedCredentialData.aaguidString,
-    // `verified` is true only when a caller-supplied trust anchor vouched for
-    // the authenticator; `none`, self and unanchored attestation prove nothing.
-    attestation: { ...attestationReport, verified: attestationReport.trustPath === 'trust-anchor' },
-    // `credProps.rk`, as the client reports it: whether this is a discoverable
-    // credential. Unsigned; use it for UI, not for policy.
-    residentKey: /** @type {any} */ (result.extensionResults.client).credProps?.rk,
-    ...result,
-  };
+  return toRegistrationResult({
+    credential,
+    attestedCredentialData: authData.attestedCredentialData,
+    challengeUserId,
+    attestationReport,
+    ceremony,
+  });
 }

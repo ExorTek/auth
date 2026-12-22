@@ -35,7 +35,11 @@ export class ByteReader {
     this.offset += n;
   }
 
-  /** Claim `n` bytes and return the offset they start at. */
+  /**
+   * Claim `n` bytes and return the offset they start at.
+   *
+   * @param {number} n
+   */
   take(n) {
     const start = this.offset;
     this.skip(n);
