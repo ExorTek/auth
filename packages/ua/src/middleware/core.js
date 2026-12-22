@@ -4,12 +4,18 @@
  */
 
 import { readRequestIp } from '@exortek/shared/ip';
-import { isArray, isString } from '@exortek/shared/predicates';
+import { isArray, isInteger, isString } from '@exortek/shared/predicates';
 
 import { ACCEPT_CH, parse } from '../index.js';
 import { detectBot } from '../bots.js';
 import { CH_UA, CH_UA_MOBILE, CH_UA_PLATFORM } from '../internal/constants.js';
-import { invalidArgument } from '../internal/guards.js';
+import {
+  assertBoolean,
+  assertFunction,
+  assertOptionalNonEmptyString,
+  assertOptionalObject,
+  invalidArgument,
+} from '../internal/guards.js';
 import { createCrawlerVerifier } from '../internal/verify-crawler.js';
 
 // Chromium sends these unasked, so varying on them costs a cache little.
@@ -42,9 +48,32 @@ const LOW_ENTROPY_HINTS = [CH_UA, CH_UA_MOBILE, CH_UA_PLATFORM];
  */
 
 /**
+ * @param {object} options
+ * @param {string} path
+ * @param {string[]} names
+ * @param {(value: unknown, name: string) => void} assert
+ */
+function assertEach(options, path, names, assert) {
+  for (const name of names) {
+    const value = /** @type {Record<string, unknown>} */ (options)[name];
+    if (value !== undefined) {
+      assert(value, `${path}.${name}`);
+    }
+  }
+}
+
+/**
  * @param {UAMiddlewareOptions} [options]
  */
 export function normalizeUaOptions(options) {
+  const path = 'uaMiddleware.options';
+  assertOptionalObject(options, path);
+  if (options) {
+    assertEach(options, path, ['clientHints', 'sendAcceptCH', 'detectBots'], assertBoolean);
+    assertEach(options, path, ['onUnknown', 'onBot', 'onParsed'], assertFunction);
+    assertOptionalNonEmptyString(options.attach, `${path}.attach`);
+    assertOptionalNonEmptyString(options.property, `${path}.property`);
+  }
   const opts = {
     clientHints: true,
     sendAcceptCH: true,
@@ -130,10 +159,37 @@ export function runUa(headers, opts, req) {
 }
 
 /**
+ * `verify` is checked by the verifier it configures.
+ *
+ * @param {BotGuardOptions} [options]
+ */
+function assertBotGuardOptions(options) {
+  const path = 'botGuard.options';
+  assertOptionalObject(options, path);
+  if (!options) {
+    return;
+  }
+  // A string is iterable and would become a set of characters that matches nothing.
+  for (const name of /** @type {const} */ (['allow', 'deny'])) {
+    const list = /** @type {unknown} */ (options[name]);
+    if (list !== undefined && !((isArray(list) || list instanceof Set) && [...list].every(isString))) {
+      throw invalidArgument(`${path}.${name} must be an array of category names`);
+    }
+  }
+  assertEach(options, path, ['denyAll'], assertBoolean);
+  assertEach(options, path, ['onBlocked', 'onAllowed'], assertFunction);
+  const { status } = options;
+  if (status !== undefined && !(isInteger(status) && status >= 100 && status <= 599)) {
+    throw invalidArgument(`${path}.status must be an HTTP status code`);
+  }
+}
+
+/**
  * @param {BotGuardOptions} [options]
  */
 export function normalizeBotGuardOptions(options) {
-  const opts = { status: 403, ...options };
+  assertBotGuardOptions(options);
+  const opts = { ...options, status: options?.status ?? 403 };
   return {
     ...opts,
     allowSet: opts.allow ? new Set(opts.allow) : null,

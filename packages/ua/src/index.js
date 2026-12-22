@@ -1,6 +1,7 @@
 import { isString } from '@exortek/shared/predicates';
 import { runBrowser, runOS, runDevice, runEngine, runCPU } from './sections.js';
 import { sanitizeUA } from './internal/helpers.js';
+import { assertBoolean, assertOptionalObject } from './internal/guards.js';
 import {
   parseClientHints,
   applyBrowserHints,
@@ -114,8 +115,14 @@ function buildCacheKey(/** @type {string} */ ua, /** @type {Record<string, strin
  * @param {string} ua
  * @param {ParseOptions} [options]
  * @returns {UAResult}
+ * @throws {import('./errors.js').UaError} `INVALID_ARGUMENT` for wrongly shaped options.
  */
 export function parse(ua, options) {
+  assertOptionalObject(options, 'parse.options');
+  assertOptionalObject(options?.headers, 'parse.options.headers');
+  if (options?.clientHints !== undefined) {
+    assertBoolean(options.clientHints, 'parse.options.clientHints');
+  }
   const safe = sanitizeUA(ua);
   const useHints = options?.clientHints !== false;
   const hasHints = useHints && options?.headers;
@@ -239,5 +246,6 @@ export const ACCEPT_CH = buildAcceptCHValue();
 export const VARY_CH = ACCEPT_CH;
 
 export { BOT_CATEGORY } from './internal/constants.js';
+export { UaError, ErrorCode } from './errors.js';
 export { satisfies } from './satisfies.js';
 export { parseBrowser, parseOS, parseDevice, parseEngine, parseCPU } from './sections.js';

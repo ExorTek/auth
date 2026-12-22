@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 
+import { UaError } from '../src/index.js';
 import { botGuard } from '../src/middleware/bot-guard-express.js';
 import { botGuardPlugin } from '../src/middleware/bot-guard-fastify.js';
 
@@ -97,6 +98,7 @@ describe('botGuard — verify (forward-confirmed reverse DNS)', () => {
     const servfail = fakeResolver({ ptr: { '203.0.113.9': dnsError('ESERVFAIL') } });
     const hung = { reverse: () => new Promise(() => {}), resolve4: async () => [], resolve6: async () => [] };
     const throwing = {
+      ...hung,
       reverse() {
         throw new Error('boom');
       },
@@ -144,7 +146,7 @@ describe('botGuard — verify (forward-confirmed reverse DNS)', () => {
 
   it('rejects malformed options', () => {
     for (const verify of ['yes', { onError: 'deny' }, { timeout: 0 }, { cacheMax: -1 }, { getIp: 'x' }]) {
-      assert.throws(() => botGuard({ verify }), TypeError, JSON.stringify(verify));
+      assert.throws(() => botGuard({ verify }), UaError, JSON.stringify(verify));
     }
   });
 

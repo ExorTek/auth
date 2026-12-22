@@ -1,9 +1,12 @@
+import { isArray } from '@exortek/shared/predicates';
+
 import { applyRulesFiltered, buildHintIndex } from './internal/engine.js';
 import { sanitizeUA, lower } from './internal/helpers.js';
 import { BOT_CATEGORY } from './internal/constants.js';
 import { crawlerRules, fetcherRules, cliRules, libraryRules } from './internal/regexes/bots.js';
 import { botTaxonomy } from './internal/data/bot-taxonomy.js';
 import { botCache } from './internal/cache.js';
+import { assertNonEmptyString, assertObject, assertOptionalString, invalidArgument } from './internal/guards.js';
 
 const allBotRules = [...crawlerRules, ...fetcherRules, ...cliRules, ...libraryRules];
 const botHints = buildHintIndex(allBotRules);
@@ -180,8 +183,22 @@ export function isAutomation(ua) {
  *
  * @param {Array<{pattern: RegExp, name: string, category?: string}>} extraPatterns
  * @returns {(ua: string) => BotInfo|null}
+ * @throws {import('./errors.js').UaError} `INVALID_ARGUMENT` for wrongly shaped patterns.
  */
 export function createBotDetector(extraPatterns) {
+  if (!isArray(extraPatterns)) {
+    throw invalidArgument('createBotDetector.extraPatterns must be an array');
+  }
+  extraPatterns.forEach((entry, i) => {
+    const path = `createBotDetector.extraPatterns[${i}]`;
+    assertObject(entry, path);
+    if (!(entry.pattern instanceof RegExp)) {
+      throw invalidArgument(`${path}.pattern must be a RegExp`);
+    }
+    assertNonEmptyString(entry.name, `${path}.name`);
+    assertOptionalString(entry.category, `${path}.category`);
+  });
+
   return function detect(ua) {
     const safe = sanitizeUA(ua);
     for (const { pattern, name, category } of extraPatterns) {

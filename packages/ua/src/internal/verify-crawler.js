@@ -103,6 +103,12 @@ export function createCrawlerVerifier(options) {
   if (getIp !== undefined && !isFunction(getIp)) {
     throw invalidArgument('botGuard.options.verify.getIp must be a function');
   }
+  if (
+    resolver !== undefined &&
+    !(isObject(resolver) && [resolver.reverse, resolver.resolve4, resolver.resolve6].every(isFunction))
+  ) {
+    throw invalidArgument('botGuard.options.verify.resolver must have reverse, resolve4 and resolve6 methods');
+  }
 
   const cache = new LRUCache(cacheMax);
 
