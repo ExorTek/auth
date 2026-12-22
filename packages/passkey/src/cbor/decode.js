@@ -161,8 +161,9 @@ function readArgument(c, info) {
 
 /**
  * Read the declared length of a string, array or map. A u64 argument
- * arrives as a `bigint` and is always refused; the message says whether
- * it also overran the input.
+ * arrives as a `bigint`. RFC 8949 allows a longer-than-needed argument,
+ * so a u64 length the remaining input can hold decodes like any other;
+ * one it cannot hold is refused before anything is allocated.
  *
  * @param {Cursor} c
  * @param {number} info  low 5 bits of the initial byte
@@ -173,11 +174,11 @@ function readArgument(c, info) {
 function readLength(c, info, kind, minBytes = 1n) {
   const len = readArgument(c, info);
   if (isBigInt(len)) {
-    const reason =
-      len * minBytes > BigInt(c.remaining())
-        ? 'exceeds remaining input'
-        : 'uses a 64-bit encoding, which is not supported';
-    throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: ${kind} length ${len} ${reason}`);
+    if (len * minBytes > BigInt(c.remaining())) {
+      throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: ${kind} length ${len} exceeds remaining input`);
+    }
+    // Bounded by the input size, so it is a safe integer.
+    return Number(len);
   }
   return len;
 }
