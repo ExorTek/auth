@@ -11,7 +11,7 @@
  * Node handles the ASN.1 export from there.
  */
 
-import { createPublicKey } from 'node:crypto';
+import { createPublicKey, createVerify, verify as verifyRaw } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
 import { PasskeyError, ErrorCode } from '../errors.js';
 
@@ -351,4 +351,24 @@ export function algorithmForId(algId) {
     throw new PasskeyError(ErrorCode.UNSUPPORTED_ALGORITHM, `cose: unsupported algorithm ${algId}`);
   }
   return params;
+}
+
+/**
+ * Verify a WebAuthn signature (ECDSA signatures are ASN.1 DER) with the
+ * parameters of one {@link ALGORITHMS} entry.
+ *
+ * @param {import('node:crypto').KeyObject} publicKey
+ * @param {ReturnType<typeof algorithmForId>} algParams
+ * @param {Uint8Array} data
+ * @param {Uint8Array} signature
+ * @returns {boolean}
+ */
+export function verifyCoseSignature(publicKey, algParams, data, signature) {
+  if (algParams.nodeAlgorithm === null) {
+    // Ed25519 / Ed448 — no digest string, verify directly.
+    return verifyRaw(null, data, publicKey, signature);
+  }
+  const v = createVerify(algParams.nodeAlgorithm);
+  v.update(data);
+  return v.verify({ key: publicKey, ...algParams.verifyOptions }, signature);
 }

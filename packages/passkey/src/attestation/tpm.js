@@ -43,8 +43,8 @@
  *   - TCG EK Credential Profile / AIK Certificate Profile v1.03 §3.2
  */
 
-import { createHash, createVerify, verify as verifyRaw } from 'node:crypto';
-import { algorithmForId } from '../cose/key.js';
+import { createHash } from 'node:crypto';
+import { algorithmForId, verifyCoseSignature } from '../cose/key.js';
 import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, decodeOid, TAG } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
@@ -377,16 +377,6 @@ function assertAikProfile(leaf, leafDer) {
   // model, firmwareVersion) is a follow-up — we accept presence for now.
 }
 
-function verifySignature(publicKey, algParams, data, signature) {
-  if (algParams.nodeAlgorithm === null) {
-    return verifyRaw(null, data, publicKey, signature);
-  }
-  const opts = { key: publicKey, ...algParams.verifyOptions };
-  const v = createVerify(algParams.nodeAlgorithm);
-  v.update(data);
-  return v.verify(opts, signature);
-}
-
 /**
  * @param {object} params
  * @param {Map<unknown, unknown>} params.attStmt
@@ -483,7 +473,7 @@ export function verifyTpm({
   // 5. Signature verifies with AIK leaf public key over certInfo bytes.
   const chain = x5cRaw.map(der => parseCert(der, 'tpm'));
   const leaf = chain[0];
-  if (!verifySignature(leaf.publicKey, algParams, certInfo, sig)) {
+  if (!verifyCoseSignature(leaf.publicKey, algParams, certInfo, sig)) {
     throw new PasskeyError(ErrorCode.SIGNATURE_INVALID, 'tpm: signature does not verify against AIK leaf certificate');
   }
 

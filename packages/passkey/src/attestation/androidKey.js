@@ -40,8 +40,7 @@
  *      teeEnforced only, so a software-only key is refused.
  */
 
-import { createVerify, verify as verifyRaw } from 'node:crypto';
-import { importCoseKey, algorithmForId } from '../cose/key.js';
+import { importCoseKey, algorithmForId, verifyCoseSignature } from '../cose/key.js';
 import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
 import { findExtension, readTlv, readChildren, TAG } from '../asn1/der.js';
 import { bytesEqual, concat } from '../internal/bytes.js';
@@ -217,16 +216,6 @@ function spkiDer(keyObject) {
   return keyObject.export({ format: 'der', type: 'spki' });
 }
 
-function verifySignature(publicKey, algParams, data, signature) {
-  if (algParams.nodeAlgorithm === null) {
-    return verifyRaw(null, data, publicKey, signature);
-  }
-  const opts = { key: publicKey, ...algParams.verifyOptions };
-  const v = createVerify(algParams.nodeAlgorithm);
-  v.update(data);
-  return v.verify(opts, signature);
-}
-
 /**
  * @param {object} params
  * @param {Map<unknown, unknown>} params.attStmt
@@ -280,7 +269,7 @@ export function verifyAndroidKey({
 
   // 1. Signature verifies with leaf public key over authData || clientDataHash.
   const signed = concat(authDataBytes, clientDataHash);
-  if (!verifySignature(leaf.publicKey, algParams, signed, sig)) {
+  if (!verifyCoseSignature(leaf.publicKey, algParams, signed, sig)) {
     throw new PasskeyError(
       ErrorCode.SIGNATURE_INVALID,
       'android-key: signature does not verify against leaf certificate',

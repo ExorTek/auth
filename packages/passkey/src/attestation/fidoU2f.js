@@ -22,8 +22,8 @@
  * Format); FIDO U2F Raw Messages §4.3.
  */
 
-import { createVerify } from 'node:crypto';
 import { chainFailure, verifyChain, toCertificates, parseCert } from '../x509/chain.js';
+import { algorithmForId, verifyCoseSignature } from '../cose/key.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isArray } from '@exortek/shared/predicates';
 
@@ -118,10 +118,7 @@ export function verifyFidoU2f({
     );
   }
 
-  const v = createVerify('SHA256');
-  v.update(signed);
-  const ok = v.verify({ key: leaf.publicKey, dsaEncoding: 'der' }, sig);
-  if (!ok) {
+  if (!verifyCoseSignature(leaf.publicKey, algorithmForId(-7), signed, sig)) {
     throw new PasskeyError(
       ErrorCode.SIGNATURE_INVALID,
       'fido-u2f attestation: signature does not verify against leaf certificate',

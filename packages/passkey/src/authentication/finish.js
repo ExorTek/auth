@@ -14,7 +14,7 @@
  *   8. counter monotonicity check (roll-back detection)
  */
 
-import { createHash, createPublicKey, createVerify, verify as verifyRaw } from 'node:crypto';
+import { createHash, createPublicKey } from 'node:crypto';
 import { base64url } from '@exortek/crypto/encode';
 import { parseAuthData } from '../webauthn/authData.js';
 import { parseClientData } from '../webauthn/clientData.js';
@@ -22,7 +22,7 @@ import { assertTopOrigin, matchesOrigin } from '../webauthn/originCheck.js';
 import { matchRpId } from '../webauthn/rpIdMatch.js';
 import { enforceFlags, deviceTypeFromFlags } from '../webauthn/flags.js';
 import { readClientExtensionResults, readAuthenticatorExtensions } from '../webauthn/extensions.js';
-import { importCoseKey, algorithmForId, assertKeyMatchesAlgorithm } from '../cose/key.js';
+import { importCoseKey, algorithmForId, assertKeyMatchesAlgorithm, verifyCoseSignature } from '../cose/key.js';
 import { decode as decodeCbor } from '../cbor/decode.js';
 import { consumePasskeyChallenge } from '../internal/challenge.js';
 import { concat } from '../internal/bytes.js';
@@ -366,15 +366,7 @@ export async function finish(params) {
   const { publicKey, algorithm } = importCredentialKey(credential);
   const algParams = algorithmForId(algorithm);
 
-  let ok;
-  if (algParams.nodeAlgorithm === null) {
-    ok = verifyRaw(null, signedInput, publicKey, signature);
-  } else {
-    const v = createVerify(algParams.nodeAlgorithm);
-    v.update(signedInput);
-    ok = v.verify({ key: publicKey, ...algParams.verifyOptions }, signature);
-  }
-  if (!ok) {
+  if (!verifyCoseSignature(publicKey, algParams, signedInput, signature)) {
     throw new PasskeyError(
       ErrorCode.SIGNATURE_INVALID,
       'authentication.finish: signature does not verify against stored credential public key',
