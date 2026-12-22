@@ -80,7 +80,8 @@ function assertCsrfSecret(secret) {
 export function normalizeCsrf(options) {
   assertCsrfSecret(options.secret);
   const cookieName = options.cookieName ?? '__Host-csrf';
-  if (!cookieName.startsWith('__Host-')) {
+  // Browsers match the prefix case-insensitively (RFC 6265bis).
+  if (!cookieName.toLowerCase().startsWith('__host-')) {
     // The signed double-submit token is not bound to a session; what stops
     // an attacker planting their own valid cookie+token pair is the
     // __Host- prefix (no Domain, Secure, Path=/ — unwritable from a
