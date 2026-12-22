@@ -12,7 +12,7 @@
  * @property {Record<string, string>} query        parsed query params
  * @property {Record<string, string>} form         params of a form-encoded POST
  * @property {(name: string) => string | undefined} header
- * @property {(name: string) => string | undefined} param   query ∪ form (form wins)
+ * @property {(name: string) => string | undefined} param   the form on POST, the query otherwise
  *
  * @typedef {object} OidcResponse
  * @property {number} status
@@ -60,7 +60,8 @@ export function normalizeRequest(raw = {}) {
       return headers[String(name).toLowerCase()];
     },
     param(name) {
-      return Object.hasOwn(form, name) ? form[name] : query[name];
+      // A POST carries its parameters in the body; a query string on it is not read.
+      return method === 'POST' ? form[name] : query[name];
     },
   };
 }

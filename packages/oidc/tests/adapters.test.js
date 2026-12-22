@@ -103,6 +103,26 @@ describe('provider end_session over POST', () => {
     }
   });
 
+  it('never reads the query string on POST', async () => {
+    const seen = [];
+    const provider = await providerFor({
+      logout: {
+        postLogoutRedirectUris: ['https://app.example.com/out'],
+        allowUnauthenticated: true,
+        onLogout: ctx => seen.push(ctx),
+      },
+    });
+    const res = await provider.endSessionHandler()({
+      method: 'POST',
+      url: '/end_session?post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2Fout&id_token_hint=q&client_id=q',
+      headers: { 'content-type': FORM },
+      body: '',
+    });
+    assert.equal(res.status, 200);
+    assert.equal(seen[0].idTokenHint, undefined);
+    assert.equal(seen[0].clientId, undefined);
+  });
+
   it('ignores a body that is not form-encoded', async () => {
     const handler = (await providerFor()).endSessionHandler();
     const res = await handler({
