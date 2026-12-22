@@ -34,7 +34,7 @@ export function isLoopbackHost(hostname) {
  */
 export function resolveRedirectUri(baseUrl, callbackTemplate, providerId, override) {
   if (isNonEmptyString(override)) {
-    return assertSecure(new URL(override)).toString();
+    return assertSecure(parseUrl(override, undefined, 'redirectUri is not a valid absolute URL')).toString();
   }
 
   if (!isNonEmptyString(baseUrl)) {
@@ -46,19 +46,25 @@ export function resolveRedirectUri(baseUrl, callbackTemplate, providerId, overri
 
   const path = callbackTemplate.replace('{provider}', encodeURIComponent(providerId));
 
-  /** @type {URL} */
-  let url;
-  try {
-    // `URL(path, base)` resolves the callback path against the base
-    // origin; a fully-qualified `callback` overrides the base entirely.
-    url = new URL(path, baseUrl);
-  } catch (err) {
-    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, `cannot derive redirect_uri from baseUrl + callback`, {
-      cause: err,
-    });
-  }
+  // `URL(path, base)` resolves the callback path against the base
+  // origin; a fully-qualified `callback` overrides the base entirely.
+  const url = parseUrl(path, baseUrl, 'cannot derive redirect_uri from baseUrl + callback');
 
   return assertSecure(url).toString();
+}
+
+/**
+ * @param {string} input
+ * @param {string | undefined} base
+ * @param {string} message
+ * @returns {URL}
+ */
+function parseUrl(input, base, message) {
+  try {
+    return new URL(input, base);
+  } catch (err) {
+    throw new OAuth2Error(ErrorCode.INVALID_ARGUMENT, message, { cause: err });
+  }
 }
 
 /**

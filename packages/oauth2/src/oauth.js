@@ -88,8 +88,10 @@ export function createOAuth(config) {
         `duplicate provider id ${JSON.stringify(provider.id)} — pass an { id } override to disambiguate`,
       );
     }
-    provider._redirectUri = resolveRedirectUri(baseUrl, callback, provider.id, provider.redirectUriOverride);
-    registry.set(provider.id, provider);
+    // Copy: the descriptor belongs to the caller and may feed several hubs, so
+    // per-hub state (redirect URI, endpoint / JWKS caches) stays on our entry.
+    const redirectUri = resolveRedirectUri(baseUrl, callback, provider.id, provider.redirectUriOverride);
+    registry.set(provider.id, { ...provider, _redirectUri: redirectUri });
   }
 
   /**
