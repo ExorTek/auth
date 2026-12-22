@@ -502,3 +502,36 @@ test("express: csrf mode 'session' rejects a misconfigured session lookup", asyn
   assert.equal(r.status, 500);
   assert.equal(r.body.code, 'INVALID_ARGUMENT');
 });
+
+test("express: headers 'draft-8' sends the structured RateLimit and RateLimit-Policy fields", async () => {
+  const store = rateLimit.stores.memory();
+  const app = makeApp(a =>
+    a.use(rateLimitMiddleware({ limiter: rateLimit.fixed({ requests: 1, window: '1m', store }), headers: 'draft-8' })),
+  );
+  const ok = await fetchTest(app, { path: '/ping' });
+  assert.equal(ok.headers['ratelimit-policy'], '"default";q=1;w=60');
+  assert.match(ok.headers.ratelimit, /^"default";r=0;t=([1-9]|[1-5]\d|60)$/);
+  assert.equal(ok.headers['ratelimit-remaining'], undefined);
+  assert.equal(ok.headers['x-ratelimit-remaining'], undefined);
+  const denied = await fetchTest(app, { path: '/ping' });
+  assert.equal(denied.status, 429);
+  assert.ok(denied.headers['retry-after']);
+  assert.match(denied.headers.ratelimit, /^"default";r=0;t=\d+$/);
+  store._stop();
+});
+
+test("express: headers 'draft-8' rounds a fractional window up and omits the policy when the quota is unknown", async () => {
+  const results = [
+    { allowed: true, remaining: 2, limit: 5, window: 2.5, reset: null, retryAfter: null },
+    { allowed: true, remaining: 2, reset: null, retryAfter: null },
+  ];
+  const app = makeApp(a =>
+    a.use(rateLimitMiddleware({ limiter: { check: async () => results.shift() }, headers: 'draft-8' })),
+  );
+  const first = await fetchTest(app, { path: '/ping' });
+  assert.equal(first.headers['ratelimit-policy'], '"default";q=5;w=3');
+  assert.equal(first.headers.ratelimit, '"default";r=2');
+  const second = await fetchTest(app, { path: '/ping' });
+  assert.equal(second.headers['ratelimit-policy'], undefined);
+  assert.equal(second.headers.ratelimit, '"default";r=2');
+});
