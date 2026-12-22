@@ -197,72 +197,107 @@ function readItem(c, depth = 0) {
   }
 
   if (major === 2) {
-    // Byte string.
-    const len = readLength(c, info, 'byte string');
-    return c.bytes(len);
+    return c.bytes(readLength(c, info, 'byte string'));
   }
 
   if (major === 3) {
-    // Text string — decoded strictly (invalid UTF-8 throws).
-    const len = readLength(c, info, 'text string');
-    const raw = c.bytes(len);
-    try {
-      return UTF8.decode(raw);
-    } catch {
-      throw new PasskeyError(ErrorCode.DECODE_ERROR, 'cbor: text string is not valid UTF-8');
-    }
+    return readText(c, info);
   }
 
   if (major === 4) {
-    // Array.
-    const len = readLength(c, info, 'array');
-    // Every element takes at least one byte, so a count beyond the
-    // remaining input is a lie. Never size anything from the header.
-    if (len > c.remaining()) {
-      throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: array length ${len} exceeds remaining input`);
-    }
-    const out = [];
-    for (let i = 0; i < len; i += 1) {
-      out.push(readItem(c, depth + 1));
-    }
-    return out;
+    return readArray(c, info, depth);
   }
 
   if (major === 5) {
-    // Map — return as `Map` so int keys survive.
-    const len = readLength(c, info, 'map', 2n);
-    // A key and a value take at least one byte each.
-    if (len * 2 > c.remaining()) {
-      throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: map length ${len} exceeds remaining input`);
-    }
-    const out = new Map();
-    for (let i = 0; i < len; i += 1) {
-      const key = readItem(c, depth + 1);
-      // WebAuthn / COSE only use integer and text keys. Compound or byte-string
-      // keys compare by identity in a Map, which would let duplicates through.
-      if (typeof key !== 'string' && !isInteger(key) && !isBigInt(key)) {
-        throw new PasskeyError(ErrorCode.DECODE_ERROR, 'cbor: map key must be an integer or a text string');
-      }
-      if (typeof key === 'string' && key.includes('\uFEFF')) {
-        throw new PasskeyError(ErrorCode.DECODE_ERROR, 'cbor: map key contains U+FEFF');
-      }
-      const value = readItem(c, depth + 1);
-      if (out.has(key)) {
-        // Duplicate keys are legal CBOR but not deterministic — for a
-        // security-critical parser we reject rather than silently pick
-        // one, matching the RFC 8949 §5.6 "strict decoder" guidance.
-        throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: duplicate map key ${String(key)}`);
-      }
-      out.set(key, value);
-    }
-    return out;
+    return readMap(c, info, depth);
   }
 
   if (major === 6) {
     throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: tags (major type 6) are not supported`);
   }
 
-  // Major type 7 — floats + simple values.
+  return readSimple(c, info);
+}
+
+/**
+ * Text string — decoded strictly (invalid UTF-8 throws).
+ *
+ * @param {Cursor} c
+ * @param {number} info
+ */
+function readText(c, info) {
+  const raw = c.bytes(readLength(c, info, 'text string'));
+  try {
+    return UTF8.decode(raw);
+  } catch {
+    throw new PasskeyError(ErrorCode.DECODE_ERROR, 'cbor: text string is not valid UTF-8');
+  }
+}
+
+/**
+ * @param {Cursor} c
+ * @param {number} info
+ * @param {number} depth
+ * @returns {unknown[]}
+ */
+function readArray(c, info, depth) {
+  const len = readLength(c, info, 'array');
+  // Every element takes at least one byte, so a count beyond the
+  // remaining input is a lie. Never size anything from the header.
+  if (len > c.remaining()) {
+    throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: array length ${len} exceeds remaining input`);
+  }
+  const out = [];
+  for (let i = 0; i < len; i += 1) {
+    out.push(readItem(c, depth + 1));
+  }
+  return out;
+}
+
+/**
+ * Map — returned as `Map` so int keys survive.
+ *
+ * @param {Cursor} c
+ * @param {number} info
+ * @param {number} depth
+ * @returns {Map<unknown, unknown>}
+ */
+function readMap(c, info, depth) {
+  const len = readLength(c, info, 'map', 2n);
+  // A key and a value take at least one byte each.
+  if (len * 2 > c.remaining()) {
+    throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: map length ${len} exceeds remaining input`);
+  }
+  const out = new Map();
+  for (let i = 0; i < len; i += 1) {
+    const key = readItem(c, depth + 1);
+    // WebAuthn / COSE only use integer and text keys. Compound or byte-string
+    // keys compare by identity in a Map, which would let duplicates through.
+    if (typeof key !== 'string' && !isInteger(key) && !isBigInt(key)) {
+      throw new PasskeyError(ErrorCode.DECODE_ERROR, 'cbor: map key must be an integer or a text string');
+    }
+    if (typeof key === 'string' && key.includes('\uFEFF')) {
+      throw new PasskeyError(ErrorCode.DECODE_ERROR, 'cbor: map key contains U+FEFF');
+    }
+    const value = readItem(c, depth + 1);
+    if (out.has(key)) {
+      // Duplicate keys are legal CBOR but not deterministic — for a
+      // security-critical parser we reject rather than silently pick
+      // one, matching the RFC 8949 §5.6 "strict decoder" guidance.
+      throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: duplicate map key ${String(key)}`);
+    }
+    out.set(key, value);
+  }
+  return out;
+}
+
+/**
+ * Major type 7 — floats and simple values.
+ *
+ * @param {Cursor} c
+ * @param {number} info
+ */
+function readSimple(c, info) {
   if (info < 20) {
     throw new PasskeyError(ErrorCode.DECODE_ERROR, `cbor: reserved simple value ${info}`);
   }

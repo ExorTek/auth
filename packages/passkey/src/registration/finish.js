@@ -18,7 +18,7 @@ import { decode } from '../cbor/decode.js';
 import { parseAuthData } from '../webauthn/auth-data.js';
 import { importCoseKey, COSE_LABEL, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
 import { consumePasskeyChallenge } from '../internal/challenge.js';
-import { getVerifier } from '../attestation/index.js';
+import { getVerifier, normaliseFmtKey, KNOWN_FORMATS } from '../attestation/index.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import {
   assertCeremonyConfig,
@@ -51,16 +51,13 @@ export function resolveAttestationOptions(fmt, attestationOptions) {
   if (!attestationOptions) {
     return {};
   }
-  const fmtNoDash = fmt.replace(/-/g, '');
-  return attestationOptions[fmt] ?? attestationOptions[fmtNoDash] ?? {};
+  return attestationOptions[fmt] ?? attestationOptions[normaliseFmtKey(fmt)] ?? {};
 }
 
 const CALLER = 'registration.finish';
 const DEFAULT_MAX_ATTESTATION_OBJECT_BYTES = 64 * 1024;
 const DEFAULT_MAX_X5C = 5;
 const DEFAULT_MAX_X5C_CERT_BYTES = 4096;
-
-const KNOWN_FORMATS = ['none', 'packed', 'fido-u2f', 'apple', 'android-safetynet', 'android-key', 'tpm'];
 
 /**
  * @param {string[] | undefined} explicit
@@ -77,7 +74,7 @@ function resolveAllowedFormats(explicit, trustAnchors, attestationOptions) {
     allowed.add(key);
     // Config keys may drop the dash (`fidou2f`); the wire fmt keeps it.
     for (const fmt of KNOWN_FORMATS) {
-      if (fmt.replace(/-/g, '') === key) {
+      if (normaliseFmtKey(fmt) === key) {
         allowed.add(fmt);
       }
     }
@@ -349,8 +346,7 @@ export async function finish(params) {
   // Attestation verification
   const clientDataHash = sha256(clientDataJSON);
   const verifier = getVerifier(fmt);
-  const fmtNoDash = fmt.replace(/-/g, '');
-  let anchorsForFormat = trustAnchors[fmt] ?? trustAnchors[fmtNoDash];
+  let anchorsForFormat = trustAnchors[fmt] ?? trustAnchors[normaliseFmtKey(fmt)];
   if (metadata !== undefined) {
     ({ anchors: anchorsForFormat } = applyMetadata({
       metadata,

@@ -19,29 +19,38 @@ import { verifyAndroidSafetynet } from './android-safetynet.js';
 import { verifyAndroidKey } from './android-key.js';
 import { verifyTpm } from './tpm.js';
 
+const VERIFIERS = Object.freeze({
+  none: verifyNone,
+  packed: verifyPacked,
+  'fido-u2f': verifyFidoU2f,
+  apple: verifyApple,
+  'android-safetynet': verifyAndroidSafetynet,
+  'android-key': verifyAndroidKey,
+  tpm: verifyTpm,
+});
+
+/** The `fmt` identifiers this package verifies. */
+export const KNOWN_FORMATS = Object.freeze(Object.keys(VERIFIERS));
+
 /**
+ * Config keys may drop the dash (`fidou2f` for `fido-u2f`).
+ *
  * @param {string} fmt
  */
+export function normaliseFmtKey(fmt) {
+  return fmt.replace(/-/g, '');
+}
+
+/**
+ * @param {string} fmt
+ * @returns {(input: any) => { format: string, trustPath: string, certChain?: import('node:crypto').X509Certificate[], aaguidExtensionOk?: boolean }}
+ */
 export function getVerifier(fmt) {
-  switch (fmt) {
-    case 'none':
-      return verifyNone;
-    case 'packed':
-      return verifyPacked;
-    case 'fido-u2f':
-      return verifyFidoU2f;
-    case 'apple':
-      return verifyApple;
-    case 'android-safetynet':
-      return verifyAndroidSafetynet;
-    case 'android-key':
-      return verifyAndroidKey;
-    case 'tpm':
-      return verifyTpm;
-    default:
-      throw new PasskeyError(
-        ErrorCode.UNSUPPORTED_ATTESTATION_FORMAT,
-        `attestation format "${fmt}" is not supported yet`,
-      );
+  if (!Object.hasOwn(VERIFIERS, fmt)) {
+    throw new PasskeyError(
+      ErrorCode.UNSUPPORTED_ATTESTATION_FORMAT,
+      `attestation format "${fmt}" is not supported yet`,
+    );
   }
+  return VERIFIERS[/** @type {keyof typeof VERIFIERS} */ (fmt)];
 }
