@@ -38,7 +38,9 @@
  * @property {() => void} _stop
  */
 
-import { isObject, isNonEmptyString, isFiniteNumber } from './predicates.js';
+import { createBoundedMap, isStoreFull } from './bounded-map.js';
+import { isObject, isNonEmptyString, isFiniteNumber, isInteger } from './predicates.js';
+import { assertRedisClient } from './redis-guard.js';
 import { createRedisHelpers, detectDialect, evalScript } from './redis-helpers.js';
 import { createSweeper } from './sweeper.js';
 import { errorMessage } from './errors.js';
@@ -62,6 +64,20 @@ const familyOf = (/** @type {{ metadata?: Record<string, unknown> | null }} */ r
  */
 function metadataMatches(meta, filter) {
   return !!meta && Object.entries(filter).every(([k, v]) => meta[k] === v);
+}
+
+/**
+ * A refresh record that was never rotated, as `token-pair.js` writes it.
+ * Forgetting one only signs that session out. Everything else (blacklist
+ * entries, family tombstones, used refresh records) keeps a token refused,
+ * so dropping it early would accept that token again.
+ *
+ * @param {{ metadata?: Record<string, unknown> }} record
+ * @returns {boolean}
+ */
+function isUnusedRefresh(record) {
+  const meta = record.metadata;
+  return !!meta && familyOf(record) !== undefined && 'payload' in meta && meta.usedAt === null;
 }
 
 /**
@@ -98,19 +114,20 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
   const opts = options || {};
   const gc = opts.gc || {};
   const strategy = gc.strategy || 'interval';
-  // An explicit `lru` strategy evicts the oldest record past the cap. Every
-  // other strategy rejects new records once full: evicting a registry entry
-  // silently un-revokes a token or logs a user out, so growth is bounded by
-  // refusing instead.
+  // An explicit `lru` strategy makes room by evicting the oldest refresh record
+  // that was never rotated. Nothing else is ever evicted while it is live:
+  // forgetting a blacklist entry would un-revoke its token. When no room can be
+  // made, and under every other strategy, a full store rejects new records.
   const evicting = strategy === 'lru';
   const maxSize = gc.maxSize ?? opts.maxSize ?? (evicting ? Infinity : DEFAULT_MEMORY_MAX_SIZE);
   const intervalMs =
     strategy === 'interval' || strategy === 'lru'
       ? Math.max(1000, parseIntervalSeconds(gc.interval ?? '5m') * 1000)
       : 0;
+  if (maxSize !== Infinity && !(isInteger(maxSize) && maxSize >= 1)) {
+    throw fail(`memory-store: maxSize must be a positive integer; got ${maxSize}`);
+  }
 
-  /** @type {Map<string, StoreRecord>} */
-  const map = new Map();
   // familyId → keys of its records, so a family revoke is O(family size).
   /** @type {Map<string, Set<string>>} */
   const families = new Map();
@@ -129,12 +146,22 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
     }
   };
 
+  const records = createBoundedMap(
+    /** @type {import('./bounded-map.js').BoundedMapOptions<StoreRecord>} */ ({
+      maxKeys: maxSize === Infinity ? Number.MAX_SAFE_INTEGER : maxSize,
+      name: 'memory-store',
+      isExpired: (record, now) => record.expiresAt <= Math.floor(now / 1000),
+      isProtected: (record, now) => record.expiresAt > Math.floor(now / 1000) && !(evicting && isUnusedRefresh(record)),
+      onRemove: unindex,
+    }),
+  );
+
   const put = (/** @type {string} */ key, /** @type {StoreRecord} */ record) => {
-    const prev = map.get(key);
+    const prev = records.get(key);
+    records.set(key, record);
     if (prev) {
       unindex(key, prev);
     }
-    map.set(key, record);
     const fam = familyOf(record);
     if (fam !== undefined) {
       let keys = families.get(fam);
@@ -146,42 +173,7 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
     }
   };
 
-  const drop = (/** @type {string} */ key) => {
-    const prev = map.get(key);
-    if (prev) {
-      unindex(key, prev);
-      map.delete(key);
-    }
-  };
-
-  const expiredSweep = () => {
-    const t = nowSeconds();
-    for (const [k, v] of map) {
-      if (v.expiresAt <= t) {
-        drop(k);
-      }
-    }
-  };
-
-  const enforceCap = () => {
-    if (map.size <= maxSize) {
-      return;
-    }
-    // Drop insertion-order oldest until under cap. Map preserves insertion
-    // order (ES2015+).
-    while (map.size > maxSize) {
-      const oldest = map.keys().next().value;
-      if (oldest === undefined) {
-        break;
-      }
-      drop(oldest);
-    }
-  };
-
-  const sweeper = createSweeper(() => {
-    expiredSweep();
-    enforceCap();
-  }, intervalMs);
+  const sweeper = createSweeper(records.sweep, intervalMs);
   if (intervalMs > 0) {
     sweeper.start();
   }
@@ -194,41 +186,23 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       if (!isFiniteNumber(expiresAt)) {
         throw fail('memory-store.add: expiresAt must be a finite NumericDate');
       }
-      if (!evicting && !map.has(key) && map.size >= maxSize) {
-        expiredSweep();
-        if (map.size >= maxSize) {
-          throw fail(`memory-store.add: store is full (maxSize ${maxSize}); raise maxSize or use a Redis store`);
+      try {
+        put(key, { expiresAt, ...(metadata ? { metadata } : {}) });
+      } catch (err) {
+        if (isStoreFull(err)) {
+          throw fail(`memory-store.add: store is full (maxSize ${maxSize}); raise maxSize or use a Redis store`, err);
         }
-      }
-      put(key, { expiresAt, ...(metadata ? { metadata } : {}) });
-      if (evicting) {
-        enforceCap();
+        throw err;
       }
     },
     async has(key) {
-      const record = map.get(key);
-      if (!record) {
-        return false;
-      }
-      if (record.expiresAt <= nowSeconds()) {
-        drop(key);
-        return false;
-      }
-      return true;
+      return records.get(key) !== undefined;
     },
     async get(key) {
-      const record = map.get(key);
-      if (!record) {
-        return null;
-      }
-      if (record.expiresAt <= nowSeconds()) {
-        drop(key);
-        return null;
-      }
-      return record;
+      return records.get(key) ?? null;
     },
     async delete(key) {
-      drop(key);
+      records.delete(key);
     },
     async deleteAll(filter) {
       if (!isObject(filter)) {
@@ -239,28 +213,25 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       if (isNonEmptyString(fam)) {
         // Indexed path: only the family's own records are visited.
         for (const k of [...(families.get(fam) ?? [])]) {
-          const record = map.get(k);
+          const record = records.get(k);
           if (record && metadataMatches(record.metadata, filter)) {
-            drop(k);
+            records.delete(k);
             count++;
           }
         }
         return count;
       }
-      for (const [k, record] of map) {
+      for (const [k, record] of records) {
         if (metadataMatches(record.metadata, filter)) {
-          drop(k);
+          records.delete(k);
           count++;
         }
       }
       return count;
     },
     async markUsed(key, markNowSec) {
-      const record = map.get(key);
-      if (!record || record.expiresAt <= nowSeconds()) {
-        if (record) {
-          drop(key);
-        }
+      const record = records.get(key);
+      if (!record) {
         return null;
       }
       const meta = record.metadata || {};
@@ -272,7 +243,7 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       return { swapped: true, record: updated };
     },
     size() {
-      return map.size;
+      return records.size;
     },
     maxSize,
     _stop: sweeper.stop,
@@ -358,15 +329,16 @@ function matchesFilter(raw, filter) {
 export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKeyPrefix }, options) {
   const { fail, isOwn } = errorKit(StoreError, storeErrorCode);
 
-  if (!isObject(options) || options.client == null) {
+  if (!isObject(options)) {
     throw fail('redis-store: options.client is required (an ioredis or redis@4 instance)');
   }
   const client = options.client;
+  assertRedisClient(client, ['get', 'set', 'del', 'exists', 'scan', 'eval'], msg => fail(`redis-store: ${msg}`));
   const keyPrefix = options.keyPrefix || defaultKeyPrefix;
   const dialect = options.dialect ?? detectDialect(client);
 
   const build = (/** @type {string} */ key) => `${keyPrefix}${key}`;
-  const helpers = createRedisHelpers(client);
+  const helpers = createRedisHelpers(client, dialect);
   // Set of the full record keys of one family. The `~fam~` marker keeps it
   // apart from record keys, which are opaque token ids / hashes.
   const familyKey = (/** @type {string} */ id) => `${keyPrefix}~fam~${id}`;
@@ -452,11 +424,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
           await helpers.sadd(familyKey(fam), fullKey);
           await helpers.expireAtLeast(familyKey(fam), ttl * 1000);
         }
-        if (dialect === 'ioredis') {
-          await client.set(fullKey, payload, 'EX', ttl);
-        } else {
-          await client.set(fullKey, payload, { EX: ttl });
-        }
+        await helpers.setWithTTL(fullKey, payload, ttl * 1000);
       } catch (err) {
         throw fail(`redis-store.add: SET failed — ${errorMessage(err)}`, err);
       }

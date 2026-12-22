@@ -12,10 +12,10 @@
  *     safe under high churn but wakes the event loop at fixed cadence.
  *   - `lazy` — no sweep; expired entries linger in the map until they
  *     are queried. Zero background CPU.
- *   - `lru` — like `interval` but with a `maxSize` cap; the
- *     least-recently-added record is evicted when the cap is reached.
- *     WARNING: never use `lru` as a revocation blacklist — eviction
- *     silently un-revokes tokens whose entry got dropped for capacity.
+ *   - `lru` — like `interval` but with a `maxSize` cap; at the cap the
+ *     oldest refresh record that was never rotated is evicted. Blacklist
+ *     entries, tombstones and used records are kept until they expire; if
+ *     only those remain, `add` throws `STORE_ERROR`.
  */
 
 import { createMemoryRegistryStore } from '@exortek/shared/registry-store';

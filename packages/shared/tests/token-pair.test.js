@@ -230,3 +230,23 @@ test('revoke / revokeAll validate their arguments', async () => {
   await assert.rejects(pairApi.revokeAll('', { store: makeStore({ atomic: true }) }), { code: 'INVALID_ARGUMENT' });
   await assert.rejects(pairApi.revokeAll('f', null), { code: 'INVALID_ARGUMENT' });
 });
+
+test('rotate: reuse still revokes the family when the store has no room for the tombstone', async () => {
+  const store = makeStore({ atomic: true });
+  const first = await pairApi.create({ sub: 'u1' }, opts(store));
+  await pairApi.rotate(first.refreshToken, opts(store));
+  const add = store.add;
+  const capacity = store.size();
+  store.add = async (key, ...rest) => {
+    if (!(await store.has(key)) && store.size() >= capacity) {
+      throw new FakeError('STORE_ERROR', 'store is full');
+    }
+    return add(key, ...rest);
+  };
+  await assert.rejects(
+    () => pairApi.rotate(first.refreshToken, opts(store)),
+    err => err.code === 'REFRESH_REUSED',
+  );
+  assert.equal(await store.has(`fam-revoked:${first.familyId}`), true);
+  assert.equal(store.size(), 1); // only the tombstone is left
+});

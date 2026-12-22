@@ -7,9 +7,10 @@
  * can share a single detection path instead of copy-pasting the same
  * three-way dispatch.
  *
- * Consumed by `incr-store.js` and `record-store.js` here, and imported
- * directly by the `oauth2`, `opaque` and `session` stores — so treat this
- * module's surface as shared, not private to `@exortek/shared`.
+ * Consumed by `incr-store.js`, `record-store.js` and `registry-store.js`
+ * here, and imported directly by the `magic-link`, `oauth2`, `opaque` and
+ * `security` stores — so treat this module's surface as shared, not private
+ * to `@exortek/shared`.
  */
 
 import { isFunction, isString } from './predicates.js';
@@ -113,6 +114,7 @@ return 1
 
 /**
  * @param {any} client  A Redis-compatible client instance.
+ * @param {'ioredis' | 'node-redis'} [dialect]  Override auto-detection for wrapped clients.
  * @returns {{
  *   dialect: ReturnType<typeof detectDialect>,
  *   mget: (keys: string[]) => Promise<(string|null)[]>,
@@ -128,9 +130,7 @@ return 1
  *   parseRecord: (raw: string|object|null) => Record<string, any>|null,
  * }}
  */
-export function createRedisHelpers(client) {
-  const dialect = detectDialect(client);
-
+export function createRedisHelpers(client, dialect = detectDialect(client)) {
   return {
     dialect,
 

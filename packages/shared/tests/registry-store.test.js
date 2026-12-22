@@ -56,13 +56,69 @@ test('memory: markUsed stamps usedAt once (CAS)', async () => {
   assert.equal(second.record.metadata.usedAt, 111);
 });
 
-test('memory: lru evicts oldest past the cap', async () => {
-  const store = createMemoryRegistryStore(binding, { gc: { strategy: 'lru', maxSize: 2 } });
-  await store.add('a', future());
-  await store.add('b', future());
-  await store.add('c', future());
+// The shape token-pair writes for a refresh token that was not rotated yet.
+const unused = familyId => ({ familyId, payload: {}, usedAt: null });
+
+const lru = maxSize => createMemoryRegistryStore(binding, { gc: { strategy: 'lru', maxSize } });
+
+const rejectsFull = (store, key) =>
+  assert.rejects(
+    () => store.add(key, future()),
+    err => err instanceof StoreError && err.code === CODE && /store is full/.test(err.message),
+  );
+
+test('memory: lru evicts the oldest unused refresh record past the cap', async () => {
+  const store = lru(2);
+  await store.add('a', future(), unused('x'));
+  await store.add('b', future(), unused('y'));
+  await store.add('c', future(), unused('z'));
   assert.equal(store.size(), 2);
   assert.equal(await store.has('a'), false); // oldest dropped
+  assert.equal(await store.deleteAll({ familyId: 'x' }), 0);
+  store._stop();
+});
+
+test('memory: lru never evicts a live blacklist entry; a full store refuses the new one', async () => {
+  const store = lru(2);
+  await store.add('jti-1', future());
+  await store.add('jti-2', future(), { userId: 'u1' });
+  await rejectsFull(store, 'jti-3');
+  assert.equal(await store.has('jti-1'), true);
+  assert.equal(await store.has('jti-2'), true);
+  await store.add('jti-1', future()); // overwriting an existing key is not growth
+  store._stop();
+});
+
+test('memory: lru keeps tombstones and used refresh records, evicts around them', async () => {
+  const store = lru(3);
+  await store.add('fam-revoked:x', future(), { revoked: true });
+  await store.add('used', future(), unused('y'));
+  await store.markUsed('used', 111);
+  await store.add('idle', future(), unused('z'));
+  await store.add('jti', future());
+  assert.equal(await store.has('idle'), false);
+  assert.equal(await store.has('fam-revoked:x'), true);
+  assert.equal(await store.has('used'), true);
+  assert.equal(await store.has('jti'), true);
+  await rejectsFull(store, 'jti-2');
+  store._stop();
+});
+
+test('memory: a full lru store reclaims expired blacklist entries', async () => {
+  const store = lru(1);
+  await store.add('gone', Math.floor(Date.now() / 1000) - 1);
+  await store.add('new', future());
+  assert.equal(await store.has('new'), true);
+  store._stop();
+});
+
+test('memory: a maxSize that is not a positive integer is refused', () => {
+  for (const maxSize of [0, -1, 1.5, '10']) {
+    assert.throws(
+      () => createMemoryRegistryStore(binding, { maxSize, gc: { strategy: 'lazy' } }),
+      err => err instanceof StoreError && err.code === CODE,
+    );
+  }
 });
 
 test('memory: invalid input throws the bound StoreError', async () => {
@@ -148,7 +204,10 @@ test('memory: the default cap is finite', async () => {
   assert.equal(store.maxSize, 1_000_000);
 });
 
-const fakeNodeRedis = () => createFakeRedis({ dialect: 'node-redis' });
+const fakeNodeRedis = () =>
+  Object.assign(createFakeRedis({ dialect: 'node-redis', eval: () => null }), {
+    scan: async () => ({ cursor: '0', keys: [] }),
+  });
 
 const redisBinding = { StoreError, storeErrorCode: CODE, defaultKeyPrefix: 'test:' };
 
@@ -176,4 +235,31 @@ test('redis: size() is unsupported', () => {
     () => store.size(),
     err => err instanceof StoreError && err.code === CODE,
   );
+});
+
+test('redis: a client missing a method the store uses is refused at construction', () => {
+  for (const method of ['get', 'set', 'del', 'exists', 'scan', 'eval']) {
+    const client = fakeNodeRedis();
+    delete client[method];
+    assert.throws(
+      () => createRedisRegistryStore(redisBinding, { client }),
+      err => err instanceof StoreError && err.code === CODE && err.message.includes(`'${method}()'`),
+    );
+  }
+});
+
+test('redis: the dialect override also applies to the family index expiry', async () => {
+  // A wrapped ioredis client that auto-detection reads as node-redis.
+  const calls = [];
+  const client = createFakeRedis({ eval: () => 1 });
+  delete client.status;
+  client.scan = async () => ['0', []];
+  client.eval = async (_script, ...rest) => {
+    calls.push(rest);
+    return 1;
+  };
+  const store = createRedisRegistryStore(redisBinding, { client, dialect: 'ioredis' });
+  await store.add('a', future(), { familyId: 'x' });
+  assert.equal(calls[0][0], 1); // ioredis form: numkeys, key, arg
+  assert.equal(calls[0][1], 'test:~fam~x');
 });

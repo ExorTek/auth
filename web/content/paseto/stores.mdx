@@ -29,11 +29,12 @@ const store = createStore('memory', {
 | ---------- | ------------------------------------------------------------------------- | ------------------------------------- |
 | `interval` | `setInterval` sweep (default 5 min); the timer is `unref()`'d.             | Default. High-churn workloads.        |
 | `lazy`     | No sweep — expired entries drop when queried. Zero background CPU.         | Low volume, or you sweep externally.  |
-| `lru`      | `interval` plus a `maxSize` cap; oldest-inserted evicted at capacity.      | Bounded memory.                       |
+| `lru`      | `interval` plus a `maxSize` cap; evicts the oldest never-rotated refresh.  | Bounded memory for refresh tokens.    |
 
-<Callout type="warning">
-  Never use `lru` for a revocation registry — evicting a record silently
-  un-revokes the token it stood for.
+<Callout type="info">
+  `lru` only evicts refresh records that were never rotated. Revocation entries,
+  family tombstones and used refresh records are kept until they expire; when
+  only those remain, `add()` throws `STORE_ERROR`.
 </Callout>
 
 ## `redis` — ioredis or redis@4
@@ -42,10 +43,10 @@ const store = createStore('memory', {
 const store = createStore('redis', { client, keyPrefix: 'paseto:rt:' });
 ```
 
-Both `ioredis` (`set(k, v, 'EX', ttl)`) and `redis@4`
-(`set(k, v, { EX: ttl })`) are supported; the dialect is detected at
+Both `ioredis` (`set(k, v, 'PX', ttl)`) and `redis@4`
+(`set(k, v, { PX: ttl })`) are supported; the dialect is detected at
 runtime and can be forced with `dialect: 'ioredis' | 'node-redis'`. TTL
-is native (`EX` seconds), so no interval GC. Rotation is atomic via a Lua
+is native (`PX`), so no interval GC. Rotation is atomic via a Lua
 compare-and-swap `markUsed`, making cross-process reuse detection safe.
 `deleteAll(filter)` uses `SCAN` — large deployments should track family
 membership out of band.
@@ -78,4 +79,4 @@ never calls them, so a custom store may omit them.
 | `size()`                     | `number`                             | optional (built-in) |
 | `_stop()`                    | `void`                               | optional (built-in) |
 
-> **Memory store capacity.** Without `strategy: 'lru'` the memory store holds at most `maxSize` records (default `1_000_000`). Expired records are swept first; if it is still full, `add()` throws `STORE_ERROR` instead of evicting an older record. Revoking a refresh family (`deleteAll({ familyId })`) is indexed: it costs the size of the family, not of the store. The Redis store keeps a `<prefix>~fam~<familyId>` set per family for the same reason; families written before the index existed fall back to a keyspace scan once.
+> **Memory store capacity.** Without `strategy: 'lru'` the memory store holds at most `maxSize` records (default `1_000_000`). Expired records are swept first (at most once a second); if it is still full, `add()` throws `STORE_ERROR` instead of evicting an older record. Revoking a refresh family (`deleteAll({ familyId })`) is indexed: it costs the size of the family, not of the store. The Redis store keeps a `<prefix>~fam~<familyId>` set per family for the same reason; families written before the index existed fall back to a keyspace scan once.

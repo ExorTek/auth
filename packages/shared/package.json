@@ -28,7 +28,7 @@
     "./normalize-key": "./src/normalize-key.js",
     "./predicates": "./src/predicates.js",
     "./redis-guard": "./src/redis-guard.js",
-    "./resolve": "./src/resolve.js",
+    "./polymorphic": "./src/polymorphic.js",
     "./sample": "./src/sample.js",
     "./errors": "./src/errors.js",
     "./validate": "./src/validate.js",

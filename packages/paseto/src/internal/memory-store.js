@@ -10,9 +10,10 @@
  *
  *   - `interval` (default) — periodic sweep of expired entries.
  *   - `lazy` — no sweep; expired entries linger until queried.
- *   - `lru` — `interval` plus a `maxSize` cap; oldest-inserted evicted.
- *     Never use `lru` for a revocation registry — eviction silently
- *     un-revokes.
+ *   - `lru` — `interval` plus a `maxSize` cap; at the cap the oldest
+ *     refresh record that was never rotated is evicted. Blacklist entries,
+ *     tombstones and used records are kept until they expire; if only those
+ *     remain, `add` throws `STORE_ERROR`.
  */
 
 import { createMemoryRegistryStore } from '@exortek/shared/registry-store';

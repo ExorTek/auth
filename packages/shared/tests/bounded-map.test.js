@@ -86,4 +86,29 @@ describe('createBoundedMap', () => {
     assert.equal(isStoreFull(new Error('x')), false);
     assert.equal(isStoreFull(null), false);
   });
+
+  test('onRemove sees every delete, expiry, sweep and eviction', () => {
+    const removed = [];
+    const m = createBoundedMap({
+      maxKeys: 2,
+      isExpired,
+      isProtected: entry => entry.blocking === true,
+      onRemove: key => removed.push(key),
+    });
+    m.set('deleted', { expiresAt: Date.now() + 60_000 });
+    m.delete('deleted');
+    m.delete('absent');
+    m.set('read', { expiresAt: Date.now() - 1 });
+    m.get('read');
+    m.set('swept', { expiresAt: Date.now() - 1 });
+    m.sweep();
+    m.set('evicted', { expiresAt: Date.now() + 60_000 });
+    m.set('b', { expiresAt: Date.now() + 60_000 });
+    m.set('c', { expiresAt: Date.now() + 60_000 });
+    assert.deepEqual(removed, ['deleted', 'read', 'swept', 'evicted']);
+    assert.deepEqual(
+      [...m].map(([key]) => key),
+      ['b', 'c'],
+    );
+  });
 });

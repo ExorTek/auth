@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { createHash } from 'node:crypto';
 
-import { resolveOrCall, resolveHashFn, resolveEncoding, randomBuffer } from '../src/resolve.js';
+import { resolveOrCall, resolveHashFn, resolveEncoding, randomBuffer } from '../src/polymorphic.js';
 
 test('resolveOrCall: passes value through unchanged', async () => {
   assert.equal(await resolveOrCall(42), 42);
