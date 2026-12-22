@@ -12,7 +12,7 @@ consume the token for single-use.
 
 ```ts
 verifyChallenge(token, {
-  secret:            string | Buffer | Uint8Array,
+  secret:            string | Buffer | Uint8Array | Array, // any listed secret verifies
   consume?:          boolean,               // requires `store`
   store?:            IncrStore,
 
@@ -52,6 +52,17 @@ if (!res.valid) {
   return reply.code(401).send({ error: res.reason });
 }
 // res.payload.userId is the pending user
+```
+
+## Secret rotation
+
+Pass a list, newest first, to accept tokens signed with an older secret. See
+[rotating the secret](/challenge/create#secret-rotation).
+
+```js
+const res = await verifyChallenge(token, {
+  secret: [CURRENT_SECRET, PREVIOUS_SECRET],
+});
 ```
 
 ## Single-use consumption
@@ -102,7 +113,9 @@ Every non-throw failure surfaces one of these `reason` codes:
 
 `verifyChallenge` throws `ChallengeError` only on programmer bugs:
 
-- `ErrorCode.INVALID_SECRET` — secret under 32 bytes.
+- `ErrorCode.INVALID_SECRET` — a secret under 32 bytes.
+- `ErrorCode.INVALID_PREFIX` — `prefix` is badly shaped. A token carrying a
+  different prefix is not thrown; it returns `reason: 'malformed'`.
 - `ErrorCode.INVALID_ARGUMENT` — `consume: true` without `store`, or
   the options object is missing.
 
