@@ -25,9 +25,10 @@ import { sealFlowSession, openFlowSession } from '@exortek/oauth2';
 import { resolveFlowCookie } from './flow-cookie.js';
 
 /**
- * @typedef {Omit<import('./express.js').OidcLoginConfig, 'onError'> & {
+ * @typedef {Omit<import('./express.js').OidcLoginConfig, 'onSuccess' | 'onError'> & {
  *   loginPath?: string,
  *   callbackPath?: string,
+ *   onSuccess?: (ctx: import('./index.js').OidcCallbackResult & { request: any, reply: any }) => unknown,
  *   onError?: (ctx: { request: any, reply: any, error: unknown }) => unknown,
  * }} OidcLoginPluginOptions
  */

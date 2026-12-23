@@ -71,6 +71,8 @@ import { createOAuth, type NormalizedUser, type CallbackResult } from '@exortek/
 import { google } from '@exortek/oauth2/providers/google';
 import { okta } from '@exortek/oauth2/providers/okta';
 import { oauthLogin } from '@exortek/oauth2/express';
+import { createClient } from '@exortek/oidc/client';
+import { oidcLogin } from '@exortek/oidc/client/express';
 
 const provider = google({ clientId: 'id', clientSecret: 'secret' });
 provider.clientId satisfies string;
@@ -93,6 +95,12 @@ result.user.emial;
 declare const secret: string;
 const oauth = createOAuth({ baseUrl: 'https://app.example', callback: '/cb/{provider}', providers: [provider] });
 oauthLogin({ oauth, cookie: { secret }, onSuccess: ({ res, user }) => res.redirect(user.email ?? '/') });
+
+declare const client: ReturnType<typeof createClient>;
+const done = await client.handleCallback({});
+done.user.sub satisfies string;
+done.claims satisfies Record<string, unknown>;
+oidcLogin({ client, cookie: { secret }, onSuccess: ({ res, user }) => res.redirect(user.email ?? '/') });
 export {};
 `;
 
