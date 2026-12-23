@@ -40,14 +40,15 @@ import {
  * @property {boolean} valid
  * @property {'limits' | 'malformed'} [refused]
  * @property {string} [limit]           With `refused: 'limits'`: the limit (or fixed bound) exceeded.
- * @property {boolean} [needsRehash]    bcrypt only: matched a mode other than the preferred one.
+ * @property {boolean} [needsRehash]    bcrypt only: matched a mode other than the first one.
+ * @property {string} [mode]            bcrypt only: the mode that matched.
  */
 
 /**
  * @typedef {object} CoreOptions
  * @property {VerifyLimits} [limits]
  * @property {number} [maxmem]          scrypt only.
- * @property {any} [mode]               bcrypt only.
+ * @property {string[]} [modes]          bcrypt only: modes to try, in order (validated).
  * @property {import('./run-limited.js').LimiterOption} [limiter]
  */
 
@@ -231,19 +232,18 @@ export async function verifyBcryptRecord(password, record, options = {}) {
   if (!pwBytes) {
     return MISS;
   }
-  // Short inputs are identical in every mode; only long ones have a legacy form.
-  const modes = options.mode
-    ? [options.mode]
-    : pwBytes.length > BCRYPT_MAX_INPUT_BYTES
-      ? ['prehash-v2', 'prehash']
-      : ['prehash-v2'];
+  // Without a choice, long passwords also try the legacy prehash form.
+  const modes = options.modes ?? (pwBytes.length > BCRYPT_MAX_INPUT_BYTES ? ['prehash-v2', 'prehash'] : ['prehash-v2']);
+  // Short inputs are identical in every mode: one compare is enough.
+  const tried = pwBytes.length > BCRYPT_MAX_INPUT_BYTES ? modes : modes.slice(0, 1);
   const impl = await loadBcrypt();
-  for (const mode of modes) {
+  for (const [index, mode] of tried.entries()) {
     let prepared;
     try {
       prepared = preparePasswordForBcrypt(pwBytes, mode);
     } catch {
-      return MISS;
+      // 'strict' refuses long input: that mode cannot match.
+      continue;
     }
     const input = isBuffer(prepared) ? prepared.toString('utf8') : prepared;
     const ok = await runLimited(options.limiter, 'bcrypt', async () => {
@@ -257,7 +257,8 @@ export async function verifyBcryptRecord(password, record, options = {}) {
       return MISS;
     }
     if (ok) {
-      return { valid: true, needsRehash: mode === 'prehash' && !options.mode };
+      // A match on a later mode means the row was not minted the preferred way.
+      return { valid: true, needsRehash: index > 0, mode };
     }
   }
   return MISS;

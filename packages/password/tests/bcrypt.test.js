@@ -55,11 +55,9 @@ test('bcrypt strict mode: refuses > 72-byte input', async () => {
   );
 });
 
-test('bcrypt truncate mode: matches historical silent-truncate behaviour', () => {
-  const big = 'A'.repeat(100);
-  const truncated = preparePasswordForBcrypt(Buffer.from(big, 'utf8'), 'truncate');
-  assert.equal(truncated.length, 72);
-  assert.equal(truncated.toString('utf8'), 'A'.repeat(72));
+test('bcrypt truncate mode: hands bcrypt the whole input, which truncates it itself', () => {
+  const big = Buffer.from('A'.repeat(100), 'utf8');
+  assert.deepEqual(preparePasswordForBcrypt(big, 'truncate'), big);
 });
 
 test('bcrypt.needsRehash: rounds < target → true', { skip: !available && 'bcryptjs not installed' }, async () => {
@@ -131,11 +129,19 @@ test(
   async () => {
     const legacy = await bcrypt.hash(LONG, { ...FAST, mode: 'prehash' });
     const current = await bcrypt.hash(LONG, FAST);
-    assert.deepEqual(await bcrypt.verifyDetailed(LONG, legacy), { valid: true, needsRehash: true });
-    assert.deepEqual(await bcrypt.verifyDetailed(LONG, current), { valid: true, needsRehash: false });
+    assert.deepEqual(await bcrypt.verifyDetailed(LONG, legacy), { valid: true, needsRehash: true, mode: 'prehash' });
+    assert.deepEqual(await bcrypt.verifyDetailed(LONG, current), {
+      valid: true,
+      needsRehash: false,
+      mode: 'prehash-v2',
+    });
     assert.deepEqual(await bcrypt.verifyDetailed('wrong', legacy), { valid: false, needsRehash: false });
     const short = await bcrypt.hash('short', FAST);
-    assert.deepEqual(await bcrypt.verifyDetailed('short', short), { valid: true, needsRehash: false });
+    assert.deepEqual(await bcrypt.verifyDetailed('short', short), {
+      valid: true,
+      needsRehash: false,
+      mode: 'prehash-v2',
+    });
   },
 );
 
@@ -148,3 +154,55 @@ test(
     assert.equal(await bcrypt.verify('short', stored, { mode: 'prehash-v2' }), true);
   },
 );
+
+const skipBcrypt = { skip: !available && 'bcryptjs not installed' };
+
+test(
+  'bcrypt truncate mode: a multi-byte character across byte 72 matches other implementations',
+  skipBcrypt,
+  async () => {
+    const bcryptjs = (await import('bcryptjs')).default;
+    const pw = 'a'.repeat(71) + 'é' + 'tail';
+    const foreign = await bcryptjs.hash(pw, 4);
+    assert.equal(await bcryptjs.compare(pw, foreign), true);
+    assert.equal(await bcrypt.verify(pw, foreign, { mode: 'truncate' }), true);
+    const own = await bcrypt.hash(pw, { ...FAST, mode: 'truncate' });
+    assert.equal(await bcryptjs.compare(pw, own), true);
+  },
+);
+
+test('bcrypt mode list: foreign (truncated) and own (prehash-v2) hashes both verify', skipBcrypt, async () => {
+  const bcryptjs = (await import('bcryptjs')).default;
+  const pw = 'x'.repeat(80);
+  const foreign = await bcryptjs.hash(pw, 4);
+  const own = await bcrypt.hash(pw, FAST);
+  const modes = ['prehash-v2', 'truncate'];
+  assert.equal(await bcrypt.verify(pw, foreign), false);
+  assert.equal(await bcrypt.verify(pw, own, { mode: 'truncate' }), false);
+  assert.deepEqual(await bcrypt.verifyDetailed(pw, own, { mode: modes }), {
+    valid: true,
+    needsRehash: false,
+    mode: 'prehash-v2',
+  });
+  assert.deepEqual(await bcrypt.verifyDetailed(pw, foreign, { mode: modes }), {
+    valid: true,
+    needsRehash: true,
+    mode: 'truncate',
+  });
+  assert.equal(await bcrypt.verify('y'.repeat(80), foreign, { mode: modes }), false);
+  const { verify } = await import('../src/verify.js');
+  assert.equal(await verify(pw, foreign, { bcryptMode: modes }), true);
+  assert.equal(await verify(pw, own, { bcryptMode: modes }), true);
+});
+
+test('bcrypt: an unknown or empty mode throws instead of returning false', skipBcrypt, async () => {
+  const stored = await bcrypt.hash('short', FAST);
+  const { verify } = await import('../src/verify.js');
+  const invalid = err => err instanceof PasswordError && err.code === ErrorCode.INVALID_ARGUMENT;
+  for (const mode of ['nope', [], ['prehash-v2', 'nope'], 7]) {
+    await assert.rejects(bcrypt.verify('short', stored, { mode }), invalid, JSON.stringify(mode));
+    await assert.rejects(verify('short', stored, { bcryptMode: mode }), invalid, JSON.stringify(mode));
+  }
+  await assert.rejects(bcrypt.hash('short', { ...FAST, mode: 'nope' }), invalid);
+  await assert.rejects(bcrypt.hash('short', { ...FAST, mode: ['prehash-v2'] }), invalid);
+});

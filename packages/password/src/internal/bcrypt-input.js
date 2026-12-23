@@ -21,7 +21,10 @@ import { invalidArgument } from './guards.js';
 //   'truncate' — Match bcrypt's own historical behaviour (silent truncate).
 //                Included only so you can round-trip against hashes
 //                produced by other libraries; do NOT choose this for new
-//                deployments.
+//                deployments. The whole input goes to bcrypt, which cuts
+//                it at byte 72 itself: cutting here and decoding the
+//                prefix would turn a character split at the boundary into
+//                U+FFFD and no longer match other implementations.
 export const BCRYPT_MAX_INPUT_BYTES = 72;
 const PREHASH_V2_KEY = 'exortek-password-bcrypt-prehash-v1';
 
@@ -57,7 +60,30 @@ export function preparePasswordForBcrypt(bytes, mode) {
     );
   }
   if (mode === 'truncate') {
-    return bytes.subarray(0, BCRYPT_MAX_INPUT_BYTES);
+    return bytes;
   }
-  throw invalidArgument(`bcrypt.options.mode must be 'prehash-v2' | 'prehash' | 'strict' | 'truncate'; got '${mode}'`);
+  throw invalidArgument(`bcrypt.options.mode must be ${BCRYPT_MODES.map(m => `'${m}'`).join(' | ')}; got '${mode}'`);
+}
+
+export const BCRYPT_MODES = Object.freeze(['prehash-v2', 'prehash', 'strict', 'truncate']);
+
+/**
+ * Validate a verify-side mode option: one mode or a non-empty list of
+ * modes, tried in order. `undefined` means the default order.
+ *
+ * @param {unknown} mode
+ * @param {string} path
+ * @returns {string[] | undefined}
+ */
+export function resolveBcryptModes(mode, path) {
+  if (mode === undefined) {
+    return undefined;
+  }
+  const modes = Array.isArray(mode) ? mode : [mode];
+  if (modes.length === 0 || !modes.every(m => BCRYPT_MODES.includes(m))) {
+    throw invalidArgument(
+      `${path} must be one of ${BCRYPT_MODES.map(m => `'${m}'`).join(' | ')} or a non-empty list of them; got ${JSON.stringify(mode)}`,
+    );
+  }
+  return modes;
 }

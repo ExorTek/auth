@@ -1,7 +1,7 @@
 import { isBuffer } from '@exortek/shared/predicates';
 
 import { normalizePassword } from '../internal/normalize.js';
-import { preparePasswordForBcrypt } from '../internal/bcrypt-input.js';
+import { BCRYPT_MODES, preparePasswordForBcrypt, resolveBcryptModes } from '../internal/bcrypt-input.js';
 import { loadBcrypt } from '../internal/peer.js';
 import { verifyBcryptRecord } from '../internal/verify-record.js';
 import { assertLimiterOption, runLimited } from '../internal/run-limited.js';
@@ -72,6 +72,9 @@ export async function hash(password, options = {}) {
   assertLimiterOption(options.limiter, 'bcrypt.options.limiter');
   const rounds = options.rounds ?? DEFAULTS.rounds;
   const mode = options.mode ?? DEFAULTS.mode;
+  if (!BCRYPT_MODES.includes(mode)) {
+    throw invalidArgument(`bcrypt.options.mode must be one of ${BCRYPT_MODES.join(', ')}; got ${JSON.stringify(mode)}`);
+  }
   assertRounds(rounds);
   assertCost(bcryptViolation({ rounds }, resolveVerifyLimits(options.limits, 'bcrypt.options.limits')), 'bcrypt');
   const pwBytes = normalizePassword(password);
@@ -92,11 +95,14 @@ export async function hash(password, options = {}) {
  * omitted, passwords over 72 bytes are checked as `'prehash-v2'` first and
  * then as legacy `'prehash'`, so hashes minted before v2 keep working; use
  * {@link verifyDetailed} to learn that only the legacy form matched. An
- * explicit `mode` checks that mode only.
+ * explicit `mode` checks that mode only; a list of modes is tried in order,
+ * e.g. `['prehash-v2', 'truncate']` while a table holds both this
+ * package's hashes and ones imported from another bcrypt library. An
+ * unknown mode throws `INVALID_ARGUMENT`.
  *
  * @param {string | Buffer | Uint8Array} password
  * @param {string} bcryptHash
- * @param {{ mode?: BcryptMode, limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption }} [options]
+ * @param {{ mode?: BcryptMode | BcryptMode[], limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption }} [options]
  * @returns {Promise<boolean>}
  */
 export async function verify(password, bcryptHash, options = {}) {
@@ -104,23 +110,28 @@ export async function verify(password, bcryptHash, options = {}) {
 }
 
 /**
- * Like {@link verify}, but also reports whether the hash should be
- * re-minted: `needsRehash` is `true` when the password only matched the
- * legacy `'prehash'` form (long password, hashed before `'prehash-v2'`).
+ * Like {@link verify}, but also reports which mode matched and whether the
+ * hash should be re-minted: `needsRehash` is `true` when the password
+ * matched a mode other than the first one tried — the legacy `'prehash'`
+ * form by default (long password, hashed before `'prehash-v2'`), or a later
+ * entry of a `mode` list.
  *
  * @param {string | Buffer | Uint8Array} password
  * @param {string} bcryptHash
- * @param {{ mode?: BcryptMode, limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption }} [options]
- * @returns {Promise<{ valid: boolean, needsRehash: boolean }>}
+ * @param {{ mode?: BcryptMode | BcryptMode[], limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption }} [options]
+ * @returns {Promise<{ valid: boolean, needsRehash: boolean, mode?: BcryptMode }>}
  */
 export async function verifyDetailed(password, bcryptHash, options = {}) {
   assertLimiterOption(options.limiter, 'bcrypt.verify.options.limiter');
+  const modes = resolveBcryptModes(options.mode, 'bcrypt.verify.options.mode');
   const record = parseHash(bcryptHash);
   if (!record) {
     return { valid: false, needsRehash: false };
   }
-  const outcome = await verifyBcryptRecord(password, record, options);
-  return { valid: outcome.valid, needsRehash: outcome.needsRehash === true };
+  const outcome = await verifyBcryptRecord(password, record, { ...options, modes });
+  return outcome.valid
+    ? { valid: true, needsRehash: outcome.needsRehash === true, mode: /** @type {BcryptMode} */ (outcome.mode) }
+    : { valid: false, needsRehash: false };
 }
 
 /**

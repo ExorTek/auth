@@ -15,10 +15,11 @@ import * as bcrypt from './algorithms/bcrypt.js';
 import { isString } from '@exortek/shared/predicates';
 import { assertDecoyOption, createDecoy, resolveDecoy } from './internal/decoy.js';
 import { assertLimiterOption } from './internal/run-limited.js';
+import { resolveBcryptModes } from './internal/bcrypt-input.js';
 
 // Static route table: one lookup per call, the parsed record handed through
 // so the stored hash is parsed once. Only bcrypt reads `mode`.
-/** @type {Readonly<Record<string, (pw: string | Buffer | Uint8Array, record: import('./phc.js').ParsedHash, opts: VerifyOptions) => Promise<import('./internal/verify-record.js').VerifyOutcome>>>} */
+/** @type {Readonly<Record<string, (pw: string | Buffer | Uint8Array, record: import('./phc.js').ParsedHash, opts: RouteOptions) => Promise<import('./internal/verify-record.js').VerifyOutcome>>>} */
 const ROUTES = Object.freeze({
   scrypt: (pw, record, opts) => verifyScryptRecord(pw, record, { limits: opts.limits, limiter: opts.limiter }),
   'pbkdf2-sha256': (pw, record, opts) => verifyPbkdf2Record(pw, record, { limits: opts.limits, limiter: opts.limiter }),
@@ -27,7 +28,7 @@ const ROUTES = Object.freeze({
   argon2i: (pw, record, opts) => verifyArgon2Record(pw, record, { limits: opts.limits, limiter: opts.limiter }),
   argon2d: (pw, record, opts) => verifyArgon2Record(pw, record, { limits: opts.limits, limiter: opts.limiter }),
   bcrypt: (pw, record, opts) =>
-    verifyBcryptRecord(pw, record, { mode: opts.bcryptMode, limits: opts.limits, limiter: opts.limiter }),
+    verifyBcryptRecord(pw, record, { modes: opts.bcryptModes, limits: opts.limits, limiter: opts.limiter }),
 });
 
 export { createDecoy };
@@ -40,9 +41,12 @@ export { createDecoy };
  * @typedef {object} VerifyOptions
  * @property {import('./internal/limits.js').VerifyLimits} [limits]
  *   Ceilings for the stored hash's cost parameters; see {@link VerifyOptionsLimits}.
- * @property {import('./algorithms/bcrypt.js').BcryptMode} [bcryptMode]
+ * @property {import('./algorithms/bcrypt.js').BcryptMode | import('./algorithms/bcrypt.js').BcryptMode[]} [bcryptMode]
  *   Forwarded to the bcrypt backend when the stored hash is bcrypt-shaped.
  *   Default (unset): `'prehash-v2'`, falling back to legacy `'prehash'` for long passwords.
+ *   A list is tried in order, e.g. `['prehash-v2', 'truncate']` for a table
+ *   that also holds hashes imported from another bcrypt library. An unknown
+ *   mode throws `INVALID_ARGUMENT` whatever the stored hash.
  * @property {import('./internal/run-limited.js').LimiterOption} [limiter]
  *   Concurrency cap for the backend call, e.g. `createLimiter()`. Default:
  *   the package's shared limiter (max(1, UV_THREADPOOL_SIZE − 1) concurrent
@@ -97,7 +101,7 @@ export { createDecoy };
  *                        when the limiter's queue is full (map it to 503).
  */
 export async function verify(password, storedHash, options = {}) {
-  assertLimiterOption(options.limiter, 'verify.options.limiter');
+  const routeOptions = resolveRouteOptions(options, 'verify');
   if (!isString(storedHash) || storedHash.length === 0) {
     return false;
   }
@@ -106,7 +110,31 @@ export async function verify(password, storedHash, options = {}) {
   if (!record || !route) {
     return false;
   }
-  return settle(await route(password, record, options));
+  return settle(await route(password, record, routeOptions));
+}
+
+/**
+ * @typedef {object} RouteOptions
+ * @property {import('./internal/limits.js').VerifyLimits} [limits]
+ * @property {import('./internal/run-limited.js').LimiterOption} [limiter]
+ * @property {string[]} [bcryptModes]
+ */
+
+/**
+ * Check the options every route reads, up front and for every stored hash:
+ * a bad `bcryptMode` must not surface only when a bcrypt row comes along.
+ *
+ * @param {VerifyOptions} options
+ * @param {string} fn
+ * @returns {RouteOptions}
+ */
+function resolveRouteOptions(options, fn) {
+  assertLimiterOption(options.limiter, `${fn}.options.limiter`);
+  return {
+    limits: options.limits,
+    limiter: options.limiter,
+    bcryptModes: resolveBcryptModes(options.bcryptMode, `${fn}.options.bcryptMode`),
+  };
 }
 
 let overLimitWarned = false;
@@ -179,14 +207,14 @@ export function identifyAlgorithm(storedHash) {
  * @returns {Promise<boolean>}
  */
 export async function constantTimeVerify(input, storedHash, options = {}) {
-  assertLimiterOption(options.limiter, 'constantTimeVerify.options.limiter');
+  const routeOptions = resolveRouteOptions(options, 'constantTimeVerify');
   // Checked before the stored hash: a bad decoy must fail for every user,
   // not only on the unknown-user path.
   assertDecoyOption(options.decoy, 'constantTimeVerify.options.decoy');
   const record = isString(storedHash) && storedHash.length > 0 ? parseHash(storedHash) : null;
   const route = record && ROUTES[record.algorithm];
   if (record && route) {
-    const outcome = await route(input, record, options);
+    const outcome = await route(input, record, routeOptions);
     const valid = settle(outcome);
     if (!outcome.refused) {
       return valid;
