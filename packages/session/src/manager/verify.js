@@ -1,6 +1,6 @@
 /** Request authentication and the fresh-auth ("sudo mode") checks built on it. */
 
-import { isObject } from '@exortek/shared/predicates';
+import { isFunction, isObject } from '@exortek/shared/predicates';
 
 import { SessionError, ErrorCode } from '../errors.js';
 import { invalidArgument } from '../internal/guards.js';
@@ -10,6 +10,7 @@ import { decodeToken } from '../token.js';
 import { computeFingerprint } from '../fingerprint.js';
 import { detectSuspicious } from './suspicious.js';
 import { projectSession } from './project.js';
+import { loginTime } from '../internal/cutoff.js';
 
 /** @param {import('./types.js').ManagerContext} ctx */
 export function createVerify(ctx) {
@@ -106,6 +107,15 @@ export function createVerify(ctx) {
     if (now - record.lastSeenAt > idleTtlMs) {
       return revokeAndDeny(req, payload.sid, 'idle-timeout');
     }
+    // An impersonation session acts on the admin's authority: it ends when
+    // the admin's sessions are revoked (revokeAllForUser / revokeAllExcept-
+    // Current), whose cut-off covers every session started before it.
+    if (record.impersonatedBy !== undefined && isFunction(store.getUserCutoff)) {
+      const cutoff = await store.getUserCutoff(record.impersonatedBy);
+      if (cutoff && loginTime(record) <= cutoff.at) {
+        return revokeAndDeny(req, payload.sid, 'impersonator-revoked');
+      }
+    }
     const failure = bindTo ? checkBinding(req, payload) : null;
     if (failure) {
       if (bindStrictness !== 'soft') {
@@ -143,6 +153,11 @@ export function createVerify(ctx) {
     const session = await verify(req, { now });
     if (!session) {
       throw new SessionError(ErrorCode.INVALID_TOKEN, 'markFresh: no valid session');
+    }
+    // A fresh-auth stamp says the account holder just proved who they are;
+    // inside an impersonation session nobody did.
+    if (session.impersonatedBy !== undefined) {
+      throw new SessionError(ErrorCode.FORBIDDEN, 'markFresh: not allowed in an impersonation session');
     }
     await store.update(session.id, { freshAt: now });
     if (isObject(req)) {

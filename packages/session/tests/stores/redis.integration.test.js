@@ -128,7 +128,7 @@ forEachRedisDriver('session redis store — countActive', ({ test, client, ns, r
   });
 });
 
-forEachRedisDriver('session redis store — revokeAllForUser racing rotate', ({ test, client, ns }) => {
+forEachRedisDriver('session redis store — revokeAllForUser racing rotate', ({ test, client, ns, raw }) => {
   const SECRET = 'thirty-two-byte-secret-for-session-tests';
   const cookie = token => ({ headers: { cookie: `__Host-sid=${encodeURIComponent(token)}` } });
 
@@ -156,5 +156,25 @@ forEachRedisDriver('session redis store — revokeAllForUser racing rotate', ({ 
       }
     }
     assert.equal(survivors, 0);
+  });
+  test('revoking an admin from another worker ends their impersonation session', async () => {
+    const prefix = ns('imp');
+    const make = () =>
+      createSessionManager({
+        secret: SECRET,
+        ttl: '7d',
+        idleTtl: '30m',
+        impersonation: true,
+        impersonationAuthorize: () => true,
+        store: redisStore(client(), { keyPrefix: prefix }),
+      });
+    const worker1 = make();
+    const worker2 = make();
+    const admin = await worker1.issue({ userId: 'admin' });
+    const imp = await worker1.impersonate(cookie(admin.token), 'victim');
+    assert.ok(await worker2.verify(cookie(imp.token)));
+    await worker2.revokeAllForUser('admin');
+    assert.equal(await worker1.verify(cookie(imp.token)), null);
+    assert.ok((await raw.pttl(`${prefix}rb:admin`)) > 5 * 60_000);
   });
 });

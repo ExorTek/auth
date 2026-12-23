@@ -12,13 +12,26 @@ import { isFunction } from '@exortek/shared/predicates';
 export const USER_CUTOFF_TTL_MS = 5 * 60_000;
 
 /**
+ * How long a cut-off is kept. It also ends the impersonation sessions the
+ * user started (see `verify()`), and those live up to `impersonationTtl`
+ * from their start, so with impersonation on it is kept that long.
+ *
+ * @param {{ impersonationEnabled?: boolean, impersonationTtlMs?: number }} ctx
+ * @returns {number}
+ */
+export function cutoffTtlMs(ctx) {
+  return ctx.impersonationEnabled ? Math.max(USER_CUTOFF_TTL_MS, ctx.impersonationTtlMs ?? 0) : USER_CUTOFF_TTL_MS;
+}
+
+/**
  * @param {import('../stores/memory.js').SessionStore} store
  * @param {string} uid
  * @param {string | null} keep  sid whose lineage survives the revocation
+ * @param {number} [ttlMs]
  */
-export async function recordUserCutoff(store, uid, keep) {
+export async function recordUserCutoff(store, uid, keep, ttlMs = USER_CUTOFF_TTL_MS) {
   if (isFunction(store.setUserCutoff)) {
-    await store.setUserCutoff(uid, { at: Date.now(), keep }, USER_CUTOFF_TTL_MS);
+    await store.setUserCutoff(uid, { at: Date.now(), keep }, ttlMs);
   }
 }
 

@@ -10,7 +10,7 @@ import { generateSessionId } from '../token.js';
 import { detectSuspicious } from './suspicious.js';
 import { copyOptionalFields } from './project.js';
 import { mintSession } from './mint.js';
-import { loginTime, USER_CUTOFF_TTL_MS } from '../internal/cutoff.js';
+import { cutoffTtlMs, loginTime } from '../internal/cutoff.js';
 
 /**
  * @param {import('./types.js').ManagerContext} ctx
@@ -135,7 +135,7 @@ export function createLifecycle(ctx, { verify, issue }) {
     }
     if (cutoff.keep === previousId && isFunction(store.setUserCutoff)) {
       // The kept session moves to its successor.
-      await store.setUserCutoff(next.uid, { ...cutoff, keep: next.sid }, USER_CUTOFF_TTL_MS);
+      await store.setUserCutoff(next.uid, { ...cutoff, keep: next.sid }, cutoffTtlMs(ctx));
       return;
     }
     await store.revoke(next.sid, 'revoked');

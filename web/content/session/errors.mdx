@@ -49,7 +49,7 @@ suspicious activity) is a **denial or an event**, not a throw. See
 | `INVALID_TOKEN`     | 401  | Sealed cookie failed authentication (tampered bytes, wrong secret, wrong shape), or the call requires a valid session on the request and there isn't one (`rotate`, `markFresh`, `impersonate`'s admin check, `upgrade`). |
 | `EXPIRED`           | 401  | Absolute TTL passed — thrown only from `decodeToken` directly; the higher-level `verify(req)` returns `null` instead. |
 | `SESSION_NOT_FOUND` | 401  | Concurrent rotate already consumed the sid, or a store dropout.                             |
-| `FORBIDDEN`         | 403  | `impersonationAuthorize` refused the impersonation.                                          |
+| `FORBIDDEN`         | 403  | `impersonationAuthorize` refused the impersonation, or `markFresh` was called in an impersonation session. |
 | `STORE_ERROR`       | 500  | A Redis store command failed; the driver error is on `err.cause`. |
 
 ## `status` field
@@ -133,6 +133,7 @@ Several failure modes emit **events** rather than throw:
 | Malformed cookie                 | No             | `onDeny('invalid-token')`                 |
 | Expired token                    | No             | `onDeny('expired')`                       |
 | Idle timeout                     | No             | `onDeny('idle-timeout')` + `onRevoke`     |
+| Impersonating admin revoked     | No             | `onDeny('impersonator-revoked')` + `onRevoke` |
 | Fingerprint mismatch (strict)    | No             | `onDeny('fingerprint-mismatch')` + `onRevoke` |
 | Fingerprint mismatch (soft)      | No             | `onSuspicious('fingerprint-mismatch')`    |
 | IP change (`suspiciousActivity`) | No             | `onSuspicious('ip-change')`               |
