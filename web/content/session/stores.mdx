@@ -69,9 +69,16 @@ For a session `sid`:
 - **`sess:rev:<sid>`** — tombstone key, present only when the session
   is revoked. Also carries `PX` = remaining TTL, so it evaporates
   naturally.
-- **`sess:u:<uid>`** — set of sids belonging to that user, EXPIRE
+- **`sess:u:sess:<uid>`** — set of sids belonging to that user, EXPIRE
   bound to the longest session TTL among its members. Kept for
-  `revokeAllForUser` / `listByUser` performance.
+  `revokeAllForUser` / `listByUser` performance. The name includes the
+  store kind, so a session store and an API-key store given the same
+  `keyPrefix` keep separate sets; entries written by an earlier version
+  under `sess:u:<uid>` are still read for this release. Even so, give
+  each store its own `keyPrefix`.
+- **`sess:rb:<uid>`** — the user's revocation cut-off, written by
+  `revokeAllForUser` / `revokeAllExceptCurrent` and kept five minutes
+  (see [revocation](/session/revocation)).
 
 ### Tombstone revocation (the S1.1 fix)
 
@@ -134,8 +141,14 @@ interface SessionStore {
   revokeAllExcept(uid, keepSid, r?):   Promise<number>
   listByUser(uid):                     Promise<SessionRecord[]>
   countActive(uid):                    Promise<number>
+  setUserCutoff?(uid, { at, keep }, ttlMs): Promise<void>       // optional
+  getUserCutoff?(uid):                 Promise<{ at, keep } | null>  // optional
 }
 ```
+
+`setUserCutoff` / `getUserCutoff` are optional. With them, a session that
+a `rotate()` in flight stores after `revokeAllForUser` has listed the
+user's sessions is revoked too; without them it survives until it expires.
 
 The `SessionRecord` shape is the source of truth — see
 [`packages/session/src/stores/memory.js`](https://github.com/ExorTek/auth/blob/master/packages/session/src/stores/memory.js)

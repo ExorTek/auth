@@ -58,6 +58,16 @@ logger.warn({ userId: user.id, count }, 'account compromise — all sessions kil
 Combine with a password rotation, mass token invalidation across
 your other systems, and an email to the user.
 
+A `rotate()` that is in flight while this runs (an attacker refreshing a
+stolen session in a loop) would store its new session after the user's
+sessions were listed. `revokeAllForUser` therefore first records a
+per-user cut-off; `rotate()` checks it after storing the new session and
+revokes it, failing with `SESSION_NOT_FOUND`, when the login behind it
+predates the cut-off. `revokeAllExceptCurrent` does the same and keeps the
+current session's lineage. A login after the revocation is not affected.
+The bundled stores implement the cut-off; a custom store needs
+`setUserCutoff` / `getUserCutoff` (see [stores](/session/stores)).
+
 ## `revokeAllExceptCurrent(req, { reason? })`
 
 The "you've been signed out on every other device" UX after a

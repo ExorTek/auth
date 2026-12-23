@@ -57,8 +57,11 @@ if (!res.valid) {
 await verifyApiKey(raw, { store, updateLastUsed: true });
 ```
 
-Adds one store write per successful verify — cost of a “which keys are
-active” report. Failures don't touch the store.
+Adds at most one store write per key per `lastUsedThrottleMs` (default `60000`; `0` writes on every
+verify), so `lastUsedAt` is accurate to a minute by default. Failures don't touch the store. The
+built-in stores write `lastUsedAt` through `touch()`, to its own key, so the write never rewrites the
+record and cannot undo a scope change or a pepper rehash made at the same moment. A custom store
+without `touch()` gets `update(id, { lastUsedAt })`.
 
 ## Pepper rotation with `needsRehash`
 
