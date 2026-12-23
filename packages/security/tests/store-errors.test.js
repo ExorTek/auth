@@ -62,7 +62,7 @@ test('memory store: bad options are INVALID_ARGUMENT', () => {
 test('redis store: an incr reply that is not [count >= 1, ttl] is STORE_ERROR, never "under the limit"', async () => {
   for (const reply of [null, 3, '1', ['x', 'y'], [0, 5], [-1, 5], [1.5, 5], []]) {
     const ok = async () => 'OK';
-    const store = rateLimit.stores.redis({ eval: async () => reply, set: ok, del: ok });
+    const store = rateLimit.stores.redis({ isOpen: true, eval: async () => reply, set: ok, del: ok });
     await assert.rejects(store.incr('k', 1000), err => {
       assert.ok(err instanceof SecurityError, `reply ${JSON.stringify(reply)}`);
       assert.equal(err.code, ErrorCode.STORE_ERROR);
@@ -73,9 +73,9 @@ test('redis store: an incr reply that is not [count >= 1, ttl] is STORE_ERROR, n
   }
 });
 
-test('redis store: an Upstash string reply still parses', async () => {
+test('redis store: a reply with numbers as strings still parses', async () => {
   const ok = async () => 'OK';
-  const store = rateLimit.stores.redis({ eval: async () => ['3', '4500'], set: ok, del: ok });
+  const store = rateLimit.stores.redis({ isOpen: true, eval: async () => ['3', '4500'], set: ok, del: ok });
   const { count } = await store.incr('k', 5000);
   assert.equal(count, 3);
 });
