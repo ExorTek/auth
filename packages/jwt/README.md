@@ -98,7 +98,7 @@ import { readFileSync } from 'node:fs'
 const priv = readFileSync('./private.pem', 'utf8')
 const pub  = readFileSync('./public.pem',  'utf8')     // or a .crt X.509 file
 
-const token = await sign(payload, priv, { alg: 'RS256' })
+const token = await sign(payload, priv, { alg: 'RS256', expiresIn: '15m' })
 await verify(token, pub, { alg: ['RS256'] })
 ```
 
@@ -109,6 +109,24 @@ await verify(token, async header => jwksStore.get(header.kid), {
   alg: ['ES256'],
 })
 ```
+
+**Time claims.** `verify` requires `exp` by default: a token without one raises
+`MISSING_CLAIM` unless you pass `requireExp: false`. A token is expired from its
+`exp` second on (`now >= exp + clockTolerance`, RFC 7519 §4.1.4), and an `iat`
+later than `now + clockTolerance` is refused (`INVALID_PAYLOAD`) whether or not
+`maxAge` is set. `currentDate` must be a valid `Date`.
+
+**`typ`** is compared as a media type (RFC 7515 §4.1.9): `typ: 'at+jwt'` matches
+`at+jwt`, `AT+JWT` and `application/at+jwt`.
+
+**Option types are checked.** `requiredClaims`, `requiredScopes` and `typ` lists
+must hold strings, `knownCriticalHeaders` may not be a string, and
+`maxTokenSize` must be a non-negative integer; anything else raises
+`INVALID_ARGUMENT`.
+
+**`options.header` on sign** may not carry `alg`, `crit` or `b64` (set `crit`
+with the `crit` option); `typ`, `kid` and `cty` must be strings. The top-level
+`typ` / `kid` options win over the bag.
 
 `peek` for audit paths that need identity even from expired tokens:
 

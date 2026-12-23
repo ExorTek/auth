@@ -39,15 +39,30 @@ peek(token,   keyish, { alg, knownCriticalHeaders?, maxTokenSize? }) → Promise
 | `audience`               | Same shape                                                                                   | Runs against every entry of `payload.aud`.                |
 | `subject`                | `string`                                                                                    | Exact match.                                              |
 | `nonce`                  | `string`                                                                                    | Exact match.                                              |
-| `typ`                    | `string \| string[]`                                                                        | Enforces `header.typ`.                                    |
-| `clockTolerance`         | `number \| string`                                                                          | Seconds or duration, never negative. Absorbs skew on `exp` + `nbf` + `maxAge`. |
-| `maxAge`                 | `number \| string`                                                                          | Reject if `iat + maxAge < now` — leaked-token mitigation. An `iat` in the future is refused with `INVALID_PAYLOAD`. |
-| `requireExp`             | `boolean`                                                                                   | Default `false`. Refuse tokens with no `exp` claim (`MISSING_CLAIM`). |
-| `currentDate`            | `Date`                                                                                      | Override "now" — deterministic testing.                    |
-| `requiredClaims`         | `string[]`                                                                                  | Names that must be present.                                |
-| `requiredScopes`         | `string[]`                                                                                  | OAuth2 scopes — reads `payload.scope` (space-separated) or `payload.scp` (array). |
-| `knownCriticalHeaders`   | `Iterable<string>`                                                                          | Extra `crit` names the verifier is prepared to process.   |
-| `maxTokenSize`           | `number`                                                                                    | Default 8 KB — larger tokens raise `TOKEN_TOO_LARGE` before parsing. |
+| `typ`                    | `string \| string[]`                                                                        | Enforces `header.typ`, compared as a media type (RFC 7515 §4.1.9): case-insensitive, and `application/` may be left out, so `'at+jwt'` matches `at+jwt`, `AT+JWT` and `application/at+jwt`. The returned header keeps the token's value. |
+| `clockTolerance`         | `number \| string`                                                                          | Seconds or duration, never negative. Absorbs skew on `exp`, `nbf`, `iat` and `maxAge`. |
+| `maxAge`                 | `number \| string`                                                                          | Reject if `iat + maxAge < now` — leaked-token mitigation. Requires `iat`. |
+| `requireExp`             | `boolean`                                                                                   | Default `true`: a token with no `exp` claim is refused (`MISSING_CLAIM`). Pass `false` to accept tokens that never expire. |
+| `currentDate`            | `Date`                                                                                      | Override "now" — deterministic testing. Anything but a valid `Date` raises `INVALID_ARGUMENT`. |
+| `requiredClaims`         | `string[]`                                                                                  | Names that must be present. Must be an array of strings.   |
+| `requiredScopes`         | `string[]`                                                                                  | OAuth2 scopes — reads `payload.scope` (space-separated) or `payload.scp` (array). Must be an array of strings. |
+| `knownCriticalHeaders`   | `Iterable<string>`                                                                          | Extra `crit` names the verifier is prepared to process. A string is refused. |
+| `maxTokenSize`           | `number`                                                                                    | Default 8 KB — larger tokens raise `TOKEN_TOO_LARGE` before parsing. A non-negative integer of bytes. |
+
+Option values of the wrong type (`requiredClaims: 'sub'`, `maxTokenSize: '8kb'`,
+an Invalid Date in `currentDate`) raise `INVALID_ARGUMENT` instead of being
+ignored or iterated per character.
+
+## Time claims
+
+- **`exp`** is required by default; `requireExp: false` accepts tokens without
+  one. The token is expired from the second `exp` on (RFC 7519 §4.1.4: the
+  current time must be before `exp`), so it is refused when
+  `now >= exp + clockTolerance`.
+- **`nbf`**: refused while `now < nbf - clockTolerance`.
+- **`iat`**: refused when it is later than `now + clockTolerance`, whether or
+  not `maxAge` is set. A token from the future is not one the issuer has
+  minted yet.
 
 ## Claim matchers
 
@@ -127,14 +142,15 @@ is skipped. Never gate authorisation on this — use `verify` for that.
 | Code                       | When                                                                                             |
 | -------------------------- | ------------------------------------------------------------------------------------------------ |
 | `MISSING_ALG_ALLOWLIST`    | `options.alg` missing / empty / not an array of strings.                                          |
+| `INVALID_ARGUMENT`         | An option of the wrong type: `currentDate`, `requiredClaims`, `requiredScopes`, `typ`, `knownCriticalHeaders`, `maxTokenSize`. |
 | `ALGORITHM_MISMATCH`       | Token alg not in the caller's allowlist.                                                          |
 | `ALGORITHM_NONE_FORBIDDEN` | Token uses `alg: 'none'`.                                                                          |
 | `INVALID_TOKEN`            | Not three dot-separated segments, or the signature segment isn't base64url.                                                                  |
 | `INVALID_HEADER`           | Header segment isn't base64url JSON, isn't a JSON object, `alg` isn't a string, `crit` malformed.                               |
-| `INVALID_PAYLOAD`          | Payload segment isn't base64url JSON, isn't a JSON object; NumericDate claim isn't a finite number; `iat` in the future with `maxAge`. |
+| `INVALID_PAYLOAD`          | Payload segment isn't base64url JSON, isn't a JSON object; NumericDate claim isn't a finite number; `iat` later than `now + clockTolerance`. |
 | `INVALID_SIGNATURE`        | Signature doesn't match.                                                                          |
 | `INVALID_KEY`              | Key incompatible with token's alg (alg confusion) or short HMAC secret / RSA modulus < 2048.       |
-| `TOKEN_EXPIRED`            | `payload.exp + clockTolerance < now`.                                                              |
+| `TOKEN_EXPIRED`            | `now >= payload.exp + clockTolerance`.                                                             |
 | `TOKEN_NOT_YET_VALID`      | `payload.nbf - clockTolerance > now`.                                                              |
 | `TOKEN_TOO_OLD`            | `payload.iat + maxAge + clockTolerance < now`.                                                     |
 | `TOKEN_TOO_LARGE`          | Token exceeds `maxTokenSize`.                                                                     |
@@ -142,8 +158,8 @@ is skipped. Never gate authorisation on this — use `verify` for that.
 | `INVALID_AUDIENCE`         | `aud` mismatch or missing when `options.audience` is set.                                          |
 | `INVALID_SUBJECT`          | `sub` non-string or mismatch.                                                                     |
 | `INVALID_NONCE`            | `nonce` mismatch.                                                                                  |
-| `INVALID_TYP`              | Header `typ` not in `options.typ`.                                                                 |
-| `MISSING_CLAIM`            | `requiredClaims` name absent, `requireExp` without `exp`, or `maxAge` set without `iat` in token.   |
+| `INVALID_TYP`              | Header `typ` not in `options.typ` (compared as a media type).                                      |
+| `MISSING_CLAIM`            | `requiredClaims` name absent, no `exp` (unless `requireExp: false`), or `maxAge` set without `iat` in token. |
 | `INSUFFICIENT_SCOPE`       | `requiredScopes` entry not in `payload.scope` / `payload.scp`.                                     |
 | `CRIT_UNSUPPORTED`         | Token's `crit` lists a name the verifier doesn't understand.                                      |
 | `KEY_NOT_FOUND`            | Resolver couldn't find a key.                                                                     |

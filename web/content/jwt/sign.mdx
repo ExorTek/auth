@@ -42,7 +42,8 @@ sign(payload, key, options) → Promise<string | SignResultMeta>
 | `jwtId`           | `true \| { size?, encoding? } \| fn`| See below.                                                                                    |
 | `typ`             | `string`                            | Header `typ`. Default `'JWT'`. `'at+jwt'` for RFC 9068 access tokens.                          |
 | `kid`             | `string`                            | Header `kid` shortcut.                                                                        |
-| `header`          | `Record<string, unknown>`           | Extra protected header parameters (`alg` here is ignored).                                    |
+| `header`          | `Record<string, unknown>`           | Extra protected header parameters. `alg`, `crit`, `b64` and `__proto__` are refused (`INVALID_HEADER`); `typ`, `kid` and `cty` must be strings; a non-object is `INVALID_ARGUMENT`. |
+| `crit`            | `string[]`                          | Critical header names (RFC 7515 §4.1.11). Each must be a member of the header; spec-defined names are refused. |
 | `noTimestamp`     | `boolean`                           | Skip the auto `iat` inject.                                                                   |
 | `returnMetadata`  | `boolean`                           | Return `{ token, jti, expiresAt, issuedAt, alg, kid }` instead of the token string.           |
 
@@ -70,6 +71,10 @@ sign(payload, key, { alg: 'HS256', jwtId: { encoding: 'uuid' } })
 sign(payload, key, { alg: 'HS256', jwtId: async () => `req_${await customIdSource()}` })
 // → whatever your function returns
 ```
+
+`size` is a positive integer number of random bytes (default 16).
+`encoding` is one of `'hex'` (default), `'base64url'`, `'base64'`,
+`'crockford'` or `'uuid'`, case-insensitive.
 
 ## Key input
 
@@ -116,9 +121,9 @@ re-parsing the token.
 
 | Code                       | When                                                                                 |
 | -------------------------- | ------------------------------------------------------------------------------------ |
-| `INVALID_ARGUMENT`         | Missing options / missing `alg` / malformed input shape.                              |
+| `INVALID_ARGUMENT`         | Missing options / missing `alg` / malformed input shape; `options.header` not an object; `jwtId.size` not a positive integer. |
 | `ALGORITHM_NONE_FORBIDDEN` | `alg: 'none'` — refused unconditionally.                                              |
 | `UNSUPPORTED_ALGORITHM`    | `alg` outside the matrix.                                                              |
-| `INVALID_KEY`              | Key/alg mismatch, short HMAC secret, RSA modulus < 2048, public key given for signing. |
-| `INVALID_PAYLOAD`          | Payload isn't a JSON object; `sub` isn't a string; NumericDate claim isn't numeric.    |
-| `INVALID_HEADER`           | `typ` isn't a string; `crit` malformed.                                                |
+| `INVALID_KEY`              | Key/alg mismatch, short HMAC secret, RSA modulus < 2048, public key given for signing, or `node:crypto` refuses to sign with the key under `alg` (e.g. an `rsa-pss` key under `RS256`; the original error is `cause`). |
+| `INVALID_PAYLOAD`          | Payload isn't a JSON object or can't be serialised (BigInt, cycle); `sub` isn't a string; NumericDate claim isn't numeric; unknown `jwtId.encoding`. |
+| `INVALID_HEADER`           | `typ` / `kid` / `cty` isn't a string; `options.header` carries `alg`, `crit`, `b64` or `__proto__`; `crit` malformed. |
