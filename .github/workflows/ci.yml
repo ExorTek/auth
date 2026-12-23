@@ -107,32 +107,31 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
-      # Same filter as the verify job: a docs-only change skips the steps
-      # but the job still reports, because the required gate needs it.
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+      # Same rule as the verify job: a docs-only pull request skips the
+      # steps, but the job still reports, because the required gate needs it.
+      - name: Detect a docs-only change
         id: changes
-        with:
-          filters: |
-            code:
-              - 'packages/**'
-              - 'scripts/tests/**'
-              - '!packages/**/*.md'
-              - '.github/workflows/**'
-              - 'package.json'
-              - 'yarn.lock'
-              - 'tsconfig*.json'
-              - 'rollup.config*.js'
-              - '.prettierrc*'
-              - 'eslint.config*'
-              - '.jscpd.json'
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            files="$(git diff --name-only HEAD^1 HEAD)"
+            if [ -n "$files" ] && ! grep -qvE '\.mdx?$|^web/|^docs/|^\.changeset/.*\.md$' <<<"$files"; then
+              code=false
+            fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
       # Three masters in one container on the host network, so the node
       # addresses the cluster announces are the ones the tests reach.
       - name: Start a three-master Redis Cluster
         if: steps.changes.outputs.code == 'true'
         run: |
-          docker run -d --name redis-cluster --network host redis:8.4.0-alpine sh -c '
+          docker run -d --name redis-cluster --network host \
+            redis:8.4.0-alpine@sha256:4eec4565e45aa0b3966554c866bc73211e281b0b3d89fe9a33c982e6faca809d sh -c '
             for port in 7000 7001 7002; do
               redis-server --port $port --bind 127.0.0.1 --cluster-enabled yes \
                 --cluster-config-file nodes-$port.conf --save "" --appendonly no --daemonize yes
