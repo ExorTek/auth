@@ -41,7 +41,7 @@ Read the table to find the ones that do.
 
 | Change | Before (2.0.0) | Now (3.0.0) | What to do |
 | --- | --- | --- | --- |
-| Peer dependency ranges | No upper bound: every future major of a peer installed without a warning | `ioredis` `^5.0.0 \|\| ^6.0.0`, `redis` `^4.6.0 \|\| ^5.0.0 \|\| ^6.0.0`. | Keep each peer inside its range. A peer older than the lower bound or on a newer major now gives a peer warning, or ERESOLVE with npm: update it within a supported major. |
+| Peer dependency ranges | No upper bound: every future major of a peer installed without a warning | `@types/node` `>=22.7.4 <27`, `ioredis` `^5.0.0 \|\| ^6.0.0`, `redis` `^4.6.0 \|\| ^5.0.0 \|\| ^6.0.0`. | Keep each peer inside its range. A peer older than the lower bound or on a newer major now gives a peer warning, or ERESOLVE with npm: update it within a supported major. |
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Run Node 22.10 or later. |
 | PEM or DER bytes as an HMAC key | A `Buffer` or `Uint8Array` key was always an HMAC secret, PEM text included | PEM bytes, and bytes that parse as an SPKI, PKCS#1, PKCS#8 or SEC1 DER key, are refused for `HS256` / `HS384` / `HS512` with `INVALID_KEY` | Pass an asymmetric key as a PEM string, a `KeyObject` or a JWK. Use random bytes for HMAC secrets. |
 | Top-level `typ` / `kid` in `sign` | `header.typ` / `header.kid` overrode them | The top-level `typ` / `kid` win | Only calls that pass both with different values change. Drop the top-level option to keep the `header` value. |

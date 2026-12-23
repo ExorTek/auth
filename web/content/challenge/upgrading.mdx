@@ -24,7 +24,7 @@ before you rely on new tokens. See [Rolling deploys](#rolling-deploys).
 
 | Change | Before (2.0.0) | Now (3.0.0) | What to do |
 | --- | --- | --- | --- |
-| Peer dependency ranges | No upper bound: every future major of a peer installed without a warning | `ioredis` `^5.0.0 \|\| ^6.0.0`, `redis` `^4.6.0 \|\| ^5.0.0 \|\| ^6.0.0`. | Keep each peer inside its range. A peer older than the lower bound or on a newer major now gives a peer warning, or ERESOLVE with npm: update it within a supported major. |
+| Peer dependency ranges | No upper bound: every future major of a peer installed without a warning | `@types/node` `>=22.7.4 <27`, `ioredis` `^5.0.0 \|\| ^6.0.0`, `redis` `^4.6.0 \|\| ^5.0.0 \|\| ^6.0.0`. | Keep each peer inside its range. A peer older than the lower bound or on a newer major now gives a peer warning, or ERESOLVE with npm: update it within a supported major. |
 | Empty-string `userId`, `method`, `step` or `nextStep` in `createChallenge` | Accepted. The empty field was dropped from the token. | Throws `ChallengeError` `INVALID_ARGUMENT`. | Omit the field, or pass a non-empty value. |
 | Empty-string `expectedUserId`, `expectedMethod`, `expectedStep` or `expectedNextStep` in `verifyChallenge` | Accepted, and could never match. | Throws `ChallengeError` `INVALID_ARGUMENT`. | Omit the check, or pass a non-empty value. |
 | Full `memoryStore` during `verifyChallenge({ consume: true })` | `{ valid: false, reason: 'store_unavailable' }` | `{ valid: false, reason: 'store_full' }` | Handle `store_full` wherever you handle `store_unavailable`. |

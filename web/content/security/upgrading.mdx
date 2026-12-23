@@ -30,7 +30,7 @@ your app.
 
 | Change | Before (2.0.0) | Now (3.0.0) | What to do |
 | --- | --- | --- | --- |
-| Peer dependency ranges | No upper bound: every future major of a peer installed without a warning; the Fastify plugins declared `>=4` | `@fastify/cookie` `^9.0.0 \|\| ^10.0.0 \|\| ^11.0.0`, `express` `^4.21.0 \|\| ^5.0.0`, `fastify` `^4.28.0 \|\| ^5.0.0`, `ioredis` `^5.0.0 \|\| ^6.0.0`, `redis` `^4.6.0 \|\| ^5.0.0 \|\| ^6.0.0`. The Fastify plugins declare the same Fastify range, so Fastify refuses to register them on another major. | Keep each peer inside its range. A peer older than the lower bound or on a newer major now gives a peer warning, or ERESOLVE with npm: update it within a supported major. |
+| Peer dependency ranges | No upper bound: every future major of a peer installed without a warning; the Fastify plugins declared `>=4` | `@fastify/cookie` `^9.0.0 \|\| ^10.0.0 \|\| ^11.0.0`, `@types/node` `>=22.7.4 <27`, `express` `^4.21.0 \|\| ^5.0.0`, `fastify` `^4.28.0 \|\| ^5.0.0`, `ioredis` `^5.0.0 \|\| ^6.0.0`, `redis` `^4.6.0 \|\| ^5.0.0 \|\| ^6.0.0`. The Fastify plugins declare the same Fastify range, so Fastify refuses to register them on another major. | Keep each peer inside its range. A peer older than the lower bound or on a newer major now gives a peer warning, or ERESOLVE with npm: update it within a supported major. |
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Run Node 22.10 or later. |
 | Argument errors | `cspNonce()` with a bad size and memory store options (`maxKeys`, `sweepMs`) threw `TypeError` | `SecurityError` with `INVALID_ARGUMENT` | Catch `SecurityError`, not `TypeError`. |
 | `Cross-Origin-Embedder-Policy` | Sent as `require-corp` by default | Not sent by default | Pass `crossOriginEmbedderPolicy: true` to keep it. |
