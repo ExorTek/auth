@@ -55,7 +55,7 @@ await app.register(oidcLoginPlugin, {
 | `cookie.path` / `secure` / `sameSite` / `maxAge` | `/` / `true` / `'lax'` / `600` s | Flow-cookie attributes. `sameSite: 'strict'` is refused: the OP's redirect back never carries such a cookie. |
 | `loginPath` | `/login` | Route that starts the login. |
 | `callbackPath` | `/callback` | Route the OP redirects back to. |
-| `authorizeOptions(req)` | — | Per-request options passed to `client.authorize`. |
+| `authorizeOptions(req)` | — | Per-request options passed to `client.authorize`. A per-request `maxAge` / `acrValues` rides in the sealed flow cookie and is enforced at the callback. The flow session is kept in the cookie only, never in the client's `store`. |
 | `onSuccess(ctx)` | answers `204` | Express: `{ req, res, idToken, claims, userinfo, user, tokens, warnings }`; Fastify: `{ request, reply, … }`. |
 | `onError(ctx)` | `next(error)` / Fastify error handler | Express: `{ req, res, error }`; Fastify: `{ request, reply, error }`. |
 

@@ -85,3 +85,34 @@ const NOT_THIS_FLOW = new Set([ErrorCode.STATE_MISMATCH, ErrorCode.SESSION_MISMA
 export function clearsFlowCookie(error) {
   return !(error instanceof OAuth2Error && NOT_THIS_FLOW.has(error.code));
 }
+
+/**
+ * What the flow cookie carries from the start to the callback: the flow
+ * session, and the authentication requirements of this one request, so the
+ * callback enforces a per-request `max_age` / `acr_values` the user could
+ * strip from the authorization URL or the OP could ignore.
+ *
+ * @param {string} session
+ * @param {{ maxAge?: unknown, acrValues?: unknown }} options  what `client.authorize` was given
+ * @returns {string}
+ */
+export function packFlow(session, options) {
+  return JSON.stringify({ session, maxAge: options.maxAge, acrValues: options.acrValues });
+}
+
+/**
+ * @param {string | undefined} opened  the unsealed cookie value
+ * @returns {{ session: string, maxAge?: number, acrValues?: string }}
+ */
+export function unpackFlow(opened) {
+  let flow;
+  try {
+    flow = JSON.parse(String(opened));
+  } catch {
+    throw missingFlowCookie();
+  }
+  if (!isObject(flow) || !isNonEmptyString(flow.session)) {
+    throw missingFlowCookie();
+  }
+  return /** @type {{ session: string, maxAge?: number, acrValues?: string }} */ (flow);
+}

@@ -155,3 +155,50 @@ test("cookie.sameSite 'strict' and a missing client are refused as INVALID_ARGUM
   );
   await app.close();
 });
+
+for (const [name, rig] of [
+  ['express', expressRig],
+  ['fastify', fastifyRig],
+]) {
+  test(`${name}: per-request max_age / acr_values are enforced at the callback`, async t => {
+    const { send, seen } = await rig(t, {
+      cookie: { secret: SECRET, secure: false },
+      authorizeOptions: () => ({ maxAge: 60, acrValues: 'urn:mfa' }),
+      onSuccess: ok,
+    });
+    const start = await send('/login');
+    assert.equal(new URL(start.headers.get('location')).searchParams.get('max_age'), '60');
+    // The OP ignored both: no auth_time, no acr.
+    const state = await idTokenFor(start.headers.get('location'));
+    const refused = await send(`/callback?code=c&state=${state}`, firstCookie(start));
+    assert.equal(refused.status, 401);
+    assert.equal(seen.errors[0].code, 'AUTHENTICATION_REQUIREMENTS_NOT_MET');
+
+    const again = await send('/login');
+    const fresh = await idTokenFor(again.headers.get('location'), {
+      auth_time: Math.floor(Date.now() / 1000) - 5,
+      acr: 'urn:mfa',
+    });
+    const done = await send(`/callback?code=c&state=${fresh}`, firstCookie(again));
+    assert.equal(done.status, 200);
+  });
+
+  test(`${name}: a client store is not written, the flow rides in the cookie`, async t => {
+    const entries = new Map();
+    const store = {
+      set: (k, v) => entries.set(k, v),
+      get: k => entries.get(k),
+      delete: k => entries.delete(k),
+    };
+    const { send } = await rig(t, {
+      client: client({ store }),
+      cookie: { secret: SECRET, secure: false },
+      onSuccess: ok,
+    });
+    const start = await send('/login');
+    assert.equal(entries.size, 0);
+    const state = await idTokenFor(start.headers.get('location'));
+    assert.equal((await send(`/callback?code=c&state=${state}`, firstCookie(start))).status, 200);
+    assert.equal(entries.size, 0);
+  });
+}

@@ -23,7 +23,14 @@ import { isFunction, isObject } from '@exortek/shared/predicates';
 import { sealFlowSession, openFlowSession } from '@exortek/oauth2';
 
 import { invalidArgument } from '../internal/guards.js';
-import { clearsFlowCookie, expireFlowCookie, missingFlowCookie, resolveFlowCookie } from './flow-cookie.js';
+import {
+  clearsFlowCookie,
+  expireFlowCookie,
+  missingFlowCookie,
+  packFlow,
+  resolveFlowCookie,
+  unpackFlow,
+} from './flow-cookie.js';
 
 /**
  * @typedef {Omit<import('./express.js').OidcLoginConfig, 'onSuccess' | 'onError'> & {
@@ -63,11 +70,10 @@ async function oidcLoginPluginFn(fastify, options) {
     url: options.loginPath ?? '/login',
     handler: guard(async (request, reply) => {
       const authorizeOptions = isFunction(options.authorizeOptions) ? options.authorizeOptions(request) : {};
-      const { url, session } = await client.authorize(authorizeOptions);
-      appendSetCookieFastify(
-        reply,
-        serialiseCookie(cookieName, await sealFlowSession(session, { secret, seal }), cookieOptions),
-      );
+      // The cookie carries the session; a store on the client is not needed.
+      const { url, session } = await client.authorize({ ...authorizeOptions, persist: false });
+      const sealed = await sealFlowSession(packFlow(session, authorizeOptions), { secret, seal });
+      appendSetCookieFastify(reply, serialiseCookie(cookieName, sealed, cookieOptions));
       return reply.redirect(url);
     }),
   });
@@ -80,11 +86,12 @@ async function oidcLoginPluginFn(fastify, options) {
       let result;
       try {
         const carried = parseCookies(request.headers.cookie)[cookieName];
-        const session = await openFlowSession(carried, { secret, seal });
-        if (!session) {
+        const opened = await openFlowSession(carried, { secret, seal });
+        if (!opened) {
           throw missingFlowCookie();
         }
-        result = await client.handleCallback(request.query, { session });
+        const { session, maxAge, acrValues } = unpackFlow(opened);
+        result = await client.handleCallback(request.query, { session, maxAge, acrValues });
       } catch (error) {
         if (clearsFlowCookie(error)) {
           clear();

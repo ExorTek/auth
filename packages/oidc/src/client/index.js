@@ -120,8 +120,9 @@ export function createClient(config) {
      * Build the authorization-request URL (PKCE / `state` / `nonce` handled
      * by the oauth2 hub) with the OIDC auth-request parameters threaded in.
      *
-     * @param {{ scope?: string[], prompt?: string, loginHint?: string, maxAge?: string|number, acrValues?: string, uiLocales?: string, params?: Record<string,string>, sessionBinding?: string }} [options]
+     * @param {{ scope?: string[], prompt?: string, loginHint?: string, maxAge?: string|number, acrValues?: string, uiLocales?: string, params?: Record<string,string>, sessionBinding?: string, persist?: boolean }} [options]
      *   `sessionBinding` ties the flow to the initiating browser (e.g. a pre-login session id); never sent to the OP.
+     *   `persist: false` keeps the session out of `config.store`, for a caller that carries it itself (a cookie).
      * @returns {Promise<{ url: string, session: string }>}
      */
     async authorize(options = {}) {
@@ -138,6 +139,7 @@ export function createClient(config) {
         scope: options.scope,
         sessionBinding: options.sessionBinding,
         params,
+        persist: options.persist,
       });
       return { url, session };
     },
