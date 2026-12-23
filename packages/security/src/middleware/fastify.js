@@ -191,7 +191,7 @@ export const rateLimitPlugin = definePlugin(async function rateLimitPluginImpl(
   /** @type {import('./core.js').RateLimitMiddlewareOptions} */ options,
 ) {
   const rl = normalizeRateLimit(options);
-  attachRunner(fastify, ctx => runRateLimit(rl, ctx));
+  attachRunner(fastify, ctx => runRateLimit(rl, ctx), rl.hook);
 }, '@exortek/security/rate-limit');
 
 /**
@@ -218,7 +218,7 @@ export const securityPlugin = definePlugin(async function securityPluginImpl(
     attachRunner(fastify, ctx => runCors(corsCheck, ctx, headersEntries));
   }
   if (rateLimit) {
-    attachRunner(fastify, ctx => runRateLimit(rateLimit, ctx));
+    attachRunner(fastify, ctx => runRateLimit(rateLimit, ctx), rateLimit.hook);
   }
   if (csrf) {
     attachRunner(fastify, ctx => runCsrf(csrf, ctx), 'preHandler');

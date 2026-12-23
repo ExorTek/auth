@@ -58,6 +58,12 @@ import { serializeCookie } from './cookies.js';
  * @property {(err: unknown, req: unknown) => unknown} [onError]
  *   Called with the limiter's error before `onStoreError` decides, for
  *   logging. Its own errors are ignored.
+ * @property {'onRequest' | 'preHandler'} [hook]
+ *   Fastify only: the hook the limiter runs in. `onRequest` (the default
+ *   without a `keyGenerator`) refuses a client before its body is read;
+ *   `preHandler` (the default with one) runs after the body is parsed and
+ *   after earlier `preHandler` hooks, such as the session plugin's, so a
+ *   `keyGenerator` can read `request.body` or `request.session`.
  * @property {number} [ipv6Subnet=64]
  *   The default key groups IPv6 clients by this prefix length — one host
  *   usually owns a whole /64, so a per-address key lets it rotate through
@@ -167,6 +173,10 @@ export function normalizeRateLimit(options) {
   if (options.onError !== undefined && !isFunction(options.onError)) {
     throw invalidArgument('rateLimit.onError must be a function');
   }
+  const hook = options.hook ?? (options.keyGenerator === undefined ? 'onRequest' : 'preHandler');
+  if (hook !== 'onRequest' && hook !== 'preHandler') {
+    throw invalidArgument("rateLimit.hook must be 'onRequest' or 'preHandler'");
+  }
   return {
     limiter: options.limiter,
     keyGenerator: options.keyGenerator,
@@ -174,6 +184,7 @@ export function normalizeRateLimit(options) {
     onMissingKey,
     onStoreError,
     onError: options.onError,
+    hook: /** @type {'onRequest' | 'preHandler'} */ (hook),
     ipv6Subnet,
     headers: normalizeRateLimitHeaders(options.headers ?? 'legacy'),
   };

@@ -130,6 +130,7 @@ Both adapters accept the same `securityMiddleware(options)` shape:
     onMissingKey?: 'shared' | 'deny',              // default 'shared' — never unlimited
     onStoreError?: 'deny' | 'allow' | ((err, req) => 'deny' | 'allow'), // default 'deny' — 503 while the store is down
     onError?:      (err, req) => unknown,          // sees the limiter's error, for logging
+    hook?:         'onRequest' | 'preHandler',     // Fastify only; default 'preHandler' with a keyGenerator
     ipv6Subnet?:   number,                         // default 64 — IPv6 clients keyed by prefix
     onDenied?:     (req, res, result) => unknown,  // denial always ends the request; return false to continue
     headers?:      'legacy' | 'draft' | 'draft-8' | false | {  // default 'legacy'
@@ -146,6 +147,11 @@ The default rate-limit key is the framework's client IP (`req.ip` / `request.ip`
 the framework expects it (Express `app.set('trust proxy', …)`, Fastify `trustProxy`); passing `rateLimit.trustProxy`
 throws. A request with no derivable key is counted against one shared bucket (`onMissingKey: 'shared'`) or refused
 with 429 (`'deny'`). IPv6 clients are keyed by their `/64` so one host can't rotate through its prefix.
+
+On Fastify the limiter runs in `onRequest` by default, before the body is read. With a `keyGenerator` it runs in
+`preHandler` instead, after the body is parsed and after `preHandler` hooks registered earlier (the session plugin's),
+so a key read from `request.body` or `request.session` is there. Register the session plugin first. `hook` overrides
+the choice. A request with no key warns once (`EXORTEK_SECURITY_UNATTRIBUTED_RATE_LIMIT`).
 
 When the limiter cannot answer (its Redis is down), every framework gets the same response: `503`
 `{ "error": "RateLimitUnavailable" }` with `Retry-After: 5`, never the driver's message, which can name the store's

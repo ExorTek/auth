@@ -33,6 +33,27 @@ function setStructuredRateLimit(ctx, result) {
   ctx.setHeader('RateLimit', `"default";r=${Math.max(0, Math.floor(result.remaining))}${reset}`);
 }
 
+/** @type {WeakSet<object>} */
+const warnedUnattributed = new WeakSet();
+
+/**
+ * Say once per limiter that requests are sharing one bucket. On Fastify a
+ * `keyGenerator` that reads the body or the session in `onRequest` sees
+ * neither, and every client then counts against everyone else's budget.
+ *
+ * @param {object} rateLimit
+ */
+function warnUnattributed(rateLimit) {
+  if (warnedUnattributed.has(rateLimit)) {
+    return;
+  }
+  warnedUnattributed.add(rateLimit);
+  process.emitWarning(
+    `rate limit: a request had no key, so it counts against the shared "${MISSING_KEY}" bucket. If your keyGenerator reads the body or the session on Fastify, run the limiter in preHandler (rateLimit.hook).`,
+    { code: 'EXORTEK_SECURITY_UNATTRIBUTED_RATE_LIMIT' },
+  );
+}
+
 // How long a client is asked to wait while the limiter's store is down.
 const UNAVAILABLE_RETRY_AFTER_SECONDS = 5;
 
@@ -85,6 +106,7 @@ export async function runRateLimit(rateLimit, ctx) {
       return ctx.json(429, { error: 'RateLimited', message: 'Request could not be attributed to a client' });
     }
     key = MISSING_KEY;
+    warnUnattributed(rateLimit);
   }
   let result;
   try {

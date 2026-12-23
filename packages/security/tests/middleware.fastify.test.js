@@ -378,3 +378,63 @@ for (const [label, register] of [
     await app.close();
   });
 }
+
+test('fastify: a keyGenerator that reads the body keys every client apart', async () => {
+  const app = Fastify();
+  const store = rateLimit.stores.memory();
+  await app.register(rateLimitPlugin, {
+    limiter: rateLimit.fixed({ requests: 1, window: '1h', store }),
+    keyGenerator: req => req.body?.email,
+  });
+  app.post('/login', async () => ({ ok: true }));
+  const codes = [];
+  for (const email of ['a@x', 'b@x', 'c@x', 'd@x']) {
+    codes.push((await app.inject({ method: 'POST', url: '/login', payload: { email } })).statusCode);
+  }
+  assert.deepEqual(codes, [200, 200, 200, 200]);
+  assert.equal((await app.inject({ method: 'POST', url: '/login', payload: { email: 'a@x' } })).statusCode, 429);
+  await app.close();
+  store._stop();
+});
+
+test('fastify: a keyGenerator that reads a session set in an earlier preHandler keys users apart', async () => {
+  const app = Fastify();
+  const store = rateLimit.stores.memory();
+  // Stands in for the session plugin: it fills request.session in preHandler.
+  app.decorateRequest('session', null);
+  app.addHook('preHandler', async request => {
+    request.session = { userId: request.headers['x-user'] };
+  });
+  await app.register(securityPlugin, {
+    rateLimit: { limiter: rateLimit.fixed({ requests: 1, window: '1h', store }), keyGenerator: r => r.session?.userId },
+  });
+  app.get('/', async () => ({ ok: true }));
+  const get = user => app.inject({ url: '/', headers: { 'x-user': user } });
+  assert.equal((await get('u1')).statusCode, 200);
+  assert.equal((await get('u2')).statusCode, 200);
+  assert.equal((await get('u1')).statusCode, 429);
+  await app.close();
+  store._stop();
+});
+
+test('fastify: rateLimit.hook picks the hook, and an unattributed request warns once', async t => {
+  const warn = t.mock.method(process, 'emitWarning', () => {});
+  const app = Fastify();
+  const store = rateLimit.stores.memory();
+  await app.register(rateLimitPlugin, {
+    limiter: rateLimit.fixed({ requests: 5, window: '1h', store }),
+    keyGenerator: req => req.body?.email,
+    hook: 'onRequest',
+  });
+  app.post('/login', async () => ({ ok: true }));
+  for (let i = 0; i < 2; i++) {
+    await app.inject({ method: 'POST', url: '/login', payload: { email: `${i}@x` } });
+  }
+  const unattributed = warn.mock.calls.filter(c => c.arguments[1]?.code === 'EXORTEK_SECURITY_UNATTRIBUTED_RATE_LIMIT');
+  assert.equal(unattributed.length, 1);
+  await app.close();
+  store._stop();
+  const bad = Fastify();
+  bad.register(rateLimitPlugin, { limiter: rateLimit.fixed({ requests: 1, window: '1h', store }), hook: 'later' });
+  await assert.rejects(bad.ready(), /hook/);
+});
