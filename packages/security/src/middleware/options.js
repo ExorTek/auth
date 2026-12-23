@@ -9,6 +9,7 @@ import { cors as buildCorsCheck } from '../cors/index.js';
 import { headers as buildHeaders } from '../headers/index.js';
 import { assertSecret } from '../internal/csrf-secret.js';
 import { invalidArgument } from '../internal/guards.js';
+import { isHttpToken } from '../internal/http-token.js';
 import { SAFE_METHODS } from '../internal/patterns.js';
 import { assertLimiter } from '../rate-limit/options.js';
 import { serializeCookie } from './cookies.js';
@@ -169,6 +170,11 @@ export function normalizeRateLimit(options) {
       "rateLimit.trustProxy is not supported — configure your framework's trust-proxy setting instead",
     );
   }
+  for (const name of /** @type {const} */ (['keyGenerator', 'onDenied'])) {
+    if (options[name] !== undefined && !isFunction(options[name])) {
+      throw invalidArgument(`rateLimit.${name} must be a function`);
+    }
+  }
   const onMissingKey = options.onMissingKey ?? 'shared';
   if (onMissingKey !== 'shared' && onMissingKey !== 'deny') {
     throw invalidArgument("rateLimit.onMissingKey must be 'shared' or 'deny'");
@@ -277,6 +283,14 @@ function normalizeRateLimitHeaders(input) {
     return { ...preset };
   }
   if (isObject(input)) {
+    for (const field of /** @type {const} */ (['limit', 'remaining', 'reset', 'retryAfter'])) {
+      const name = input[field];
+      if (name !== undefined && name !== false && !isHttpToken(name)) {
+        throw invalidArgument(
+          `rateLimit.headers.${field} must be a header name or false; got ${JSON.stringify(name) ?? String(name)}`,
+        );
+      }
+    }
     // Start from the legacy preset and let user-supplied fields override.
     // `false` on any field disables just that header.
     return {

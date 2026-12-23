@@ -1,5 +1,6 @@
 import { invalidArgument } from '../internal/guards.js';
 import { checkHostPattern, hostMatches } from '../internal/hosts.js';
+import { isHttpToken } from '../internal/http-token.js';
 import { compileOriginMatcher } from '../internal/patterns.js';
 import { isArray, isFunction, isNull, isNumber, isString, isUndefined } from '@exortek/shared/predicates';
 
@@ -86,6 +87,30 @@ function toList(v) {
       .filter(Boolean);
   }
   return null;
+}
+
+/**
+ * A list option whose entries go into a response header: each must be an
+ * HTTP token, checked here rather than refused by Node on every response.
+ *
+ * @param {unknown} value
+ * @param {string} name
+ * @returns {string[] | null}
+ */
+function tokenList(value, name) {
+  const list = toList(value);
+  if (list === null) {
+    if (!isUndefined(value) && !isNull(value)) {
+      throw invalidArgument(`cors.${name} must be an array of names or a comma-separated string`);
+    }
+    return null;
+  }
+  for (const entry of list) {
+    if (!isHttpToken(entry)) {
+      throw invalidArgument(`cors.${name} entries must be HTTP tokens; got ${JSON.stringify(entry) ?? String(entry)}`);
+    }
+  }
+  return list;
 }
 
 /**
@@ -269,10 +294,10 @@ export function cors(input = {}) {
   assertOptions(options);
   const isAllowed = combineChecks(options);
   assertCredentialedPolicy(options, isAllowed);
-  const methods = toList(options.methods) ?? DEFAULT_METHODS;
-  const exposedHeaders = toList(options.exposedHeaders);
+  const methods = tokenList(options.methods, 'methods') ?? DEFAULT_METHODS;
+  const exposedHeaders = tokenList(options.exposedHeaders, 'exposedHeaders');
   const allowedHeadersOpt = options.allowedHeaders;
-  const staticAllowedHeaders = allowedHeadersOpt === true ? null : toList(allowedHeadersOpt);
+  const staticAllowedHeaders = allowedHeadersOpt === true ? null : tokenList(allowedHeadersOpt, 'allowedHeaders');
   const credentials = options.credentials === true;
   const maxAge = options.maxAge;
   const preflightStatus = options.optionsSuccessStatus ?? 204;

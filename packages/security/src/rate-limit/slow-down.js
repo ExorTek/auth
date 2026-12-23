@@ -56,7 +56,14 @@ export function slowDown(config) {
 
   const windowMs = parseDuration(config.window, 'slowDown.window');
   const maxDelayMs = config.maxDelayMs ?? 20_000;
+  // A string such as '5s' made every delay NaN, which sleeps for no time.
+  if (!Number.isFinite(maxDelayMs) || maxDelayMs < 0) {
+    throw invalidArgument(`slowDown.config.maxDelayMs must be a non-negative number; got ${config.maxDelayMs}`);
+  }
   const growth = config.growth ?? 'linear';
+  if (growth !== 'linear' && growth !== 'exponential') {
+    throw invalidArgument(`slowDown.config.growth must be 'linear' or 'exponential'; got ${config.growth}`);
+  }
   const derived = `${config.delayAfter}-${windowMs}-${config.delayMs}-${maxDelayMs}-${growth}`;
   const ns = namespacePrefix(config, 'slowDown', derived, 'slowDown');
 
