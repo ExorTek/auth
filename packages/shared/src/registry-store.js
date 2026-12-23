@@ -60,7 +60,7 @@
  */
 
 import { createBoundedMap, isStoreFull } from './bounded-map.js';
-import { isObject, isNonEmptyString, isFiniteNumber, isInteger } from './predicates.js';
+import { isObject, isNonEmptyString, isFiniteNumber, isInteger, isFunction } from './predicates.js';
 import { assertRedisClient } from './redis-guard.js';
 import { createRedisHelpers, detectDialect, evalScript } from './redis-helpers.js';
 import { createSweeper } from './sweeper.js';
@@ -416,6 +416,19 @@ redis.call('SET', KEYS[1], stamped, 'KEEPTTL')
 return {1, stamped}
 `;
 
+// A record write that also indexes it in its family, in one round trip.
+// KEYS: record, family index set. ARGV: record JSON, TTL in ms.
+// The index never expires before the record it points at.
+const ADD_LUA = `
+local ttl = tonumber(ARGV[2])
+redis.call('SADD', KEYS[2], KEYS[1])
+if redis.call('PTTL', KEYS[2]) < ttl then
+  redis.call('PEXPIRE', KEYS[2], ttl)
+end
+redis.call('SET', KEYS[1], ARGV[1], 'PX', ttl)
+return 1
+`;
+
 // One refresh rotation as a single atomic step. Nothing changes unless the
 // parent exists, is unused and its family is not revoked; then the parent is
 // stamped used (with its sealed successor, for grace-window replays) and the
@@ -556,6 +569,12 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
 
   const build = (/** @type {string} */ key) => `${keyPrefix}${key}`;
   const helpers = createRedisHelpers(client, dialect);
+  // A record key and its family index hash to different cluster slots, so a
+  // cluster client cannot write both from one script.
+  const cluster = isFunction(client.nodes);
+  // One SREM for many members (helpers.srem takes one).
+  const sremMany = (/** @type {string} */ key, /** @type {string[]} */ members) =>
+    isFunction(client.srem) ? client.srem(key, ...members) : client.sRem(key, members);
   // Set of the full record keys of one family. The `~fam~` marker keeps it
   // apart from record keys, which are opaque token ids / hashes.
   const familyKey = (/** @type {string} */ id) => `${keyPrefix}~fam~${id}`;
@@ -612,8 +631,8 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
       }
       if (!onlyFamily) {
         const gone = chunk.filter((_k, j) => values[j] == null || doomed.includes(chunk[j]));
-        for (const k of gone) {
-          await helpers.srem(fKey, k);
+        if (gone.length > 0) {
+          await sremMany(fKey, gone);
         }
       }
     }
@@ -636,6 +655,10 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
       const fullKey = build(key);
       try {
         const fam = familyOf({ metadata });
+        if (fam !== undefined && !cluster) {
+          await evalScript(client, ADD_LUA, [fullKey, familyKey(fam)], [payload, String(ttl * 1000)], dialect);
+          return;
+        }
         if (fam !== undefined) {
           // Index first: a crash between the two writes leaves a harmless
           // stale member, never an unindexed live record.

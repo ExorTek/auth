@@ -63,10 +63,12 @@ test('redis: ioredis-style client uses positional PX', async () => {
   const { client, setCalls } = createIoredisStringClient();
 
   const store = createStore('redis', { client, keyPrefix: 'test:' });
-  await store.add('key1', NOW() + 60, { familyId: 'F1' });
+  // A record without a family is a plain SET (a family record goes through
+  // one script that also indexes it).
+  await store.add('key1', NOW() + 60, { userId: 'u1' });
   assert.equal(setCalls[0].key, 'test:key1');
   assert.equal(setCalls[0].rest[0], 'PX');
-  assert.equal((await store.get('key1')).metadata.familyId, 'F1');
+  assert.equal((await store.get('key1')).metadata.userId, 'u1');
 });
 
 test('redis: node-redis-style client uses options-object PX', async () => {

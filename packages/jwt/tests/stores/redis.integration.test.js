@@ -93,6 +93,13 @@ function counting(real) {
 }
 
 forEachRedisDriver('jwt token pair over redis', ({ test, client, ns }) => {
+  test('issuing a pair is one atomic script', async () => {
+    const { proxy, calls } = counting(client());
+    const store = createStore('redis', { client: proxy, keyPrefix: ns('tp-create') });
+    await create({ sub: 'u1' }, tokenPairOptions(store));
+    assert.deepEqual(calls, ['eval']);
+  });
+
   test('a rotation is one read and one atomic script', async () => {
     const { proxy, calls } = counting(client());
     const store = createStore('redis', { client: proxy, keyPrefix: ns('tp-rt') });

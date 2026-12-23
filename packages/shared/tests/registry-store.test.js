@@ -249,7 +249,7 @@ test('redis: a client missing a method the store uses is refused at construction
   }
 });
 
-test('redis: the dialect override also applies to the family index expiry', async () => {
+test('redis: the dialect override also applies to the family index write', async () => {
   // A wrapped ioredis client that auto-detection reads as node-redis.
   const calls = [];
   const client = createFakeRedis({ eval: () => 1 });
@@ -261,8 +261,8 @@ test('redis: the dialect override also applies to the family index expiry', asyn
   };
   const store = createRedisRegistryStore(redisBinding, { client, dialect: 'ioredis' });
   await store.add('a', future(), { familyId: 'x' });
-  assert.equal(calls[0][0], 1); // ioredis form: numkeys, key, arg
-  assert.equal(calls[0][1], 'test:~fam~x');
+  // ioredis form: numkeys, keys, args
+  assert.deepEqual(calls[0].slice(0, 3), [2, 'test:a', 'test:~fam~x']);
 });
 
 const rotateChild = (key, familyId = 'f') => ({ key, expiresAt: future(), metadata: unused(familyId) });
@@ -358,7 +358,7 @@ test('deleteAll refuses an empty filter or an undefined filter value (memory and
     createRedisRegistryStore(redisBinding, { client: fakeNodeRedis(), dialect: 'node-redis' }),
   ];
   for (const store of stores) {
-    await store.add('a', future(), { familyId: 'f' });
+    await store.add('a', future(), { userId: 'u' });
     for (const filter of [{}, { userId: undefined }, { familyId: 'f', userId: undefined }]) {
       await assert.rejects(
         () => store.deleteAll(filter),
@@ -415,5 +415,80 @@ test('memory and Redis registry stores share no object with their caller', async
       put: data => store.add('k', future(), { data }),
       get: async () => (await store.get('k')).metadata.data,
     });
+  }
+});
+
+// Count every client command a call sends, by method name.
+function countingClient(client) {
+  const calls = [];
+  const proxy = new Proxy(client, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (typeof value !== 'function' || typeof prop !== 'string') {
+        return value;
+      }
+      return (...args) => {
+        calls.push(prop.toLowerCase());
+        return value.apply(target, args);
+      };
+    },
+  });
+  return { proxy, calls };
+}
+
+test('redis: add with a family is one script round trip', async () => {
+  for (const dialect of ['ioredis', 'node-redis']) {
+    const scripts = [];
+    const fake = createFakeRedis({
+      dialect,
+      eval: ({ keys, args }) => {
+        scripts.push({ keys, args });
+        return 1;
+      },
+    });
+    fake.scan = async () => (dialect === 'ioredis' ? ['0', []] : { cursor: '0', keys: [] });
+    const { proxy, calls } = countingClient(fake);
+    const store = createRedisRegistryStore(redisBinding, { client: proxy, dialect });
+    await store.add('a', future(), { familyId: 'x' });
+    assert.deepEqual(calls, ['eval'], dialect);
+    assert.deepEqual(scripts[0].keys, ['test:a', 'test:~fam~x'], dialect);
+    assert.equal(JSON.parse(scripts[0].args[0]).metadata.familyId, 'x', dialect);
+
+    // Without a family there is nothing to index: one SET.
+    calls.length = 0;
+    await store.add('b', future(), { userId: 'u' });
+    assert.deepEqual(calls, ['set'], dialect);
+  }
+});
+
+test('redis: a cluster client keeps the separate index and record writes', async () => {
+  const fake = createFakeRedis({ eval: () => 1 });
+  fake.scan = async () => ['0', []];
+  fake.nodes = () => [];
+  const { proxy, calls } = countingClient(fake);
+  const store = createRedisRegistryStore(redisBinding, { client: proxy, dialect: 'ioredis' });
+  await store.add('a', future(), { familyId: 'x' });
+  assert.deepEqual(calls, ['sadd', 'eval', 'set']);
+  assert.ok(fake.kv.has('test:a'));
+  assert.ok(fake.sets.get('test:~fam~x').has('test:a'));
+});
+
+test('redis: deleteAll prunes stale family index members with one SREM', async () => {
+  for (const dialect of ['ioredis', 'node-redis']) {
+    const fake = createFakeRedis({ dialect, eval: () => 1 });
+    fake.scan = async () => (dialect === 'ioredis' ? ['0', []] : { cursor: '0', keys: [] });
+    const srems = [];
+    if (dialect === 'ioredis') {
+      fake.srem = async (key, ...members) => (srems.push(members), members.length);
+    } else {
+      fake.sRem = async (key, members) => (srems.push([members].flat()), [members].flat().length);
+    }
+    fake.del = async (...keys) => keys.flat().filter(k => fake.kv.delete(k)).length;
+    fake.sets.set('test:~fam~x', new Set(['test:gone1', 'test:gone2', 'test:live']));
+    fake.kv.set('test:live', JSON.stringify({ expiresAt: future(), metadata: { familyId: 'x', kind: 'r' } }));
+    const store = createRedisRegistryStore(redisBinding, { client: fake, dialect });
+    assert.equal(await store.deleteAll({ familyId: 'x', kind: 'r' }), 1);
+    assert.equal(srems.length, 1, dialect);
+    assert.deepEqual(srems[0].sort(), ['test:gone1', 'test:gone2', 'test:live'], dialect);
   }
 });
