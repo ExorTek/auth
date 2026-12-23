@@ -33,7 +33,7 @@ const DEFAULT_HINT_MAX_AGE = '1d';
 /**
  * @typedef {object} OidcProviderConfig
  * @property {string} issuer                       the OP issuer identifier (https URL).
- * @property {{ key: unknown, alg: string, kid?: string, expiresIn?: string|number }} signing  id_token signer.
+ * @property {{ key: unknown, alg: string, kid?: string, expiresIn?: string|number }} [signing]  id_token signer. Required without `server`; with `server` it must use the algorithm the server signs id_tokens with, and when left out the server's signer is reused (then `jwks` is required).
  * @property {object[] | { keys: object[] }} [jwks]  public JWK Set to publish at `jwks_uri`.
  * @property {Record<string, string>} [endpoints]  endpoint URLs/paths to advertise (authorization + token required unless `server` supplies them).
  * @property {{ metadataDocument: () => Record<string, unknown> }} [server]  the `createServer` result from `@exortek/oauth2/server`; the discovery document extends its metadata (grant types, auth methods, response modes, endpoints) instead of restating them.
@@ -94,8 +94,38 @@ export function createProvider(config) {
   });
 
   assertNonEmptyString(issuer, 'createProvider.config.issuer');
-  if (!isObject(signing) || signing.key === undefined || signing.key === null || !isNonEmptyString(signing.alg)) {
+  // Over a server, the provider describes the id_tokens that server issues:
+  // it must be an OpenID Provider, and a `signing` given here must use the
+  // algorithm the server signs with. Left out, the server's signer is used.
+  const serverAlgs = serverDoc?.id_token_signing_alg_values_supported;
+  if (serverDoc && !(isArray(serverAlgs) && serverAlgs.length > 0)) {
+    throw invalidArgument(
+      'createProvider(config): `server` issues no id_token; configure oidc.idToken on createServer first.',
+    );
+  }
+  const serverSigner = /** @type {{ _config?: { idTokenSigner?: { alg: string, sign: Function } } }} */ (
+    /** @type {unknown} */ (config.server)
+  )?._config?.idTokenSigner;
+  if (signing === undefined && serverDoc) {
+    if (!serverSigner) {
+      throw invalidArgument('createProvider(config): `signing` is required when the server signer cannot be reused.');
+    }
+    if (normalizeJwks(config.jwks).length === 0) {
+      throw invalidArgument(
+        'createProvider(config): `jwks` (the public keys of the server id_token signer) is required without `signing`.',
+      );
+    }
+  } else if (
+    !isObject(signing) ||
+    signing.key === undefined ||
+    signing.key === null ||
+    !isNonEmptyString(signing.alg)
+  ) {
     throw invalidArgument('createProvider(config): `signing` must be { key, alg }.');
+  } else if (isArray(serverAlgs) && !serverAlgs.includes(signing.alg)) {
+    throw invalidArgument(
+      `createProvider(config): signing.alg ${JSON.stringify(signing.alg)} is not the algorithm the server signs id_tokens with (${serverAlgs.join(', ')}).`,
+    );
   }
   if (!isObject(endpoints) || !isNonEmptyString(endpoints.authorization) || !isNonEmptyString(endpoints.token)) {
     throw invalidArgument('createProvider(config): `endpoints` must include `authorization` and `token`.');
@@ -109,7 +139,11 @@ export function createProvider(config) {
   }
 
   const claimsPolicy = config.claims ?? {};
-  const scopes = isArray(config.scopes) ? config.scopes : DEFAULT_SCOPES;
+  const scopes = isArray(config.scopes)
+    ? config.scopes
+    : isArray(serverDoc?.scopes_supported)
+      ? /** @type {string[]} */ (serverDoc.scopes_supported)
+      : DEFAULT_SCOPES;
 
   // Resolve every advertised endpoint to an absolute URL; default the two the
   // provider itself serves (userinfo + jwks) to conventional paths.
@@ -143,8 +177,12 @@ export function createProvider(config) {
     issuer,
     endpoints: resolved,
     scopes,
-    claimsSupported: isArray(claimsPolicy.supported) ? claimsPolicy.supported : DEFAULT_CLAIMS_SUPPORTED,
-    idTokenAlgs: [signing.alg],
+    claimsSupported: isArray(claimsPolicy.supported)
+      ? claimsPolicy.supported
+      : isArray(serverDoc?.claims_supported)
+        ? /** @type {string[]} */ (serverDoc.claims_supported)
+        : DEFAULT_CLAIMS_SUPPORTED,
+    idTokenAlgs: signing ? [signing.alg] : /** @type {string[]} */ (serverAlgs),
     authMethods: config.authMethods,
     base: serverDoc,
   });
@@ -158,13 +196,15 @@ export function createProvider(config) {
 
   const publicJwks = normalizeJwks(config.jwks);
 
-  const idTokenSigner = createIdTokenSigner({
-    // `createProvider` checked `key` is present; the signer validates its shape.
-    signingKey: /** @type {import('node:crypto').KeyObject | string | Uint8Array} */ (signing.key),
-    alg: signing.alg,
-    kid: signing.kid,
-    expiresIn: signing.expiresIn,
-  });
+  const idTokenSigner = signing
+    ? createIdTokenSigner({
+        // `createProvider` checked `key` is present; the signer validates its shape.
+        signingKey: /** @type {import('node:crypto').KeyObject | string | Uint8Array} */ (signing.key),
+        alg: signing.alg,
+        kid: signing.kid,
+        expiresIn: signing.expiresIn,
+      })
+    : /** @type {NonNullable<typeof serverSigner>} */ (serverSigner);
 
   return {
     issuer,
@@ -289,8 +329,8 @@ export function createProvider(config) {
       const hintOptions = {
         issuer,
         // Published keys verify hints signed with a rotated-out key too.
-        keys: publicJwks.length > 0 ? publicJwks : signing.key,
-        alg: signing.alg,
+        keys: publicJwks.length > 0 ? publicJwks : signing?.key,
+        alg: idTokenSigner.alg,
         maxAge: logout.idTokenHintMaxAge ?? DEFAULT_HINT_MAX_AGE,
       };
       return async raw => {

@@ -253,3 +253,42 @@ test('prompt=none with a hook that asks for interaction answers interaction_requ
   const { res: login } = await getAuthorizationCode(server, { scope: 'openid' });
   assert.equal(login.headers.location, `${ISSUER}/login`);
 });
+
+test('oidc.idToken accepts a ready signer, such as the one an OpenID Provider add-on exposes', async () => {
+  const { createIdTokenSigner } = await import('../src/server/index.js');
+  const idKp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const signer = createIdTokenSigner({ signingKey: idKp.privateKey, alg: 'ES256' });
+  const { server } = buildServer({
+    clients: [
+      {
+        clientId: 'app',
+        clientSecret: 's3cret-value-strong',
+        tokenEndpointAuthMethod: 'client_secret_post',
+        redirectUris: ['https://app.example.com/cb'],
+        grantTypes: ['authorization_code'],
+        scope: ['read', 'openid'],
+      },
+    ],
+    authenticateUser: () => ({ subject: 'user-1', consent: true }),
+    jwksUri: `${ISSUER}/jwks`,
+    oidc: { idToken: signer },
+  });
+  const { code, pkce, redirectUri } = await getAuthorizationCode(server, { scope: 'openid read' });
+  const tokens = await exchange(server, { code, pkce, redirectUri });
+  const { payload } = await jwtVerify(tokens.id_token, idKp.publicKey, {
+    alg: ['ES256'],
+    issuer: ISSUER,
+    audience: 'app',
+  });
+  assert.equal(payload.sub, 'user-1');
+
+  for (const idToken of [
+    { alg: 'HS256', sign: signer.sign },
+    { alg: 'ES256', sign: 'nope' },
+  ]) {
+    assert.throws(
+      () => buildServer({ jwksUri: `${ISSUER}/jwks`, oidc: { idToken } }),
+      err => err.code === 'INVALID_ARGUMENT',
+    );
+  }
+});

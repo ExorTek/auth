@@ -53,6 +53,7 @@ export function buildDiscoveryDocument(config) {
       'token_endpoint_auth_methods_supported',
       'response_types_supported',
       'code_challenge_methods_supported',
+      'subject_types_supported',
     ]) {
       if (base[key] !== undefined) {
         doc[key] = base[key];

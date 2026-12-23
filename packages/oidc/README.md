@@ -147,8 +147,15 @@ to `/end_session` needs `express.urlencoded()` or `@fastify/formbody`.
 
 Handlers are framework-agnostic (`{ method, url, headers, query, body } →
 { status, headers, body }`) — mount them by hand, or use the express /
-fastify adapters. `provider.idTokenSigner` is the same signer your
-`createServer` should use, so both sign with one key.
+fastify adapters.
+
+One key signs every id_token. Either configure it on the server
+(`oidc: { idToken: { signingKey, alg } }`) and pass that server as
+`createProvider({ server, jwks })` without `signing`: the provider reuses the
+server's signer. Or build the provider first, without `server`, and hand
+`oidc: { idToken: provider.idTokenSigner }` to `createServer`. With `server`,
+a `signing` given to the provider must use the server's algorithm, and a
+server that issues no id_token is refused.
 
 ## Why not just `@exortek/oauth2`?
 

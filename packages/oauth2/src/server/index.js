@@ -88,7 +88,7 @@ export {
  * @property {string[]} [allowedAuthMethods]      token-endpoint auth methods a registrant may request (default: every non-mTLS method)
  *
  * @typedef {Object} OidcConfig
- * @property {import('./issuers/id-token.js').IdTokenSignerConfig} idToken   id_token JWS signer (signingKey + alg)
+ * @property {import('./issuers/id-token.js').IdTokenSignerConfig | import('./issuers/id-token.js').IdTokenSigner} idToken   id_token JWS signer: `{ signingKey, alg }`, or a ready `{ alg, sign }` signer such as `createIdTokenSigner()` or an `@exortek/oidc` provider's `idTokenSigner`
  * @property {string} [userinfoEndpoint]           advertised in metadata as `userinfo_endpoint`
  * @property {string[]} [claimsSupported]          advertised as `claims_supported`
  * @property {string[]} [subjectTypes]             advertised as `subject_types_supported` (default `['public']`)
