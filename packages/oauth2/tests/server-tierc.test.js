@@ -5,7 +5,7 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import { sign as jwtSign, verify as jwtVerify } from '@exortek/jwt';
 import { encode as b64url } from '@exortek/shared/base64url';
 
-import { buildServer, assertionClient, post, form, body, ISSUER } from './helpers/server.js';
+import { buildServer, assertionClient, post, get, form, body, ISSUER } from './helpers/server.js';
 
 const CC = 'client_credentials';
 const DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
@@ -342,4 +342,33 @@ test('metadata advertises certificate-bound access tokens only with an mTLS clie
   const doc = buildServer().server.metadataDocument();
   assert.equal(doc.tls_client_certificate_bound_access_tokens, undefined);
   assert.equal(doc.mtls_endpoint_aliases, undefined);
+});
+
+test('JARM: an error response to a response_mode=jwt request is signed too', async () => {
+  const jarmKp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const { server } = buildServer({ jarm: { signingKey: jarmKp.privateKey, alg: 'ES256' } });
+  const res = await server.authorize(
+    get('/authorize', {
+      client_id: 'app',
+      redirect_uri: 'https://app.example.com/cb',
+      response_type: 'code',
+      response_mode: 'jwt',
+      state: 'st-2',
+      scope: 'admin',
+      code_challenge: 'a'.repeat(43),
+      code_challenge_method: 'S256',
+    }),
+  );
+  const location = new URL(res.headers.location);
+  assert.deepEqual([...location.searchParams.keys()], ['response']);
+  const { payload } = await jwtVerify(location.searchParams.get('response'), jarmKp.publicKey, {
+    alg: ['ES256'],
+    issuer: ISSUER,
+    audience: 'app',
+  });
+  assert.equal(payload.error, 'invalid_scope');
+  assert.equal(payload.state, 'st-2');
+
+  const metadata = JSON.parse(server.metadata().body);
+  assert.deepEqual(metadata.authorization_signing_alg_values_supported, ['ES256']);
 });

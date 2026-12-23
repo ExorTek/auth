@@ -33,6 +33,10 @@ export function buildMetadata(config) {
     response_types_supported: ['code'],
     // `jwt` (JARM, RFC 9101) is advertised only when the server can sign it.
     response_modes_supported: config.jarm ? ['query', 'jwt'] : ['query'],
+    // JARM: the algorithm authorization responses (success and error) are signed with.
+    ...(config.jarm && isNonEmptyString(config.jarm.alg)
+      ? { authorization_signing_alg_values_supported: [config.jarm.alg] }
+      : {}),
     grant_types_supported: grantTypes,
     token_endpoint_auth_methods_supported: authMethods,
     // PKCE S256 only — `plain` is never offered (OAuth 2.1).

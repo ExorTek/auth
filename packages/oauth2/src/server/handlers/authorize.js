@@ -18,7 +18,7 @@ import { isArray, isInteger, isNonEmptyString, isNumber, isObject, isString } fr
 import { randomToken } from '../../internal/state.js';
 import { ProtocolError, ServerError } from '../errors.js';
 import { normalizeRequest } from '../request.js';
-import { redirect, redirectError, jsonError } from '../response.js';
+import { redirect, redirectError, errorRedirectParams, jsonError } from '../response.js';
 import { resolvePkceChallenge } from '../security/pkce.js';
 import { packResources, requestedResources } from '../security/resource.js';
 import { validateAuthorizationDetails } from '../security/rar.js';
@@ -34,6 +34,9 @@ export function createAuthorizeHandler(config) {
   return async function authorizeHandler(raw) {
     // Untrusted until the client + redirect URI are validated.
     let redirectUri;
+    // Set once a JARM (response_mode=jwt) request is accepted: errors are
+    // then signed for this client too.
+    let jarmAudience;
     try {
       const req = normalizeRequest(raw);
       // HEAD (which frameworks add to GET routes) must not run the hook and
@@ -78,6 +81,9 @@ export function createAuthorizeHandler(config) {
             },
           );
         }
+      }
+      if (params.response_mode === 'jwt') {
+        jarmAudience = client.clientId;
       }
       // PAR is required by the server OR by this client's registration.
       if ((config.requirePar || client.requirePushedAuthorizationRequests === true) && !fromPar) {
@@ -206,7 +212,11 @@ export function createAuthorizeHandler(config) {
       return redirect(redirectUri, { code, state, iss: config.issuer });
     } catch (err) {
       if (err instanceof ServerError && err.redirectable) {
-        return redirectError(redirectUri, err, { issuer: config.issuer });
+        const signed =
+          jarmAudience === undefined
+            ? undefined
+            : await signJarmResponse(errorRedirectParams(err, config.issuer), jarmAudience, config);
+        return redirectError(redirectUri, err, { issuer: config.issuer, signed });
       }
       if (err instanceof ServerError) {
         return jsonError(err);
