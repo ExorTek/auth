@@ -85,7 +85,7 @@ that is not in `x5c` and is matched by issuer must be inside its validity
 window.
 
 <Callout type="info">
-  Bundled default root CAs are deliberately NOT shipped in 1.0.0 —
+  Bundled default root CAs are deliberately not shipped —
   vendor rotation would make pinning risky, and shipping stale roots
   would silently reject legitimate authenticators. Fetch the current
   set from the vendors (Apple / Google hardware / TPM manufacturers)
