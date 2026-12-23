@@ -302,7 +302,7 @@ test('express: no POST route is added when no provider uses form_post', () => {
     ],
   });
   assert.equal(oauth.callbackMethod('plain'), 'GET');
-  mountOAuthLogin(app, { oauth, cookie: { secret: SECRET } });
+  mountOAuthLogin(app, { oauth, cookie: { secret: SECRET }, onSuccess: () => {} });
   assert.deepEqual(
     registered.map(r => r[0]),
     ['GET', 'GET'],

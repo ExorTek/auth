@@ -146,8 +146,12 @@ server-side failure answers `server_error` with a fixed description; use
 In `web` mode Express passes the original error to `next(err)` and leaves the
 response to your error handler. `onError` replaces either default.
 
-Prefer one call? `mountOAuthLogin(app, { oauth, cookie: { secret } })` registers
-both routes for you. Fastify is the same flow as a plugin:
+Prefer one call? `mountOAuthLogin(app, { oauth, cookie: { secret }, onSuccess })`
+registers both routes for you. Web mode needs `onSuccess` on both frameworks
+(Express also takes `attach: 'oauth'` to hand the result on as `req.oauth`).
+Without it, `api` mode answers `{ user, warnings, provider }`, never the tokens
+or `user.raw`. Every login response carries `Cache-Control: no-store` and
+`Referrer-Policy: no-referrer`. Fastify is the same flow as a plugin:
 
 ```js
 import { oauthLoginPlugin } from '@exortek/oauth2/fastify';

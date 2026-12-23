@@ -26,9 +26,10 @@
  * callback route MUST sit at the `callback` template given to createOAuth.
  */
 import { appendSetCookieExpress } from '@exortek/shared/http';
-import { isFunction } from '@exortek/shared/predicates';
+import { isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
 import { claimPostCallback, createLoginFlow, needsPostCallback, errorAnswer } from './core.js';
+import { invalidArgument } from '../internal/guards.js';
 
 /**
  * Build the `{ start, callback }` Express handlers for the login flow —
@@ -42,6 +43,11 @@ import { claimPostCallback, createLoginFlow, needsPostCallback, errorAnswer } fr
 export function oauthLogin(config) {
   const flow = createLoginFlow(config);
   const cfg = flow.config;
+  // A web login must say where it goes: `onSuccess`, or an explicit
+  // `attach` that hands the result on to the next handler as req[attach].
+  if (cfg.mode === 'web' && !isFunction(cfg.onSuccess) && !(isObject(config) && isNonEmptyString(config.attach))) {
+    throw invalidArgument('web mode needs onSuccess (or attach, to hand the result on to the next handler)');
+  }
   return {
     start: settled(async (req, res, next) =>
       send(cfg, await flow.start({ provider: req.params.provider }), req, res, next),
@@ -118,6 +124,9 @@ function settled(handler) {
  * @returns {Promise<unknown>}  an error thrown by `onError` rejects it; {@link settled} passes it to `next`
  */
 async function send(cfg, outcome, req, res, next) {
+  for (const [name, value] of Object.entries(outcome.headers)) {
+    res.setHeader(name, value);
+  }
   for (const cookie of outcome.setCookies) {
     appendSetCookieExpress(res, cookie);
   }

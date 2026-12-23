@@ -542,11 +542,20 @@ async function unprotectSession(config, raw) {
  * @typedef {Object} LoginOutcome  what an adapter has to send
  * @property {'redirect' | 'json' | 'result' | 'error'} type
  * @property {string[]} setCookies               serialised `Set-Cookie` values to append
+ * @property {Record<string, string>} headers    response headers to set before anything is sent
  * @property {string} [location]                 `redirect`
  * @property {object} [json]                     `json`: the body; `result`: the default body, without tokens
  * @property {LoginResult} [result]              `result`: everything `onSuccess` receives
  * @property {any} [error]                       `error`
  */
+
+/**
+ * Every login response: the start carries the flow session (with the PKCE
+ * verifier) and the callback the user, so no cache may keep them, and the
+ * callback URL holds the code and state, so no page loaded from the
+ * response may send it on as a referrer.
+ */
+const LOGIN_HEADERS = Object.freeze({ 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
 
 /**
  * The login flow of one config, free of any framework: adapters read the
@@ -572,12 +581,12 @@ export function createLoginFlow(config) {
     try {
       const { authorizeUrl, session, warnings, setCookie } = await startLogin(cfg, provider);
       if (api) {
-        return { type: 'json', json: { authorizeUrl, session, warnings }, setCookies: [] };
+        return { type: 'json', json: { authorizeUrl, session, warnings }, setCookies: [], headers: LOGIN_HEADERS };
       }
       const setCookies = setCookie ? [serialiseCookie(setCookie.name, setCookie.value, setCookie.options)] : [];
-      return { type: 'redirect', location: authorizeUrl, setCookies };
+      return { type: 'redirect', location: authorizeUrl, setCookies, headers: LOGIN_HEADERS };
     } catch (error) {
-      return { type: 'error', error, setCookies: [] };
+      return { type: 'error', error, setCookies: [], headers: LOGIN_HEADERS };
     }
   }
 
@@ -612,18 +621,21 @@ export function createLoginFlow(config) {
         });
       }
       const result = done.result;
-      // The default body never carries the provider tokens.
-      const json = { user: result.user, warnings: result.warnings, provider: result.provider };
+      // The default body never carries the provider tokens, nor `user.raw`
+      // (every id_token claim, the whole UserInfo answer, the email list).
+      const { raw: _raw, ...user } = /** @type {Record<string, unknown>} */ (result.user);
+      const json = { user, warnings: result.warnings, provider: result.provider };
       return {
         type: 'result',
         result,
         json,
         setCookies: done.clearCookie ? [expire(done.clearCookie, provider)] : [],
+        headers: LOGIN_HEADERS,
       };
     } catch (error) {
       const keep = notThisFlow(error) || !isNonEmptyString(state);
       const setCookies = cfg.failureClearCookie && !keep ? [expire(cfg.failureClearCookie, provider)] : [];
-      return { type: 'error', error, setCookies };
+      return { type: 'error', error, setCookies, headers: LOGIN_HEADERS };
     }
   }
 

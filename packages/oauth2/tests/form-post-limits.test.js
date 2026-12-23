@@ -78,7 +78,7 @@ test('express: a chunked body that passes the cap is answered without waiting fo
 
 test('express: web and api mode on one POST callback path are refused', () => {
   const app = express();
-  mountOAuthLogin(app, { oauth: formPostOauth(), cookie: { secret: SECRET } });
+  mountOAuthLogin(app, { oauth: formPostOauth(), cookie: { secret: SECRET }, onSuccess: () => {} });
   assert.throws(() => mountOAuthLogin(app, { oauth: formPostOauth(), mode: 'api', secret: SECRET }), {
     code: ErrorCode.INVALID_ARGUMENT,
   });
@@ -94,7 +94,7 @@ test('express: web and api mode on one POST callback path are refused', () => {
 test('fastify: web and api mode on one POST callback path are refused with INVALID_ARGUMENT', async t => {
   const app = Fastify();
   t.after(() => app.close());
-  await app.register(oauthLoginPlugin, { oauth: formPostOauth(), cookie: { secret: SECRET } });
+  await app.register(oauthLoginPlugin, { oauth: formPostOauth(), cookie: { secret: SECRET }, onSuccess: () => {} });
   await assert.rejects(
     async () => {
       await app.register(oauthLoginPlugin, { oauth: formPostOauth(), mode: 'api', secret: SECRET });

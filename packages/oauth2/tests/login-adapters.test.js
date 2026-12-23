@@ -15,6 +15,9 @@ import { oauthLoginPlugin } from '../src/middleware/fastify.js';
 const SECRET = 'flow-cookie-secret-value-32-bytes!';
 const preset = google({ clientId: 'id', clientSecret: 'secret' });
 
+/** A web onSuccess for either framework. */
+const loggedIn = ({ res, reply }) => (res ? res.end('logged in') : reply.send('logged in'));
+
 const fakeOauth = () => ({
   authorize: async () => ({ url: 'https://provider.example/authorize', session: 'flow', warnings: [] }),
   callback: async () => ({ tokens: { access_token: 'AT' }, user: { sub: 'u1' }, warnings: [] }),
@@ -65,7 +68,7 @@ for (const [name, build] of [
   ['fastify', fastifyApp],
 ]) {
   test(`${name}: web flow redirects with a flow cookie, then expires it`, async t => {
-    const send = await build(t, { cookie: { secret: SECRET } });
+    const send = await build(t, { cookie: { secret: SECRET }, onSuccess: loggedIn });
     const start = await send({ url: '/auth/google' });
     assert.equal(start.status, 302);
     assert.equal(start.location, 'https://provider.example/authorize');
@@ -74,8 +77,8 @@ for (const [name, build] of [
 
     const done = await send({ url: '/auth/google/callback?state=s&code=c', headers: { cookie } });
     assert.match(done.cookies[0], /^__Host-oauth_flow=;.*Max-Age=0/i);
-    // Without onSuccess Express hands on to the next handler, Fastify replies.
-    assert.equal(done.status, name === 'express' ? 418 : 200);
+    assert.equal(done.status, 200);
+    assert.equal(done.text, 'logged in');
   });
 
   test(`${name}: api flow answers JSON without the provider tokens`, async t => {
@@ -92,7 +95,7 @@ for (const [name, build] of [
   });
 
   test(`${name}: a failed callback expires the flow cookie`, async t => {
-    const send = await build(t, { cookie: { secret: SECRET } });
+    const send = await build(t, { cookie: { secret: SECRET }, onSuccess: loggedIn });
     const res = await send({
       url: '/auth/google/callback?state=s&code=c',
       headers: { cookie: '__Host-oauth_flow=forged.value' },
@@ -197,7 +200,7 @@ for (const [name, build] of [
 }
 
 const webCallback = async (build, t, options) => {
-  const send = await build(t, { cookie: { secret: SECRET }, ...options });
+  const send = await build(t, { cookie: { secret: SECRET }, onSuccess: loggedIn, ...options });
   const cookie = (await send({ url: '/auth/google' })).cookies[0].split(';')[0];
   return send({ url: '/auth/google/callback?state=s&code=c', headers: { cookie } });
 };

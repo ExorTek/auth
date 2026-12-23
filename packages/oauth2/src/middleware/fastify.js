@@ -12,15 +12,16 @@
  *   });
  *
  * A Fastify route handler must produce the reply, so `onSuccess` is where
- * the app takes over; without it a minimal `{ user, provider }` response
- * is sent (never the tokens). The `callbackPath` MUST equal the `callback`
- * template given to createOAuth.
+ * the app takes over; web mode requires it. Without it, api mode answers
+ * `{ user, warnings, provider }` (never the tokens, never `user.raw`). The
+ * `callbackPath` MUST equal the `callback` template given to createOAuth.
  */
 import { definePlugin } from '@exortek/shared/fastify-adapter';
 import { appendSetCookieFastify } from '@exortek/shared/http';
 import { isFunction } from '@exortek/shared/predicates';
 
 import { claimPostCallback, createLoginFlow, needsPostCallback, errorAnswer, MAX_FORM_BODY_BYTES } from './core.js';
+import { invalidArgument } from '../internal/guards.js';
 
 /**
  * @param {any} fastify
@@ -70,6 +71,11 @@ async function oauthLoginPluginFn(fastify, options) {
 export function oauthLogin(config) {
   const flow = createLoginFlow(config);
   const cfg = flow.config;
+  // A Fastify handler must produce the reply: a web login without onSuccess
+  // would answer the browser with JSON and leave it there.
+  if (cfg.mode === 'web' && !isFunction(cfg.onSuccess)) {
+    throw invalidArgument('web mode needs onSuccess to answer the browser after a login');
+  }
   return {
     start: async (/** @type {any} */ request, /** @type {any} */ reply) =>
       send(cfg, await flow.start({ provider: request.params.provider }), request, reply),
@@ -101,6 +107,7 @@ export function oauthLogin(config) {
  * @param {any} request @param {any} reply
  */
 async function send(cfg, outcome, request, reply) {
+  reply.headers(outcome.headers);
   for (const cookie of outcome.setCookies) {
     appendSetCookieFastify(reply, cookie);
   }
