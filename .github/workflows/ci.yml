@@ -37,28 +37,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A pull request checks out its merge commit; with its parents
+          # fetched, HEAD^1 is the base branch tip the PR is diffed against.
+          fetch-depth: 2
 
       # Decide whether this change touches code/config. Docs-only changes
-      # (READMEs, AGENTS.md, web/, docs/, .changeset/) don't need the full
-      # build + test — but the job must still run and report, because branch
-      # protection requires this check. So we always run, and skip the heavy
-      # steps below when nothing code-relevant changed.
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+      # (Markdown / MDX anywhere, web/, docs/, .changeset/*.md) don't need the
+      # full build + test — but the job must still run and report, because
+      # branch protection requires this check. So we always run, and skip the
+      # heavy steps below when nothing code-relevant changed. Any other file,
+      # an empty diff, a push to master and a manual run all count as code.
+      - name: Detect a docs-only change
         id: changes
-        with:
-          filters: |
-            code:
-              - 'packages/**'
-              - 'scripts/tests/**'
-              - '!packages/**/*.md'
-              - '.github/workflows/**'
-              - 'package.json'
-              - 'yarn.lock'
-              - 'tsconfig*.json'
-              - 'rollup.config*.js'
-              - '.prettierrc*'
-              - 'eslint.config*'
-              - '.jscpd.json'
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            files="$(git diff --name-only HEAD^1 HEAD)"
+            printf '%s\n' "$files"
+            if [ -n "$files" ] && ! grep -qvE '\.mdx?$|^web/|^docs/|^\.changeset/.*\.md$' <<<"$files"; then
+              code=false
+            fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
