@@ -16,13 +16,13 @@ issue backup codes, and — for migration flows — parse an existing
   <Tabs.Tab>
     ```js
     import {
-      enroll, generateSecret, provisioningUri, parseProvisioningUri,
+      enroll, generateSecret, decodeSecret, provisioningUri, parseProvisioningUri,
     } from '@exortek/otp'
     ```
   </Tabs.Tab>
   <Tabs.Tab>
     ```js
-    const { enroll, generateSecret, provisioningUri, parseProvisioningUri } =
+    const { enroll, generateSecret, decodeSecret, provisioningUri, parseProvisioningUri } =
       require('@exortek/otp')
     ```
   </Tabs.Tab>
@@ -42,8 +42,21 @@ enroll({
   secretOptions?:      SecretOptions,        // bytes; encoding 'base32' (default) or 'base32padded'
   backupCodeCount?:    number,               // default 10; 0 to skip
   backupCodeOptions?:  BackupCodesOptions,   // shape / alphabet / groups
-}): { secret: string, uri: string, backupCodes: string[] }
+  backupCodeSecret?:   string | Buffer | Uint8Array, // server secret, 32+ bytes
+}): {
+  secret:            string,
+  uri:               string,
+  backupCodes:       string[],   // plaintext — show once, never store
+  backupCodeHashes?: string[],   // only with backupCodeSecret — store these
+}
 ```
+
+With `backupCodeSecret`, the bundle also carries `backupCodeHashes`:
+the HMAC-SHA-256 digests of `backupCodes` that
+[`hashBackupCodes`](/otp/backup#hashed-single-use-codes) would
+produce. Store those, never the plaintext. Keep the secret outside the
+database that holds the hashes. A secret under 32 bytes throws
+`INVALID_ARGUMENT`.
 
 One call, three things you save server-side:
 
@@ -81,21 +94,47 @@ typing the current code back — you verify that first code with
 
 ```ts
 generateSecret({
-  bytes?:    number,          // default 20  (RFC 4226 minimum, 16..128)
+  bytes?:    number,          // default 20  (16..128)
   encoding?: 'base32'         // default — no padding
            | 'base32padded'
            | 'hex'
-           | 'raw',
-}): string
+           | 'raw',           // returns a Buffer
+}): string | Buffer
 ```
 
 Cryptographically random. The default (20 bytes, base32, no padding)
 matches Google Authenticator's enrollment convention — the string you
-render in a QR or paste into a manual-entry field.
+render in a QR or paste into a manual-entry field. `encoding: 'raw'`
+returns the key bytes as a `Buffer`, which `totp` / `hotp` accept as is;
+every other encoding returns a string. `generateSecret` and
+`decodeSecret` are exported from the package root only.
 
 Choose more bytes only when you're using a stronger algorithm (RFC 6238
 recommends 32 for SHA-256, 64 for SHA-512) *and* your Authenticator app
 supports it (see the [compat table](/otp)).
+
+## `decodeSecret`
+
+```ts
+decodeSecret(secret: string | Buffer | Uint8Array, {
+  encoding?: 'base32' | 'hex',   // default: base32 first, then hex
+  minBytes?: number,             // default 10
+}): Buffer
+```
+
+Decodes a stored or pasted secret into the key bytes that `totp` /
+`hotp` use internally. Base32 may carry padding, mixed case and spaces
+(how users paste from an authenticator app); a `Buffer` or `Uint8Array`
+is taken as is. Non-canonical base32 (a length that cannot come from
+whole bytes, or non-zero trailing bits) is refused. Throws
+`INVALID_SECRET` for a malformed secret or one shorter than `minBytes`,
+and `INVALID_ARGUMENT` for a bad option. Use it to check a secret a user
+pastes during a migration before you store it.
+
+```js
+decodeSecret('jbsw y3dp ehpk 3pxp')                       // <Buffer 48 65 6c 6c 6f 21 de ad be ef>
+decodeSecret(hexSecret, { encoding: 'hex' })              // no base32 guess
+```
 
 ## `provisioningUri`
 

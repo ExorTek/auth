@@ -14,12 +14,12 @@ skew so a slow-typing user or a drifting phone doesn't fail login.
 <Tabs items={['ESM', 'CommonJS']}>
   <Tabs.Tab>
     ```js
-    import { totp, verifyTotp, remainingSeconds } from '@exortek/otp'
+    import { totp, verifyTotp, verifyTotpDetailed, remainingSeconds } from '@exortek/otp'
     ```
   </Tabs.Tab>
   <Tabs.Tab>
     ```js
-    const { totp, verifyTotp, remainingSeconds } = require('@exortek/otp')
+    const { totp, verifyTotp, verifyTotpDetailed, remainingSeconds } = require('@exortek/otp')
     ```
   </Tabs.Tab>
 </Tabs>
@@ -33,12 +33,31 @@ totp(secret, {
   period?:    number,                   // seconds, default 30
   timestamp?: number,                   // ms since epoch — testing only
   t0?:        number,                   // RFC 6238 epoch offset (default 0)
+  encoding?:  'base32' | 'hex',         // how to read a string secret
+  minSecretBytes?: number,              // default 10
 }): string
 ```
 
 Current TOTP for the given secret. Accepts base32 strings (with or
 without padding, mixed case, whitespace), hex, `Buffer`, or
 `Uint8Array`.
+
+### Secret options
+
+These two options apply to `totp`, `verifyTotp`, `verifyTotpDetailed`
+and the [`hotp`](/otp/hotp) functions alike.
+
+- **`encoding`** — how a string secret is read. Without it a string is
+  tried as base32 first, then as hex. A hex string made only of `a-f`
+  and `2-7` is also valid base32, so auto-detection reads it as base32
+  and derives the wrong key. When the hex fallback is used, a one-time
+  `EXORTEK_OTP_HEX_AUTODETECT` process warning is emitted. Pass
+  `encoding: 'hex'` for secrets you store as hex.
+- **`minSecretBytes`** — the shortest decoded secret accepted, default
+  `10` (80 bits, which keeps legacy Google Authenticator secrets
+  working). A shorter secret throws `INVALID_SECRET`. RFC 4226 asks for
+  128 bits, so pass `16` for new setups; `generateSecret()` mints 20
+  bytes.
 
 ```js
 const secret = 'JBSWY3DPEHPK3PXP'
@@ -65,6 +84,9 @@ verifyTotp(code, secret, {
   window?:    number,                   // default 1  (±30s slop)
   timestamp?: number,
   t0?:        number,
+  encoding?:  'base32' | 'hex',         // see Secret options
+  minSecretBytes?: number,              // default 10
+  afterCounter?: number,                // opt-in — reject steps <= this
   replay?:    { store, key: string },   // opt-in — see below
 }): Promise<boolean>
 ```
@@ -74,14 +96,15 @@ user-input problems — a wrong code is a normal auth outcome, not an
 error.
 
 <Callout type="warn">
-  **Codes are replayable within the skew window unless `replay` is
-  wired.** Without `options.replay`, a valid code stays accepted for
+  **Codes are replayable within the skew window unless you opt in.**
+  Without `afterCounter` or `replay`, a valid code stays accepted for
   the whole acceptance window (~90s at `window: 1`, `period: 30`) and
   can be submitted repeatedly inside that window — sniffed / phished /
-  shoulder-surfed codes are not single-use by default. Wire
-  `options.replay` (see [Replay defense](#replay-defense) below) for
-  any flow where a compromised code shouldn't be reusable — high-value
-  logins, admin actions, funds transfers.
+  shoulder-surfed codes are not single-use by default. Store the
+  matched step and pass it as `afterCounter` (see
+  [`verifyTotpDetailed`](#verifytotpdetailed)), or wire
+  `options.replay` (see [Replay defense](#replay-defense) below), for
+  any flow where a compromised code shouldn't be reusable.
 </Callout>
 
 ```js
@@ -92,6 +115,38 @@ if (!ok) return res.status(401).end('invalid code')
 The compare is timing-safe. Every candidate in the window is checked
 even after a match so an attacker can't distinguish "wrong code" from
 "wrong slot" via timing.
+
+## `verifyTotpDetailed`
+
+```ts
+verifyTotpDetailed(code, secret, options?): Promise<
+  | { valid: true, counter: number, delta: number }
+  | { valid: false }
+>
+```
+
+Takes the same options as `verifyTotp` and reports which time step
+matched. `counter` is that step; `delta` is its offset from the current
+step, in periods.
+
+This gives single-use codes without a shared store (RFC 6238 §5.2: a
+verifier must not accept the same code twice). Store `counter` with the
+user and pass it back as `afterCounter`; any code whose step is at or
+before it is refused:
+
+```js
+const result = await verifyTotpDetailed(userInput, user.totpSecret, {
+  afterCounter: user.lastTotpStep ?? undefined, // no step stored before the first login
+})
+if (!result.valid) return res.status(401).end('invalid code')
+await db.users.update(user.id, { lastTotpStep: result.counter })
+```
+
+`afterCounter` must be a non-negative integer or `undefined`; `null` or
+any other value throws `INVALID_ARGUMENT`. Two concurrent requests with
+the same code can both read the old `lastTotpStep`, so make the update
+conditional (`WHERE last_totp_step IS NULL OR last_totp_step < $counter`)
+if that matters, or use [`replay`](#replay-defense), which is atomic.
 
 ### The `window` parameter
 
@@ -210,9 +265,15 @@ breakdown.
 
 ## Errors
 
-- `INVALID_ARGUMENT` — bad `digits`, `period`, `window`, or `t0`.
-- `INVALID_SECRET` — non-base32 / non-hex secret string, or empty.
+- `INVALID_ARGUMENT` — bad `digits`, `period`, `window`, `t0`,
+  `timestamp`, `afterCounter`, `minSecretBytes`, `encoding` or `replay`.
+- `INVALID_SECRET` — non-base32 / non-hex secret string, empty, or
+  shorter than `minSecretBytes` once decoded.
 - `UNSUPPORTED_ALGORITHM` — algorithm not in `SHA1|224|256|384|512`.
 
-`verifyTotp` never throws on user-input problems — returns `false`.
+`verifyTotp` and `verifyTotpDetailed` never throw on user-input
+problems — a wrong or malformed code returns `false` / `{ valid: false }`.
+An unusable stored secret or a bad option does throw, and an error
+thrown by `replay.store` is passed through as is. Treat any throw as
+"not verified".
 See [errors](/otp/errors) for the full enum.

@@ -30,12 +30,17 @@ authentication advances a counter on both sides.
 hotp(secret, counter, {
   digits?:    6 | 7 | 8 | 9 | 10,
   algorithm?: 'SHA1' | 'SHA224' | 'SHA256' | 'SHA384' | 'SHA512',
+  encoding?:  'base32' | 'hex',  // how to read a string secret
+  minSecretBytes?: number,       // default 10
 }): string
 ```
 
 Generate the OTP for a given counter. `counter` is a non-negative
 integer; JavaScript's max safe integer (2⁵³) covers any realistic
-lifetime.
+lifetime. `encoding` and `minSecretBytes` work as on
+[`totp`](/otp/totp#secret-options), here and on `verifyHotp` and
+`resynchronize`: a secret shorter than `minSecretBytes` once decoded
+throws `INVALID_SECRET`.
 
 ```js
 const code = hotp('JBSWY3DPEHPK3PXP', 0)   // '755224' (RFC 4226 Appendix D)
@@ -48,6 +53,8 @@ hotp(secret, 42, { digits: 8 })
 verifyHotp(code, secret, counter, {
   digits?:    6 | 7 | 8 | 9 | 10,
   algorithm?: 'SHA1' | 'SHA224' | 'SHA256' | 'SHA384' | 'SHA512',
+  encoding?:  'base32' | 'hex',
+  minSecretBytes?: number,   // default 10
   window?:    number,        // default 1 — forward-only look-ahead
 }): number | null
 ```
@@ -92,6 +99,8 @@ resynchronize(secret, [code1, code2], {
   maxLookAhead?:  number,     // default 500
   digits?:        6 | 7 | 8 | 9 | 10,
   algorithm?:    'SHA1' | 'SHA224' | 'SHA256' | 'SHA384' | 'SHA512',
+  encoding?:      'base32' | 'hex',
+  minSecretBytes?: number,    // default 10
 }): number | null
 ```
 

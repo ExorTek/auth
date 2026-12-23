@@ -82,11 +82,15 @@ generateSecret({
   encoding?: 'base32'              // default — no padding
            | 'base32padded'
            | 'hex'
-           | 'raw',
-}): string
+           | 'raw',               // returns a Buffer
+}): string | Buffer
 ```
 
 Cryptographically random. Default matches Google Authenticator's enrollment convention: 20 bytes, base32, no padding.
+`encoding: 'raw'` returns the key bytes as a `Buffer`, which `totp` / `hotp` accept as is.
+
+`decodeSecret(secret, { encoding?, minBytes? })` turns a stored or pasted secret into its key bytes (a `Buffer`), and
+throws `INVALID_SECRET` when it is malformed or shorter than `minBytes` (default 10).
 
 ### `totp(secret, options?)`
 
@@ -98,10 +102,15 @@ totp(secret, {
   period?:    number,                       // seconds, default 30
   timestamp?: number,                       // ms since epoch — testing only
   t0?:        number,                       // RFC 6238 epoch offset (default 0)
+  encoding?:  'base32' | 'hex',             // how to read a string secret
+  minSecretBytes?: number,                  // default 10
 }): string
 ```
 
-Current TOTP for the given secret. Accepts base32 strings, hex, `Buffer`, or `Uint8Array`.
+Current TOTP for the given secret. Accepts base32 strings, hex, `Buffer`, or `Uint8Array`. A string is read as base32
+first, then hex; pass `encoding: 'hex'` for hex-stored secrets, since a hex string made only of `a-f` and `2-7` is also
+valid base32. A secret shorter than `minSecretBytes` once decoded throws `INVALID_SECRET`. Both options apply to `hotp`,
+`verifyHotp`, `resynchronize`, `verifyTotp` and `verifyTotpDetailed` too.
 
 ### `verifyTotp(code, secret, options?)`
 
@@ -113,6 +122,8 @@ verifyTotp(code, secret, {
   window?:    number,              // default 1  (±30s slop)
   timestamp?: number,
   t0?:        number,
+  encoding?:  'base32' | 'hex',
+  minSecretBytes?: number,         // default 10
   replay?: { store, key: string }, // opt-in — see below
   afterCounter?: number,           // opt-in — reject steps <= this (stateless)
 }): Promise<boolean>
@@ -129,11 +140,11 @@ or a negative or non-finite value throws `INVALID_ARGUMENT`.
 Returns `true` on match, `false` on any failure. **Never throws** on user-input problems — a wrong code is a normal auth
 outcome, not an error.
 
-> **Codes are replayable within the skew window unless `replay` is wired.** Without `options.replay`, a valid code stays
-> accepted for the entire acceptance window (~90s at `window: 1`, `period: 30`) and can be submitted repeatedly inside
-> that window — sniffed/phished/shoulder-surfed codes are not single-use by default. Wire `options.replay` (see
-> [Replay defense](#replay-defense) below) for any flow where a compromised code shouldn't be reusable — high-value
-> logins, admin actions, funds transfers.
+> **Codes are replayable within the skew window unless you opt in.** Without `afterCounter` or `replay`, a valid code
+> stays accepted for the entire acceptance window (~90s at `window: 1`, `period: 30`) and can be submitted repeatedly
+> inside that window — sniffed/phished/shoulder-surfed codes are not single-use by default. Pass the stored step as
+> `afterCounter` (see the quick start) or wire `options.replay` (see [Replay defense](#replay-defense) below) for any
+> flow where a compromised code shouldn't be reusable.
 
 ### `remainingSeconds(period?, timestamp?)`
 

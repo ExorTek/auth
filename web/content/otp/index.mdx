@@ -78,23 +78,29 @@ Requires **Node.js 22.10 or newer**. Zero runtime dependencies.
 ## Quick start
 
 ```js
-import { enroll, totp, verifyTotp } from '@exortek/otp'
+import { enroll, verifyTotpDetailed } from '@exortek/otp'
 
 // Enrollment — mint a secret + QR URI + backup codes in one call
-const { secret, uri, backupCodes } = enroll({
+const { secret, uri, backupCodes, backupCodeHashes } = enroll({
   label:  'alice@example.com',
   issuer: 'MyApp',
+  backupCodeSecret: process.env.BACKUP_CODE_SECRET, // 32+ bytes, kept outside the DB
 })
-// Save `secret` and hashed(backupCodes) server-side.
+// Save `secret` and `backupCodeHashes` server-side; show `backupCodes` once.
 // Render `uri` as a QR (any QR library — `qrcode` on npm is fine).
 
-// Login — verify the 6-digit code
-const ok = await verifyTotp(userInput, secret, { window: 1 })
-if (!ok) return res.status(401).end('invalid code')
+// Login — verify the 6-digit code, single-use: persist the matched step
+const result = await verifyTotpDetailed(userInput, user.totpSecret, {
+  afterCounter: user.lastTotpStep ?? undefined, // no step stored before the first login
+})
+if (!result.valid) return res.status(401).end('invalid code')
+await db.users.update(user.id, { lastTotpStep: result.counter })
 ```
 
-Ten lines and you have working 2FA. Add
-[replay defense](/otp/security#replay) for high-stakes flows.
+A few lines and you have working 2FA that refuses a reused code.
+Without `afterCounter` or `replay`, a code stays valid for its whole
+skew window — see [`verifyTotpDetailed`](/otp/totp#verifytotpdetailed)
+and [replay defense](/otp/security#replay-defense).
 
 ## Modules at a glance
 
@@ -102,10 +108,10 @@ Every module has a dedicated page with full API reference.
 
 | Module | Purpose | Key exports |
 | --- | --- | --- |
-| [**totp**](/otp/totp) | time-based OTP (RFC 6238) | `totp` · `verifyTotp` · `remainingSeconds` |
+| [**totp**](/otp/totp) | time-based OTP (RFC 6238) | `totp` · `verifyTotp` · `verifyTotpDetailed` · `remainingSeconds` |
 | [**hotp**](/otp/hotp) | counter-based OTP + hardware token resync | `hotp` · `verifyHotp` · `resynchronize` |
-| [**enroll**](/otp/enroll) | one-call enrollment bundle | `enroll` · `generateSecret` · `provisioningUri` · `parseProvisioningUri` |
-| [**backup**](/otp/backup) | recovery codes | `backupCodes` · `backupPresets` · `verifyBackupCode` · `compareBackupCode` · `hashBackupCodes` · `verifyHashedBackupCode` · `consumeBackupCode` |
+| [**enroll**](/otp/enroll) | one-call enrollment bundle | `enroll` · `generateSecret` · `decodeSecret` · `provisioningUri` · `parseProvisioningUri` |
+| [**backup**](/otp/backup) | recovery codes | `backupCodes` · `backupPresets` · `verifyBackupCode` · `compareBackupCode` · `hashBackupCode` · `hashBackupCodes` · `verifyHashedBackupCode` · `consumeBackupCode` |
 | [**security**](/otp/security) | recommendations + composition patterns | *guides* |
 | [**errors**](/otp/errors) | typed error surface | `OtpError` · `ErrorCode` |
 
