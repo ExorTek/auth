@@ -1,8 +1,7 @@
 import { hotp } from './hotp.js';
-import { verifyHotpForward } from './internal/hotp-core.js';
+import { scanHotpForward } from './internal/hotp-core.js';
 import { invalidArgument, assertNonEmptyString } from './internal/guards.js';
 import { assertPeriod, assertT0, assertTimestamp } from './internal/params.js';
-import { decodeSecret } from './secret.js';
 import { createHash } from 'node:crypto';
 import { readIncrCount } from '@exortek/shared/incr-count';
 import { isString } from '@exortek/shared/predicates';
@@ -203,7 +202,7 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
   // Symmetric skew window mapped onto a forward-only HOTP scan: try every
   // counter in [start, end]. Uses the shared core directly (not verifyHotp)
   // so the span — up to 2×window — isn't rejected by HOTP's [0, 10] guard.
-  const matched = verifyHotpForward(
+  const scan = scanHotpForward(
     code,
     secret,
     start,
@@ -213,9 +212,10 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
     options.minSecretBytes,
     options.encoding,
   );
-  if (matched === null) {
+  if (scan === null) {
     return { valid: false };
   }
+  const matched = scan.counter;
 
   // A step at or before the caller's stored last step was already used.
   if (afterCounter !== undefined && matched <= afterCounter) {
@@ -231,7 +231,7 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
   // use sees another count and is rejected. This closes the TOCTOU window a
   // separate get-then-set would leave open under concurrency.
   if (options.replay) {
-    const key = replayKey(options.replay.key, secret, matched, options);
+    const key = replayKey(options.replay.key, scan.key, matched);
     // TTL: until the matched counter leaves the acceptance window, i.e.
     // until the window centre passes `matched + window`. Measured from the
     // matched counter, not from now: a code matched ahead of the centre
@@ -256,19 +256,10 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
 
 // Namespace the store key by a *hashed* secret so we never write the
 // raw secret to a shared store. The counter alone would collide across
-// users; the caller's `key` disambiguates them.
-function replayKey(
-  /** @type {string} */ callerKey,
-  /** @type {string | Buffer | Uint8Array} */ secret,
-  /** @type {number} */ counter,
-  /** @type {any} */ options,
-) {
-  // Hash the decoded key bytes, not the spelling: lowercase, spaced and
-  // padded forms of one base32 secret must land on the same marker.
-  const key = decodeSecret(secret, {
-    encoding: options.encoding,
-    minBytes: options.minSecretBytes,
-  });
+// users; the caller's `key` disambiguates them. The decoded key bytes are
+// hashed, not the spelling: lowercase, spaced and padded forms of one
+// base32 secret must land on the same marker.
+function replayKey(/** @type {string} */ callerKey, /** @type {Buffer} */ key, /** @type {number} */ counter) {
   const digest = createHash('sha256').update(key).digest('hex').slice(0, 16);
   return `otp:used:${callerKey}:${digest}:${counter}`;
 }

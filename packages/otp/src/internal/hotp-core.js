@@ -57,6 +57,25 @@ export function verifyHotpForward(
   /** @type {number | undefined} */ minSecretBytes,
   /** @type {any} */ encoding,
 ) {
+  return scanHotpForward(code, secret, start, span, digits, algorithm, minSecretBytes, encoding)?.counter ?? null;
+}
+
+/**
+ * {@link verifyHotpForward} that also hands back the decoded key, so a
+ * caller that needs it after a match (the TOTP replay marker) does not
+ * decode the secret a second time.
+ *
+ * @param {string} code
+ * @param {string | Buffer | Uint8Array} secret
+ * @param {number} start
+ * @param {number} span
+ * @param {6 | 7 | 8 | 9 | 10} digits
+ * @param {import('../hotp.js').OtpAlgorithm} algorithm
+ * @param {number | undefined} minSecretBytes
+ * @param {any} encoding
+ * @returns {{ counter: number, key: Buffer } | null}
+ */
+export function scanHotpForward(code, secret, start, span, digits, algorithm, minSecretBytes, encoding) {
   assertDigits(digits);
   assertAlgorithm(algorithm);
   // Reject obviously wrong shapes upfront — but do NOT skip the loop
@@ -75,5 +94,5 @@ export function verifyHotpForward(
       matched = start + i;
     }
   }
-  return matched;
+  return matched === null ? null : { counter: matched, key };
 }
