@@ -1,0 +1,152 @@
+---
+title: 'passkey/upgrading — from 2.x to 3.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading from 2.x to 3.0.0
+
+<Callout type="warning">
+  **Registrations with an unconfigured attestation format now fail.** `registration.finish` runs only
+  `none` plus the formats you configure. A `packed` self attestation, which many platform
+  authenticators send, is refused with `UNSUPPORTED_ATTESTATION_FORMAT` until you list it in
+  `allowedAttestationFormats`. Check this before you deploy.
+</Callout>
+
+This page covers the move from `@exortek/passkey` 2.0.0 to 3.0.0. Version 3.0.0 collects every
+change made since 2.0.0. Every older line (1.x and 2.x) is end of life and deprecated on npm.
+
+## Before you upgrade
+
+- **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0` (it was `>=22.0.0`). On Node 22.0 to
+  22.9, 2.0.0 skipped certificate validity checks; 3.0.0 enforces them there too.
+- **Upgrade `@exortek/challenge` to 3.x in the same step.** `@exortek/passkey` 3.0.0 depends on
+  `@exortek/challenge` 3.x. If your app imports `@exortek/challenge` 2.x directly (for example for
+  the challenge store), you get two copies. See [challenge/upgrading](/challenge/upgrading).
+- **`@exortek/crypto` is no longer a dependency.** Remove it if you only installed it for passkey.
+- **Plan the credential column.** 3.0.0 gives you a JSON-safe credential record. See
+  [Storing credentials](#storing-credentials).
+
+## What changed
+
+| Change | Before (2.0.0) | Now (3.0.0) | What to do |
+| --- | --- | --- | --- |
+| Attestation formats | Every format was verified | Only `none`, plus formats named in `trustAnchors`, `attestationOptions` or `allowedAttestationFormats`; others are `UNSUPPORTED_ATTESTATION_FORMAT` | List the formats you accept in `allowedAttestationFormats`, for example `['none', 'packed']`. |
+| Format keys in `trustAnchors` / `attestationOptions` | Wire names only; camelCase keys such as `androidKey` were silently ignored | Matched ignoring case and dashes (`androidKey`, `android-key`); an unknown key, a format named twice, or a non-array `trustAnchors` value throws `INVALID_ARGUMENT` | Fix or remove unknown keys. Anchors under camelCase keys now take effect. |
+| `userHandle` from `authentication.finish` | The client-supplied value, though the signature does not cover it | Returned only when it matches the stored `credential.userHandle`; `userHandleVerified` says so | Identify the user from your stored credential row. `returnUnverifiedUserHandle: true` returns the raw value. |
+| `RegExp` `expectedOrigin` | Substring match | Must match the whole origin | Write the full pattern, for example with `.*` where you mean it. |
+| Cross-origin ceremonies | `topOrigin` not checked | With `allowCrossOriginCeremony: true`, a cross-origin response needs `expectedTopOrigin`; otherwise `ORIGIN_MISMATCH` | Pass `expectedTopOrigin` (string or array). `allowAnyTopOrigin: true` restores the old behaviour. |
+| `authentication.begin({ userId })` | `finish` checked the user only when `expectedUserId` was passed again | `finish` requires `credential.userId` to equal that user: another user's credential is `CREDENTIAL_MISMATCH`, a credential without `userId` is `INVALID_ARGUMENT` | Put `userId` on the stored credential, or pass `expectedUserId`. |
+| `conditional: true` | `allowCredentials` was sent | `allowCredentials` is always empty | Nothing. Drop the list. |
+| Empty user ids | `''` was dropped silently | An empty `user.id`, `userId` or `expectedUserId` throws `INVALID_ARGUMENT` | Pass a real id. |
+| `registration.begin` options | Passed to the browser as given | `timeoutMs`, `authenticatorSelection`, `excludeCredentials` and `supportedAlgorithms` are validated; an unsupported or empty algorithm list throws `INVALID_ARGUMENT`; duplicate `hints` and algorithms are dropped | Fix the options the error names. |
+| `authentication.begin` / `finish` arguments | Checked late | A bad `timeoutMs`, a missing `expectedRpId` / `expectedOrigin` or a non-string `challengeToken` throws `INVALID_ARGUMENT` before the challenge is consumed | Nothing for valid calls. |
+| Weak RSA credential keys | Modulus measured with padding; any exponent | Modulus at least 2048 and at most 8192 bits after leading zeros; exponent odd, at least 65537 and at most 32 bits; else `PUBLIC_KEY_UNSUPPORTED` | Nothing. Such credentials cannot sign in. |
+| `publicKey` KeyObject in `authentication.finish` | `credential.algorithm` optional | `credential.algorithm` is required and must fit the key (`UNSUPPORTED_ALGORITHM`) | Store and pass `algorithm`. |
+| Chain failure against a trust anchor | `ATTESTATION_TRUST_ANCHOR_MISSING` | `ATTESTATION_INVALID`; `ATTESTATION_TRUST_ANCHOR_MISSING` now means no anchor was supplied | Branch on `ATTESTATION_INVALID`. The same applies to `verifyMdsBlob`. |
+| Certificate chain checks | Lenient | Unrecognised critical or duplicated extensions, SHA-1 / MD5 signatures and RSA keys under 2048 bits are refused; an anchor found by issuer must be within its validity window | Pass `allowCriticalExtensions: ['<oid>']` or `allowWeakCertAlgorithms: true` to `registration.finish` for such authenticators. |
+| `x5c` entries | PEM or extra bytes accepted | Each entry must be exactly one DER certificate; else `ATTESTATION_INVALID` (`MDS_BLOB_INVALID` for an MDS blob) | Nothing for real authenticators. Trust anchors you pass may still be PEM. |
+| `packed` full attestation | Subject and AAGUID extension unchecked | Leaf subject needs `C`, `O` and `CN`; a critical AAGUID extension is refused | `attestationOptions: { packed: { requireSubjectFields: false } }` for vendors that omit a field. |
+| `android-key` attestation | Key origin and purpose unchecked | Requires `KM_ORIGIN_GENERATED` and `KM_PURPOSE_SIGN` | Nothing for real devices. |
+| `attestationOptions[fmt].trustAnchors` | Replaced `trustAnchors[fmt]` and metadata roots | Used only when neither supplies anchors | Move anchors to `trustAnchors`. |
+| Registration size limits | None | `maxAttestationObjectBytes` (64 KiB), `maxX5c` (5), `maxX5cCertBytes` (4 KiB); CBOR input capped at 64 KiB | Raise the options only if a real authenticator needs it. |
+| CBOR decoding | Any map key type; a leading BOM dropped | Map keys must be integers or text (`DECODE_ERROR`); a `clientDataJSON` that starts with a BOM is `CLIENT_DATA_INVALID` | Nothing. |
+| Malformed input | Raw `TypeError`, OpenSSL `Error`, `ChallengeError` or `CryptoError` | Always `PasskeyError` (`DECODE_ERROR`, `ATTESTATION_INVALID` or `INVALID_ARGUMENT`); the original error is on `cause` | Catch `PasskeyError` only. |
+| Challenge store failure | `CHALLENGE_INVALID` (400) | `STORE_ERROR` (500) | Treat it as a server error. |
+| PRF results | Copied into `extensionResults.client.raw` | Not copied; a `PASSKEY_PRF_RESULTS_ON_SERVER` warning is emitted once | Keep PRF outputs on the client. |
+| MDS blob signatures | ES256 read as DER; RS256 accepted with any leaf key | ES256 is raw R‖S (DER refused); the leaf key must fit `alg` | Nothing for the FIDO MDS blob. |
+| `lookup()` from `@exortek/passkey/aaguid` | Returned inherited values for keys such as `constructor` | Returns `null` | Nothing. |
+| Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node. |
+
+## Code changes
+
+### Allowed attestation formats
+
+```diff
+  const result = await registration.finish({
+    response: req.body,
+    challengeToken: req.session.passkey.challengeToken,
+    expectedRpId: RP.id,
+    expectedOrigin: ORIGIN,
+    challengeSecret: process.env.PASSKEY_CHALLENGE_SECRET,
+    challengeStore,
++   allowedAttestationFormats: ['none', 'packed'],
+  });
+```
+
+### Storing credentials
+
+2.0.0 returned the key as a COSE `Map`, which does not survive a JSON column. 3.0.0 returns
+`credential.publicKeyBase64Url` and `credential.publicKeyBytes`, and adds `serializeCredential` /
+`deserializeCredential`.
+
+```diff
+- import { registration, authentication } from '@exortek/passkey';
++ import { registration, authentication, serializeCredential, deserializeCredential } from '@exortek/passkey';
+
+- await db.passkeys.insert({
+-   userId: req.user.id,
+-   credentialId: credential.id,
+-   publicKeyCose: [...credential.publicKeyCose.entries()],
+-   algorithm: credential.algorithm,
+-   counter: credential.counter,
+- });
++ await db.passkeys.insert(serializeCredential(result, { userId: req.user.id }));
+
+- const credential = { id: row.credentialId, userId: row.userId, publicKeyCose: new Map(row.publicKeyCose), algorithm: row.algorithm, counter: row.counter };
++ const credential = deserializeCredential(row);
+```
+
+`authentication.finish` still accepts `publicKeyCose` (a real `Map`), `publicKey` with `algorithm`,
+and `publicKeyJwk` with `algorithm`. Rows that stored the old Map entries in a JSON column turned
+every byte string into an object and already failed with `PUBLIC_KEY_UNSUPPORTED`.
+
+### `userHandle`
+
+```diff
+- const { userHandle } = await authentication.finish({ /* … */ });
+- const user = await db.users.findByHandle(userHandle);
++ const row = await db.passkeys.findByCredentialId(req.body.id);
++ await authentication.finish({ credential: deserializeCredential(row), /* … */ });
++ const user = await db.users.findById(row.userId);
+```
+
+The credential row you looked up by `response.id` names its owner. Do not trust the handle the
+client sent.
+
+### Origins
+
+```diff
+- expectedOrigin: /https:\/\/example\.com/,
++ expectedOrigin: /^https:\/\/([a-z0-9-]+\.)?example\.com$/,
+```
+
+```diff
+  allowCrossOriginCeremony: true,
++ expectedTopOrigin: 'https://shop.example.com',
+```
+
+### Step-up with `userId`
+
+```diff
+  const { options, challengeToken } = await authentication.begin({ userId: pendingUser.id, /* … */ });
+  // …
+- const credential = { id: row.credentialId, publicKeyCose: new Map(row.publicKeyCose), algorithm: row.algorithm, counter: row.counter };
++ const credential = deserializeCredential(row); // carries userId
+```
+
+### Trust anchor keys
+
+```diff
+  trustAnchors: {
+-   androidKey: [googleRoot], // ignored in 2.0.0
++   'android-key': [googleRoot],
+  },
+```
+
+Both spellings work in 3.0.0. A key that names no format now throws.
+
+## Full changelog
+
+See the [3.0.0 changelog](https://github.com/ExorTek/auth/blob/master/packages/passkey/CHANGELOG.md).

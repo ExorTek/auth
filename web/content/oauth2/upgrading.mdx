@@ -1,0 +1,216 @@
+---
+title: 'oauth2/upgrading — from 2.x to 3.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading from 2.x to 3.0.0
+
+<Callout type="warning">
+  **Authorization server: every client authorizes again after the upgrade.** Authorization codes,
+  refresh tokens and device codes are now stored under a SHA-256 digest. Records written by 2.0.0 are
+  no longer found, so refresh tokens and pending codes issued before the upgrade stop working. Users
+  sign in again once. The server also enforces consent now: a hook that returns only a `subject` gets
+  `access_denied`.
+</Callout>
+
+This page covers the move from `@exortek/oauth2` 2.0.0 to 3.0.0. Version 3.0.0 collects every
+change made since 2.0.0. Every older line (1.x and 2.x) is end of life and deprecated on npm. The
+first table covers the login flow (`createOAuth` and the login middleware). The second covers the
+authorization server (`@exortek/oauth2/server`).
+
+## Before you upgrade
+
+- **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0` (it was `>=22.0.0`). Package managers
+  that enforce `engines` refuse the install on an older Node.
+- **Move the JOSE packages in the same step.** `@exortek/oauth2` 3.0.0 depends on `@exortek/jwt` 3.x,
+  `@exortek/jws` 2.x, `@exortek/jwe` 3.x, `@exortek/jwk` 2.x, `@exortek/jwks` 2.x and
+  `@exortek/paseto` 3.x. If your app imports an older major of one of them directly, you get two
+  copies, and `instanceof` checks on their error classes fail across the copies.
+- **`@exortek/oidc` must be 3.x.** `@exortek/oidc` 3.0.0 is the release built on `@exortek/oauth2`
+  3.0.0. See [oidc/upgrading](/oidc/upgrading).
+- **Redis 6.2 or a client with `EVAL`.** The Redis stores need `GETDEL` or `EVAL` for single-use
+  redemption and throw at construction when the client has neither.
+- **Authorization server: pick the time.** Every client authorizes again once (see above).
+
+## What changed: relying party (login)
+
+| Change | Before (2.0.0) | Now (3.0.0) | What to do |
+| --- | --- | --- | --- |
+| Unverified email | Kept on `user.email`, with an `EMAIL_UNVERIFIED` warning | `security.unverifiedEmail` defaults to `'omit'`: an email the provider does not report as verified moves to `user.unverifiedEmail`, and `user.email` is `undefined`. The warning stays. | Do not link accounts by `user.unverifiedEmail`. Set `security.unverifiedEmail: 'warn'` for the old result, or `'reject'` to fail the login. |
+| Store flows without a browser binding | A flow loaded from `store` was found by `state` alone | `callback()` refuses a stored flow that was not started with a `sessionBinding`: `SESSION_MISMATCH` | Pass the same `sessionBinding` to `authorize()` and `callback()`. `security.allowUnboundStore: true` keeps the old behaviour. Cookie mode and `api` mode are unchanged. |
+| Login middleware in store mode | No binding cookie | Sets an HttpOnly `__Host-oauth_bind` cookie per flow and requires it on the callback | Nothing. The callback must reach the browser that started the login. |
+| Flow cookie name | `oauth_flow` | `__Host-oauth_flow` when `cookie.secure` is on and `cookie.path` is `/`; `oauth_flow` otherwise | If you read the cookie by name, pass `cookie.name: 'oauth_flow'`. Logins in progress during the deploy fail once. |
+| Flow cookie lifetime | Fixed 10 minutes | `security.maxAuthAge` of `createOAuth`; the cookie is also expired when a callback fails | Nothing. `cookie.maxAge` still overrides it. |
+| Express `mode: 'api'` errors | `next(err)` | JSON `{ error, error_description }` with the error's status, as on Fastify | Pass `onError: ({ req, error }) => req.next(error)` to keep `next(err)`. |
+| Error text in login responses | Fastify, and Express in `api` mode, echoed every error message | An unexpected or 5xx error answers `server_error` with a fixed description. Fastify logs it on `request.log`. | Use `onError` to see the original error. |
+| Async `onSuccess` on Express | A rejection went to the app's error handler, or ended the process on Express 4 | Awaited; a rejection reaches `onError` | Nothing. |
+| Token response with `error` | A `200` with an `error` member (GitHub) completed the login | `TOKEN_EXCHANGE_FAILED`, also when `access_token` is missing or empty | Nothing. Treat it as a failed login. |
+| Provider answer without a user id | Presets made subjects such as `"undefined"` or `"null"`; a missing subject was `SUB_MISMATCH` | `INVALID_SUBJECT` (502). A custom `mapUser` must return `sub` as a non-empty string. `SUB_MISMATCH` now only means the UserInfo subject differs from the id_token subject. | Return a string `sub` from `mapUser`. Branch on `INVALID_SUBJECT`. |
+| Provider `error` on the callback | Read before `state` was checked; `error_description` was in the message | Read only after `state` and the binding pass; `error_description` is in `err.details`, not in `err.message` | Read `err.details.error_description`. |
+| Callback with a bad `state` | Expired the flow cookie | `STATE_MISMATCH`, `SESSION_MISMATCH`, `CONTEXT_MISMATCH` or a missing `state` leave the cookie in place | Nothing. |
+| id_token `azp` | Checked only with several audiences | When present, must equal the client id (`AUDIENCE_MISMATCH`) | Nothing for a conforming provider. |
+| OIDC flow without a nonce | Accepted | `NONCE_MISMATCH` | Nothing, unless you build flow sessions yourself. |
+| Microsoft, Azure, Entra | id_token issuer not tied to `tid`; `emailVerified` from `email_verified` | Issuer must match the token's `tid` (`ID_TOKEN_INVALID`); `emailVerified` is true only with `xms_edov`; `user.tenantId` is set | Pin tenants with `allowedTenants`. Expect `user.unverifiedEmail` instead of `user.email` for most Entra logins. |
+| `clientAuth: 'basic'` | Client id and secret base64-encoded as is | Form-urlencoded first (RFC 6749 §2.3.1) | Nothing. A secret with `:`, `+`, `%` or non-ASCII characters now works. |
+| Discovery documents | Any endpoint scheme accepted | Authorization, token, userinfo, jwks and revocation endpoints must be https (http only for loopback hosts) | Serve the provider over https. |
+| Apple sign-in through the middleware | Did not work | The callback is a cross-site `POST` (`form_post`); its cookies are `SameSite=None; Secure`, and `cookie.secure: false` is refused for it | If you mount the handlers on your own routes, register `post` next to `get` for the callback path. |
+| TypeScript types | `ResolvedProvider`, `jwksOptions` and the server `stores` were `any` | Concrete types | Fix the type errors the compiler reports. No runtime change. |
+
+## What changed: authorization server
+
+| Change | Before (2.0.0) | Now (3.0.0) | What to do |
+| --- | --- | --- | --- |
+| Consent | A `subject` was enough for a code | The `authenticateUser` result must carry `consent: true` unless the client has `skipConsent: true`. Otherwise `access_denied`, or `consent_required` for an `openid` request with `prompt=none`. `prompt=consent` requires it from every client. | Return `consent: true` once the user approved, or set `skipConsent: true` on trusted first-party clients. Dynamically registered clients never skip. |
+| Resource indicators | Any absolute URI was accepted as `resource` | Only URIs listed in `createServer({ resources })` (narrowed per client); others are `invalid_target`. Existing codes and refresh tokens bound to an unlisted resource stop working. | List every resource your clients send in `resources`. |
+| Repeated `resource` | The last value won | Every value is read; the token `aud` is then an array | Accept an array `aud` at the resource server. |
+| Token exchange `resource` | Checked against `tokenExchange.audiences` only | Must also be in `resources` | Add it to `resources`. |
+| Codes, refresh tokens, device codes at rest | Stored under the raw value | Stored under `base64url(sha256(secret))`, in built-in, Redis and custom stores | Nothing to migrate. Tokens issued before the upgrade stop working; every client authorizes again. |
+| OpenID Provider without `jwksUri` | Accepted | `createServer` throws `INVALID_ARGUMENT` | Add `jwksUri`. |
+| `oidc.idToken.alg` HS256, HS384, HS512 | Signed an id_token with the shared secret | `createServer` throws `INVALID_ARGUMENT` | Sign id_tokens with an RS, PS, ES or EdDSA key. |
+| `jwtIssuer` key checks | Failed on the first token request | Throws at construction for an unsupported alg, an HMAC secret shorter than 32 / 48 / 64 bytes, or a key of the wrong type | Fix the key or the alg. |
+| Rich Authorization Requests | Every `type` was accepted and copied into the token | Refused with `invalid_authorization_details` unless `authorizationDetailsTypes` is set; capped at 8 KB | List your types in `authorizationDetailsTypes`, or set it to `'*'` for the old behaviour. |
+| Unknown `grants` entry | Ignored; a non-array fell back to the defaults | `createServer` throws `INVALID_ARGUMENT` | Fix the grant name, for example `client_credentials`. |
+| `security.dpop.algs` | Only advertised in metadata | Enforced on proofs at the token and PAR endpoints: `invalid_dpop_proof` | List every alg your clients sign proofs with. |
+| PAR parameters | Every form field was stored | Only the authorization request parameters `/authorize` reads; other fields are dropped | Nothing. |
+| PAR size | Unbounded | `security.par.maxRequestBytes`, default `16384` (UTF-8); a larger push is `invalid_request` | Raise the limit if your clients push larger requests. |
+| PAR pushes per client | Unbounded | `security.par.maxPerClient`, default `100` per PAR lifetime; more answer `429 temporarily_unavailable` with `Retry-After`. Counted in `stores.attempts` under `par:<clientId>`. | Raise the limit if needed. Share `stores.attempts` across nodes. |
+| Request object `typ` | Any `typ` | The header must be `typ: 'oauth-authz-req+jwt'`, at `/authorize` and `/par` | Set the `typ` in your clients. `security.allowUntypedRequestObject: true` also accepts a missing `typ` or `JWT`. |
+| Request object claims | `jti` single-use server-wide; `sub` unchecked | `jti` single-use per client and shared with client assertions; `sub` equal to `client_id` is refused; a pushed request object, or any under `security.fapi`, needs `jti` | Give every request object its own `jti`, and do not set `sub` to the client id. |
+| Client assertions | A request object could pass as a client assertion | A JWT typed as a request object, or carrying `response_type`, `redirect_uri` or `code_challenge`, is refused | Nothing for a conforming client. |
+| `requireSignedRequestObject` | Ignored at the top level | Throws at the top level; it belongs under `security` | Move it to `security.requireSignedRequestObject`. |
+| Custom client registry | Records used as returned | Records go through `defineClient`: invalid redirect URIs or a missing secret are `invalid_client`; `isPublic` comes from `tokenEndpointAuthMethod` | Return valid client records. |
+| Redirect URI schemes | Any private-use scheme | A private-use scheme must be a reverse domain name such as `com.example.app`; `javascript`, `data`, `vbscript`, `file`, `blob` and `about` are refused | Register a reverse-domain scheme. |
+| Loopback redirect URIs | Exact match | `http://127.0.0.1` and `http://[::1]` match on any port (RFC 8252 §7.3); `localhost` still matches exactly | Nothing. |
+| Client authentication errors | Method-specific `error_description` texts | One `invalid_client` / `invalid client credentials` answer; the reason is on `ServerError.detail` | Do not branch on `error_description`. Use `onError` to log the reason. |
+| `prompt=none` and `max_age` | Not enforced | For `openid` requests: `prompt=none` without a user redirects `login_required`; with `max_age` the hook must return `authTime` | Return `authTime` from `authenticateUser`. |
+| `display` and `claims` parameters | Not read | An unknown `display` or a `claims` value that is not a JSON object is `invalid_request` | Nothing for a conforming client. |
+| Device grant | `resource` ignored; no id_token; a replayed code was `invalid_grant` | `resource` is validated and bound; an `openid` grant returns an `id_token`; a replay is `expired_token` | List device resources in `resources`. |
+| Access-token revocation | `/revoke` on an access token changed nothing | Deny-listed by `jti`; code replay and refresh reuse deny-list the family (`fid` claim); `/introspect` reports it inactive | For several nodes, pass a shared `stores.revocation` (`createRedisRevocationStore`). |
+| DPoP-bound refresh tokens | Bound for every client | Bound only for public clients (RFC 9449 §8) | Nothing. |
+| Dynamic registration | Any `response_types` | Types other than `code` are `invalid_client_metadata` | Register `code` only. |
+| `POST` to `/authorize` and `/end_session` | Not mounted | Mounted next to `GET`; needs `express.urlencoded()` or `@fastify/formbody` | Move your own `POST` route on these paths elsewhere. |
+| In-memory stores full | Unbounded | `maxKeys` (default 100000); a full store answers `503 temporarily_unavailable` | Use the Redis stores for large deployments, and rate-limit the endpoints. |
+| Redis stores | Best-effort `GET` then `DEL`; raw driver errors | `GETDEL` or `EVAL` required; failing commands are `OAuth2Error` `STORE_ERROR` (500), driver error on `cause` | See [Redis data written by 2.0.0](#redis-data-written-by-200). |
+| Discovery metadata | `token_endpoint_auth_methods_supported` listed every method; device endpoint always listed | Lists the methods your clients use; the device endpoint only when the grant is on | Nothing, unless a client reads these fields. |
+| DPoP-bound tokens at UserInfo | Answered as plain Bearer | Refused unless sent with the `DPoP` scheme and a proof | UserInfo lives in `@exortek/oidc`; see [oidc/upgrading](/oidc/upgrading). |
+| Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node. |
+
+## Code changes
+
+### Consent
+
+```diff
+  authenticateUser: async (req, { skipConsent }) => {
+    const user = await sessionUser(req);
+    if (!user) return { response: toLoginPage(req) };
+-   return { subject: user.id };
++   if (!skipConsent && !(await hasConsented(user))) return { response: toConsentPage(req) };
++   return { subject: user.id, consent: true };
+  },
+```
+
+Or mark a trusted first-party client:
+
+```diff
+  clients: [
+-   { clientId: 'app', clientSecret: process.env.APP_SECRET, redirectUris: ['https://app.example.com/cb'] },
++   { clientId: 'app', clientSecret: process.env.APP_SECRET, redirectUris: ['https://app.example.com/cb'], skipConsent: true },
+  ],
+```
+
+### Resources and RAR
+
+```diff
+  const server = createServer({
+    issuer: 'https://as.example.com',
++   resources: ['https://api.example.com'],
++   authorizationDetailsTypes: ['payment_initiation'],
+    // …
+  });
+```
+
+### OpenID Provider
+
+```diff
+  const server = createServer({
+    issuer: 'https://as.example.com',
++   jwksUri: 'https://as.example.com/.well-known/jwks.json',
+    oidc: {
+-     idToken: { alg: 'HS256', signingKey: process.env.ID_TOKEN_SECRET },
++     idToken: { alg: 'ES256', signingKey: idTokenPrivateKey },
+    },
+    // …
+  });
+```
+
+The server does not serve the JWKS document. Publish it with `createProvider({ jwks })` from
+`@exortek/oidc/provider`, or from your own route.
+
+### Store-backed login flows
+
+```diff
+- const { url } = await oauth.authorize('google');
++ const { url } = await oauth.authorize('google', { sessionBinding: req.session.id });
+
+- const result = await oauth.callback('google', req.query);
++ const result = await oauth.callback('google', req.query, { sessionBinding: req.session.id });
+```
+
+The binding must identify the browser, for example a pre-login session id. The login middleware
+does this for you with the `__Host-oauth_bind` cookie.
+
+### Unverified email
+
+```diff
+  const oauth = createOAuth({
+    providers,
++   security: { unverifiedEmail: 'reject' },
+  });
+```
+
+With the default `'omit'`, read the address from `user.unverifiedEmail` only for display. Do not
+use it to find or link an account.
+
+### Express `api` mode errors
+
+```diff
+  mountOAuthLogin(app, {
+    oauth,
+    mode: 'api',
++   onError: ({ req, error }) => req.next(error),
+  });
+```
+
+### PAR limits and request objects
+
+```diff
+  const server = createServer({
+    security: {
+-     par: { required: true },
++     par: { required: true, maxRequestBytes: 32768, maxPerClient: 500 },
++     allowUntypedRequestObject: true, // only while a client cannot set typ
+    },
+    // …
+  });
+```
+
+## Redis data written by 2.0.0
+
+The default prefix stays `oauth2:`. What changes:
+
+- Authorization codes (`code:`), refresh tokens (`refresh:`) and device codes (`device:d:`) are keyed
+  by the digest of the secret. Records written by 2.0.0 are no longer read and expire with their TTL.
+- New keys: `code:redeemed:<digest>`, `refresh:fam:<familyId>`,
+  `device:d:<digest>:polled` and `revoked:<key>` (the new revocation store).
+- The refresh-token family index moves from `refresh:u:<familyId>` to `refresh:u:refresh:<familyId>`.
+  The old set is still read, never written.
+- The replay key for client assertion and request object `jti` values changed. A `jti` used just
+  before the upgrade is accepted one more time within its remaining lifetime (at most five minutes).
+
+No migration script is needed.
+
+## Full changelog
+
+See the [3.0.0 changelog](https://github.com/ExorTek/auth/blob/master/packages/oauth2/CHANGELOG.md).

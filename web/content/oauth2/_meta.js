@@ -10,4 +10,5 @@ export default {
   stores: 'Stores — memory & Redis',
   errors: 'errors — OAuth2Error',
   cookbook: 'Cookbook',
+  upgrading: 'upgrading — from 2.x',
 };

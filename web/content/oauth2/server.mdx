@@ -43,18 +43,8 @@ user's consent — another site can submit the same form.
 
 ## Upgrading from 2.x
 
-<Callout type="warning">
-  Both changes below break existing setups.
-</Callout>
-
-1. **Consent is enforced.** A hook that returns only `{ subject }` now gets
-   `access_denied` (`consent_required` under `prompt=none`). Return `consent: true` once the user has approved, or mark
-   trusted first-party clients `skipConsent: true`. Records in a custom registry
-   default to `skipConsent: false`.
-2. **Resources are allowlisted.** Earlier versions accepted any absolute URI as
-   `resource`. Now every request carrying one is refused until you set
-   `resources`. Authorization codes and refresh tokens already bound to a resource
-   that is not listed stop working, even when the request sends no `resource`.
+3.0.0 enforces consent, allowlists resources and changes many other defaults. Tokens issued before
+the upgrade stop working. See [upgrading](/oauth2/upgrading) for every change and its remedy.
 
 ## Consent
 

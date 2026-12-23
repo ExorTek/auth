@@ -6,4 +6,5 @@ export default {
   extensions: 'Extensions',
   mds: 'MDS3 + AAGUID',
   errors: 'Errors',
+  upgrading: 'upgrading — from 2.x',
 };
