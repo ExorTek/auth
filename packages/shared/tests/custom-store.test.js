@@ -48,3 +48,25 @@ test('coerce post-processes the resolved result', async () => {
   const store = customStore({ set: () => new Map() }); // would leak a Map
   assert.equal(await store.set('k', 'v'), undefined);
 });
+
+test('a synchronous throw from impl becomes a rejection', async () => {
+  const customStore = createCustomStoreValidator({
+    required: ['get'],
+    wrap: fail,
+    coerce: { get: () => 'coerced' },
+  });
+  const plain = createCustomStoreValidator({ required: ['get'], wrap: fail });
+  const impl = {
+    get() {
+      throw new Error('boom');
+    },
+  };
+  for (const store of [customStore(impl), plain(impl)]) {
+    let result;
+    assert.doesNotThrow(() => {
+      result = store.get('a');
+    });
+    assert.ok(result instanceof Promise);
+    await assert.rejects(result, /boom/);
+  }
+});

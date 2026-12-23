@@ -3,8 +3,8 @@
  * package exposes.
  *
  * Each package used to hand-roll the same three steps: assert `impl` is an
- * object, assert its required methods are functions, then `Promise.resolve()`
- * -wrap every call so a sync implementation is transparently promoted to the
+ * object, assert its required methods are functions, then async-wrap
+ * every call so a sync implementation is transparently promoted to the
  * async store interface. Only the method-name arrays and the typed error
  * differ. This collapses all of that into one binding per package.
  *
@@ -60,11 +60,11 @@ export function createCustomStoreValidator({ required, optional = [], wrap, coer
 
     /** @type {Record<string, (...args: any[]) => Promise<any>>} */
     const store = {};
+    // Async wrappers: a method that throws synchronously rejects like the
+    // promise-returning interface promises, instead of throwing at the call.
     const bind = (/** @type {string} */ name) => {
       const post = coerce[name];
-      store[name] = post
-        ? (...args) => Promise.resolve(impl[name](...args)).then(post)
-        : (...args) => Promise.resolve(impl[name](...args));
+      store[name] = post ? async (...args) => post(await impl[name](...args)) : async (...args) => impl[name](...args);
     };
 
     for (const name of required) {
