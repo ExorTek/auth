@@ -17,8 +17,6 @@ import {
   isArray,
   isBuffer,
   isUint8Array,
-  isTrue,
-  isFalse,
   isFiniteNumber,
   isInteger,
 } from '../src/predicates.js';
@@ -169,18 +167,6 @@ describe('isBoolean', () => {
     assert.equal(isBoolean(''), false);
     assert.equal(isBoolean(null), false);
     assert.equal(isBoolean(undefined), false);
-  });
-});
-
-describe('isTrue / isFalse', () => {
-  test('exact-match — no truthy/falsy coercion', () => {
-    assert.equal(isTrue(true), true);
-    assert.equal(isTrue(1), false);
-    assert.equal(isTrue('true'), false);
-    assert.equal(isFalse(false), true);
-    assert.equal(isFalse(0), false);
-    assert.equal(isFalse(''), false);
-    assert.equal(isFalse(null), false);
   });
 });
 

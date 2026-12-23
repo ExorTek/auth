@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { encode, encodeString, encodeJson, decode, decodeToString, decodeJson } from '../src/base64url.js';
+import { encode, encodeString, encodeJson, decode, decodeJson } from '../src/base64url.js';
 
 test('encode: Buffer round-trip', () => {
   const bytes = Buffer.from([0, 1, 2, 254, 255]);
@@ -21,9 +21,9 @@ test('encode: rejects non-Buffer / non-Uint8Array', () => {
   assert.throws(() => encode(42), TypeError);
 });
 
-test('encodeString / decodeToString round-trip', () => {
+test('encodeString / decode round-trip', () => {
   const text = 'hello 🌍 — RFC 4648';
-  assert.equal(decodeToString(encodeString(text)), text);
+  assert.equal(decode(encodeString(text)).toString('utf8'), text);
 });
 
 test('encodeJson / decodeJson round-trip', () => {

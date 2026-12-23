@@ -207,29 +207,6 @@ export function isUint8Array(value) {
 }
 
 /**
- * `true` for the literal `true`. Sugar for `x === true`; unlike a bare
- * `if (x)`, does not match truthy strings, non-zero numbers, or
- * objects.
- *
- * @param {unknown} value
- * @returns {boolean}
- */
-export function isTrue(value) {
-  return value === true;
-}
-
-/**
- * `true` for the literal `false`. Sugar for `x === false`; unlike a
- * bare `if (!x)`, does not match `0`, `''`, `null`, or `undefined`.
- *
- * @param {unknown} value
- * @returns {boolean}
- */
-export function isFalse(value) {
-  return value === false;
-}
-
-/**
  * `true` for a finite `number` — `NaN`, `Infinity`, and `-Infinity` all
  * fail. Use when the caller needs a number they can compute with;
  * mirrors `Number.isFinite` semantics under a predicate-style name.

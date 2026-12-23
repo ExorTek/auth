@@ -24,7 +24,7 @@ import { defaultWrap } from './asserts.js';
 export const STORE_FULL = 'STORE_FULL';
 
 /** How many of the oldest unprotected entries a scored eviction compares. */
-export const EVICTION_SCAN = 32;
+const EVICTION_SCAN = 32;
 
 /**
  * Raised for a new key when the store is full of protected entries.
