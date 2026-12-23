@@ -22,6 +22,10 @@ interface ApiKeyStore {
   revoke(id: string, reason?: string): Promise<boolean>;
   revokeAllForUser(userId: string, reason?: string): Promise<number>;
   listByUser(userId: string): Promise<ApiKeyRecord[]>;
+  // Optional: record lastUsedAt without rewriting the record. Without it,
+  // updateLastUsed calls update(id, { lastUsedAt }), which rewrites the whole
+  // record and can undo a change made to it at the same moment.
+  touch?(id: string, at: number): Promise<void>;
 }
 ```
 
@@ -49,9 +53,18 @@ const store = redisStore(client, { keyPrefix: 'apikey:' });
 Layout:
 
 ```
-<keyPrefix><id>          — JSON blob of the record (primary lookup)
-<keyPrefix>u:<userId>    — SADD-set of the user's key ids
+<keyPrefix><id>              — JSON blob of the record (primary lookup)
+<keyPrefix>rev:<id>          — revocation tombstone
+<keyPrefix>lu:<id>           — lastUsedAt, written by touch() and merged into every read
+<keyPrefix>u:apikey:<userId> — SADD-set of the user's key ids
 ```
+
+The index set name includes the store kind, so two stores given the same `keyPrefix` keep
+separate indexes. Index entries written by an earlier version under the old name (without the kind)
+are still read for this release. Even so, give each store its own `keyPrefix`.
+
+`update()` writes the record back only if it still holds what was read (a compare-and-set script) and
+otherwise reads and merges again, so two updates that cross both land.
 
 Cluster-safe. Works with any client exposing `get / set / del / sadd /
 srem / smembers / mget` — verified against `ioredis`,

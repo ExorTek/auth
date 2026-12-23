@@ -58,6 +58,7 @@ to control which routes require an API key.
 | `requiredScopes`    | none                | Enforced by the middleware; endpoints can layer more with `hasAll` on `req.apiKey.scopes`. |
 | `expectedPrefix`    | any                 | Reject a valid key whose prefix differs (lock a route to `sk_live`). |
 | `updateLastUsed`    | `false`             | One extra store write per successful verify. |
+| `lastUsedThrottleMs` | `60000`            | With `updateLastUsed`, at most one write per key per this many ms. |
 | `headerName`        | `'authorization'`   | Case-insensitive. |
 | `scheme`            | `'bearer'`          | `'bearer'` → `Bearer <key>`; `'raw'` → header value as-is (e.g. `X-API-Key`). |
 | `allowQueryParam`   | `false`             | Fall back to `?api_key=<key>` — discouraged (query strings leak into logs / referer). |

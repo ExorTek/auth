@@ -23,6 +23,8 @@ const STORE_METHODS = [
   'revokeAllExcept',
   'listByUser',
   'countActive',
+  'setUserCutoff',
+  'getUserCutoff',
 ];
 
 /**

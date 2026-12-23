@@ -4,7 +4,7 @@
  * Layout:
  *
  *   <keyPrefix><id>              — JSON blob of the record
- *   <keyPrefix>e:<email>         — SADD-set of the email's link ids
+ *   <keyPrefix>e:mlink:<email>   — SADD-set of the email's link ids
  *   <keyPrefix>rate:<email>      — per-email rate-limit counter (INCR + PEXPIRE)
  *
  * The record blob carries an EXPIRE tied to `record.expiresAt` so
@@ -70,6 +70,7 @@ export function redisStore(client, options = {}) {
   const rk = (/** @type {string} */ id) => `${keyPrefix}${id}`;
 
   const recordStore = createRedisRecordStore(client, {
+    kind: 'mlink',
     idField: 'id',
     indexField: 'email',
     keyPrefix,

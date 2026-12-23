@@ -39,6 +39,15 @@ export function memoryStore() {
     getById: id => /** @type {Promise<import('../index.js').ApiKeyRecord | null>} */ (store.getById(id)),
     update: (id, patch) => /** @type {Promise<import('../index.js').ApiKeyRecord | null>} */ (store.update(id, patch)),
     listByUser: userId => /** @type {Promise<import('../index.js').ApiKeyRecord[]>} */ (store.listByIndex(userId)),
+    async touch(id, at) {
+      await store.mutate(id, record => {
+        if (!(typeof record.lastUsedAt === 'number' && record.lastUsedAt >= at)) {
+          record.lastUsedAt = at;
+          return true;
+        }
+        return false;
+      });
+    },
     revoke: (id, reason) => store.mutate(id, record => markRevoked(record, Date.now(), reason)),
 
     async revokeAllForUser(userId, reason) {

@@ -119,6 +119,41 @@ test('verify: updateLastUsed bumps the record', async () => {
   assert.ok(after.lastUsedAt > 0);
 });
 
+test('verify: updateLastUsed writes through touch(), at most once per throttle window', async () => {
+  const store = newStore();
+  const { key, id } = await createApiKey({ store, prefix: 'sk_live', userId: 'u', scopes: ['read'] });
+  const writes = [];
+  const touch = store.touch;
+  store.touch = async (...args) => {
+    writes.push(args);
+    return touch(...args);
+  };
+  store.update = async () => assert.fail('update must not be used when the store has touch()');
+  await verifyApiKey(key, { store, updateLastUsed: true, now: 1_000_000 });
+  await verifyApiKey(key, { store, updateLastUsed: true, now: 1_059_999 });
+  await verifyApiKey(key, { store, updateLastUsed: true, now: 1_060_000 });
+  assert.deepEqual(writes, [
+    [id, 1_000_000],
+    [id, 1_060_000],
+  ]);
+  assert.equal((await store.getById(id)).lastUsedAt, 1_060_000);
+});
+
+test('verify: a store without touch() still gets update({ lastUsedAt })', async () => {
+  const store = newStore();
+  delete store.touch;
+  const { key, id } = await createApiKey({ store, prefix: 'sk_live', userId: 'u', scopes: ['read'] });
+  await verifyApiKey(key, { store, updateLastUsed: true, now: 5_000_000 });
+  assert.equal((await store.getById(id)).lastUsedAt, 5_000_000);
+});
+
+test('verify: lastUsedThrottleMs must be a non-negative integer', async () => {
+  const store = newStore();
+  for (const lastUsedThrottleMs of [-1, 1.5, '60s']) {
+    await assert.rejects(() => verifyApiKey('sk_live_x', { store, lastUsedThrottleMs }), { code: 'INVALID_ARGUMENT' });
+  }
+});
+
 test('pepper: mint + verify round-trip with a peppered secret', async () => {
   const store = newStore();
   const peppers = [randomBytes(32)];

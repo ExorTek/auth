@@ -291,13 +291,16 @@ function countingClient() {
   return { client, calls };
 }
 
-test('redisStore: countActive under a limit hint costs one SCARD', async () => {
+// Each index read also reads the set of the layout before the store-kind
+// namespace (sent in parallel), so entries written before the upgrade stay
+// reachable: one SCARD / SMEMBERS per set.
+test('redisStore: countActive under a limit hint costs one SCARD per index set', async () => {
   const { client, calls } = countingClient();
   const store = redisStore(client);
   await store.put(makeRecord({ sid: 'a' }));
   await store.put(makeRecord({ sid: 'b' }));
   assert.equal(await store.countActive('u1', { limit: 5 }), 2);
-  assert.deepEqual(calls, { smembers: 0, scard: 1 });
+  assert.deepEqual(calls, { smembers: 0, scard: 2 });
 });
 
 test('redisStore: countActive is exact once the index reaches the limit, and prunes revoked sids', async () => {
@@ -309,10 +312,10 @@ test('redisStore: countActive is exact once the index reaches the limit, and pru
   await store.revoke('a');
   await store.revoke('b');
   assert.equal(await store.countActive('u1', { limit: 2 }), 1);
-  assert.equal(calls.smembers, 1);
+  assert.equal(calls.smembers, 2);
   // The revoked sids are gone from the index, so the next call is cheap again.
   assert.equal(await store.countActive('u1', { limit: 2 }), 1);
-  assert.equal(calls.smembers, 1);
+  assert.equal(calls.smembers, 2);
 });
 
 test('rotate and issue keep concurrentLimit with a Redis store that answers from SCARD', async () => {

@@ -10,6 +10,7 @@ import { generateSessionId } from '../token.js';
 import { detectSuspicious } from './suspicious.js';
 import { copyOptionalFields } from './project.js';
 import { mintSession } from './mint.js';
+import { loginTime, USER_CUTOFF_TTL_MS } from '../internal/cutoff.js';
 
 /**
  * @param {import('./types.js').ManagerContext} ctx
@@ -92,6 +93,7 @@ export function createLifecycle(ctx, { verify, issue }) {
       uid: oldRecord.uid,
       claims,
       issuedAt: now,
+      authAt: loginTime(oldRecord),
       expiresAt,
       lastSeenAt: now,
       isAnonymous: oldRecord.isAnonymous,
@@ -102,6 +104,7 @@ export function createLifecycle(ctx, { verify, issue }) {
     }
     copyOptionalFields(oldRecord, next);
     await store.put(next);
+    await enforceUserCutoff(current.id, next);
 
     const { token, cookie, session } = mintSession(ctx, next, { req, now, persistent: Boolean(next.rememberMe) });
     // Invalidate the per-request cache so a subsequent `verify(req)`
@@ -111,6 +114,32 @@ export function createLifecycle(ctx, { verify, issue }) {
     }
     await fire(events.onRotate, current.id, session);
     return { token, cookie, session, previousId: current.id };
+  }
+
+  /**
+   * A revokeAllForUser() that listed the user's sessions after the old
+   * record was spent and before `next` was stored missed `next`. Its cut-off
+   * (written before the list) is visible now: revoke `next` unless it
+   * continues the session the revocation kept.
+   *
+   * @param {string} previousId
+   * @param {import('./types.js').SessionRecord} next
+   */
+  async function enforceUserCutoff(previousId, next) {
+    if (!next.uid || !isFunction(store.getUserCutoff)) {
+      return;
+    }
+    const cutoff = await store.getUserCutoff(next.uid);
+    if (!cutoff || loginTime(next) > cutoff.at) {
+      return;
+    }
+    if (cutoff.keep === previousId && isFunction(store.setUserCutoff)) {
+      // The kept session moves to its successor.
+      await store.setUserCutoff(next.uid, { ...cutoff, keep: next.sid }, USER_CUTOFF_TTL_MS);
+      return;
+    }
+    await store.revoke(next.sid, 'revoked');
+    throw new SessionError(ErrorCode.SESSION_NOT_FOUND, "rotate: the user's sessions were revoked meanwhile");
   }
 
   /**

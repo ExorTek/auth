@@ -66,9 +66,13 @@ Layout:
 
 ```
 <keyPrefix><id>              — JSON blob of the record (PEXPIRE = record.expiresAt)
-<keyPrefix>e:<email>         — SADD-set of the email's link ids
+<keyPrefix>e:mlink:<email>   — SADD-set of the email's link ids
 <keyPrefix>rate:<email>      — per-email rate-limit counter (INCR + PEXPIRE)
 ```
+
+The index set name includes the store kind, so two stores given the same `keyPrefix` keep
+separate indexes. Index entries written by an earlier version under the old name (without the kind)
+are still read for this release. Even so, give each store its own `keyPrefix`.
 
 `consume` runs a Lua CAS that flips `consumedAt` in-place — atomic
 across workers, no TOCTOU. `incrRate` runs a Lua INCR + PEXPIRE so

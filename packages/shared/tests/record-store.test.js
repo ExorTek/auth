@@ -208,16 +208,12 @@ function createFakeRedisClient(extra = {}) {
 describe('createRedisRecordStore', () => {
   test('put + getById without tombstones', async () => {
     const client = createFakeRedisClient();
-    const store = createRedisRecordStore(client, {
-      idField: 'id',
-      indexField: 'userId',
-      keyPrefix: 'ak:',
-    });
+    const store = createRedisRecordStore(client, { kind: 't', idField: 'id', indexField: 'userId', keyPrefix: 'ak:' });
     await store.put({ id: 'k1', userId: 'u1', name: 'Test' });
     const got = await store.getById('k1');
     assert.equal(got.name, 'Test');
     // verify index
-    assert.deepEqual(await client.smembers('ak:u:u1'), ['k1']);
+    assert.deepEqual(await client.smembers('ak:u:t:u1'), ['k1']);
   });
 
   test('the index set expires with its records and is never shortened', async () => {
@@ -230,13 +226,19 @@ describe('createRedisRecordStore', () => {
         ttls.set(key, ms);
       },
     });
-    const store = createRedisRecordStore(client, { idField: 'id', indexField: 'email', keyPrefix: 'ml:', ttl: true });
+    const store = createRedisRecordStore(client, {
+      kind: 't',
+      idField: 'id',
+      indexField: 'email',
+      keyPrefix: 'ml:',
+      ttl: true,
+    });
     await store.put({ id: 'a', email: 'x@y.z' }, 60_000);
-    assert.equal(ttls.get('ml:u:x@y.z'), 60_000);
+    assert.equal(ttls.get('ml:u:t:x@y.z'), 60_000);
     await store.put({ id: 'b', email: 'x@y.z' }, 10_000);
-    assert.equal(ttls.get('ml:u:x@y.z'), 60_000, 'a shorter record must not shorten the index');
+    assert.equal(ttls.get('ml:u:t:x@y.z'), 60_000, 'a shorter record must not shorten the index');
     await store.put({ id: 'c', email: 'x@y.z' }, 120_000);
-    assert.equal(ttls.get('ml:u:x@y.z'), 120_000);
+    assert.equal(ttls.get('ml:u:t:x@y.z'), 120_000);
   });
 
   test('without ttl the index set is left alone', async () => {
@@ -249,7 +251,7 @@ describe('createRedisRecordStore', () => {
         ttls.set(key, ms);
       },
     });
-    const store = createRedisRecordStore(client, { idField: 'id', indexField: 'email', keyPrefix: 'ak:' });
+    const store = createRedisRecordStore(client, { kind: 't', idField: 'id', indexField: 'email', keyPrefix: 'ak:' });
     await store.put({ id: 'a', email: 'x@y.z' });
     assert.equal(ttls.size, 0);
   });
@@ -257,6 +259,7 @@ describe('createRedisRecordStore', () => {
   test('put + getById with tombstones', async () => {
     const client = createFakeRedisClient();
     const store = createRedisRecordStore(client, {
+      kind: 't',
       idField: 'id',
       indexField: 'userId',
       keyPrefix: 'ak:',
@@ -278,11 +281,7 @@ describe('createRedisRecordStore', () => {
 
   test('update: merges patch', async () => {
     const client = createFakeRedisClient();
-    const store = createRedisRecordStore(client, {
-      idField: 'id',
-      indexField: 'userId',
-      keyPrefix: 'p:',
-    });
+    const store = createRedisRecordStore(client, { kind: 't', idField: 'id', indexField: 'userId', keyPrefix: 'p:' });
     await store.put({ id: 'k1', userId: 'u1', name: 'Old' });
     const updated = await store.update('k1', { name: 'New' });
     assert.equal(updated.name, 'New');
@@ -290,35 +289,27 @@ describe('createRedisRecordStore', () => {
 
   test('put under a new owner hides the record from the old owner', async () => {
     const client = createFakeRedisClient();
-    const store = createRedisRecordStore(client, { idField: 'id', indexField: 'userId', keyPrefix: 'p:' });
+    const store = createRedisRecordStore(client, { kind: 't', idField: 'id', indexField: 'userId', keyPrefix: 'p:' });
     await store.put({ id: 'k1', userId: 'u1' });
     await store.put({ id: 'k1', userId: 'u2' });
     assert.deepEqual(await store.fetchIndexRecords('u1'), [['k1', null]]);
-    assert.deepEqual(await client.smembers('p:u:u1'), [], 'stale entry pruned');
+    assert.deepEqual(await client.smembers('p:u:t:u1'), [], 'stale entry pruned');
     assert.deepEqual(await store.listByIndex('u1'), []);
     assert.equal((await store.listByIndex('u2')).length, 1);
   });
 
   test('update: re-indexes when indexField changes', async () => {
     const client = createFakeRedisClient();
-    const store = createRedisRecordStore(client, {
-      idField: 'id',
-      indexField: 'userId',
-      keyPrefix: 'p:',
-    });
+    const store = createRedisRecordStore(client, { kind: 't', idField: 'id', indexField: 'userId', keyPrefix: 'p:' });
     await store.put({ id: 'k1', userId: 'u1' });
     await store.update('k1', { userId: 'u2' });
-    assert.deepEqual(await client.smembers('p:u:u1'), []);
-    assert.deepEqual(await client.smembers('p:u:u2'), ['k1']);
+    assert.deepEqual(await client.smembers('p:u:t:u1'), []);
+    assert.deepEqual(await client.smembers('p:u:t:u2'), ['k1']);
   });
 
   test('listByIndex: returns records and prunes dead index entries', async () => {
     const client = createFakeRedisClient();
-    const store = createRedisRecordStore(client, {
-      idField: 'id',
-      indexField: 'userId',
-      keyPrefix: 'p:',
-    });
+    const store = createRedisRecordStore(client, { kind: 't', idField: 'id', indexField: 'userId', keyPrefix: 'p:' });
     await store.put({ id: 'k1', userId: 'u1' });
     await store.put({ id: 'k2', userId: 'u1' });
     // delete k2's record directly to simulate expiry
@@ -327,16 +318,12 @@ describe('createRedisRecordStore', () => {
     assert.equal(list.length, 1);
     assert.equal(list[0].id, 'k1');
     // k2 pruned from index
-    assert.deepEqual((await client.smembers('p:u:u1')).sort(), ['k1']);
+    assert.deepEqual((await client.smembers('p:u:t:u1')).sort(), ['k1']);
   });
 
   test('fetchIndexRecords: returns id-record pairs', async () => {
     const client = createFakeRedisClient();
-    const store = createRedisRecordStore(client, {
-      idField: 'id',
-      indexField: 'userId',
-      keyPrefix: 'p:',
-    });
+    const store = createRedisRecordStore(client, { kind: 't', idField: 'id', indexField: 'userId', keyPrefix: 'p:' });
     await store.put({ id: 'k1', userId: 'u1' });
     const pairs = await store.fetchIndexRecords('u1');
     assert.equal(pairs.length, 1);
@@ -347,6 +334,7 @@ describe('createRedisRecordStore', () => {
   test('custom indexPrefix and tombstonePrefix', async () => {
     const client = createFakeRedisClient();
     const store = createRedisRecordStore(client, {
+      kind: 't',
       idField: 'id',
       indexField: 'email',
       keyPrefix: 'ml:',
@@ -359,7 +347,7 @@ describe('createRedisRecordStore', () => {
       },
     });
     await store.put({ id: 'k1', email: 'a@b.com' });
-    assert.deepEqual(await client.smembers('ml:e:a@b.com'), ['k1']);
+    assert.deepEqual(await client.smembers('ml:e:t:a@b.com'), ['k1']);
     await store.writeTombstone('k1', { at: 1 });
     assert.ok(client._data.has('ml:t:k1'));
   });
@@ -370,7 +358,7 @@ describe('createRedisRecordStore', () => {
       [{}, [{ KEEPTTL: true }]],
     ]) {
       const client = createFakeRedisClient(extra);
-      const store = createRedisRecordStore(client, { idField: 'id', indexField: 'userId', ttl: true });
+      const store = createRedisRecordStore(client, { kind: 't', idField: 'id', indexField: 'userId', ttl: true });
       await store.put({ id: 'k1', userId: 'u1' }, 60_000);
       await store.update('k1', { used: true });
       assert.deepEqual(client._setOptions.at(-1), expected);
@@ -415,6 +403,7 @@ describe('createRedisRecordStore — session needs', () => {
     };
   }
   const config = {
+    kind: 't',
     idField: 'id',
     indexField: 'owner',
     ttl: true,

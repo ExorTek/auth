@@ -14,6 +14,7 @@ import { forEachRedisDriver } from '@exortek/shared/test-helpers/redis-drivers';
 import { assertStoreIsolation } from '@exortek/shared/test-helpers/store-contract';
 
 import { redisStore } from '../../src/stores/redis.js';
+import { createSessionManager } from '../../src/index.js';
 
 function makeRecord(overrides = {}) {
   const now = Date.now();
@@ -64,7 +65,7 @@ forEachRedisDriver('session redis store', ({ test, client, ns, raw }) => {
     const store = redisStore(client(), { keyPrefix: prefix });
     await store.put(makeRecord({ sid: 'x', uid: 'u9' }));
 
-    const pttl = await raw.pttl(`${prefix}u:u9`);
+    const pttl = await raw.pttl(`${prefix}u:sess:u9`);
     assert.ok(pttl > 0, `expected a positive PTTL on the user index; got ${pttl}`);
     assert.ok(pttl <= 60_000, `TTL should match the session lifetime; got ${pttl}`);
   });
@@ -73,11 +74,11 @@ forEachRedisDriver('session redis store', ({ test, client, ns, raw }) => {
     const prefix = ns('d');
     const store = redisStore(client(), { keyPrefix: prefix });
     await store.put(makeRecord({ sid: 'long', uid: 'u9', expiresAt: Date.now() + 120_000 }));
-    const before = await raw.pttl(`${prefix}u:u9`);
+    const before = await raw.pttl(`${prefix}u:sess:u9`);
 
     // A shorter-lived session must not shorten the index TTL.
     await store.put(makeRecord({ sid: 'short', uid: 'u9', expiresAt: Date.now() + 5_000 }));
-    const after = await raw.pttl(`${prefix}u:u9`);
+    const after = await raw.pttl(`${prefix}u:sess:u9`);
 
     assert.ok(after >= before - 1_000, `index TTL shrank from ${before} to ${after}`);
   });
@@ -89,12 +90,12 @@ forEachRedisDriver('session redis store', ({ test, client, ns, raw }) => {
     await store.put(makeRecord({ sid: 'y', uid: 'u5' }));
 
     // Simulate an expired record whose sid lingers in the set.
-    await raw.sadd(`${prefix}u:u5`, 'ghost');
+    await raw.sadd(`${prefix}u:sess:u5`, 'ghost');
 
     const list = await store.listByUser('u5');
     assert.deepEqual(list.map(r => r.sid).sort(), ['x', 'y']);
 
-    const members = await raw.smembers(`${prefix}u:u5`);
+    const members = await raw.smembers(`${prefix}u:sess:u5`);
     assert.ok(!members.includes('ghost'), 'dead index entry should be pruned');
   });
 
@@ -122,7 +123,38 @@ forEachRedisDriver('session redis store — countActive', ({ test, client, ns, r
 
     assert.equal(await store.countActive('u1', { limit: 10 }), 3, 'upper bound below the limit');
     assert.equal(await store.countActive('u1', { limit: 3 }), 2);
-    assert.deepEqual((await raw.smembers(`${prefix}u:u1`)).sort(), ['b', 'c']);
+    assert.deepEqual((await raw.smembers(`${prefix}u:sess:u1`)).sort(), ['b', 'c']);
     assert.equal(await store.countActive('u1'), 2);
+  });
+});
+
+forEachRedisDriver('session redis store — revokeAllForUser racing rotate', ({ test, client, ns }) => {
+  const SECRET = 'thirty-two-byte-secret-for-session-tests';
+  const cookie = token => ({ headers: { cookie: `__Host-sid=${encodeURIComponent(token)}` } });
+
+  test('no session minted by a rotate() in flight survives', async () => {
+    const prefix = ns('race');
+    const make = () =>
+      createSessionManager({
+        secret: SECRET,
+        ttl: '7d',
+        idleTtl: '30m',
+        store: redisStore(client(), { keyPrefix: prefix }),
+      });
+    const worker1 = make();
+    const worker2 = make();
+    let survivors = 0;
+    for (let round = 0; round < 100; round++) {
+      const uid = `user-${round}`;
+      const first = await worker1.issue({ userId: uid });
+      const [rotated] = await Promise.allSettled([
+        worker1.rotate(cookie(first.token)),
+        new Promise(resolve => setTimeout(resolve, round % 3)).then(() => worker2.revokeAllForUser(uid)),
+      ]);
+      if (rotated.status === 'fulfilled' && (await worker2.verify(cookie(rotated.value.token)))) {
+        survivors++;
+      }
+    }
+    assert.equal(survivors, 0);
   });
 });

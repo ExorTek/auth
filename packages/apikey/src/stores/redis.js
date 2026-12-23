@@ -5,7 +5,7 @@
  *
  *   <keyPrefix><id>            — JSON blob of the record (primary lookup)
  *   <keyPrefix>rev:<id>        — revocation tombstone (see below)
- *   <keyPrefix>u:<userId>      — SADD-set of the user's key ids
+ *   <keyPrefix>u:apikey:<userId> — SADD-set of the user's key ids
  *
  * Cluster-safe: state lives in Redis, so a key put on one worker is
  * immediately visible to every other. Works with any client exposing
@@ -47,12 +47,16 @@ export function redisStore(client, options = {}) {
   const keyPrefix = options.keyPrefix ?? 'apikey:';
 
   const store = createRedisRecordStore(client, {
+    kind: 'apikey',
     idField: 'id',
     indexField: 'userId',
     keyPrefix,
     tombstones: true,
     tombstonePrefix: 'rev:',
     indexPrefix: 'u:',
+    // `lastUsedAt` lives in `<keyPrefix>lu:<id>`: bumping it on every verify
+    // must never rewrite the record from a stale read.
+    touch: { field: 'lastUsedAt', prefix: 'lu:' },
     applyTombstone(record, tomb) {
       // The tombstone carries the revocation time; Date.now() only covers
       // tombstones written before `at` was recorded.
@@ -80,6 +84,7 @@ export function redisStore(client, options = {}) {
     getById: id => /** @type {Promise<import('../index.js').ApiKeyRecord | null>} */ (store.getById(id)),
     update: (id, patch) => /** @type {Promise<import('../index.js').ApiKeyRecord | null>} */ (store.update(id, patch)),
     listByUser: userId => /** @type {Promise<import('../index.js').ApiKeyRecord[]>} */ (store.listByIndex(userId)),
+    touch: (id, at) => store.touch(id, at),
 
     async revoke(id, reason) {
       const existing = await store.readRecord(id);

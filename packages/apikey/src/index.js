@@ -5,7 +5,17 @@
  * See the README for the full API and worked examples.
  */
 
-import { isArray, isBytes, isBuffer, isNumber, isObject, isString, isUndefined } from '@exortek/shared/predicates';
+import {
+  isArray,
+  isBytes,
+  isBuffer,
+  isFunction,
+  isInteger,
+  isNumber,
+  isObject,
+  isString,
+  isUndefined,
+} from '@exortek/shared/predicates';
 
 import { ApiKeyError, ErrorCode } from './errors.js';
 import {
@@ -23,6 +33,9 @@ import { assertPrefix, candidateHashesFor, hashesMatch, mask, mint, parseApiKey 
 export { ApiKeyError, ErrorCode } from './errors.js';
 export { covers, hasAll, hasAny } from './scopes.js';
 export { parseApiKey, mask } from './token.js';
+
+// One lastUsedAt write per key per minute is enough for "last used" telemetry.
+const DEFAULT_LAST_USED_THROTTLE_MS = 60_000;
 
 /** Prefix-specific factory so `assertPrefix` throws `INVALID_PREFIX`,
  *  not the generic `INVALID_ARGUMENT`. Callers can `catch (err)` and
@@ -59,6 +72,10 @@ const STORE_METHODS = ['put', 'getById', 'update', 'revoke', 'revokeAllForUser',
  * @property {(id: string, reason?: string) => Promise<boolean>} revoke
  * @property {(userId: string, reason?: string) => Promise<number>} revokeAllForUser
  * @property {(userId: string) => Promise<ApiKeyRecord[]>} listByUser
+ * @property {(id: string, at: number) => Promise<void>} [touch]
+ *   Record `lastUsedAt` without rewriting the record. Used by
+ *   `updateLastUsed`; a store without it gets `update(id, { lastUsedAt })`,
+ *   which rewrites the whole record and can undo a concurrent change to it.
  */
 
 /**
@@ -90,6 +107,9 @@ const STORE_METHODS = ['put', 'getById', 'update', 'revoke', 'revokeAllForUser',
  * @property {string[]} [requiredScopes]
  * @property {string} [expectedPrefix]             Reject a valid key whose prefix differs.
  * @property {boolean} [updateLastUsed=false]      Bump `lastUsedAt` on success (one extra store write).
+ * @property {number} [lastUsedThrottleMs=60000]
+ *   With `updateLastUsed`, skip the write when the stored `lastUsedAt` is
+ *   less than this many ms old. `0` writes on every verify.
  * @property {number} [now]
  */
 
@@ -204,6 +224,10 @@ export async function verifyApiKey(rawKey, options) {
   if (!isUndefined(options.expectedPrefix)) {
     assertPrefix(/** @type {string} */ (options.expectedPrefix), 'verifyApiKey.options.expectedPrefix', invalidPrefix);
   }
+  const lastUsedThrottleMs = options.lastUsedThrottleMs ?? DEFAULT_LAST_USED_THROTTLE_MS;
+  if (!(isInteger(lastUsedThrottleMs) && lastUsedThrottleMs >= 0)) {
+    throw invalidArgument('verifyApiKey.options.lastUsedThrottleMs must be a non-negative integer');
+  }
 
   const parsed = parseKey(rawKey);
   if (!parsed) {
@@ -254,12 +278,15 @@ export async function verifyApiKey(rawKey, options) {
   if (isArray(requiredScopes) && requiredScopes.length > 0 && !hasAll(record.scopes, requiredScopes)) {
     return { valid: false, reason: 'missing_scope' };
   }
-  if (options.updateLastUsed === true) {
-    // Fire-and-forget on the store side — failure to bump lastUsedAt
-    // must not fail the verify itself. Await it so callers can wait
-    // for consistency if they want.
+  if (options.updateLastUsed === true && now - (record.lastUsedAt ?? -Infinity) >= lastUsedThrottleMs) {
+    // Failure to bump lastUsedAt must not fail the verify itself. Await it
+    // so callers can wait for consistency if they want.
     try {
-      await options.store.update(parsed.id, { lastUsedAt: now });
+      if (isFunction(options.store.touch)) {
+        await options.store.touch(parsed.id, now);
+      } else {
+        await options.store.update(parsed.id, { lastUsedAt: now });
+      }
     } catch {
       // Ignore — lastUsedAt is telemetry, not correctness.
     }

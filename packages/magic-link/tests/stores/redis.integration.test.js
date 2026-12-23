@@ -83,11 +83,11 @@ forEachRedisDriver('magic-link redis store', ({ test, client, ns, raw }) => {
     const keyPrefix = ns('e');
     const store = redisStore(client(), { keyPrefix });
     await store.put(newRecord('a', 'u@x.com', { expiresAt: Date.now() + 60_000 }));
-    const first = await raw.pttl(`${keyPrefix}e:u@x.com`);
+    const first = await raw.pttl(`${keyPrefix}e:mlink:u@x.com`);
     assert.ok(first > 0 && first <= 60_000, `expected a bounded index TTL, got ${first}`);
 
     await store.put(newRecord('b', 'u@x.com', { expiresAt: Date.now() + 5_000 }));
-    const second = await raw.pttl(`${keyPrefix}e:u@x.com`);
+    const second = await raw.pttl(`${keyPrefix}e:mlink:u@x.com`);
     assert.ok(second > 5_000, `a shorter link must not shorten the index TTL, got ${second}`);
   });
 
