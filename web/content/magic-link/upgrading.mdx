@@ -51,6 +51,14 @@ Links issued by 4.0.0 do not verify on 3.0.0.
 | Redis per-email index | `<keyPrefix>e:<email>`, no TTL | `<keyPrefix>e:mlink:<email>`, expires with its records. The old set is still read, never written | Nothing |
 | Redis `revokeByEmail` destructured from the store | Threw `TypeError` | Works | Nothing |
 | Redis `consume` / `revokeByEmail` record encoding | Empty arrays in `metadata` became objects, long numbers were rounded | Record kept as stored | Nothing |
+| Redis client driver | Any client with the needed methods. A client that is neither ioredis nor node-redis, such as `@upstash/redis`, got node-redis option shapes it ignores: TTLs were dropped and a `SET NX` claim could succeed twice | Only ioredis (`Redis`, `Cluster`) and node-redis (`createClient`, `createCluster`). Another client throws `INVALID_ARGUMENT` when the store is created | Use ioredis or node-redis. See below |
+| Redis client without set commands | Accepted. The per-email index was not written, so `listPendingForEmail` and `revokeAllForEmail` did nothing | `INVALID_ARGUMENT` naming the missing command (`sadd`, `srem`, `smembers` or the camelCase form) when the store is created | Pass a full ioredis or node-redis client |
+| Redis update that races the link's expiry | Wrote the record back without an expiry | Writes nothing; the update reads as not found | Nothing |
+| Custom store method that throws synchronously | The call threw before it returned a Promise | The call returns a rejected Promise | Nothing, if you `await` the call |
+| Memory store and an expired link | `getById`, `consume` and `listByEmail` still saw it until the next sweep | Treated as absent by `getById`, `consume`, `getAndConsume` and `listByEmail`, as in the Redis store | Nothing |
+| Memory store `sweepMs` below 1000 | Accepted | `INVALID_ARGUMENT` | Pass 1000 or more, or leave the default (`60000`) |
+| Rate counter TTL and Redis reply | A TTL that was not a positive finite number kept a memory entry forever. A malformed Redis reply was read as a count | A TTL that is `NaN`, `undefined`, a string or `0`, and a Redis reply other than `[count >= 1, ttl]`, are `STORE_ERROR` | Nothing for the built-in stores |
+| Duration options beyond the `Date` range | `'99999999999999999999y'` or a string of 400 digits gave an expiry of `Infinity` or a meaningless timestamp | More than 8.64e15 ms throws `INVALID_ARGUMENT` | Nothing for real durations |
 
 ## Code changes
 
@@ -106,6 +114,20 @@ Keep login links short. Raise `maxExpiresIn` only when you mean it.
 +   }
     throw err;
   }
+```
+
+### Redis client
+
+The Redis store takes an ioredis or a node-redis client. Any other client throws `INVALID_ARGUMENT` when the store
+is created.
+
+```diff
+- import { Redis } from '@upstash/redis';
++ import Redis from 'ioredis';
+  import { redisStore } from '@exortek/magic-link/stores';
+
+- const store = redisStore(Redis.fromEnv());
++ const store = redisStore(new Redis(process.env.REDIS_URL));
 ```
 
 ### `hashEmailValue`

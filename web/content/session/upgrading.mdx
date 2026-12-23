@@ -48,6 +48,11 @@ change made since 2.0.0. Every older line is end of life and deprecated on npm.
 | `__host-` / `__secure-` cookie names | Matched case-sensitively; a bad lower-case name was sent and the browser dropped it | Matched case-insensitively; a name like `__host-sid` with `secure: false`, a `domain` or a `path` other than `/` throws when the cookie is written | Fix the cookie config. |
 | `cookie.partitioned` | Ignored | Emits `Partitioned`; with `secure: false` it throws `INVALID_ARGUMENT` | Use `partitioned` only with secure cookies. |
 | Duration with an unknown unit | Rejected by the parse step | Rejected by config validation, same `INVALID_ARGUMENT`, new message | Nothing, unless you match on `err.message`. |
+| Redis client driver | Any client with the needed methods. A client that is neither ioredis nor node-redis, such as `@upstash/redis`, got node-redis option shapes it ignores: TTLs were dropped and a `SET NX` claim could succeed twice | Only ioredis (`Redis`, `Cluster`) and node-redis (`createClient`, `createCluster`). Another client throws `INVALID_ARGUMENT` when the store is created | Use ioredis or node-redis. See below. |
+| Redis client without set commands | Accepted. The per-user index was not written, so `listByUser()` and `revokeAllForUser()` did nothing | `INVALID_ARGUMENT` naming the missing command (`sadd`, `srem`, `smembers` or the camelCase form) when the store is created | Pass a full ioredis or node-redis client. |
+| Redis update that races the session's expiry | Wrote the session back without an expiry | Writes nothing; the update reads as not found | Nothing. |
+| Custom store method that throws synchronously | The call threw before it returned a Promise | The call returns a rejected Promise | Nothing, if you `await` the call. |
+| Duration options beyond the `Date` range | `'99999999999999999999y'` or a string of 400 digits gave an expiry of `Infinity` or a meaningless timestamp | More than 8.64e15 ms throws `INVALID_ARGUMENT` | Nothing for real durations. |
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node. |
 
 ## Code changes
@@ -105,6 +110,20 @@ keeps the device. An async hook also needs `verifyAsync()`.
   });
 ```
 
+### Redis client
+
+The Redis store takes an ioredis or a node-redis client. Any other client throws `INVALID_ARGUMENT` when the store
+is created.
+
+```diff
+- import { Redis } from '@upstash/redis';
++ import Redis from 'ioredis';
+  import { redisStore } from '@exortek/session/stores/redis';
+
+- const store = redisStore(Redis.fromEnv());
++ const store = redisStore(new Redis(process.env.REDIS_URL));
+```
+
 ## Redis data written by 2.0.0
 
 The key layout of session records (`<prefix><sid>`) and tombstones (`<prefix>rev:<sid>`) is
@@ -117,6 +136,9 @@ them. Their cookies no longer work, so no request can use them. They expire with
 With `concurrentLimit`, they count toward the limit until then and are evicted first as the oldest.
 No migration script is needed. If you want a clean list at once, call `revokeAllForUser()` for each
 user after the upgrade.
+
+Redis Cluster works with an ioredis `Cluster` or a node-redis `createCluster` client, with the same key names. On a
+cluster, multi-key reads and deletes run key by key.
 
 ## Full changelog
 

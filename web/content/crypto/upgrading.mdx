@@ -57,6 +57,7 @@ using the sections below it.
 | `encryptWithPassphrase` input | `''` passphrase accepted. `{ kdf: 5 }` threw a raw `TypeError` | Empty passphrase is `INVALID_ARGUMENT`. Unknown `hash` is `UNSUPPORTED_ALGORITHM` | Use a real passphrase and a SHA-2 name |
 | `pbkdf2` `keyLength` | Any positive integer; huge values threw a raw `RangeError` | At most `255 × digest length` (8160 bytes for `sha256`), else `INVALID_ARGUMENT` | Derive one key and expand it with `hkdf` |
 | `seal` / `unseal` key cache | 8 entries, first in first out, string secrets held as map keys | 64 entries, least recently used, keyed by a SHA-256 of the secret. New `clearSealKeyCache()` | Nothing. Call `clearSealKeyCache()` after retiring a secret if you want the keys gone at once |
+| `seal` `ttl` beyond the `Date` range | Accepted while `now + ttl` stayed under `Number.MAX_SAFE_INTEGER`, which is past the last valid `Date` | A `ttl` string of more than 8.64e15 ms throws `INVALID_ARGUMENT` | Nothing for real durations |
 
 ## Code changes
 

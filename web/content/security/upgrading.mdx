@@ -64,6 +64,9 @@ your app.
 | Type declarations | Several parameters typed `any` | Real types | Fix the TypeScript errors that appear. |
 | `rateLimit.stores.custom` hints | `incr` and `compareAndSet` hints were dropped | `{ limit }` and `{ protect }` are forwarded | Ignore extra arguments if your store does not use them. |
 | `withBan` store check | Failed on the first denial | Throws at construction when the store lacks `get`, `incr` or `set` | Pass a complete store. |
+| Redis store client driver | Any client with the needed methods. A client that is neither ioredis nor node-redis, such as `@upstash/redis`, got node-redis option shapes it ignores: TTLs were dropped and a `SET NX` claim could succeed twice | Only ioredis (`Redis`, `Cluster`) and node-redis (`createClient`, `createCluster`). Another client throws `INVALID_ARGUMENT` at construction | Use ioredis or node-redis. See below. |
+| Redis store reply | A malformed reply read as count 0 or `NaN`, under every limit | A reply other than `[count >= 1, ttl]` is `STORE_ERROR` | Nothing. The check fails closed. |
+| Duration options beyond the `Date` range | `'99999999999999999999y'` or a string of 400 digits gave an expiry of `Infinity` or a meaningless timestamp | More than 8.64e15 ms throws `INVALID_ARGUMENT` | Nothing for real durations. |
 
 ## Changes that need code edits
 
@@ -171,6 +174,17 @@ Same-origin requests now pass without an allowlist entry.
 ```diff
 -const resetAt = Number(res.headers.get('RateLimit-Reset')) * 1000;
 +const resetAt = Date.now() + Number(res.headers.get('RateLimit-Reset')) * 1000;
+```
+
+### Use ioredis or node-redis for the Redis store
+
+```diff
+-import { Redis } from '@upstash/redis';
+-const client = Redis.fromEnv();
++import Redis from 'ioredis';
++const client = new Redis(process.env.REDIS_URL);
+
+ const store = rateLimit.stores.redis(client, { prefix: 'rl:' });
 ```
 
 ## Full changelog

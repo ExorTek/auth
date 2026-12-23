@@ -57,6 +57,8 @@ authorization server (`@exortek/oauth2/server`).
 | Discovery documents | Any endpoint scheme accepted | Authorization, token, userinfo, jwks and revocation endpoints must be https (http only for loopback hosts) | Serve the provider over https. |
 | Apple sign-in through the middleware | Did not work | The callback is a cross-site `POST` (`form_post`); its cookies are `SameSite=None; Secure`, and `cookie.secure: false` is refused for it | If you mount the handlers on your own routes, register `post` next to `get` for the callback path. |
 | TypeScript types | `ResolvedProvider`, `jwksOptions` and the server `stores` were `any` | Concrete types | Fix the type errors the compiler reports. No runtime change. |
+| Outgoing request to a URL that is not `http:` or `https:` | Node's `fetch` served `data:` and `blob:` URLs | Refused with `NETWORK_ERROR` before any request | Nothing for real endpoints. |
+| `304` reply or a JSON body with a UTF-8 byte order mark | A `304` was reported as a redirect. A body that starts with a byte order mark did not parse | A `304` fails as a non-2xx reply, with the same code. The byte order mark is skipped and the body parses | Nothing. |
 
 ## What changed: authorization server
 
@@ -95,6 +97,11 @@ authorization server (`@exortek/oauth2/server`).
 | Redis stores | Best-effort `GET` then `DEL`; raw driver errors | `GETDEL` or `EVAL` required; failing commands are `OAuth2Error` `STORE_ERROR` (500), driver error on `cause` | See [Redis data written by 2.0.0](#redis-data-written-by-200). |
 | Discovery metadata | `token_endpoint_auth_methods_supported` listed every method; device endpoint always listed | Lists the methods your clients use; the device endpoint only when the grant is on | Nothing, unless a client reads these fields. |
 | DPoP-bound tokens at UserInfo | Answered as plain Bearer | Refused unless sent with the `DPoP` scheme and a proof | UserInfo lives in `@exortek/oidc`; see [oidc/upgrading](/oidc/upgrading). |
+| Redis client driver | Any client with the needed methods. A client that is neither ioredis nor node-redis, such as `@upstash/redis`, got node-redis option shapes it ignores: TTLs were dropped and a `SET NX` claim could succeed twice | `createRedisAuthCodeStore`, `createRedisParStore`, `createRedisRefreshStore`, `createRedisDeviceStore` and `createRedisRevocationStore` take only ioredis (`Redis`, `Cluster`) and node-redis (`createClient`, `createCluster`). Another client throws `INVALID_ARGUMENT` when the store is created | Use ioredis or node-redis. See below. |
+| `createRedisRefreshStore` with a client without set commands | Accepted. The family index was not written, so listing and revoking a family found nothing | `INVALID_ARGUMENT` naming the missing command (`sadd`, `srem`, `smembers` or the camelCase form) when the store is created | Pass a full ioredis or node-redis client. |
+| Redis device code past its `expiresAt` | Could still be redeemed while the key lived. An approve that raced the expiry stored the code again without an expiry | Treated as absent | Nothing. |
+| Attempt and replay counters | A TTL that was not a positive finite number kept a memory entry forever. A malformed Redis reply was read as a count | A TTL that is `NaN`, `undefined`, a string or `0`, and a Redis reply other than `[count >= 1, ttl]`, are `STORE_ERROR` | Nothing for the built-in stores. |
+| Client secret and other string comparisons | A non-string value, such as an array, was compared as bytes. Two different lone surrogates compared equal | `false` for a value that is not a string. Strings are compared as UTF-16 code units | Nothing. |
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node. |
 
 ## Code changes
@@ -196,6 +203,21 @@ use it to find or link an account.
   });
 ```
 
+### Redis client
+
+The Redis stores take an ioredis or a node-redis client. Any other client throws `INVALID_ARGUMENT` when the store
+is created.
+
+```diff
+- import { Redis } from '@upstash/redis';
++ import Redis from 'ioredis';
+  import { createRedisRefreshStore } from '@exortek/oauth2/server';
+
+- const redis = Redis.fromEnv();
++ const redis = new Redis(process.env.REDIS_URL);
+  const refresh = createRedisRefreshStore(redis);
+```
+
 ## Redis data written by 2.0.0
 
 The default prefix stays `oauth2:`. What changes:
@@ -208,6 +230,9 @@ The default prefix stays `oauth2:`. What changes:
   The old set is still read, never written.
 - The replay key for client assertion and request object `jti` values changed. A `jti` used just
   before the upgrade is accepted one more time within its remaining lifetime (at most five minutes).
+
+- Redis Cluster works with an ioredis `Cluster` or a node-redis `createCluster` client, with the same key names.
+  On a cluster, multi-key reads and deletes run key by key.
 
 No migration script is needed.
 

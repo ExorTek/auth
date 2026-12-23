@@ -46,6 +46,9 @@ which error code it throws, and when it serves a cached key set.
 | `rotate()` order | Retired the old key first; `getSigningKey(alg)` returned `null` while the new key was generated | Generates the new key first, then retires the old one | None. Remove any retry you added around signing during rotation. |
 | `use` of a rotated key | Always `sig` | Keeps the `use` of the key it replaces | None. |
 | `instanceof JwksError` across subpaths | An error from `@exortek/jwks/remote` did not match `JwksError` from `@exortek/jwks` | It matches | None. Remove any workaround that compared `err.name`. |
+| `timeout` and `maxResponseSize` in `createRemoteJWKS` | Any value. `timeout: 0` aborted every fetch and `maxResponseSize: 0` refused every body | Positive integers, `timeout` at most 2147483647 ms. Otherwise `INVALID_ARGUMENT` | Pass positive values, or leave the defaults (5000 ms, 1 MB). See below. |
+| `304` reply or a body with a UTF-8 byte order mark | A `304` was reported as a redirect. A body that starts with a byte order mark was not valid JSON. Both `FETCH_FAILED` | A `304` fails as a non-2xx reply, still `FETCH_FAILED`. The byte order mark is skipped and the body parses | None. |
+| Duration options beyond the `Date` range | `'99999999999999999999y'` or a string of 400 digits gave an expiry of `Infinity` or a meaningless timestamp | More than 8.64e15 ms throws `INVALID_ARGUMENT` | None for real durations. |
 
 ## Missing key: `KID_NOT_FOUND` is now `KEY_NOT_FOUND`
 
@@ -133,6 +136,20 @@ never sees a gap.
 <Callout type="info">
   `createLocalKeySet` and `rotate` now also accept `ES256K` (secp256k1).
 </Callout>
+
+## Fetch limits
+
+`createRemoteJWKS` now checks `timeout` and `maxResponseSize` when it is created. In 1.1.2 a `0`
+in either one made every fetch fail.
+
+```diff
+  const resolver = createRemoteJWKS('https://auth.example.com/.well-known/jwks.json', {
+-   timeout: 0,
+-   maxResponseSize: 0,
++   timeout: 5_000,
++   maxResponseSize: 1_048_576,
+  });
+```
 
 ## Full changelog
 

@@ -48,6 +48,10 @@ still accepted.
 | `generate` / `create` size | No upper bound on `bytes` / `length`; a huge value failed with a raw runtime error | `bytes` at most 128, alphanumeric `length` at most 256, a minted token at most 512 characters; else `INVALID_ARGUMENT` | Use a smaller size or a shorter `prefix` / `version` / `type`. |
 | `verify` / `revoke` with a token over 512 characters | Hashed and looked up | `not_found` / `false` without touching the store | Nothing. |
 | Introspection reply for an active token | Metadata and `active` | Also `exp` and `iat` (seconds) from the record; the record gains `_iat` | Nothing, unless a test compares the whole body. |
+| `redisStore` client driver | Any client with the needed methods. A client that is neither ioredis nor node-redis, such as `@upstash/redis`, got node-redis option shapes it ignores: TTLs were dropped and a `SET NX` claim could succeed twice | Only ioredis (`Redis`, `Cluster`) and node-redis (`createClient`, `createCluster`). Another client throws `OpaqueError` `INVALID_ARGUMENT` when the store is created | Use ioredis or node-redis. See below. |
+| Custom store method that throws synchronously | The call threw before it returned a Promise | The call returns a rejected Promise | Nothing, if you `await` the call. |
+| `memoryStore({ sweepMs })` below 1000 | Accepted | `OpaqueError` `INVALID_ARGUMENT` | Pass 1000 or more, or leave the default. |
+| Duration options beyond the `Date` range | `'99999999999999999999y'` or a string of 400 digits gave an expiry of `Infinity` or a meaningless timestamp | More than 8.64e15 ms throws `OpaqueError` `INVALID_ARGUMENT` | Nothing for real durations. |
 
 Also new and not breaking: `verify` accepts a `now` clock override for tests, and the
 memory store exposes `_stop()` next to `stop()`.
@@ -96,6 +100,20 @@ number of tokens that are live at once, or move to `redisStore`.
 ```diff
 - const store = memoryStore();
 + const store = memoryStore({ maxEntries: 500_000 });
+```
+
+### Redis client
+
+`redisStore` takes an ioredis or a node-redis client. Any other client throws
+`INVALID_ARGUMENT` when the store is created.
+
+```diff
+- import { Redis } from '@upstash/redis';
++ import Redis from 'ioredis';
+  import { redisStore } from '@exortek/opaque/stores';
+
+- const store = redisStore(Redis.fromEnv());
++ const store = redisStore(new Redis(process.env.REDIS_URL));
 ```
 
 ### Non-positive `expiresIn`
