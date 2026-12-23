@@ -14,6 +14,7 @@
  */
 
 import { isStoreFull } from '@exortek/shared/bounded-map';
+import { readIncrCount } from '@exortek/shared/incr-count';
 import { isNumber, isObject, isString, isUndefined } from '@exortek/shared/predicates';
 
 import {
@@ -44,7 +45,9 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
  * @property {(key: string, ttlMs: number) => Promise<{ count: number }>} incr
  *   Atomic increment-with-expiry. First call returns `{ count: 1 }` and
  *   arms a TTL; subsequent calls before expiry return the incremented
- *   count. Used as compare-and-set for single-use enforcement.
+ *   count. Used as compare-and-set for single-use enforcement. A reply
+ *   that is not `{ count: <positive integer> }` makes the verify fail with
+ *   `store_unavailable`.
  */
 
 /**
@@ -78,9 +81,10 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
  * @property {Record<string, unknown>} [metadata]
  * @property {string | number} expiresIn        Duration string (`'5m'`) or ms integer.
  * @property {boolean} [singleUse=false]
- *   When true, the returned token can only be verified once — subsequent
- *   verifies with `consume: true` fail with `reason: 'replay'`. Requires
- *   `store` to be supplied.
+ *   When true, the token must be verified with `consume: true` (else
+ *   `consume_required`), so it can only be verified once — subsequent
+ *   verifies fail with `reason: 'replay'`. Requires `store` to be
+ *   supplied.
  * @property {IncrStore} [store]
  *   Any object exposing `incr(key, ttlMs) → { count }`. Compatible with
  *   `@exortek/security`'s rate-limit stores; also easy to wrap Redis.
@@ -102,8 +106,12 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
  *   The secret, or a list `[newest, …older]`: a token signed with any
  *   entry verifies.
  * @property {boolean} [consume=false]
- *   Enforce single-use. Requires `store` (typically the same one used
- *   at create time).
+ *   This verify spends the token: the token's `jti` is marked in `store`,
+ *   and any later verify with `consume: true` fails with `replay`. Applies
+ *   to every token, whether or not it was minted with `singleUse`.
+ *   Requires `store` (typically the same one used at create time). A
+ *   `singleUse` token verified without `consume` fails with
+ *   `consume_required`.
  * @property {IncrStore} [store]
  * @property {string} [expectedUserId]
  * @property {ChallengeMethod} [expectedMethod]
@@ -296,7 +304,9 @@ export async function verifyChallenge(token, options) {
   if (payload.su === 1 && !consume) {
     return { valid: false, reason: 'consume_required' };
   }
-  if (consume && payload.su === 1) {
+  // `consume` spends the token whatever the issuer set: every token has a
+  // `jti`, so the verifying side can enforce single use on its own.
+  if (consume) {
     const ttlMs = Math.max(1, payload.exp * 1000 - now);
     let count;
     try {
@@ -304,13 +314,15 @@ export async function verifyChallenge(token, options) {
       // to 'chall:'). verifyChallenge passes the raw jti so a store shared
       // with other purposes can prefix once — no double 'chall:chall:'.
       const res = await /** @type {NonNullable<typeof options.store>} */ (options.store).incr(payload.jti, ttlMs);
-      count = res?.count;
+      // A reply that is not `{ count: <positive integer> }` means the store
+      // does not keep the contract: it cannot vouch for the token.
+      count = readIncrCount(res, 'verifyChallenge.options.store.incr', message => new Error(message));
     } catch (err) {
       // A full memory store refuses only the new marker; everything it
       // already holds keeps working. Report it apart from a store outage.
       return { valid: false, reason: isStoreFull(err) ? 'store_full' : 'store_unavailable' };
     }
-    if (!isNumber(count) || count > 1) {
+    if (count !== 1) {
       return { valid: false, reason: 'replay' };
     }
   }
