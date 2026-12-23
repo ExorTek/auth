@@ -355,14 +355,22 @@ export async function revokeAllForUser(userId, options) {
 }
 
 /**
+ * A row of {@link listApiKeys}: the stored record, without its storage
+ * `hash` unless `includeHash: true` was passed.
+ *
+ * @typedef {Omit<ApiKeyRecord, 'hash'> & { hash?: string }} ApiKeyListEntry
+ */
+
+/**
  * List every key belonging to `userId` — for a "manage API keys" UI.
- * Callers should hide the storage `hash` before rendering; only the
- * plaintext `id` is safe to display. Returns most-recently-used first
- * (falling back to createdAt) so active keys float to the top.
+ * The storage `hash` is left out of every row unless `includeHash: true`
+ * (a migration or export job); only the plaintext `id` is safe to display.
+ * Returns most-recently-used first (falling back to createdAt) so active
+ * keys float to the top.
  *
  * @param {string} userId
- * @param {{ store: ApiKeyStore }} options
- * @returns {Promise<ApiKeyRecord[]>}
+ * @param {{ store: ApiKeyStore, includeHash?: boolean }} options
+ * @returns {Promise<ApiKeyListEntry[]>}
  */
 export async function listApiKeys(userId, options) {
   if (!isObject(options)) {
@@ -374,7 +382,11 @@ export async function listApiKeys(userId, options) {
   if (!isArray(rows)) {
     return [];
   }
-  return rows.slice().sort((a, b) => (b.lastUsedAt ?? b.createdAt) - (a.lastUsedAt ?? a.createdAt));
+  const sorted = rows.slice().sort((a, b) => (b.lastUsedAt ?? b.createdAt) - (a.lastUsedAt ?? a.createdAt));
+  if (options.includeHash === true) {
+    return sorted;
+  }
+  return sorted.map(({ hash: _hash, ...row }) => row);
 }
 
 /**
