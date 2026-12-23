@@ -190,8 +190,8 @@ A few primitives that are hard to find elsewhere done well:
   cached (LRU, never the raw secret); `clearSealKeyCache()` drops them after a secret is retired.
 - **`thumbprint(key)`** — SPKI fingerprint of any keypair. Not RFC 7638; for JOSE `kid` interop use `@exortek/jwk`
   `thumbprint`.
-- **`random.pin(n)`, `random.code(n)`, `random.token(size, { prefix })`** — rejection-sampled uniform IDs. `pin(6)`
-  never returns `'000000'`. `token(32, { prefix: 'sk_live' })` gives a Stripe-style secret.
+- **`random.pin(n)`, `random.code(pattern)`, `random.token(size, { prefix })`** — rejection-sampled uniform IDs.
+  `pin(6)` never returns `'000000'`; `code('XXXX-XXXX')` fills a pattern. `token(32, { prefix: 'sk_live' })` gives a Stripe-style secret.
 
 ## Links
 
