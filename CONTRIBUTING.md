@@ -143,11 +143,17 @@ Releases are driven by [Changesets](https://github.com/changesets/changesets):
    Pick the packages you touched, pick a bump level (patch / minor / major), describe the change from the user's
    perspective.
 2. Merge the PR. The changeset stays as a file under `.changeset/`.
-3. A maintainer runs `yarn version` — this consumes the changesets, bumps `package.json` versions, and writes
-   `CHANGELOG.md` per package.
-4. `yarn release` publishes to npm and pushes tags.
+3. A maintainer runs `yarn changeset:ver` on a branch — this consumes the changesets, bumps `package.json` versions,
+   writes `CHANGELOG.md` per package and regenerates the `SECURITY.md` table — and merges it as a
+   `chore: version packages` PR.
+4. A maintainer runs the **Release** workflow (`.github/workflows/release.yml`) on `master`. It builds, runs
+   `yarn verify` and publishes to npm through Trusted Publishing with provenance. A run on any other branch does not
+   publish.
+5. From a `master` checkout at the published commit, a maintainer runs `scripts/releases.sh --apply` to create the
+   git tags and GitHub Releases.
 
-Do not bump versions by hand. Do not publish from a feature branch.
+Do not bump versions by hand. Do not publish from a laptop or from a feature branch: `yarn release` only points at
+the workflow.
 
 ## Reporting security issues
 

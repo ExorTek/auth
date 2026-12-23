@@ -19,8 +19,9 @@ truth for shipping status). For the full designed surface, check
 
 ## Commands
 
-Root scripts are in `package.json`. `yarn release` is a LOCAL fallback publish only; the
-normal path is the `release.yml` Actions workflow (see "Git workflow").
+Root scripts are in `package.json`. Publishing goes only through the
+`release.yml` Actions workflow (see "Git workflow"); `yarn release` just says
+so and exits 1.
 
 Per-package (from inside `packages/<name>/`):
 
@@ -246,10 +247,13 @@ straight to `master`.**
 
 1. `yarn changeset:ver` → commit `chore: version packages` → PR → merge (bumps
    versions + writes CHANGELOGs).
-2. Trigger `.github/workflows/release.yml` (`workflow_dispatch`): Actions →
-   Release → Run (the `dry_run` input builds without publishing). It builds
-   and publishes to npm. Then run `scripts/releases.sh --apply` locally: it
-   creates the tags and GitHub Releases, which the workflow does not.
+2. Trigger `.github/workflows/release.yml` (`workflow_dispatch`) on `master`:
+   Actions → Release → Run (the `dry_run` input builds without publishing). It
+   builds, runs `yarn verify` and publishes to npm; a run on any other branch
+   stops before the publish job. Then, on a `master` checkout at the published
+   commit, run `scripts/releases.sh --apply` locally: it creates the tags and
+   GitHub Releases, which the workflow does not, and refuses a package whose
+   npm `gitHead` is not the checked-out commit.
 3. **Auth is npm Trusted Publishing over GitHub OIDC — no stored token.** Each
    `@exortek/*` package needs a trusted publisher on npmjs.com (repo
    `ExorTek/auth`, workflow `release.yml`, action `npm publish`) plus the

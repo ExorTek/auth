@@ -34,7 +34,7 @@
     "docs:check": "node scripts/docs/imports-check.mjs && node scripts/docs/lint-samples.mjs && node scripts/docs/compliance-sync.mjs",
     "changeset": "changeset",
     "changeset:ver": "changeset version && node scripts/security-table.mjs",
-    "release": "yarn npm login && yarn changeset version && yarn build && yarn workspaces foreach --all --topological --no-private npm publish --tolerate-republish --access public && changeset tag",
+    "release": "echo 'Publish through the Release workflow (.github/workflows/release.yml); see CONTRIBUTING.md' >&2 && exit 1",
     "duplication": "jscpd packages",
     "verify": "yarn typecheck && yarn lint && yarn format:check && yarn duplication && yarn test"
   },
