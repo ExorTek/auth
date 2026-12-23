@@ -156,6 +156,8 @@ export function defineProvider(def) {
       _endpoints: null,
       /** @type {import('../internal/id-token.js').JwksResolver | null} */
       _jwks: null,
+      /** @type {string | null}  the jwks_uri `_jwks` was built for */
+      _jwksUri: null,
     };
   };
 }
@@ -209,4 +211,5 @@ function checkDefinition(def) {
  * @property {string} [redirectUriOverride]
  * @property {import('../flow/endpoints.js').ResolvedEndpoints | null} _endpoints
  * @property {import('../internal/id-token.js').JwksResolver | null} _jwks
+ * @property {string | null} _jwksUri
  */
