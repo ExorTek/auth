@@ -9,34 +9,64 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./stores": {
-      "types": "./dist/stores/index.d.ts",
-      "import": "./dist/stores.mjs",
-      "require": "./dist/stores.cjs"
+      "import": {
+        "types": "./dist/stores/index.d.ts",
+        "default": "./dist/stores.mjs"
+      },
+      "require": {
+        "types": "./dist/stores/index.d.cts",
+        "default": "./dist/stores.cjs"
+      }
     },
     "./middleware/express": {
-      "types": "./dist/middleware/express.d.ts",
-      "import": "./dist/middleware/express.mjs",
-      "require": "./dist/middleware/express.cjs"
+      "import": {
+        "types": "./dist/middleware/express.d.ts",
+        "default": "./dist/middleware/express.mjs"
+      },
+      "require": {
+        "types": "./dist/middleware/express.d.cts",
+        "default": "./dist/middleware/express.cjs"
+      }
     },
     "./middleware/fastify": {
-      "types": "./dist/middleware/fastify.d.ts",
-      "import": "./dist/middleware/fastify.mjs",
-      "require": "./dist/middleware/fastify.cjs"
+      "import": {
+        "types": "./dist/middleware/fastify.d.ts",
+        "default": "./dist/middleware/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/middleware/fastify.d.cts",
+        "default": "./dist/middleware/fastify.cjs"
+      }
     },
     "./express": {
-      "types": "./dist/middleware/express.d.ts",
-      "import": "./dist/middleware/express.mjs",
-      "require": "./dist/middleware/express.cjs"
+      "import": {
+        "types": "./dist/middleware/express.d.ts",
+        "default": "./dist/middleware/express.mjs"
+      },
+      "require": {
+        "types": "./dist/middleware/express.d.cts",
+        "default": "./dist/middleware/express.cjs"
+      }
     },
     "./fastify": {
-      "types": "./dist/middleware/fastify.d.ts",
-      "import": "./dist/middleware/fastify.mjs",
-      "require": "./dist/middleware/fastify.cjs"
+      "import": {
+        "types": "./dist/middleware/fastify.d.ts",
+        "default": "./dist/middleware/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/middleware/fastify.d.cts",
+        "default": "./dist/middleware/fastify.cjs"
+      }
     },
     "./package.json": "./package.json"
   },

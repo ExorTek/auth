@@ -9,34 +9,64 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./generate": {
-      "types": "./dist/generate.d.ts",
-      "import": "./dist/generate.mjs",
-      "require": "./dist/generate.cjs"
+      "import": {
+        "types": "./dist/generate.d.ts",
+        "default": "./dist/generate.mjs"
+      },
+      "require": {
+        "types": "./dist/generate.d.cts",
+        "default": "./dist/generate.cjs"
+      }
     },
     "./import": {
-      "types": "./dist/import.d.ts",
-      "import": "./dist/import.mjs",
-      "require": "./dist/import.cjs"
+      "import": {
+        "types": "./dist/import.d.ts",
+        "default": "./dist/import.mjs"
+      },
+      "require": {
+        "types": "./dist/import.d.cts",
+        "default": "./dist/import.cjs"
+      }
     },
     "./export": {
-      "types": "./dist/export.d.ts",
-      "import": "./dist/export.mjs",
-      "require": "./dist/export.cjs"
+      "import": {
+        "types": "./dist/export.d.ts",
+        "default": "./dist/export.mjs"
+      },
+      "require": {
+        "types": "./dist/export.d.cts",
+        "default": "./dist/export.cjs"
+      }
     },
     "./thumbprint": {
-      "types": "./dist/thumbprint.d.ts",
-      "import": "./dist/thumbprint.mjs",
-      "require": "./dist/thumbprint.cjs"
+      "import": {
+        "types": "./dist/thumbprint.d.ts",
+        "default": "./dist/thumbprint.mjs"
+      },
+      "require": {
+        "types": "./dist/thumbprint.d.cts",
+        "default": "./dist/thumbprint.cjs"
+      }
     },
     "./validate": {
-      "types": "./dist/validate.d.ts",
-      "import": "./dist/validate.mjs",
-      "require": "./dist/validate.cjs"
+      "import": {
+        "types": "./dist/validate.d.ts",
+        "default": "./dist/validate.mjs"
+      },
+      "require": {
+        "types": "./dist/validate.d.cts",
+        "default": "./dist/validate.cjs"
+      }
     },
     "./package.json": "./package.json"
   },

@@ -9,19 +9,34 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./local": {
-      "types": "./dist/local.d.ts",
-      "import": "./dist/local.mjs",
-      "require": "./dist/local.cjs"
+      "import": {
+        "types": "./dist/local.d.ts",
+        "default": "./dist/local.mjs"
+      },
+      "require": {
+        "types": "./dist/local.d.cts",
+        "default": "./dist/local.cjs"
+      }
     },
     "./remote": {
-      "types": "./dist/remote.d.ts",
-      "import": "./dist/remote.mjs",
-      "require": "./dist/remote.cjs"
+      "import": {
+        "types": "./dist/remote.d.ts",
+        "default": "./dist/remote.mjs"
+      },
+      "require": {
+        "types": "./dist/remote.d.cts",
+        "default": "./dist/remote.cjs"
+      }
     },
     "./package.json": "./package.json"
   },

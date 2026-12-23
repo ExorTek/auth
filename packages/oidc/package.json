@@ -9,39 +9,74 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./client": {
-      "types": "./dist/client/index.d.ts",
-      "import": "./dist/client/index.mjs",
-      "require": "./dist/client/index.cjs"
+      "import": {
+        "types": "./dist/client/index.d.ts",
+        "default": "./dist/client/index.mjs"
+      },
+      "require": {
+        "types": "./dist/client/index.d.cts",
+        "default": "./dist/client/index.cjs"
+      }
     },
     "./client/express": {
-      "types": "./dist/client/express.d.ts",
-      "import": "./dist/client/express.mjs",
-      "require": "./dist/client/express.cjs"
+      "import": {
+        "types": "./dist/client/express.d.ts",
+        "default": "./dist/client/express.mjs"
+      },
+      "require": {
+        "types": "./dist/client/express.d.cts",
+        "default": "./dist/client/express.cjs"
+      }
     },
     "./client/fastify": {
-      "types": "./dist/client/fastify.d.ts",
-      "import": "./dist/client/fastify.mjs",
-      "require": "./dist/client/fastify.cjs"
+      "import": {
+        "types": "./dist/client/fastify.d.ts",
+        "default": "./dist/client/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/client/fastify.d.cts",
+        "default": "./dist/client/fastify.cjs"
+      }
     },
     "./provider": {
-      "types": "./dist/provider/index.d.ts",
-      "import": "./dist/provider/index.mjs",
-      "require": "./dist/provider/index.cjs"
+      "import": {
+        "types": "./dist/provider/index.d.ts",
+        "default": "./dist/provider/index.mjs"
+      },
+      "require": {
+        "types": "./dist/provider/index.d.cts",
+        "default": "./dist/provider/index.cjs"
+      }
     },
     "./provider/express": {
-      "types": "./dist/provider/express.d.ts",
-      "import": "./dist/provider/express.mjs",
-      "require": "./dist/provider/express.cjs"
+      "import": {
+        "types": "./dist/provider/express.d.ts",
+        "default": "./dist/provider/express.mjs"
+      },
+      "require": {
+        "types": "./dist/provider/express.d.cts",
+        "default": "./dist/provider/express.cjs"
+      }
     },
     "./provider/fastify": {
-      "types": "./dist/provider/fastify.d.ts",
-      "import": "./dist/provider/fastify.mjs",
-      "require": "./dist/provider/fastify.cjs"
+      "import": {
+        "types": "./dist/provider/fastify.d.ts",
+        "default": "./dist/provider/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/provider/fastify.d.cts",
+        "default": "./dist/provider/fastify.cjs"
+      }
     },
     "./package.json": "./package.json"
   },

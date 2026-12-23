@@ -114,3 +114,31 @@ test('the declarations of every subpath compile for an ESM consumer (nodenext)',
   });
   assert.deepEqual(diagnostics, []);
 });
+
+// A CommonJS project resolves the `require` condition. Under `node16` /
+// `node18` (and `nodenext` before TypeScript 5.8) an ESM-flavoured `.d.ts`
+// there is an error on every import, although `require()` works at runtime.
+const cjsImports = specifiers.map((id, i) => `import m${i} = require('${id}');`).join('\n');
+
+for (const [name, module] of [
+  ['cjs-node16', 'Node16'],
+  ['cjs-nodenext', 'NodeNext'],
+]) {
+  test(`the declarations of every subpath compile for a CommonJS consumer (${module.toLowerCase()})`, () => {
+    const diagnostics = compile(name, {
+      type: 'commonjs',
+      files: { 'all.cts': cjsImports + used },
+      compilerOptions: { module, types: [] },
+    });
+    assert.deepEqual(diagnostics, []);
+  });
+}
+
+test('the declarations of every subpath compile for a bundler consumer', () => {
+  const diagnostics = compile('esm-bundler', {
+    type: 'module',
+    files: { 'all.ts': esmImports + used },
+    compilerOptions: { module: 'ESNext', moduleResolution: 'Bundler', types: [] },
+  });
+  assert.deepEqual(diagnostics, []);
+});

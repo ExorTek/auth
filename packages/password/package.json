@@ -9,49 +9,94 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./scrypt": {
-      "types": "./dist/algorithms/scrypt.d.ts",
-      "import": "./dist/scrypt.mjs",
-      "require": "./dist/scrypt.cjs"
+      "import": {
+        "types": "./dist/algorithms/scrypt.d.ts",
+        "default": "./dist/scrypt.mjs"
+      },
+      "require": {
+        "types": "./dist/algorithms/scrypt.d.cts",
+        "default": "./dist/scrypt.cjs"
+      }
     },
     "./pbkdf2": {
-      "types": "./dist/algorithms/pbkdf2.d.ts",
-      "import": "./dist/pbkdf2.mjs",
-      "require": "./dist/pbkdf2.cjs"
+      "import": {
+        "types": "./dist/algorithms/pbkdf2.d.ts",
+        "default": "./dist/pbkdf2.mjs"
+      },
+      "require": {
+        "types": "./dist/algorithms/pbkdf2.d.cts",
+        "default": "./dist/pbkdf2.cjs"
+      }
     },
     "./argon2": {
-      "types": "./dist/algorithms/argon2.d.ts",
-      "import": "./dist/argon2.mjs",
-      "require": "./dist/argon2.cjs"
+      "import": {
+        "types": "./dist/algorithms/argon2.d.ts",
+        "default": "./dist/argon2.mjs"
+      },
+      "require": {
+        "types": "./dist/algorithms/argon2.d.cts",
+        "default": "./dist/argon2.cjs"
+      }
     },
     "./bcrypt": {
-      "types": "./dist/algorithms/bcrypt.d.ts",
-      "import": "./dist/bcrypt.mjs",
-      "require": "./dist/bcrypt.cjs"
+      "import": {
+        "types": "./dist/algorithms/bcrypt.d.ts",
+        "default": "./dist/bcrypt.mjs"
+      },
+      "require": {
+        "types": "./dist/algorithms/bcrypt.d.cts",
+        "default": "./dist/bcrypt.cjs"
+      }
     },
     "./strength": {
-      "types": "./dist/strength.d.ts",
-      "import": "./dist/strength.mjs",
-      "require": "./dist/strength.cjs"
+      "import": {
+        "types": "./dist/strength.d.ts",
+        "default": "./dist/strength.mjs"
+      },
+      "require": {
+        "types": "./dist/strength.d.cts",
+        "default": "./dist/strength.cjs"
+      }
     },
     "./generate": {
-      "types": "./dist/generate.d.ts",
-      "import": "./dist/generate.mjs",
-      "require": "./dist/generate.cjs"
+      "import": {
+        "types": "./dist/generate.d.ts",
+        "default": "./dist/generate.mjs"
+      },
+      "require": {
+        "types": "./dist/generate.d.cts",
+        "default": "./dist/generate.cjs"
+      }
     },
     "./policy": {
-      "types": "./dist/policy.d.ts",
-      "import": "./dist/policy.mjs",
-      "require": "./dist/policy.cjs"
+      "import": {
+        "types": "./dist/policy.d.ts",
+        "default": "./dist/policy.mjs"
+      },
+      "require": {
+        "types": "./dist/policy.d.cts",
+        "default": "./dist/policy.cjs"
+      }
     },
     "./hibp": {
-      "types": "./dist/hibp.d.ts",
-      "import": "./dist/hibp.mjs",
-      "require": "./dist/hibp.cjs"
+      "import": {
+        "types": "./dist/hibp.d.ts",
+        "default": "./dist/hibp.mjs"
+      },
+      "require": {
+        "types": "./dist/hibp.d.cts",
+        "default": "./dist/hibp.cjs"
+      }
     },
     "./package.json": "./package.json"
   },

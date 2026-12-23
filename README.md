@@ -58,7 +58,9 @@ Some packages pull in **optional peers** only when you use a feature that needs 
 
 **TypeScript.** Types are included. They need **TypeScript 5.7+** and **`@types/node` 22.7.4+** (an optional peer of
 every package whose types use `Buffer` or `node:crypto`). The declarations reference `@types/node` themselves, so it
-only has to be installed, not listed in `compilerOptions.types`.
+only has to be installed, not listed in `compilerOptions.types`. ESM and CommonJS projects are both typed: set
+`moduleResolution` to `node16`, `nodenext` or `bundler` (the legacy `node10` resolution ignores `exports` and finds no
+subpath).
 
 ## Packages
 

@@ -9,39 +9,74 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./hash": {
-      "types": "./dist/hash/index.d.ts",
-      "import": "./dist/hash.mjs",
-      "require": "./dist/hash.cjs"
+      "import": {
+        "types": "./dist/hash/index.d.ts",
+        "default": "./dist/hash.mjs"
+      },
+      "require": {
+        "types": "./dist/hash/index.d.cts",
+        "default": "./dist/hash.cjs"
+      }
     },
     "./cipher": {
-      "types": "./dist/cipher/index.d.ts",
-      "import": "./dist/cipher.mjs",
-      "require": "./dist/cipher.cjs"
+      "import": {
+        "types": "./dist/cipher/index.d.ts",
+        "default": "./dist/cipher.mjs"
+      },
+      "require": {
+        "types": "./dist/cipher/index.d.cts",
+        "default": "./dist/cipher.cjs"
+      }
     },
     "./sign": {
-      "types": "./dist/sign/index.d.ts",
-      "import": "./dist/sign.mjs",
-      "require": "./dist/sign.cjs"
+      "import": {
+        "types": "./dist/sign/index.d.ts",
+        "default": "./dist/sign.mjs"
+      },
+      "require": {
+        "types": "./dist/sign/index.d.cts",
+        "default": "./dist/sign.cjs"
+      }
     },
     "./binary": {
-      "types": "./dist/binary/index.d.ts",
-      "import": "./dist/binary.mjs",
-      "require": "./dist/binary.cjs"
+      "import": {
+        "types": "./dist/binary/index.d.ts",
+        "default": "./dist/binary.mjs"
+      },
+      "require": {
+        "types": "./dist/binary/index.d.cts",
+        "default": "./dist/binary.cjs"
+      }
     },
     "./encode": {
-      "types": "./dist/encode/index.d.ts",
-      "import": "./dist/encode.mjs",
-      "require": "./dist/encode.cjs"
+      "import": {
+        "types": "./dist/encode/index.d.ts",
+        "default": "./dist/encode.mjs"
+      },
+      "require": {
+        "types": "./dist/encode/index.d.cts",
+        "default": "./dist/encode.cjs"
+      }
     },
     "./random": {
-      "types": "./dist/random/index.d.ts",
-      "import": "./dist/random.mjs",
-      "require": "./dist/random.cjs"
+      "import": {
+        "types": "./dist/random/index.d.ts",
+        "default": "./dist/random.mjs"
+      },
+      "require": {
+        "types": "./dist/random/index.d.cts",
+        "default": "./dist/random.cjs"
+      }
     },
     "./package.json": "./package.json"
   },

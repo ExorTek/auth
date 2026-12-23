@@ -9,29 +9,54 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./sign": {
-      "types": "./dist/sign.d.ts",
-      "import": "./dist/sign.mjs",
-      "require": "./dist/sign.cjs"
+      "import": {
+        "types": "./dist/sign.d.ts",
+        "default": "./dist/sign.mjs"
+      },
+      "require": {
+        "types": "./dist/sign.d.cts",
+        "default": "./dist/sign.cjs"
+      }
     },
     "./verify": {
-      "types": "./dist/verify.d.ts",
-      "import": "./dist/verify.mjs",
-      "require": "./dist/verify.cjs"
+      "import": {
+        "types": "./dist/verify.d.ts",
+        "default": "./dist/verify.mjs"
+      },
+      "require": {
+        "types": "./dist/verify.d.cts",
+        "default": "./dist/verify.cjs"
+      }
     },
     "./decode": {
-      "types": "./dist/decode.d.ts",
-      "import": "./dist/decode.mjs",
-      "require": "./dist/decode.cjs"
+      "import": {
+        "types": "./dist/decode.d.ts",
+        "default": "./dist/decode.mjs"
+      },
+      "require": {
+        "types": "./dist/decode.d.cts",
+        "default": "./dist/decode.cjs"
+      }
     },
     "./json": {
-      "types": "./dist/json.d.ts",
-      "import": "./dist/json.mjs",
-      "require": "./dist/json.cjs"
+      "import": {
+        "types": "./dist/json.d.ts",
+        "default": "./dist/json.mjs"
+      },
+      "require": {
+        "types": "./dist/json.d.cts",
+        "default": "./dist/json.cjs"
+      }
     },
     "./package.json": "./package.json"
   },

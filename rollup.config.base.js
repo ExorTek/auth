@@ -66,6 +66,24 @@ export function nodeTypesReference() {
 }
 
 /**
+ * The two declaration files of one entry: `.d.ts` for the `import` condition
+ * and a byte-identical `.d.cts` for `require`. The packages are
+ * `"type": "module"`, so TypeScript reads a `.d.ts` as an ES module; served to
+ * `require` it tells a CommonJS project (`module: node16` / `node18`) that the
+ * `.cjs` file it loads is ESM, and every import fails with TS1471 / TS1479.
+ * The bundles import nothing relative, so the same text is valid in both.
+ *
+ * @param {string} name  entry name, `dist/<name>.d.ts`
+ * @returns {import('rollup').OutputOptions[]}
+ */
+export function declarationOutputs(name) {
+  return [
+    { file: `dist/${name}.d.ts`, format: 'es' },
+    { file: `dist/${name}.d.cts`, format: 'es' },
+  ];
+}
+
+/**
  * Second-pass config that flattens each entry's tsc-emitted `.d.ts` into a
  * single self-contained declaration file — inlining the `@exortek/shared`
  * types (which ship no `.d.ts` and are never published) so a consumer never
@@ -99,7 +117,7 @@ export function createDtsConfig(pkg, entries) {
 
   return Object.keys(entries).map(name => ({
     input: `dist/${name}.d.ts`,
-    output: { file: `dist/${name}.d.ts`, format: 'es' },
+    output: declarationOutputs(name),
     external,
     plugins: [plugin, nodeTypesReference()],
   }));

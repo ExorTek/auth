@@ -9,34 +9,64 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./stores/redis": {
-      "types": "./dist/stores/redis.d.ts",
-      "import": "./dist/stores/redis.mjs",
-      "require": "./dist/stores/redis.cjs"
+      "import": {
+        "types": "./dist/stores/redis.d.ts",
+        "default": "./dist/stores/redis.mjs"
+      },
+      "require": {
+        "types": "./dist/stores/redis.d.cts",
+        "default": "./dist/stores/redis.cjs"
+      }
     },
     "./trusted-device": {
-      "types": "./dist/trusted-device.d.ts",
-      "import": "./dist/trusted-device.mjs",
-      "require": "./dist/trusted-device.cjs"
+      "import": {
+        "types": "./dist/trusted-device.d.ts",
+        "default": "./dist/trusted-device.mjs"
+      },
+      "require": {
+        "types": "./dist/trusted-device.d.cts",
+        "default": "./dist/trusted-device.cjs"
+      }
     },
     "./fastify": {
-      "types": "./dist/middleware/fastify.d.ts",
-      "import": "./dist/fastify.mjs",
-      "require": "./dist/fastify.cjs"
+      "import": {
+        "types": "./dist/middleware/fastify.d.ts",
+        "default": "./dist/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/middleware/fastify.d.cts",
+        "default": "./dist/fastify.cjs"
+      }
     },
     "./express": {
-      "types": "./dist/middleware/express.d.ts",
-      "import": "./dist/express.mjs",
-      "require": "./dist/express.cjs"
+      "import": {
+        "types": "./dist/middleware/express.d.ts",
+        "default": "./dist/express.mjs"
+      },
+      "require": {
+        "types": "./dist/middleware/express.d.cts",
+        "default": "./dist/express.cjs"
+      }
     },
     "./stores": {
-      "types": "./dist/stores/index.d.ts",
-      "import": "./dist/stores.mjs",
-      "require": "./dist/stores.cjs"
+      "import": {
+        "types": "./dist/stores/index.d.ts",
+        "default": "./dist/stores.mjs"
+      },
+      "require": {
+        "types": "./dist/stores/index.d.cts",
+        "default": "./dist/stores.cjs"
+      }
     },
     "./package.json": "./package.json"
   },
