@@ -170,7 +170,8 @@ export function redisStore(client, options = {}) {
    */
   function parsePair(raw) {
     // Response shape: [count, ttl] but Upstash may return strings.
-    const [countRaw, ttlRaw] = isArray(raw) ? raw : [raw, -1];
+    // A scalar or an empty array is not a pair: it parses as count NaN.
+    const [countRaw, ttlRaw] = isArray(raw) ? raw : [NaN, -1];
     return { count: Number(countRaw), ttl: Number(ttlRaw) };
   }
 
@@ -203,6 +204,12 @@ export function redisStore(client, options = {}) {
 
     async incr(key, ttlMs) {
       const { count, ttl } = parsePair(await runIncr(k(key), ttlMs));
+      // The script always answers [count >= 1, ttl]. Any other reply parsed
+      // as a count is 0 or NaN, which every limiter reads as "under the
+      // limit": refuse it rather than let the request through.
+      if (!Number.isSafeInteger(count) || count < 1) {
+        throw storeError('redisStore.incr: unexpected reply from EVAL, expected [count, ttl]', { cause: undefined });
+      }
       return { count, expiresAt: Date.now() + (ttl > 0 ? ttl : ttlMs) };
     },
 
