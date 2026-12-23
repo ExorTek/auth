@@ -195,3 +195,60 @@ for (const [name, listen] of [
     }
   });
 }
+
+// A browser's own login in progress, up to the callback URL the IdP sends back.
+async function ownFlow(base, extraHeaders = {}) {
+  const start = await fetch(`${base}/auth/fake`, { redirect: 'manual', headers: extraHeaders });
+  const cookie = start.headers.get('set-cookie').split(';')[0];
+  const atIdp = await fetch(`${start.headers.get('location')}&as=victim@idp`, { redirect: 'manual' });
+  return { cookie, callbackUrl: atIdp.headers.get('location') };
+}
+
+for (const [name, listen] of [
+  ['express', listenExpress],
+  ['fastify', listenFastify],
+]) {
+  for (const [label, cookieConfig] of [
+    ['store mode', { secure: false }],
+    ['cookie mode', { secure: false, secret: 'flow-cookie-secret-value-32-bytes!' }],
+  ]) {
+    test(`${name} ${label}: a callback that is not this browser's leaves its login in progress alone`, async () => {
+      const { base, close } = await listen(cookieConfig);
+      try {
+        const attacker = await attackerFlow(base);
+        const victim = await ownFlow(base);
+        for (const forged of [
+          attacker.callbackUrl,
+          `${base}/auth/fake/callback?state=${attacker.state}&error=access_denied`,
+          `${base}/auth/fake/callback?code=x`,
+        ]) {
+          const res = await fetch(forged, { redirect: 'manual', headers: { cookie: victim.cookie } });
+          assert.equal(res.status, 400);
+          await res.body?.cancel();
+          assert.deepEqual(res.headers.getSetCookie(), [], forged);
+        }
+        const done = await fetch(victim.callbackUrl, { redirect: 'manual', headers: { cookie: victim.cookie } });
+        assert.equal(done.status, 200);
+        assert.equal((await done.json()).loggedInAs, 'victim@idp');
+      } finally {
+        await close();
+      }
+    });
+  }
+
+  test(`${name}: a failed callback of this browser's own flow still expires its cookie`, async () => {
+    const { base, close } = await listen({ secure: false });
+    try {
+      const victim = await ownFlow(base);
+      const state = new URL(victim.callbackUrl).searchParams.get('state');
+      const res = await fetch(`${base}/auth/fake/callback?state=${state}&error=access_denied`, {
+        redirect: 'manual',
+        headers: { cookie: victim.cookie },
+      });
+      assert.equal((await res.json()).error, 'PROVIDER_ERROR');
+      assert.match(res.headers.getSetCookie()[0], /^oauth_bind=;.*Max-Age=0/i);
+    } finally {
+      await close();
+    }
+  });
+}
