@@ -129,6 +129,7 @@ app.use(botGuard({ verify: { onError: 'block', timeout: 1000 } }));
 | `timeout` | `2000` | Milliseconds for the whole check |
 | `cacheTtl` | `3600000` | Milliseconds a verdict is kept (at most 5 min for `'spoofed'`, 30 s for failed lookups) |
 | `cacheMax` | `1000` | Most addresses cached |
+| `maxLookups` | `50` | Most lookups in flight; past it a request is `'unverified'` without a lookup |
 | `getIp(req)` | `req.ip`, then socket | Client address |
 | `resolver` | `node:dns` | `{ resolvePtr, resolve4, resolve6 }` (`reverse` in place of `resolvePtr` is accepted; then a PTR error is never a spoof) |
 
@@ -137,6 +138,7 @@ app.use(botGuard({ verify: { onError: 'block', timeout: 1000 } }));
   reported as a spoof.
 - The default lets a request through when DNS does not answer. An attacker who controls the PTR zone of their own
   address can make it not answer; use `onError: 'block'` if that matters more than losing a crawl during a DNS outage.
+- One resolver serves every lookup. A `'spoofed'` or `'unverified'` verdict for an IPv6 address covers its /64.
 - Only a DNS answer that there is no PTR record makes an address `'spoofed'`. A resolver failure (SERVFAIL, REFUSED,
   unreachable) is `'unverified'` and follows `onError`.
 - `onBlocked` / `onAllowed` receive `bot.verification`: `'verified'`, `'spoofed'` or `'unverified'`.

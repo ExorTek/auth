@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { promises as dns } from 'node:dns';
+
 import Fastify from 'fastify';
 
 import { UaError } from '../src/index.js';
@@ -210,6 +212,59 @@ describe('botGuard — verify (forward-confirmed reverse DNS)', () => {
     assert.equal(resolver.calls.filter(c => c.startsWith('ptr')).length, 2);
   });
 
+  it('caps lookups in flight, and a negative verdict covers the IPv6 /64', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    let calls = 0;
+    const resolver = {
+      resolvePtr: () => {
+        calls++;
+        peak = Math.max(peak, ++inFlight);
+        return new Promise(resolve => setTimeout(resolve, 20)).then(() => {
+          inFlight--;
+          throw dnsError('ENOTFOUND');
+        });
+      },
+      resolve4: async () => [],
+      resolve6: async () => [],
+    };
+    const guard = botGuard({ verify: { resolver, timeout: 1000 } });
+    const ips = Array.from({ length: 500 }, (_, i) => `2001:db8:1:2::${(i + 1).toString(16)}`);
+    const statuses = await Promise.all(ips.map(ip => request(guard, ip)));
+    assert.ok(peak <= 50, `peak ${peak}`);
+    assert.equal(calls, 50);
+    assert.equal(statuses.filter(s => s === 403).length, 50);
+    // The /64 now has a spoofed verdict: a new address in it is not looked up.
+    assert.equal(await request(guard, '2001:db8:1:2::ffff'), 403);
+    assert.equal(calls, 50);
+    // Another /64 is.
+    await request(guard, '2001:db8:1:3::1');
+    assert.equal(calls, 51);
+  });
+
+  it('builds one default resolver and does not cancel it on a time-out', async t => {
+    let built = 0;
+    let cancelled = 0;
+    class HungResolver {
+      constructor() {
+        built++;
+      }
+      resolvePtr() {
+        return new Promise(() => {});
+      }
+      cancel() {
+        cancelled++;
+      }
+    }
+    t.mock.method(dns, 'Resolver', HungResolver);
+    const guard = botGuard({ verify: { timeout: 10 } });
+    for (const ip of ['66.249.66.1', '66.249.66.2', '66.249.66.3']) {
+      assert.equal(await request(guard, ip), 200);
+    }
+    assert.equal(built, 1);
+    assert.equal(cancelled, 0);
+  });
+
   it('rejects malformed options', () => {
     for (const verify of [
       'yes',
@@ -217,6 +272,7 @@ describe('botGuard — verify (forward-confirmed reverse DNS)', () => {
       { timeout: 0 },
       { cacheMax: -1 },
       { getIp: 'x' },
+      { maxLookups: 0 },
       { resolver: { resolve4() {}, resolve6() {} } },
     ]) {
       assert.throws(() => botGuard({ verify }), UaError, JSON.stringify(verify));

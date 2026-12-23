@@ -63,6 +63,7 @@ const MAX_PTR_NAMES = 5;
  * @property {number} [timeout=2000] - milliseconds for the whole check
  * @property {number} [cacheTtl=3600000] - milliseconds a verdict is kept
  * @property {number} [cacheMax=1000] - most addresses cached
+ * @property {number} [maxLookups=50] - most lookups in flight; a request past it is `'unverified'` without a lookup
  * @property {(req: any) => string | undefined} [getIp] - client address; default `req.ip`, then the socket peer
  * @property {{ resolvePtr?: Function, reverse?: Function, resolve4: Function, resolve6: Function, cancel?: Function }} [resolver]
  *   — default: a `node:dns` resolver. The PTR lookup uses `resolvePtr` on the
@@ -110,6 +111,7 @@ export function createCrawlerVerifier(options) {
     timeout = 2000,
     cacheTtl = 3_600_000,
     cacheMax = 1000,
+    maxLookups = 50,
     getIp,
     resolver,
   } = options === true ? {} : options;
@@ -117,7 +119,7 @@ export function createCrawlerVerifier(options) {
   if (onError !== 'allow' && onError !== 'block') {
     throw invalidArgument("botGuard.options.verify.onError must be 'allow' or 'block'");
   }
-  for (const [name, value] of Object.entries({ timeout, cacheTtl, cacheMax })) {
+  for (const [name, value] of Object.entries({ timeout, cacheTtl, cacheMax, maxLookups })) {
     if (!isInteger(value) || value < 1) {
       throw invalidArgument(`botGuard.options.verify.${name} must be a positive integer`);
     }
@@ -139,6 +141,9 @@ export function createCrawlerVerifier(options) {
   }
 
   const cache = new LRUCache(cacheMax);
+  /** @type {NonNullable<VerifyOptions['resolver']> | undefined} */
+  let defaultResolver;
+  let inFlight = 0;
 
   /**
    * @param {NonNullable<VerifyOptions['resolver']>} dnsResolver
@@ -197,12 +202,13 @@ export function createCrawlerVerifier(options) {
   async function lookup(ip, domains) {
     let timer;
     try {
-      const dnsResolver = resolver ?? new dns.Resolver({ timeout, tries: 1 });
+      // One resolver (one c-ares channel) for every lookup of this verifier.
+      // A time-out only ends the wait: cancelling would abort the other
+      // requests' lookups on the same channel, and c-ares gives up on its own.
+      const dnsResolver = resolver ?? (defaultResolver ??= new dns.Resolver({ timeout, tries: 1 }));
       const expired = new Promise(done => {
-        timer = setTimeout(() => {
-          dnsResolver.cancel?.();
-          done('unverified');
-        }, timeout);
+        timer = setTimeout(() => done('unverified'), timeout);
+        timer.unref?.();
       });
       return await Promise.race([resolve(dnsResolver, ip, domains), expired]);
     } catch {
@@ -228,14 +234,30 @@ export function createCrawlerVerifier(options) {
     if (hit && hit.expires > Date.now()) {
       return hit.verdict;
     }
+    // A negative verdict covers the address's whole IPv6 /64: one client
+    // holds 2^64 addresses there and could otherwise skip the cache at will.
+    const subnetKey =
+      version === 6 ? `${domains[0]} ${expandIpv6Groups(ip).slice(0, 4).join(':').toLowerCase()}/64` : null;
+    const subnetHit = subnetKey === null ? undefined : cache.get(subnetKey);
+    if (subnetHit && subnetHit.expires > Date.now()) {
+      return subnetHit.verdict;
+    }
+    if (inFlight >= maxLookups) {
+      return Promise.resolve('unverified');
+    }
+    inFlight++;
     const entry = { expires: Infinity, verdict: lookup(ip, domains) };
     cache.set(key, entry);
     entry.verdict.then(verdict => {
+      inFlight--;
       const ttl =
         verdict === 'verified'
           ? cacheTtl
           : Math.min(cacheTtl, verdict === 'spoofed' ? SPOOFED_TTL_MS : UNVERIFIED_TTL_MS);
       entry.expires = Date.now() + ttl;
+      if (subnetKey !== null && verdict !== 'verified') {
+        cache.set(subnetKey, { expires: entry.expires, verdict: entry.verdict });
+      }
     });
     return entry.verdict;
   }
