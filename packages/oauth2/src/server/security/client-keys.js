@@ -11,8 +11,10 @@
  * Resolvers are cached per server: a remote set by its `jwks_uri` (so the
  * JWKS response cache actually survives between requests instead of every
  * token request and every `/authorize?request=` triggering a fetch) and an
- * inline set by the client descriptor.
+ * inline set by client id and a digest of the set, so a database-backed
+ * registry that returns a fresh descriptor per lookup still imports once.
  */
+import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 
 import { createRemoteJWKS } from '@exortek/jwks';
@@ -22,6 +24,7 @@ import { isArray, isFunction, isNonEmptyString, isObject } from '@exortek/shared
 import { ProtocolError, ServerError } from '../errors.js';
 
 const MAX_REMOTE_RESOLVERS = 1000;
+const MAX_INLINE_RESOLVERS = 1000;
 
 /**
  * @typedef {(client: import('../clients.js').Client) => Promise<Function>} ClientKeyResolver
@@ -45,8 +48,8 @@ export function createClientKeyResolver(options = {}) {
 
   /** @type {Map<string, Function>} jwks_uri → remote resolver (insertion-ordered LRU) */
   const remote = new Map();
-  /** @type {WeakMap<object, Promise<Function>>} client descriptor → inline resolver */
-  const inline = new WeakMap();
+  /** @type {Map<string, Promise<Function>>} client id + key-set digest → inline resolver (insertion-ordered LRU) */
+  const inline = new Map();
 
   return async function resolveClientKeys(client) {
     if (isNonEmptyString(client.jwksUri)) {
@@ -72,13 +75,19 @@ export function createClientKeyResolver(options = {}) {
       return resolver;
     }
     if (isObject(client.jwks) && isArray(client.jwks.keys) && client.jwks.keys.length > 0) {
-      let pending = inline.get(client);
-      if (!pending) {
+      const cacheKey = `${client.clientId}\n${createHash('sha256').update(JSON.stringify(client.jwks.keys)).digest('base64url')}`;
+      let pending = inline.get(cacheKey);
+      if (pending) {
+        inline.delete(cacheKey);
+      } else {
         pending = inlineResolver(client.jwks.keys);
-        inline.set(client, pending);
+        if (inline.size >= MAX_INLINE_RESOLVERS) {
+          inline.delete(/** @type {string} */ (inline.keys().next().value));
+        }
         // A key that fails to import must not poison the cache.
-        pending.catch(() => inline.delete(client));
+        pending.catch(() => inline.delete(cacheKey));
       }
+      inline.set(cacheKey, pending);
       return pending;
     }
     throw new ServerError(ProtocolError.INVALID_CLIENT, `client ${JSON.stringify(client.clientId)} has no JWKS`);
