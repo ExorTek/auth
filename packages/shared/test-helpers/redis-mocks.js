@@ -44,6 +44,8 @@ export function createIoredisStringClient() {
 export function createNodeRedisStringClient() {
   const setCalls = [];
   class NodeRedisClient {
+    // How the stores recognise node-redis.
+    isOpen = true;
     async set(key, value, opts) {
       setCalls.push({ key, value, opts });
     }
@@ -85,6 +87,8 @@ export function createEvalClients(replies) {
   };
   Object.defineProperty(ioredis.constructor, 'name', { value: 'Redis' });
   class NodeRedisClient {
+    // How the stores recognise node-redis.
+    isOpen = true;
     call = null;
     async eval(_script, opts) {
       this.call = opts;

@@ -568,7 +568,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
   }
 
   const build = (/** @type {string} */ key) => `${keyPrefix}${key}`;
-  const helpers = createRedisHelpers(client, dialect);
+  const helpers = createRedisHelpers(client, dialect, msg => fail(`redis-store: ${msg}`));
   // A record key and its family index hash to different cluster slots, so a
   // cluster client cannot write both from one script.
   const cluster = isFunction(client.nodes);

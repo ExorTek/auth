@@ -22,12 +22,12 @@
  */
 export function assertRedisClient(client, methods, wrap) {
   if (!client || typeof client !== 'object') {
-    throw wrap('client is required — pass a Redis-compatible instance (ioredis / node-redis / @upstash/redis)');
+    throw wrap('client is required — pass a Redis-compatible instance (ioredis or node-redis)');
   }
   const c = /** @type {Record<string, unknown>} */ (client);
   for (const method of methods) {
     if (typeof c[method] !== 'function') {
-      throw wrap(`client is missing '${method}()' — is this a Redis-compatible client?`);
+      throw wrap(`client is missing '${method}()' — is this an ioredis or node-redis client?`);
     }
   }
 }

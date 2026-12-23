@@ -105,13 +105,14 @@ return 1
  * @returns {import('../index.js').RateLimitStore}
  */
 export function redisStore(client, options = {}) {
-  assertRedisClient(client, ['eval', 'set', 'del'], msg => invalidArgument(`redisStore.client: ${msg}`));
-  // Duck-typed: ioredis, node-redis and Upstash share no common type.
+  const wrap = (/** @type {string} */ msg) => invalidArgument(`redisStore.client: ${msg}`);
+  assertRedisClient(client, ['eval', 'set', 'del'], wrap);
+  // Duck-typed: ioredis and node-redis share no common type.
   const redis = /** @type {any} */ (client);
 
   const prefix = options.prefix ?? 'rl:';
   const k = (/** @type {string} */ key) => `${prefix}${key}`;
-  const helpers = createRedisHelpers(client);
+  const helpers = createRedisHelpers(client, undefined, wrap);
 
   // ioredis exposes `defineCommand` — cache the scripts once so subsequent
   // calls go out as EVALSHA (saves bandwidth + parse cost per request).

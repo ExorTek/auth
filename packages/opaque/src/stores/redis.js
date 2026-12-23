@@ -41,7 +41,7 @@ const guard = (/** @type {string} */ label, /** @type {() => Promise<any>} */ op
 export function redisStore(client, options = {}) {
   assertRedisClient(client, ['get', 'set', 'del'], invalidArgument);
   const keyPrefix = options.keyPrefix ?? 'opaque:';
-  const helpers = createRedisHelpers(client);
+  const helpers = createRedisHelpers(client, undefined, invalidArgument);
   const rk = (/** @type {string} */ key) => `${keyPrefix}${key}`;
 
   return {

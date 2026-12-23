@@ -24,6 +24,15 @@ describe('returning wrap', () => {
   test('createRedisRecordStore rejects a bad client', () => {
     assert.throws(() => createRedisRecordStore({}, { ...config, wrap }), /CUSTOM:/);
   });
+
+  test('createRedisRecordStore refuses a client of neither driver', () => {
+    const noop = async () => null;
+    const client = { get: noop, set: noop, del: noop, sadd: noop, srem: noop, smembers: noop, mget: noop };
+    assert.throws(
+      () => createRedisRecordStore(client, { ...config, wrap }),
+      /CUSTOM: .*neither ioredis nor node-redis/,
+    );
+  });
 });
 
 describe('record store driver failures', () => {
@@ -31,7 +40,7 @@ describe('record store driver failures', () => {
   const down = async () => {
     throw driverError;
   };
-  const client = { get: down, set: down, del: down, sadd: down, srem: down, smembers: down, mget: down };
+  const client = { isOpen: true, get: down, set: down, del: down, sadd: down, srem: down, smembers: down, mget: down };
 
   const calls = {
     put: store => store.put({ id: 'a', userId: 'u' }),

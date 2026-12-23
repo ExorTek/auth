@@ -1,11 +1,12 @@
 /**
  * Redis client-shape compatibility helpers.
  *
- * ioredis, node-redis v4+, and @upstash/redis all expose the same
- * operations under slightly different names and calling conventions.
- * This module creates a normalised adapter so every store in the repo
- * can share a single detection path instead of copy-pasting the same
- * three-way dispatch.
+ * ioredis and node-redis v4+ expose the same operations under slightly
+ * different names and calling conventions. This module creates a
+ * normalised adapter so every store in the repo can share a single
+ * detection path instead of copy-pasting the same dispatch. A client that
+ * is neither is refused: one that reads its `SET` options under other
+ * names would drop every TTL and let every `SET NX` claim win.
  *
  * Consumed by `incr-store.js`, `record-store.js` and `registry-store.js`
  * here, and imported directly by the `magic-link`, `oauth2`, `opaque` and
@@ -13,6 +14,7 @@
  * to `@exortek/shared`.
  */
 
+import { defaultWrap } from './asserts.js';
 import { isFunction, isString } from './predicates.js';
 import { attemptId } from './random.js';
 
@@ -26,6 +28,10 @@ export function toPx(ttlMs) {
   return Math.max(1, Math.ceil(ttlMs));
 }
 
+// Methods only node-redis has: its client and cluster expose `sendCommand`
+// and camel-cased command names, and its client an `isOpen` flag.
+const NODE_REDIS_MARKERS = ['sendCommand', 'mGet', 'sAdd', 'sMembers', 'pTTL', 'getDel'];
+
 /**
  * Which calling convention a client expects for the commands whose
  * signatures differ between drivers — Lua (`eval`) and `SET` with a TTL.
@@ -37,23 +43,29 @@ export function toPx(ttlMs) {
  * A real `ioredis` instance reports `constructor.name === 'EventEmitter'`
  * — it extends EventEmitter and no class name survives to the instance —
  * so a constructor-name probe alone never matches it. Detect on the API
- * surface instead (`scanStream` / the `status` string), neither of which
- * node-redis has, and keep the name check as a fallback for wrapped
- * clients. Anything unrecognised is treated as node-redis, whose
- * options-object form is also what `@upstash/redis` accepts.
+ * surface instead (`scanStream` / the `status` string / `isCluster`), none
+ * of which node-redis has, and keep the name check as a fallback for
+ * wrapped clients. node-redis is recognised by its own methods. Anything
+ * else is `undefined`: neither convention can be assumed for it.
  *
  * @param {any} client
- * @returns {'ioredis' | 'node-redis'}
+ * @returns {'ioredis' | 'node-redis' | undefined}
  */
 export function detectDialect(client) {
-  if (client && (isFunction(client.scanStream) || isString(client.status))) {
+  if (!client || typeof client !== 'object') {
+    return undefined;
+  }
+  if (isFunction(client.scanStream) || isString(client.status) || client.isCluster === true) {
     return 'ioredis';
   }
-  const name = (client && client.constructor && client.constructor.name) || '';
+  const name = (client.constructor && client.constructor.name) || '';
   if (name === 'Redis' || name === 'Cluster') {
     return 'ioredis';
   }
-  return 'node-redis';
+  if (typeof client.isOpen === 'boolean' || NODE_REDIS_MARKERS.some(method => isFunction(client[method]))) {
+    return 'node-redis';
+  }
+  return undefined;
 }
 
 /**
@@ -63,6 +75,10 @@ export function detectDialect(client) {
  * Getting this wrong is silent on node-redis: handed the ioredis
  * positional form it does not throw, it sends `EVAL <script> 0` and the
  * script runs against an empty `KEYS`/`ARGV`.
+ *
+ * A client of neither driver gets the node-redis form. Stores that build
+ * on `createRedisHelpers` refuse such a client up front; one that only runs
+ * scripts fails closed, as no other client reads that form.
  *
  * @param {any} client
  * @param {string} script
@@ -77,6 +93,9 @@ export function evalScript(client, script, keys, args, dialect = detectDialect(c
     : client.eval(script, { keys, arguments: args });
 }
 
+const UNKNOWN_CLIENT =
+  'the Redis client is neither ioredis nor node-redis — pass an ioredis (Redis or Cluster) or node-redis (createClient or createCluster) instance';
+
 const GETDEL_SCRIPT = `
 local v = redis.call('GET', KEYS[1])
 if v then redis.call('DEL', KEYS[1]) end
@@ -85,7 +104,7 @@ return v
 
 /**
  * An atomic get-and-delete for single-use redemption: native `GETDEL`
- * (node-redis `getDel`, ioredis / Upstash `getdel`), else a Lua script
+ * (node-redis `getDel`, ioredis `getdel`), else a Lua script
  * through `eval`. `undefined` when the client has neither: a GET followed by
  * DEL would let two concurrent redemptions both read the value.
  *
@@ -114,10 +133,12 @@ return 1
 `;
 
 /**
- * @param {any} client  A Redis-compatible client instance.
+ * @param {any} client  An ioredis or node-redis client.
  * @param {'ioredis' | 'node-redis'} [dialect]  Override auto-detection for wrapped clients.
+ * @param {import('./asserts.js').WrapFn} [wrap]
+ *   Builds the caller's typed error when the client is of neither driver.
  * @returns {{
- *   dialect: ReturnType<typeof detectDialect>,
+ *   dialect: 'ioredis' | 'node-redis',
  *   mget: (keys: string[]) => Promise<(string|null)[]>,
  *   sadd: (key: string, member: string) => Promise<any>,
  *   srem: (key: string, member: string) => Promise<any>,
@@ -132,7 +153,10 @@ return 1
  *   parseRecord: (raw: string|object|null) => Record<string, any>|null,
  * }}
  */
-export function createRedisHelpers(client, dialect = detectDialect(client)) {
+export function createRedisHelpers(client, dialect = detectDialect(client), wrap = defaultWrap) {
+  if (dialect !== 'ioredis' && dialect !== 'node-redis') {
+    throw wrap(UNKNOWN_CLIENT);
+  }
   return {
     dialect,
 

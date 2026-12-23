@@ -85,7 +85,7 @@ function requireGetDel(client) {
  */
 function singleUseStore(client, prefix) {
   assertRedisClient(client, ['get', 'set'], invalidArgument);
-  const helpers = createRedisHelpers(client);
+  const helpers = createRedisHelpers(client, undefined, invalidArgument);
   const getDel = requireGetDel(client);
   return {
     async save(key, record, ttlMs) {
@@ -241,7 +241,7 @@ export function createRedisDeviceStore(client, options = {}) {
   const dk = (/** @type {string} */ deviceCode) => `${prefix}d:${deviceCode}`;
   const uk = (/** @type {string} */ userCode) => `${prefix}u:${userCode}`;
   const pk = (/** @type {string} */ deviceCode) => `${prefix}d:${deviceCode}:polled`;
-  const helpers = createRedisHelpers(client);
+  const helpers = createRedisHelpers(client, undefined, invalidArgument);
   const get = (/** @type {string} */ key) => guard('device: GET', () => client.get(key));
   const del = (/** @type {string} */ key) => guard('device: DEL', () => client.del(key));
   const setWithTTL = (/** @type {string} */ key, /** @type {string} */ value, /** @type {number} */ ttlMs) =>
@@ -337,7 +337,7 @@ export function createRedisDeviceStore(client, options = {}) {
 export function createRedisRevocationStore(client, options = {}) {
   assertRedisClient(client, ['get', 'set'], invalidArgument);
   const prefix = `${options.keyPrefix ?? DEFAULT_PREFIX}revoked:`;
-  const helpers = createRedisHelpers(client);
+  const helpers = createRedisHelpers(client, undefined, invalidArgument);
   return {
     async revoke(key, ttlMs) {
       await guard('revocation.revoke: SET', () => helpers.setWithTTL(prefix + key, '1', ttlMs));

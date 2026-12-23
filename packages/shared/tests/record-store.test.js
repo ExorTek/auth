@@ -214,6 +214,8 @@ function createFakeRedisClient(extra = {}) {
     _data: data,
     _sets: sets,
     _setOptions: calls,
+    // How the stores recognise node-redis; `extra` may make it ioredis.
+    isOpen: true,
     ...extra,
   };
 }

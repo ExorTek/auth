@@ -31,7 +31,7 @@ test('setIfAbsent dispatches NX per dialect and reports who won', async () => {
   assert.equal(await ioHelpers.setIfAbsent('k', '1', 1000), false);
   assert.deepEqual(io.calls[0], ['PX', 1000, 'NX']);
 
-  const nr = recorder();
+  const nr = recorder({ isOpen: true });
   const nrHelpers = createRedisHelpers(nr.client);
   assert.equal(await nrHelpers.setIfAbsent('k', '1', 1000), true);
   assert.equal(await nrHelpers.setIfAbsent('k', '1', 1000), false);
@@ -59,7 +59,35 @@ test('setKeepTTL dispatches KEEPTTL per dialect', async () => {
   await createRedisHelpers(io.client).setKeepTTL('k', 'v');
   assert.deepEqual(io.calls[0], ['KEEPTTL']);
 
-  const nr = recorder();
+  const nr = recorder({ isOpen: true });
   await createRedisHelpers(nr.client).setKeepTTL('k', 'v');
   assert.deepEqual(nr.calls[0], [{ KEEPTTL: true }]);
+});
+
+// A client that reads its SET options under other names (`@upstash/redis`
+// takes lower-case `px` / `nx`) would silently drop every TTL and let every
+// `SET NX` claim win. Only the two drivers the stores are tested against are
+// accepted.
+test('createRedisHelpers refuses a client that is neither ioredis nor node-redis', () => {
+  const upstashShaped = {
+    async get() {},
+    async set() {},
+    async del() {},
+    async mget() {},
+    async sadd() {},
+    async eval() {},
+  };
+  const wrap = message => new RangeError(message);
+  assert.throws(() => createRedisHelpers(upstashShaped, undefined, wrap), {
+    name: 'RangeError',
+    message: /neither ioredis nor node-redis/,
+  });
+  assert.throws(() => createRedisHelpers(upstashShaped), TypeError);
+});
+
+test('createRedisHelpers recognises both drivers and an explicit dialect', () => {
+  const nodeRedis = { async set() {}, async get() {}, async sendCommand() {}, isOpen: true };
+  assert.equal(createRedisHelpers(nodeRedis).dialect, 'node-redis');
+  assert.equal(createRedisHelpers({ async set() {}, status: 'ready' }).dialect, 'ioredis');
+  assert.equal(createRedisHelpers({ async set() {} }, 'ioredis').dialect, 'ioredis');
 });

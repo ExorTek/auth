@@ -330,7 +330,7 @@ export function createRedisRecordStore(client, config) {
    */
   const guard = (name, command) =>
     /** @type {F} */ ((...args) => runStoreOp(`record-store.${name}`, config.wrapRuntime, () => command(...args)));
-  const raw = createRedisHelpers(client);
+  const raw = createRedisHelpers(client, undefined, wrap);
   const helpers = {
     ...raw,
     mget: guard('mget', raw.mget),
