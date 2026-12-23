@@ -60,6 +60,9 @@ export function createDeviceHandler(config) {
         clientId: client.clientId,
         scope,
         resource,
+        // The token family of this grant, so the first access token and the
+        // refresh token belong to one family, as with an authorization code.
+        familyId: randomToken(),
         status: 'pending',
       },
       ttlMs,

@@ -11,7 +11,8 @@ import { isFunction, isNonEmptyString, isNumber } from '@exortek/shared/predicat
 import { secretDigest } from '../stores-digest.js';
 import { ProtocolError, ServerError } from '../errors.js';
 import { resolveTokenAudience } from '../security/resource.js';
-import { buildAccessResponse, refreshAllowed, mintRefreshToken, maybeIssueIdToken } from './_issue.js';
+import { buildAccessResponse, refreshAllowed, mintRefreshToken, maybeIssueIdToken, withFamilyClaim } from './_issue.js';
+import { randomToken } from '../../internal/state.js';
 
 /** Poll interval advertised when `device.interval` is unset (RFC 8628 §3.2). */
 export const DEFAULT_DEVICE_INTERVAL_SEC = 5;
@@ -84,6 +85,8 @@ export async function deviceCodeGrant(req, ctx) {
     await config.stores.device.update(storeKey, { status: 'redeemed' });
   }
 
+  // A record saved before device requests carried a family gets a fresh one.
+  const familyId = isNonEmptyString(record.familyId) ? record.familyId : randomToken();
   const body = await buildAccessResponse(config, {
     subject: record.subject,
     clientId: client.clientId,
@@ -91,6 +94,7 @@ export async function deviceCodeGrant(req, ctx) {
     audience,
     dpopJkt: ctx.dpopJkt,
     confirmation: ctx.confirmation,
+    extra: withFamilyClaim(familyId),
   });
 
   // OIDC: an `openid` device grant gets an id_token (no nonce: the device
@@ -103,6 +107,7 @@ export async function deviceCodeGrant(req, ctx) {
 
   if (refreshAllowed(config, client)) {
     body.refresh_token = await mintRefreshToken(config, {
+      familyId,
       subject: record.subject,
       clientId: client.clientId,
       scope: record.scope,

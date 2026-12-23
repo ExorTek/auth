@@ -331,6 +331,7 @@ export function createParStore(options) {
  * @property {string} clientId
  * @property {string[]} scope
  * @property {string | string[]} [resource]  RFC 8707 resource bound at request time
+ * @property {string} [familyId]          token family the redeemed tokens belong to
  * @property {'pending' | 'approved' | 'denied' | 'redeemed'} status
  * @property {string} [subject]           set on approval
  * @property {number} [lastPolledAt]      for slow_down enforcement
