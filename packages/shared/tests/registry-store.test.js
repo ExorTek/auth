@@ -302,3 +302,31 @@ test('memory: rotate validates its arguments', async () => {
   await assert.rejects(() => store.rotate('p', 1, { key: '' }), { code: CODE });
   await assert.rejects(() => store.rotate('p', 1, rotateChild('c'), { successor: 'not base64url!' }), { code: CODE });
 });
+
+test('redis: deleteAll({ familyId }) for a family with no index does not scan the keyspace', async () => {
+  let scans = 0;
+  const client = Object.assign(createFakeRedis({ dialect: 'node-redis', eval: () => null }), {
+    scan: async () => {
+      scans++;
+      return { cursor: '0', keys: [] };
+    },
+  });
+  const store = createRedisRegistryStore(redisBinding, { client, dialect: 'node-redis' });
+  assert.equal(await store.deleteAll({ familyId: 'gone' }), 0);
+  assert.equal(scans, 0);
+
+  const legacy = createRedisRegistryStore(redisBinding, { client, dialect: 'node-redis', scanLegacyFamilies: true });
+  assert.equal(await legacy.deleteAll({ familyId: 'gone' }), 0);
+  assert.equal(scans, 1);
+
+  // Filters without a familyId have no index to use.
+  await store.deleteAll({ userId: 'u1' });
+  assert.equal(scans, 2);
+});
+
+test('redis: scanLegacyFamilies must be a boolean', () => {
+  assert.throws(
+    () => createRedisRegistryStore(redisBinding, { client: fakeNodeRedis(), scanLegacyFamilies: 'yes' }),
+    err => err instanceof StoreError && err.code === CODE,
+  );
+});

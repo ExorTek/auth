@@ -481,6 +481,10 @@ function matchesFilter(raw, filter) {
  * @param {string} [options.keyPrefix]
  * @param {'ioredis' | 'node-redis'} [options.dialect]
  *   Override auto-detection for wrapped/proxied clients.
+ * @param {boolean} [options.scanLegacyFamilies=false]
+ *   Let `deleteAll({ familyId })` scan the whole key prefix when the family
+ *   has no index. Only records written before the family index existed need
+ *   it; every scan reads every key under the prefix.
  * @returns {Store}
  */
 export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKeyPrefix }, options) {
@@ -493,6 +497,10 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
   assertRedisClient(client, ['get', 'set', 'del', 'exists', 'scan', 'eval'], msg => fail(`redis-store: ${msg}`));
   const keyPrefix = options.keyPrefix || defaultKeyPrefix;
   const dialect = options.dialect ?? detectDialect(client);
+  const scanLegacyFamilies = options.scanLegacyFamilies ?? false;
+  if (typeof scanLegacyFamilies !== 'boolean') {
+    throw fail('redis-store: options.scanLegacyFamilies must be a boolean');
+  }
 
   const build = (/** @type {string} */ key) => `${keyPrefix}${key}`;
   const helpers = createRedisHelpers(client, dialect);
@@ -501,7 +509,8 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
   const familyKey = (/** @type {string} */ id) => `${keyPrefix}~fam~${id}`;
 
   // The pre-index path: walk every key under the prefix. Still used for
-  // filters without a `familyId` and for families written before the index.
+  // filters without a `familyId`, and with `scanLegacyFamilies` for families
+  // written before the index.
   const scanDelete = async (/** @type {Record<string, unknown>} */ filter) => {
     // Glob-escape the prefix: a `*`, `?` or `[` in it would otherwise
     // widen the match to keys outside this store.
@@ -531,7 +540,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
   };
 
   // Indexed delete for a `familyId` filter. Returns null when the family has
-  // no index (records written before it existed), so the caller can scan.
+  // no index: already revoked, expired, unknown, or written before the index.
   const indexedDelete = async (/** @type {string} */ id, /** @type {Record<string, unknown>} */ filter) => {
     const fKey = familyKey(id);
     const members = await helpers.smembers(fKey);
@@ -623,8 +632,11 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
         const fam = filter.familyId;
         if (isNonEmptyString(fam)) {
           const indexed = await indexedDelete(fam, filter);
-          if (indexed !== null) {
-            return indexed;
+          // An empty index is the ordinary case (a family revoked twice, an
+          // expired or unknown id); scanning for it would cost one round trip
+          // per hundred keys of the whole prefix on every such call.
+          if (indexed !== null || !scanLegacyFamilies) {
+            return indexed ?? 0;
           }
         }
         return await scanDelete(filter);

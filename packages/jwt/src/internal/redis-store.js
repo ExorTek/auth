@@ -21,6 +21,11 @@ import { JwtError, ErrorCode } from './errors.js';
  * @property {'ioredis' | 'node-redis'} [dialect]
  *   Override auto-detection for wrapped/proxied clients whose
  *   `constructor.name` doesn't match the underlying driver.
+ * @property {boolean} [scanLegacyFamilies]
+ *   Let `deleteAll({ familyId })` scan the whole key prefix when the family
+ *   has no index, to reach refresh records written by version 2.0.0 or
+ *   earlier. Off by default: such records stay refused by the family
+ *   tombstone and expire on their own.
  */
 
 /**

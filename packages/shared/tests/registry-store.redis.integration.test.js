@@ -116,8 +116,23 @@ forEachRedisDriver('registry store over redis', ({ test, client, ns, raw }) => {
     assert.equal(await store.has('b'), true);
   });
 
-  test('a family with no index (pre-upgrade records) falls back to the scan', async () => {
-    const store = mkStore('fam-legacy');
+  test('a family with no index is not scanned for by default', async () => {
+    const store = mkStore('fam-noscan');
+    await raw.setWithTTL(
+      `${ns('fam-noscan')}old`,
+      JSON.stringify({ expiresAt: future(), metadata: { familyId: 'x' } }),
+      600_000,
+    );
+    assert.equal(await store.deleteAll({ familyId: 'x' }), 0);
+    assert.equal(await store.has('old'), true);
+  });
+
+  test('scanLegacyFamilies finds a family with no index (pre-upgrade records)', async () => {
+    const store = createRedisRegistryStore(binding, {
+      client: client(),
+      keyPrefix: ns('fam-legacy'),
+      scanLegacyFamilies: true,
+    });
     await raw.setWithTTL(
       `${ns('fam-legacy')}old`,
       JSON.stringify({ expiresAt: future(), metadata: { familyId: 'x' } }),

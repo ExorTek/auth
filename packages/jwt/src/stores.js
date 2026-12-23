@@ -26,6 +26,11 @@ const CUSTOM_STORE_REQUIRED = ['add', 'has', 'get', 'delete', 'deleteAll'];
  * @property {unknown} client            ioredis or `redis@4` client
  * @property {string} [keyPrefix]
  * @property {'ioredis' | 'node-redis'} [dialect]
+ * @property {boolean} [scanLegacyFamilies]
+ *   Let `deleteAll({ familyId })` scan the whole key prefix when the family
+ *   has no index, to reach refresh records written by version 2.0.0 or
+ *   earlier. Off by default: such records stay refused by the family
+ *   tombstone and expire on their own.
  *
  * @typedef {Object} CustomConfig
  * @property {Store} impl                 caller's own store implementation
