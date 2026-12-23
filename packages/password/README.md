@@ -382,8 +382,8 @@ hashes, pass a list — `{ mode: ['prehash-v2', 'truncate'] }` — and use `bcry
 ## Unicode normalization
 
 All inputs are NFKC-normalized before hashing so `"café"` (composed) and `"café"` (decomposed) resolve to the same byte
-sequence — same hash across iOS, Android, and macOS keyboards. Pass `{ normalize: false }` to opt out (very rarely
-needed).
+sequence — same hash across iOS, Android, and macOS keyboards. A `Buffer` or `Uint8Array` password is decoded as strict
+UTF-8 and then normalized the same way. Normalization is not configurable: no `hash` or `verify` option turns it off.
 
 ## Highlights
 
@@ -393,7 +393,7 @@ needed).
   the migration hot path.
 - **Silent rehash on login.** `needsRehash` reports parameter drift and cross-algorithm rehashes, so old users
   transparently upgrade to your current defaults.
-- **NFKC by default.** Same password across composed / decomposed Unicode inputs.
+- **NFKC always.** Same password across composed / decomposed Unicode inputs.
 - **Bcrypt 72-byte trap handled.** SHA-256 pre-hash by default — every byte contributes.
 - **PHC-format everywhere.** Argon2, scrypt, and PBKDF2 emit self-describing strings; bcrypt uses its native format. No
   side database of params.
