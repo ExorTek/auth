@@ -67,10 +67,13 @@ Wrong for:
 
 ### `'soft'`
 
-Fingerprint mismatch → session **stays alive**, `onSuspicious` fires
-with `reason: 'fingerprint-mismatch'`. The application can react
-(email the user, force a step-up ceremony, add a UI banner) without
-killing the request in flight.
+Fingerprint mismatch → session **stays alive**, and
+`suspiciousActivity.onDetected` (or `events.onSuspicious` with
+`suspiciousActivity: true`) fires with `reason: 'fingerprint-mismatch'`.
+The application can react (email the user, force a step-up ceremony,
+add a UI banner) without killing the request in flight. Soft mode
+without such a handler would let every mismatch through unreported, so
+`createSessionManager` refuses it with `INVALID_ARGUMENT`.
 
 ```js
 const sessions = createSessionManager({

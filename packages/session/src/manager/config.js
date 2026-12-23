@@ -93,6 +93,13 @@ export function createContext(config) {
   const labelDevice = config.deviceLabel ?? (config.deviceLabels === true ? deriveDeviceLabel : null);
   const events = config.events ?? {};
   const suspiciousActivity = normaliseSuspicious(config.suspiciousActivity, events);
+  // Soft binding lets a mismatched request through and only reports it. With
+  // nothing to report to, binding would be off without a word.
+  if (bindTo && bindStrictness === 'soft' && !isFunction(suspiciousActivity?.onDetected)) {
+    throw invalidArgument(
+      "createSessionManager: bindStrictness: 'soft' reports a mismatch through suspiciousActivity — set suspiciousActivity: { onDetected } (or true with events.onSuspicious), or use 'strict'",
+    );
+  }
   // Per-key mutex used to serialise the concurrent-limit check and the
   // rotate flow — both are read-modify-write cycles on a shared record
   // that would otherwise be prone to `active === limit` and

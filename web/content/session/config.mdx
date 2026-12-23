@@ -102,9 +102,13 @@ suspiciousActivity?: boolean | { onDetected },
 ### `bindStrictness`
 
 - **`'strict'`** (default) — fingerprint mismatch hard-revokes the session.
-- **`'soft'`** — mismatch fires `onSuspicious` and lets the request
-  through. Mobile users switching between wifi and 5G change IP mid-flow;
-  this mode keeps them logged in while still surfacing the anomaly.
+- **`'soft'`** — mismatch is reported through `suspiciousActivity` and
+  the request goes through. Mobile users switching between wifi and 5G
+  change IP mid-flow; this mode keeps them logged in while still
+  surfacing the anomaly. It needs a handler: `suspiciousActivity:
+  { onDetected }`, or `suspiciousActivity: true` with
+  `events.onSuspicious`. Without one, `createSessionManager` throws
+  `INVALID_ARGUMENT`.
 
 ### `impersonation` + `impersonationTtl`
 

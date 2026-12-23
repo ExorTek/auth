@@ -68,7 +68,8 @@ res.setHeader('Set-Cookie', bye);
 
 - **`anonymous: true`** — guest sessions with `userId: null`; promote via `sessions.upgrade()`
 - **`concurrentLimit: 3`** — max sessions per user; oldest kicked
-- **`bindTo: ['ip', 'ua']` + `bindStrictness: 'soft'`** — fingerprint binding with mobile-friendly mode
+- **`bindTo: ['ip', 'ua']` + `bindStrictness: 'soft'`** — fingerprint binding with mobile-friendly mode (reports
+  through `suspiciousActivity`, which soft mode requires)
 - **`impersonation: true`** + **`impersonationTtl: '15m'`** — admin-as-user with a short TTL and full audit trail
 - **`deviceLabels: true`** — auto-generated `iPhone 14 · Chrome`
 - **`events: { onIssue, onVerify, onRotate, onRevoke, onDeny, onSuspicious }`** — audit callbacks

@@ -118,9 +118,10 @@ createSessionManager({
                                                         // User-Agent string: a browser update
                                                         // changes it and ends the session
   bindStrictness?:       'strict' | 'soft',             // strict (default): hard revoke on
-                                                        // mismatch. soft: fire onSuspicious
-                                                        // and let the request through (good
-                                                        // for mobile users on 5G ↔ wifi)
+                                                        // mismatch. soft: report through
+                                                        // suspiciousActivity (required) and let
+                                                        // the request through (good for
+                                                        // mobile users on 5G ↔ wifi)
   impersonation?:        boolean,                       // enable impersonate() API
   impersonationTtl?:     string | number,               // default '30m'
   deviceLabels?:         boolean,                       // auto-generated 'iPhone 14 · Chrome'
@@ -391,7 +392,7 @@ Codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `EXPIRED`, `SESSION_NOT_FOUND`, `STO
   (default 60s / half of idleTtl, whichever is smaller)
 - **Fingerprint binding** — IP / UA hash in the cookie payload;
   `bindStrictness: 'strict'` (default) hard-revokes on mismatch, `'soft'` lets the request
-  through and fires `onSuspicious` (mobile 5G ↔ wifi friendly)
+  through and reports it through `suspiciousActivity`, which soft mode requires (mobile 5G ↔ wifi friendly)
 - **Sudo mode** — `requireFreshAuth` + `markFresh` for sensitive actions
 - **Impersonation** — admin-as-user with `impersonatedBy` + `impersonationReason` audit trail
   and a short 30 min default TTL; nesting refused

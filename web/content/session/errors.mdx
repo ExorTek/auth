@@ -135,7 +135,7 @@ Several failure modes emit **events** rather than throw:
 | Idle timeout                     | No             | `onDeny('idle-timeout')` + `onRevoke`     |
 | Impersonating admin revoked     | No             | `onDeny('impersonator-revoked')` + `onRevoke` |
 | Fingerprint mismatch (strict)    | No             | `onDeny('fingerprint-mismatch')` + `onRevoke` |
-| Fingerprint mismatch (soft)      | No             | `onSuspicious('fingerprint-mismatch')`    |
+| Fingerprint mismatch (soft)      | No             | `suspiciousActivity.onDetected('fingerprint-mismatch')` (required in soft mode) |
 | IP change (`suspiciousActivity`) | No             | `onSuspicious('ip-change')`               |
 | UA change (`suspiciousActivity`) | No             | `onSuspicious('ua-change')`               |
 | Concurrent-limit eviction        | No             | `onRevoke('concurrent-limit')`            |

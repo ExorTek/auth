@@ -37,11 +37,13 @@
  * @property {'strict' | 'soft'} [bindStrictness='strict'] Behaviour on fingerprint mismatch.
  *                                                        `strict` (default) — hard revoke,
  *                                                        verify returns null.
- *                                                        `soft` — fire `onSuspicious` with
+ *                                                        `soft` — report through
+ *                                                        `suspiciousActivity.onDetected` with
  *                                                        `reason: 'fingerprint-mismatch'` but
  *                                                        let the request through. Useful for
  *                                                        mobile users who move between wifi
- *                                                        and 5G.
+ *                                                        and 5G. Requires a `suspiciousActivity`
+ *                                                        handler: construction throws without one.
  * @property {boolean} [impersonation=false]               Enable impersonate() API (requires `impersonationAuthorize`).
  * @property {(ctx: { admin: Session, targetUserId: string, reason?: string, req: any }) => boolean | Promise<boolean>} [impersonationAuthorize]
  *                                                          Decides whether this admin may impersonate this user. Required
