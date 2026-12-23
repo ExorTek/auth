@@ -60,7 +60,7 @@
     "typescript": "6.0.3"
   },
   "engines": {
-    "node": ">=22.10.0"
+    "node": ">=22.22.0"
   },
   "packageManager": "yarn@4.19.0",
   "//resolutions": "katex: npm advisory 1241206 (katex < 0.18.2; nextra, mermaid and micromark-extension-math ask for 0.16). minimatch: npm advisories 1244623 and 1251034 (minimatch <= 11.0.7; @ts-morph/common asks for ^10). Re-check with `yarn npm audit --all --recursive` after removing one.",

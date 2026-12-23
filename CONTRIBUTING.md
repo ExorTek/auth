@@ -7,7 +7,7 @@ git log. Keep it open in a tab while you work.
 
 | Tool    | Version            | Why                                                                           |
 | ------- | ------------------ | ----------------------------------------------------------------------------- |
-| Node.js | **22.x or newer**  | Native test runner, stable `crypto.hkdfSync`, modern `Buffer` API.            |
+| Node.js | **22.22 or newer** | Native test runner, stable `crypto.hkdfSync`, modern `Buffer` API.            |
 | Yarn    | **4.x (Corepack)** | The repo pins `packageManager` in `package.json`. Run `corepack enable` once. |
 | Git     | any recent         | Standard.                                                                     |
 
