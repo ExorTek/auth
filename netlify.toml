@@ -3,7 +3,9 @@
 # exit 0 tells Netlify to cancel the build; git diff --quiet returns 0 when
 # web/ is unchanged between the last deploy and this commit. A version bump in
 # packages/*/package.json also rebuilds, because the site names the versions it
-# documents (the banner and /versions). Build command and
+# documents (the banner and /versions). So does a change to the lockfile or the
+# Yarn patches (a Next.js / nextra bump changes only those, and the site runs
+# server code for 404s and /og) or to this file. Build command and
 # publish directory stay configured in the Netlify UI (base directory = root).
 [build]
-  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- web/ 'packages/*/package.json'"
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- web/ 'packages/*/package.json' yarn.lock .yarn/patches/ netlify.toml"

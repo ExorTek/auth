@@ -9,7 +9,7 @@
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #12b76a;
+  color: #0b7a45; /* brand green #12b76a is 2.5:1 on the light background */
   margin: 0 0 0.75rem;
 }
 .home-title {
@@ -95,7 +95,9 @@
   border: 1px solid #e5e7eb;
   background: #fafafa;
 }
-.home-card h3 {
+.home-card h2 {
+  border: 0;
+  padding: 0;
   margin: 0 0 0.4rem;
   font-size: 1rem;
   font-weight: 700;
@@ -108,6 +110,23 @@
 }
 .home-ico {
   font-size: 1.2rem;
+}
+
+/* Brand green as text: darker on light backgrounds for 4.5:1 contrast. */
+.home-accent {
+  color: #0b7a45;
+}
+.home-note {
+  margin-top: 2rem;
+  font-size: 0.875rem;
+  color: #4b5563;
+}
+html.dark .home-eyebrow,
+html.dark .home-accent {
+  color: #12b76a;
+}
+html.dark .home-note {
+  color: #9aa4b2;
 }
 
 html.dark .home-sub,

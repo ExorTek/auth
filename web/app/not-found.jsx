@@ -2,6 +2,11 @@ import Link from 'next/link';
 
 const DOCS_ISSUE = 'https://github.com/ExorTek/auth/issues/new?template=documentation.yml';
 
+export const metadata = {
+  title: 'Page not found',
+  robots: { index: false, follow: false },
+};
+
 export default function NotFound() {
   return (
     <div style={{ textAlign: 'center', maxWidth: '40rem', margin: '4rem auto', padding: '0 1.5rem' }}>
@@ -25,9 +30,9 @@ export default function NotFound() {
           Comparison
         </Link>
       </div>
-      <div style={{ marginTop: '2rem', fontSize: '0.875rem', opacity: 0.75 }}>
+      <div className="home-note">
         Landed here from a link on the site?{' '}
-        <a href={DOCS_ISSUE} style={{ color: '#12b76a', fontWeight: 600 }}>
+        <a href={DOCS_ISSUE} className="home-accent" style={{ fontWeight: 600 }}>
           Report the broken link →
         </a>
       </div>

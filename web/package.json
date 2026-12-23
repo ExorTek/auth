@@ -1,6 +1,7 @@
 {
   "name": "web",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "next dev --turbopack",
     "build": "next build && pagefind --site .next/server/app --output-path public/_pagefind",
@@ -9,7 +10,7 @@
   },
   "dependencies": {
     "next": "^16.5.3",
-    "nextra": "^4.6.1",
+    "nextra": "patch:nextra@npm%3A4.6.1#~/.yarn/patches/nextra-npm-4.6.1-4561a2f5e3.patch",
     "nextra-theme-docs": "patch:nextra-theme-docs@npm%3A4.6.1#~/.yarn/patches/nextra-theme-docs-npm-4.6.1-0b59bd8bbb.patch",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

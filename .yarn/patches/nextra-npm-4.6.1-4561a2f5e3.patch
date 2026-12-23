@@ -1,0 +1,25 @@
+diff --git a/dist/server/compile.js b/dist/server/compile.js
+index a695ed7b10aee32593c2da0f265f00e6d4c648a2..fde17cb3e7c6b46403e19d5cd8e99616bb4ec8ea 100644
+--- a/dist/server/compile.js
++++ b/dist/server/compile.js
+@@ -57,7 +57,7 @@ async function compileMdx(rawMdx, {
+     providerImportSource = "next-mdx-import-source-file"
+   } = mdxOptions;
+   const format = _format === "detect" ? filePath.endsWith(".mdx") ? "mdx" : "md" : _format;
+-  const fileCompatible = filePath ? { value: rawMdx, path: filePath } : rawMdx;
++  const fileCompatible = filePath ? { value: rawMdx, path: filePath, data: { lastCommitTime } } : rawMdx;
+   const isRemoteContent = outputFormat === "function-body";
+   const compiler = !useCachedCompiler || isRemoteContent ? createCompiler() : cachedCompilerForFormat[`${format}:${isPageImport}`] ||= createCompiler();
+   const processor = compiler();
+diff --git a/dist/server/remark-plugins/remark-assign-frontmatter.js b/dist/server/remark-plugins/remark-assign-frontmatter.js
+index a18d7ebed247759c40565f8ed1eb563b678e9caa..b2b7c87cbdfbbc8afd621f76bbe19d9c50865e2e 100644
+--- a/dist/server/remark-plugins/remark-assign-frontmatter.js
++++ b/dist/server/remark-plugins/remark-assign-frontmatter.js
+@@ -10,6 +10,7 @@ const remarkAssignFrontMatter = ({ lastCommitTime }) => (ast, file) => {
+   const frontMatter = getFrontMatterASTObject(frontMatterNode);
+   const [filePath] = file.history;
+   const { readingTime, title } = file.data;
++  if (file.data.lastCommitTime !== undefined) lastCommitTime = file.data.lastCommitTime;
+   const { properties } = valueToEstree({
+     ...title && { title },
+     // File path can be undefined (e.g. dynamic mdx without filePath provided to processor)

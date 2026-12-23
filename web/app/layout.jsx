@@ -8,7 +8,7 @@ import './home.css';
 
 const SITE_URL = 'https://auth.memet.dev';
 const DESCRIPTION =
-  'Framework-agnostic, zero-dependency authentication primitives for Node.js 22+ — password hashing, OTP, sessions, passkeys, API keys, and the full RFC-compliant JOSE stack (JWK/JWS/JWT/JWE/JWKS). Built on node:crypto.';
+  'Framework-agnostic authentication primitives for Node.js 22+, with no runtime dependencies outside @exortek/* — password hashing, OTP, sessions, passkeys, API keys, and the full RFC-compliant JOSE stack (JWK/JWS/JWT/JWE/JWKS). Built on node:crypto.';
 
 export const metadata = {
   metadataBase: new URL(SITE_URL),
@@ -39,10 +39,9 @@ export const metadata = {
     'api keys',
     'magic link',
     'node:crypto',
-    'zero-dependency',
+    'no third-party dependencies',
   ],
   authors: [{ name: 'ExorTek', url: 'https://github.com/ExorTek' }],
-  alternates: { canonical: '/' },
   openGraph: {
     type: 'website',
     siteName: '@exortek/auth',
@@ -65,7 +64,7 @@ export const metadata = {
 
 const logo = (
   <span style={{ fontWeight: 700, letterSpacing: '-0.01em' }}>
-    @exortek/<span style={{ color: '#12b76a' }}>auth</span>
+    @exortek/<span className="home-accent">auth</span>
   </span>
 );
 
@@ -110,6 +109,13 @@ export default async function RootLayout({ children }) {
           pageMap={await getPageMap()}
           docsRepositoryBase="https://github.com/ExorTek/auth/tree/master/web"
           sidebar={{ defaultMenuCollapseLevel: 1 }}
+          // The theme's default opens a blank issue with a "feedback" label;
+          // blank issues are disabled and that label does not exist.
+          feedback={{
+            content: 'Question? Give us feedback',
+            labels: 'type:docs,status:needs-triage',
+            link: 'https://github.com/ExorTek/auth/issues/new?template=documentation.yml',
+          }}
         >
           {children}
         </Layout>

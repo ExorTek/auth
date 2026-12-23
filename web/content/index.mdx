@@ -28,23 +28,23 @@ sidebarTitle: Introduction
 
 <div className="home-grid">
   <div className="home-card">
-    <div className="home-ico">🔒</div>
-    <h3>Secure by default</h3>
+    <div className="home-ico" aria-hidden="true">🔒</div>
+    <h2>Secure by default</h2>
     <div className="home-card-body">Mandatory algorithm allowlists, timing-safe comparisons, AEAD ciphers, <code>alg:none</code> and <code>RSA1_5</code> refused everywhere.</div>
   </div>
   <div className="home-card">
-    <div className="home-ico">📦</div>
-    <h3>Zero-dependency core</h3>
-    <div className="home-card-body">Built on <code>node:crypto</code>. Heavy primitives (Argon2id, bcrypt) are opt-in peers you install only if you use them.</div>
+    <div className="home-ico" aria-hidden="true">📦</div>
+    <h2>No third-party dependencies</h2>
+    <div className="home-card-body">Built on <code>node:crypto</code>. Packages depend only on each other where they compose (oauth2, oidc, session, …). Argon2id, bcrypt, Redis clients and framework adapters are opt-in peers you install only if you use them.</div>
   </div>
   <div className="home-card">
-    <div className="home-ico">📐</div>
-    <h3>RFC-compliant JOSE</h3>
+    <div className="home-ico" aria-hidden="true">📐</div>
+    <h2>RFC-compliant JOSE</h2>
     <div className="home-card-body">JWK · JWS · JWT · JWE · JWKS built to spec, with pinned test vectors — cross-vendor interop, not just self-consistency.</div>
   </div>
   <div className="home-card">
-    <div className="home-ico">🧩</div>
-    <h3>Framework-agnostic</h3>
+    <div className="home-ico" aria-hidden="true">🧩</div>
+    <h2>Framework-agnostic</h2>
     <div className="home-card-body">Plain functions everywhere, plus first-class adapters for Express and Fastify. Adopt one package at a time.</div>
   </div>
 </div>

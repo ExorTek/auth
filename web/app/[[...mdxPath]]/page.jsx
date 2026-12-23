@@ -3,25 +3,28 @@ import { useMDXComponents as getMDXComponents } from '../../mdx-components.jsx';
 
 export const generateStaticParams = generateStaticParamsFor('mdxPath');
 
+// Every docs page is generated at build time. Without this, a path that is no
+// page is rendered on request, answered 404 and kept in the incremental cache
+// with a one-year s-maxage: one entry per distinct URL anyone asks for.
+export const dynamicParams = false;
+
 export async function generateMetadata(props) {
   const params = await props.params;
   const { metadata } = await importPage(params.mdxPath);
 
-  // Per-page canonical. The root layout declares alternates.canonical: '/',
-  // which every page would otherwise inherit — pointing all sub-pages'
-  // canonical at the homepage and telling search engines to treat them as
-  // duplicates. Resolve it to this page's own path instead.
+  // Per-page canonical: each page names its own path. The root layout
+  // declares none, so the 404 page does not claim the home page.
   const pathname = Array.isArray(params.mdxPath) && params.mdxPath.length ? `/${params.mdxPath.join('/')}` : '/';
 
-  // Point the page's OG/Twitter card at the dynamic /og endpoint, seeded with
-  // this page's own title and description so every share card is specific.
-  const title = typeof metadata?.title === 'string' ? metadata.title : '@exortek/auth';
-  const heading = title.replace(/\s+[—-]\s+Overview$/i, '').trim();
-  const desc = typeof metadata?.description === 'string' ? metadata.description : '';
-  const ogUrl = `/og?title=${encodeURIComponent(heading)}${desc ? `&desc=${encodeURIComponent(desc)}` : ''}`;
+  // Point the page's OG/Twitter card at the /og endpoint, which draws this
+  // page's own title and description, so every share card is specific.
+  const ogUrl = `/og?path=${encodeURIComponent(pathname)}`;
 
   return {
     ...metadata,
+    // The home page title already carries the brand; skip the layout's
+    // "%s — @exortek/auth" template there.
+    ...(pathname === '/' && typeof metadata?.title === 'string' && { title: { absolute: metadata.title } }),
     alternates: { ...metadata?.alternates, canonical: pathname },
     // Re-declare the stable OG fields: setting openGraph here replaces the
     // layout's object wholesale, so siteName/type/locale would be lost.

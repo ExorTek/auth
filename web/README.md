@@ -66,6 +66,13 @@ automatically on `yarn install`.
 
 Remove the patch and the `nextra-theme-docs` entry from `web/package.json` once the upstream release lands.
 
+`nextra@4.6.1` keeps one MDX compiler per build worker and hands the commit time of the first file it compiles to
+every later file, so most pages showed another page's "Last updated" date. The patch at
+`.yarn/patches/nextra-npm-4.6.1-*.patch` passes each file's own commit time with the file. `scripts/docs/site-check.mjs`
+(run by CI after `yarn web:build`) fails when a built page's date differs from its file's last commit. The dates come
+from git, so the site must be built from a clone with full history: a shallow clone gives every page the same date.
+Remove the patch and the `nextra` entry's `patch:` prefix in `web/package.json` once upstream fixes it.
+
 ## Editing content
 
 - MDX files render as pages at the path implied by their location.
@@ -75,8 +82,8 @@ Remove the patch and the `nextra-theme-docs` entry from `web/package.json` once 
 
 ## Deployment
 
-Hosted on Netlify (`netlify.toml` at the repo root). Production deploys on every push to `master` that touches `web/`
-or a `packages/*/package.json`.
+Hosted on Netlify (`netlify.toml` at the repo root). Production deploys on every push to `master` that touches `web/`,
+a `packages/*/package.json`, `yarn.lock`, `.yarn/patches/` or `netlify.toml`.
 
 Production follows `master`, so the site can describe versions that are not on npm yet. The banner in
 `app/layout.jsx` and the `/versions` page name the version of every package, read from `packages/*/package.json` at

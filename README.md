@@ -5,7 +5,7 @@ hashing, OTP, sessions, passkeys, API keys, OAuth 2.1, and the full RFC-complian
 packages under one scope. Every package is built on `node:crypto`, ships secure-by-default, and installs on its own.
 
 [![node](https://img.shields.io/badge/node-%3E%3D22-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
-[![types](https://img.shields.io/badge/types-included-3178c6?style=flat-square&logo=typescript&logoColor=white)](#)
+[![types](https://img.shields.io/badge/types-included-3178c6?style=flat-square&logo=typescript&logoColor=white)](#install)
 [![deps](https://img.shields.io/badge/deps-node%3Acrypto-8957e5?style=flat-square)](#why)
 [![license](https://img.shields.io/github/license/ExorTek/auth?style=flat-square&color=blue)](./LICENSE)
 [![docs](https://img.shields.io/badge/docs-auth.memet.dev-cb3837?style=flat-square&logo=readthedocs&logoColor=white)](https://auth.memet.dev)
@@ -52,9 +52,10 @@ Some packages pull in **optional peers** only when you use a feature that needs 
 
 | Peer | Needed for | Packages |
 |------|------------|----------|
-| `ioredis` **or** `redis` | multi-process stores | apikey · magic-link · opaque · passkey · paseto · session · jwt · oauth2 · security |
-| `express` **or** `fastify` | middleware adapters | apikey · opaque · passkey · ua · security · session · oauth2 · oidc |
-| `argon2` / `bcrypt` | those hash algorithms | password |
+| `ioredis` **or** `redis` | multi-process stores | apikey · auth · challenge · jwt · magic-link · oauth2 · opaque · paseto · security · session |
+| `express` **or** `fastify` | middleware adapters | apikey · auth · oauth2 · oidc · security · session · ua |
+| `argon2` / `bcryptjs` | those hash algorithms | auth · password |
+| `@fastify/cookie` | optional: the Fastify CSRF plugin sets its cookie through it when registered | auth · security |
 
 **TypeScript.** Types are included. They need **TypeScript 5.7+** and **`@types/node` 22.7.4 to 26.x** (an optional peer of
 every package whose types use `Buffer` or `node:crypto`). The declarations reference `@types/node` themselves, so it

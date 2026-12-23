@@ -71,7 +71,7 @@ body:
         - macOS
         - Windows
         - Docker / container
-        - Serverless (Vercel, Cloudflare Workers, AWS Lambda, …)
+        - Serverless on Node.js (Vercel, AWS Lambda, …)
         - Other
     validations:
       required: true
