@@ -7,10 +7,21 @@ import { Callout } from 'nextra/components';
 
 # Stores
 
-`@exortek/magic-link/stores` ships two implementations. Any object
-matching the `MagicLinkStore` interface works — if your app already
-has an appropriate table, implement the interface and skip the
-shipped stores.
+`@exortek/magic-link/stores` ships two implementations and a
+`customStore` wrapper. Any object matching the `MagicLinkStore`
+interface works — if your app already has an appropriate table,
+implement the interface and skip the shipped stores.
+
+| Store | Options | Default |
+| --- | --- | --- |
+| `memoryStore(options?)` | `maxRecords` — links held at most | `100_000` |
+| | `maxRateKeys` — per-email rate counters held at most | `maxRecords` |
+| | `sweepMs` — background sweep interval, at least `1000` | `60_000` |
+| `redisStore(client, options?)` | `keyPrefix` — prepended to every key | `'mlink:'` |
+
+Both factories refuse any other option name with `INVALID_ARGUMENT`. Note
+that `prefix` is the *token* prefix option of `createMagicLink`; the store
+option is `keyPrefix`, and `redisStore(client, { prefix })` throws.
 
 ## The interface
 
@@ -69,8 +80,14 @@ In-process Map keyed by `id` with a reverse index by email and a
 small counter map for `incrRate`. Uses `structuredClone` on read /
 write so caller mutation cannot retroactively mutate what's stored.
 Not cluster-safe: multi-worker deploys will miss revocations.
+`store._stop()` stops the background sweep (tests, graceful shutdown);
+the timer does not keep the process alive.
 
 ## `redisStore(client, options?)`
+
+```bash
+npm install ioredis   # or: npm install redis
+```
 
 ```js
 import Redis from 'ioredis';
@@ -111,3 +128,23 @@ Takes an `ioredis` (5, 6) or `node-redis` (4.6, 5, 6) client on Redis 6.2 or lat
   `revokeByEmail` runs one single-key script per link. Consuming a link is a
   script over its record key alone, so a link stays single-use.
 </Callout>
+
+## Bring your own
+
+Implement the interface against your database and pass it to
+`createMagicLink` / `verifyMagicLink`. `customStore(impl)` is optional:
+it checks at start-up that `put`, `getById` and `consume` exist (a
+missing one throws `INVALID_ARGUMENT`), passes `incrRate`, `listByEmail`,
+`revokeByEmail` and `getAndConsume` through when present, and lets the
+methods be synchronous.
+
+```js
+import { customStore } from '@exortek/magic-link/stores';
+
+const store = customStore({
+  put: record => db.magicLinks.insert(record),
+  getById: id => db.magicLinks.findById(id),
+  // Must be atomic: true only for the one call that flipped consumedAt.
+  consume: id => db.magicLinks.markConsumedIfPending(id),
+});
+```

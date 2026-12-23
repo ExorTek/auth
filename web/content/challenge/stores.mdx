@@ -13,6 +13,16 @@ implementations. Any object exposing `incr(key, ttlMs) → { count }`
 also works — [`@exortek/security`](/security/rate-limit)'s rate-limit
 stores fit exactly.
 
+| Store | Options | Default |
+| --- | --- | --- |
+| `memoryStore(options?)` | `maxKeys` — live markers held at most | `10_000` |
+| | `sweepMs` — background sweep interval | `60_000` |
+| `redisStore(client, options?)` | `keyPrefix` — prepended to every key | `'chall:'` |
+
+Both factories refuse any other option name with `INVALID_ARGUMENT`. Note
+that `prefix` is the *token* prefix option of `createChallenge`; the store
+option is `keyPrefix`, and `redisStore(client, { prefix })` throws.
+
 ## `memoryStore(options?)`
 
 In-process Map with a background TTL sweep. It never evicts a live
@@ -43,6 +53,10 @@ shutdown so tests / short-lived processes exit promptly.
 
 Cluster-safe. One Lua round-trip per verify (INCR + conditional
 PEXPIRE — atomic single-use enforcement, no TOCTOU).
+
+```bash
+npm install ioredis   # or: npm install redis
+```
 
 ```js
 import Redis from 'ioredis';
@@ -81,6 +95,10 @@ First call for a fresh key returns `{ count: 1 }` and arms a TTL of
 A reply that is not `{ count: <positive integer> }` (a bare number, a
 `[count, ttl]` pair, a raw Redis client's answer) fails the verify with
 `reason: 'store_unavailable'`.
+
+`customStore(impl)` from `@exortek/challenge/stores` is optional: it
+checks at start-up that `incr` exists (otherwise `INVALID_ARGUMENT`) and
+lets it be synchronous.
 
 <Callout type="info">
   **Reuse your rate-limit store.** If your app already uses
