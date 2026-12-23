@@ -278,7 +278,12 @@ export function createProvider(config) {
         }
         const presented = accessTokenOf(req);
         if (!presented) {
-          return unauthorized('invalid_request', 'a Bearer access token is required');
+          // RFC 6750 §3.1: no error code when the request had no credentials.
+          return jsonResponse(
+            401,
+            { error: 'invalid_request', error_description: 'a Bearer access token is required' },
+            { 'www-authenticate': 'Bearer', 'cache-control': 'no-store' },
+          );
         }
         let grant;
         try {
@@ -551,7 +556,16 @@ function accessTokenOf(req) {
  * @param {string} origin
  */
 function withCors(res, origin) {
-  return { ...res, headers: { ...res.headers, 'access-control-allow-origin': origin, vary: 'Origin' } };
+  return {
+    ...res,
+    headers: {
+      ...res.headers,
+      'access-control-allow-origin': origin,
+      // A browser client reads the challenge to tell a missing token from a bad one.
+      'access-control-expose-headers': 'WWW-Authenticate',
+      vary: 'Origin',
+    },
+  };
 }
 
 /** @param {string|string[]|undefined} scope */
