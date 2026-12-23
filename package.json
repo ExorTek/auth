@@ -26,6 +26,7 @@
     "typecheck": "yarn workspaces foreach --all --exclude web run typecheck",
     "lint": "eslint --max-warnings 0 'packages/*/src/**/*.js' 'packages/*/tests/**/*.js' 'packages/shared/test-helpers/**/*.js' 'scripts/tests/**/*.js'",
     "lint:fix": "eslint --fix 'packages/*/src/**/*.js' 'packages/*/tests/**/*.js' 'packages/shared/test-helpers/**/*.js' 'scripts/tests/**/*.js'",
+    "lint:packages": "yarn workspaces foreach --all --no-private --parallel exec yarn run --top-level publint --strict",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "clean": "yarn workspaces foreach --all --exclude web run clean && rm -rf node_modules/.cache",
@@ -37,7 +38,7 @@
     "changeset:ver": "changeset version && node scripts/security-table.mjs",
     "release": "echo 'Publish through the Release workflow (.github/workflows/release.yml); see CONTRIBUTING.md' >&2 && exit 1",
     "duplication": "node scripts/duplication.mjs",
-    "verify": "yarn typecheck && yarn lint && yarn format:check && yarn duplication && yarn test && yarn coverage:shared"
+    "verify": "yarn typecheck && yarn lint && yarn format:check && yarn duplication && yarn test && yarn lint:packages && yarn coverage:shared"
   },
   "devDependencies": {
     "@changesets/cli": "^3.2.0",
@@ -55,6 +56,7 @@
     "ioredis": "^6.2.0",
     "jscpd": "^5.4.4",
     "prettier": "^3.10.3",
+    "publint": "^0.3.25",
     "redis": "^6.4.0",
     "rollup": "^4.71.1",
     "rollup-plugin-dts": "^6.5.1",
