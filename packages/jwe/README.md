@@ -41,8 +41,9 @@ package sits deliberately in the JWE layer, is server-only, and enforces:
 | `ECDH-ES`, `ECDH-ES+A128KW`, `ECDH-ES+A256KW` | `A128CBC-HS256`, `A256CBC-HS512` |
 | `A128KW`, `A256KW`, `dir` | |
 
-`RSA1_5` is intentionally unsupported. ECDH-ES accepts EC (P-256/P-384/P-521)
-and X25519 keys.
+`RSA1_5` is intentionally unsupported. ECDH-ES accepts EC (P-256/P-384/P-521),
+X25519 and X448 keys, on both encrypt and decrypt; any other curve (secp256k1
+included) is `INVALID_KEY`.
 
 ## Install
 
@@ -106,6 +107,11 @@ const { payload: out } = await jwe.decryptJson(encrypted, rsaPrivateKey, {
 });
 ```
 
+With `aad`, read the authenticated value from the result (`result.aad`, a
+`Buffer`), never from the `aad` member of the object you received. An `aad`
+member that is not canonical base64url is `INVALID_TOKEN`. `decryptJson` allows 4
+recipients by default (`maxRecipients`).
+
 ### Inspect without decrypting
 
 ```js
@@ -120,7 +126,8 @@ Every failure throws a `JweError` with a stable `code` from `ErrorCode`:
 `MISSING_ALG_ALLOWLIST`, `MISSING_ENC_ALLOWLIST`, `ALGORITHM_MISMATCH`,
 `ENCRYPTION_MISMATCH`, `UNSUPPORTED_ALGORITHM`, `UNSUPPORTED_ENCRYPTION`,
 `INVALID_KEY`, `INVALID_HEADER`, `INVALID_TOKEN`, `CRIT_UNSUPPORTED`,
-`DECRYPTION_FAILED`, `TOKEN_TOO_LARGE`, `TOKEN_EXPIRED`, and `INVALID_PAYLOAD`. Each carries an
+`DECRYPTION_FAILED`, `KEY_NOT_FOUND`, `TOKEN_TOO_LARGE`, `TOKEN_EXPIRED`, `TOKEN_NOT_YET_VALID`, and
+`INVALID_PAYLOAD`. Each carries an
 HTTP `status` for middleware translation.
 
 ## Highlights
@@ -134,12 +141,19 @@ HTTP `status` for middleware translation.
 - **Algorithm/key confusion caught at the boundary** with `INVALID_KEY`, whether
   you pass a `KeyObject`, a JWK, a PEM string, or raw key material.
 - **ECDH-ES uses the RFC 7518 §4.6.2 Concat KDF** (SHA-256) — EC P-256/384/521
-  and X25519, direct or with A128/256KW wrap.
+  X25519 and X448, direct or with A128/256KW wrap.
+- **Time claims.** An object payload's `exp` is enforced as exclusive
+  (`TOKEN_EXPIRED` from that second on) and `nbf` as `TOKEN_NOT_YET_VALID`, both
+  widened by `clockTolerance`.
 - **AEAD everywhere.** AES-GCM tags and timing-safe AES-CBC-HMAC; any integrity
   failure collapses to `DECRYPTION_FAILED`.
 - **Polymorphic decrypt key.** A key, a JWK array (`kid` dispatch), `{ kid, key }`
   entries or an `async (header) => key` resolver — the same shapes jws and jwt accept.
-- **`maxTokenSize` DoS guard** — default 8 KB, checked before any crypto.
+- **`maxTokenSize` DoS guard** — default 8 KB, checked before any crypto. Limits
+  must be non-negative integers; a string such as `'8kb'` is `INVALID_ARGUMENT`.
+- **`options.header` is checked.** `alg`, `enc`, `zip`, `epk`, `apu` and `apv` are
+  refused there (`INVALID_HEADER`), `typ` / `kid` / `cty` must be strings; `crit`
+  is set through it.
 
 ## Links
 

@@ -34,9 +34,9 @@ decrypt(token, key, options) → Promise<{ protectedHeader, payload }>
 | --- | --- | --- |
 | `alg` | `string[]` | **required, non-empty** — else `MISSING_ALG_ALLOWLIST` |
 | `enc` | `string[]` | **required, non-empty** — else `MISSING_ENC_ALLOWLIST` |
-| `maxTokenSize` | `number` | default `8192`; larger tokens raise `TOKEN_TOO_LARGE` before any crypto |
-| `knownCriticalHeaders` | `string[]` | `crit` params you understand |
-| `clockTolerance` | `number \| string` | leeway when enforcing `exp`: seconds, or a duration like `"30s"`; invalid values raise `INVALID_ARGUMENT` |
+| `maxTokenSize` | `number` | default `8192`; larger tokens raise `TOKEN_TOO_LARGE` before any crypto. Must be a non-negative integer, else `INVALID_ARGUMENT` |
+| `knownCriticalHeaders` | `string[]` | `crit` params you understand (an array or `Set`; a string is `INVALID_ARGUMENT`) |
+| `clockTolerance` | `number \| string` | leeway when enforcing `exp` and `nbf`: seconds, or a duration like `"30s"`; invalid values raise `INVALID_ARGUMENT` |
 
 <Callout type="warning">
   Leave `alg` or `enc` off and decryption refuses to run. There is no default
@@ -54,8 +54,11 @@ decrypt(token, key, options) → Promise<{ protectedHeader, payload }>
 | bad tag, wrong key, tampered segment | `DECRYPTION_FAILED` |
 | unknown `crit` header | `CRIT_UNSUPPORTED` |
 | `zip` header (compression is not supported) | `INVALID_HEADER` |
-| `exp` in the past | `TOKEN_EXPIRED` |
-| `exp` present but not a finite number | `INVALID_PAYLOAD` |
+| `exp` reached (the token is expired from the second of `exp` on) | `TOKEN_EXPIRED` |
+| `nbf` in the future | `TOKEN_NOT_YET_VALID` |
+| `exp` / `nbf` present but not a finite number | `INVALID_PAYLOAD` |
+| `kid` header present but not a string (checked before the key is resolved) | `INVALID_HEADER` |
+| ECDH-ES key outside P-256/384/521, X25519, X448 | `INVALID_KEY` |
 | token over `maxTokenSize` | `TOKEN_TOO_LARGE` |
 
 Every integrity failure collapses to `DECRYPTION_FAILED` — nothing about *why*
