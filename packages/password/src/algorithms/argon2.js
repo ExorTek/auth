@@ -2,14 +2,9 @@ import { PasswordError, ErrorCode } from '../errors.js';
 import { assertPositiveInt } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
 import { parseHash } from '../phc.js';
-import {
-  argon2Violation,
-  assertCost,
-  assertHashLength,
-  isSaneHashLength,
-  resolveVerifyLimits,
-} from '../internal/limits.js';
-import { isString } from '@exortek/shared/predicates';
+import { loadArgon2 } from '../internal/peer.js';
+import { verifyArgon2Record } from '../internal/verify-record.js';
+import { argon2Violation, assertCost, assertHashLength, resolveVerifyLimits } from '../internal/limits.js';
 
 // OWASP Password Storage Cheat Sheet (2024) Argon2id first-line
 // recommendation: m=19 MiB, t=2, p=1. All three parameters are
@@ -77,48 +72,6 @@ const SUPPORTED_TYPES = new Set(['argon2id', 'argon2i', 'argon2d']);
 /** Immutable defaults for {@link needsRehash} and preset consumers. */
 export const argon2Defaults = DEFAULTS;
 
-// Dynamic import so the peer never runs at module-load time — importing
-// `@exortek/password` or `@exortek/password/scrypt` works without argon2
-// installed.
-//
-// We resolve the peer once and cache the outcome — `impl` on success,
-// `probed=true` with `impl=null` on failure. Every subsequent
-// `hash`/`verify` becomes a synchronous property read + a thrown error
-// (rather than another try/catch through `await import`) when the peer
-// is missing.
-/** @type {any} */
-let impl = null;
-let probed = false;
-
-async function loadArgon2() {
-  if (probed) {
-    if (impl) {
-      return impl;
-    }
-    throw missingPeerError();
-  }
-  try {
-    const mod = await import('argon2');
-    // The `argon2` npm package exposes its API on `.default` under
-    // CJS-ESM interop; unwrap so callers see a uniform shape.
-    impl = mod.default ?? mod;
-  } catch (cause) {
-    probed = true;
-    throw missingPeerError(cause);
-  }
-  probed = true;
-  return impl;
-}
-
-/** @param {unknown} [cause] */
-function missingPeerError(cause) {
-  return new PasswordError(
-    ErrorCode.MISSING_PEER_DEP,
-    "@exortek/password's argon2 backend requires the 'argon2' npm package. Install it as a peer:\n\n  yarn add argon2\n\nOr, if node-gyp is not an option for your deploy target, use the scrypt backend instead:\n\n  import * as scrypt from '@exortek/password/scrypt'\n",
-    cause ? { cause } : undefined,
-  );
-}
-
 /**
  * @param {any} impl  The loaded `argon2` module.
  * @param {Argon2Type} type
@@ -183,28 +136,6 @@ export async function hash(password, options = {}) {
 }
 
 /**
- * Ceilings for parameters read from a stored hash (m is in KiB).
- *
- * @param {Record<string, string>} params
- * @param {Required<import('../internal/limits.js').VerifyLimits>} limits
- * @returns {boolean}
- */
-function withinVerifyLimits(params, limits) {
-  const m = Number(params.m);
-  const t = Number(params.t);
-  const p = Number(params.p);
-  return (
-    Number.isInteger(m) &&
-    m >= 1 &&
-    Number.isInteger(t) &&
-    t >= 1 &&
-    Number.isInteger(p) &&
-    p >= 1 &&
-    !argon2Violation({ memoryCost: m, timeCost: t, parallelism: p }, limits)
-  );
-}
-
-/**
  * Verify a candidate password against an Argon2 PHC hash. Returns `false`
  * on any mismatch — including malformed hashes and wrong algorithms —
  * so callers can feed arbitrary stored values safely.
@@ -215,36 +146,8 @@ function withinVerifyLimits(params, limits) {
  * @returns {Promise<boolean>}
  */
 export async function verify(password, phcHash, options = {}) {
-  if (!isString(phcHash) || !phcHash.startsWith('$argon2')) {
-    return false;
-  }
-  // Nothing bounded the cost parameters of a stored hash: m=4194304
-  // (4 GiB) or t=1000 turns one login into a process-wide DoS. Parse and
-  // cap them before handing the hash to the native implementation.
   const record = parseHash(phcHash);
-  if (
-    !record ||
-    !record.hash ||
-    !withinVerifyLimits(/** @type {Record<string, string>} */ (record.params), resolveVerifyLimits(options.limits)) ||
-    !isSaneHashLength(record.hash)
-  ) {
-    return false;
-  }
-  const impl = await loadArgon2();
-  let pwBytes;
-  try {
-    pwBytes = normalizePassword(password);
-  } catch {
-    return false;
-  }
-  try {
-    return await impl.verify(phcHash, pwBytes);
-  } catch {
-    // The `argon2` package throws on malformed input rather than
-    // returning false — normalise into a boolean here so the caller
-    // never sees an exception from a wrong-shape stored value.
-    return false;
-  }
+  return record ? (await verifyArgon2Record(password, record, options)).valid : false;
 }
 
 /**

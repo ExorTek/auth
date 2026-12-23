@@ -1,18 +1,12 @@
 import { randomBytes, pbkdf2 as pbkdf2Cb } from 'node:crypto';
 import { promisify } from 'node:util';
-import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
 import { PasswordError, ErrorCode } from '../errors.js';
 import { assertPositiveInt } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
 import { parseHash, serialiseHash } from '../phc.js';
-import {
-  assertCost,
-  assertHashLength,
-  isSaneHashLength,
-  pbkdf2Violation,
-  resolveVerifyLimits,
-} from '../internal/limits.js';
+import { verifyPbkdf2Record } from '../internal/verify-record.js';
+import { assertCost, assertHashLength, pbkdf2Violation, resolveVerifyLimits } from '../internal/limits.js';
 
 const pbkdf2Async = promisify(pbkdf2Cb);
 
@@ -107,40 +101,7 @@ export async function hash(password, options = {}) {
  */
 export async function verify(password, phcHash, options = {}) {
   const record = parseHash(phcHash);
-  if (
-    !record ||
-    (record.algorithm !== 'pbkdf2-sha256' && record.algorithm !== 'pbkdf2-sha512') ||
-    !record.salt ||
-    !record.hash
-  ) {
-    return false;
-  }
-  const hashName = record.algorithm === 'pbkdf2-sha256' ? 'sha256' : 'sha512';
-  const iterations = Number(record.params.i);
-  // Ceiling on iterations read back from a stored hash: a poisoned row with
-  // i=10^9 would otherwise turn every login attempt into a CPU DoS.
-  const limits = resolveVerifyLimits(options.limits);
-  if (!Number.isInteger(iterations) || iterations < 1 || pbkdf2Violation({ hash: hashName, iterations }, limits)) {
-    return false;
-  }
-  // Each extra output block repeats all `iterations` rounds, so an
-  // oversized stored hash length multiplies the cost.
-  if (!isSaneHashLength(record.hash)) {
-    return false;
-  }
-  let pwBytes;
-  try {
-    pwBytes = normalizePassword(password);
-  } catch {
-    return false;
-  }
-  let derived;
-  try {
-    derived = await pbkdf2Async(pwBytes, record.salt, iterations, record.hash.length, hashName);
-  } catch {
-    return false;
-  }
-  return timingSafeEqual(derived, record.hash);
+  return record ? (await verifyPbkdf2Record(password, record, options)).valid : false;
 }
 
 /**

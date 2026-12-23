@@ -1,17 +1,11 @@
 import { randomBytes, scrypt as scryptCb } from 'node:crypto';
 import { promisify } from 'node:util';
-import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { isPowerOfTwo, scryptMaxmem } from '@exortek/shared/kdf-params';
 import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
 import { parseHash, serialiseHash } from '../phc.js';
-import {
-  assertCost,
-  assertHashLength,
-  isSaneHashLength,
-  resolveVerifyLimits,
-  scryptViolation,
-} from '../internal/limits.js';
+import { verifyScryptRecord } from '../internal/verify-record.js';
+import { assertCost, assertHashLength, resolveVerifyLimits, scryptViolation } from '../internal/limits.js';
 
 // The cast picks the overload with options; `promisify` types only the last one without.
 const scryptAsync =
@@ -130,50 +124,7 @@ export async function hash(password, options = {}) {
  */
 export async function verify(password, phcHash, options = {}) {
   const record = parseHash(phcHash);
-  if (!record || record.algorithm !== 'scrypt' || !record.salt || !record.hash) {
-    return false;
-  }
-  const ln = Number(record.params.ln);
-  const r = Number(record.params.r);
-  const p = Number(record.params.p);
-  // Cap `ln` on the verify side to the same ceiling `assertN` enforces on
-  // hash (log2 of `1 << 24`). Without this, a poisoned stored hash claiming
-  // `ln=31` triggers a multi-terabyte scrypt allocation and turns every
-  // login attempt against that row into a process-wide CPU/memory DoS.
-  // Same defensive pattern as the iteration ceiling in pbkdf2.js.
-  if (!Number.isInteger(ln) || ln < 1 || ln > 24) {
-    return false;
-  }
-  if (!Number.isInteger(r) || r < 1 || !Number.isInteger(p) || p < 1) {
-    return false;
-  }
-  const N = 1 << ln;
-  // The `ln` cap above still allows ln=24, r=32 — a 64 GiB working set.
-  // Bound r, p, memory and lanes, and the output length (scrypt's final PBKDF2 stage scales with it).
-  const limits = resolveVerifyLimits(options.limits);
-  if (scryptViolation({ N, r, p }, limits) || !isSaneHashLength(record.hash)) {
-    return false;
-  }
-  let pwBytes;
-  try {
-    pwBytes = normalizePassword(password);
-  } catch {
-    return false;
-  }
-  let derived;
-  try {
-    derived = await scryptAsync(pwBytes, record.salt, record.hash.length, {
-      N,
-      r,
-      p,
-      maxmem: options.maxmem ?? scryptMaxmem(N, r),
-    });
-  } catch {
-    // A stored hash whose parameters node:crypto rejects is a mismatch,
-    // not an exception — verify promises a boolean.
-    return false;
-  }
-  return timingSafeEqual(derived, record.hash);
+  return record ? (await verifyScryptRecord(password, record, options)).valid : false;
 }
 
 /**

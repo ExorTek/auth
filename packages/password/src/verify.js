@@ -1,24 +1,29 @@
 import { PasswordError, ErrorCode } from './errors.js';
 import { parseHash } from './phc.js';
 import * as scrypt from './algorithms/scrypt.js';
+import {
+  verifyArgon2Record,
+  verifyBcryptRecord,
+  verifyPbkdf2Record,
+  verifyScryptRecord,
+} from './internal/verify-record.js';
 import * as pbkdf2 from './algorithms/pbkdf2.js';
 import * as argon2 from './algorithms/argon2.js';
 import * as bcrypt from './algorithms/bcrypt.js';
 import { isString } from '@exortek/shared/predicates';
 import { createDecoy, resolveDecoy } from './internal/decoy.js';
 
-// Static route table — one lookup, no runtime allocations. The bcrypt
-// entry accepts an extra option pass-through for `mode`; the others
-// ignore extras.
-/** @type {Readonly<Record<string, (pw: string | Buffer | Uint8Array, phc: string, opts?: VerifyOptions) => Promise<boolean>>>} */
+// Static route table: one lookup per call, the parsed record handed through
+// so the stored hash is parsed once. Only bcrypt reads `mode`.
+/** @type {Readonly<Record<string, (pw: string | Buffer | Uint8Array, record: import('./phc.js').ParsedHash, opts: VerifyOptions) => Promise<import('./internal/verify-record.js').VerifyOutcome>>>} */
 const ROUTES = Object.freeze({
-  scrypt: (pw, phc, opts) => scrypt.verify(pw, phc, { limits: opts?.limits }),
-  'pbkdf2-sha256': (pw, phc, opts) => pbkdf2.verify(pw, phc, { limits: opts?.limits }),
-  'pbkdf2-sha512': (pw, phc, opts) => pbkdf2.verify(pw, phc, { limits: opts?.limits }),
-  argon2id: (pw, phc, opts) => argon2.verify(pw, phc, { limits: opts?.limits }),
-  argon2i: (pw, phc, opts) => argon2.verify(pw, phc, { limits: opts?.limits }),
-  argon2d: (pw, phc, opts) => argon2.verify(pw, phc, { limits: opts?.limits }),
-  bcrypt: (pw, phc, opts) => bcrypt.verify(pw, phc, { mode: opts?.bcryptMode, limits: opts?.limits }),
+  scrypt: (pw, record, opts) => verifyScryptRecord(pw, record, { limits: opts.limits }),
+  'pbkdf2-sha256': (pw, record, opts) => verifyPbkdf2Record(pw, record, { limits: opts.limits }),
+  'pbkdf2-sha512': (pw, record, opts) => verifyPbkdf2Record(pw, record, { limits: opts.limits }),
+  argon2id: (pw, record, opts) => verifyArgon2Record(pw, record, { limits: opts.limits }),
+  argon2i: (pw, record, opts) => verifyArgon2Record(pw, record, { limits: opts.limits }),
+  argon2d: (pw, record, opts) => verifyArgon2Record(pw, record, { limits: opts.limits }),
+  bcrypt: (pw, record, opts) => verifyBcryptRecord(pw, record, { mode: opts.bcryptMode, limits: opts.limits }),
 });
 
 export { createDecoy };
@@ -86,14 +91,11 @@ export async function verify(password, storedHash, options = {}) {
     return false;
   }
   const record = parseHash(storedHash);
-  if (!record) {
+  const route = record && ROUTES[record.algorithm];
+  if (!record || !route) {
     return false;
   }
-  const route = ROUTES[record.algorithm];
-  if (!route) {
-    return false;
-  }
-  return route(password, storedHash, options);
+  return (await route(password, record, options)).valid;
 }
 
 /**
@@ -143,11 +145,10 @@ export function identifyAlgorithm(storedHash) {
  * @returns {Promise<boolean>}
  */
 export async function constantTimeVerify(input, storedHash, options = {}) {
-  if (isString(storedHash) && storedHash.length > 0) {
-    const record = parseHash(storedHash);
-    if (record && ROUTES[record.algorithm]) {
-      return verify(input, storedHash, options);
-    }
+  const record = isString(storedHash) && storedHash.length > 0 ? parseHash(storedHash) : null;
+  const route = record && ROUTES[record.algorithm];
+  if (record && route) {
+    return (await route(input, record, options)).valid;
   }
   // No usable hash — run the decoy verify to burn the same time budget.
   // We always return `false` regardless of the decoy's result.
