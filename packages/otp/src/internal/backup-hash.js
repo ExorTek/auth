@@ -90,7 +90,9 @@ export function verifyHashedBackupCode(candidate, hashedList, secret) {
 /**
  * Verify and spend a backup code in one step. Resolves `true` only for the
  * single caller whose `store.remove` actually deleted the hash, so
- * concurrent submissions of one code cannot all succeed.
+ * concurrent submissions of one code cannot all succeed. `store.remove`
+ * may resolve a boolean or the number of deleted entries (Redis `SREM`,
+ * a SQL row count); any other reply throws `INVALID_ARGUMENT`.
  *
  * @param {string} candidate
  * @param {{ store: BackupCodeStore, key: string, secret: string | Buffer | Uint8Array }} options
@@ -106,5 +108,19 @@ export async function consumeBackupCode(candidate, options) {
   if (normalizeBackupCode(candidate).length === 0) {
     return false;
   }
-  return (await options.store.remove(options.key, hashBackupCode(candidate, key))) === true;
+  const removed = await options.store.remove(options.key, hashBackupCode(candidate, key));
+  if (removed === true || removed === false) {
+    return removed;
+  }
+  // An atomic delete reports a count: Redis SREM resolves 1 / 0, a SQL
+  // DELETE a row count. Accept that shape so the store can return the
+  // driver's reply as is; refuse anything else so a store that answers
+  // with a different contract fails loudly instead of burning the code
+  // and reporting it as wrong.
+  if (Number.isSafeInteger(removed) && removed >= 0) {
+    return removed > 0;
+  }
+  throw invalidArgument(
+    'consumeBackupCode.options.store.remove must resolve to a boolean or to the number of deleted entries',
+  );
 }

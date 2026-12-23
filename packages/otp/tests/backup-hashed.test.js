@@ -69,6 +69,45 @@ test('consumeBackupCode: wrong code and wrong user are false', async () => {
   assert.equal(await consumeBackupCode(codes[0], { store, key: 'user:1', secret: SECRET }), true);
 });
 
+// Atomic deletes report how many entries went away: Redis SREM resolves 1 / 0,
+// a SQL DELETE reports a row count. Those are the replies the docs point to.
+test('consumeBackupCode: remove resolving a count (Redis SREM, SQL rowCount) → true only when one was deleted', async () => {
+  const codes = backupCodes(2);
+  const sets = new Map([['user:1', new Set(hashBackupCodes(codes, SECRET))]]);
+  const store = { remove: async (k, hash) => (sets.get(k)?.delete(hash) ? 1 : 0) };
+  assert.equal(await consumeBackupCode(codes[0], { store, key: 'user:1', secret: SECRET }), true);
+  assert.equal(await consumeBackupCode(codes[0], { store, key: 'user:1', secret: SECRET }), false);
+  assert.equal(await consumeBackupCode('NOPE-NOPE', { store, key: 'user:1', secret: SECRET }), false);
+  assert.equal(sets.get('user:1').size, 1);
+});
+
+test('consumeBackupCode: 20 concurrent uses against a counting store → exactly one wins', async () => {
+  const codes = backupCodes(3);
+  const set = new Set(hashBackupCodes(codes, SECRET));
+  const store = {
+    async remove(_k, hash) {
+      await Promise.resolve();
+      return set.delete(hash) ? 1 : 0;
+    },
+  };
+  const results = await Promise.all(
+    Array.from({ length: 20 }, () => consumeBackupCode(codes[2], { store, key: 'user:1', secret: SECRET })),
+  );
+  assert.equal(results.filter(Boolean).length, 1);
+});
+
+test('consumeBackupCode: a remove reply that is neither a boolean nor a count → INVALID_ARGUMENT', async () => {
+  const [code] = backupCodes(1);
+  for (const reply of [undefined, null, 'OK', '1', [], { rowCount: 1 }, -1, 1.5, Number.NaN]) {
+    const store = { remove: async () => reply };
+    await assert.rejects(
+      consumeBackupCode(code, { store, key: 'user:1', secret: SECRET }),
+      isArgErr,
+      `reply ${JSON.stringify(reply)}`,
+    );
+  }
+});
+
 test('consumeBackupCode: store without remove → INVALID_ARGUMENT', async () => {
   await assert.rejects(consumeBackupCode('ABCD-EFGH', { store: {}, key: 'u', secret: SECRET }), isArgErr);
 });

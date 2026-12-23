@@ -216,17 +216,35 @@ database that holds the hashes. `enroll({ backupCodeSecret })` returns
 `consumeBackupCode` spends a code atomically: it resolves `true` only for
 the one caller whose `store.remove(key, hash)` really deleted the hash.
 Back `remove` with a single atomic operation, for example
-`DELETE … WHERE user_id = $1 AND hash = $2 RETURNING 1` or Redis `SREM`.
+`DELETE … WHERE user_id = $1 AND hash = $2` or Redis `SREM`.
 A read, check, write sequence lets concurrent requests all spend one code.
 
+`remove` resolves `true` / `false`, or the number of entries it deleted
+(Redis `SREM` resolves `1` / `0`, a SQL `DELETE` reports a row count), so
+the driver's reply can be returned as is. Any other reply throws
+`INVALID_ARGUMENT`. `key` must be a non-empty string: convert a numeric
+user id with `String(userId)`.
+
 ```js
+import { consumeBackupCode, hashBackupCodes } from '@exortek/otp'
+
 const hashes = hashBackupCodes(codes, process.env.BACKUP_CODE_SECRET)
-// …store `hashes`…
+
+// Redis: one set per user
+await redis.sadd(`backup:${userId}`, ...hashes)
+const redisStore = { remove: (key, hash) => redis.srem(key, hash) }
 const ok = await consumeBackupCode(input, {
-  store: { remove: (userId, hash) => db.backupCodes.deleteReturning(userId, hash) },
-  key: userId,
+  store: redisStore,
+  key: `backup:${userId}`,
   secret: process.env.BACKUP_CODE_SECRET,
 })
+
+// SQL (node-postgres): one row per code
+const sqlStore = {
+  remove: async (key, hash) =>
+    (await pool.query('DELETE FROM backup_codes WHERE user_id = $1 AND hash = $2', [key, hash])).rowCount,
+}
+const ok2 = await consumeBackupCode(input, { store: sqlStore, key: String(userId), secret: process.env.BACKUP_CODE_SECRET })
 ```
 
 <Callout type="warning">

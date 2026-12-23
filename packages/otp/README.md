@@ -171,7 +171,9 @@ backupCodes(n = 10, {
 Unbiased CSPRNG draw from an unambiguous alphabet. Never store them in plaintext: `hashBackupCodes(codes, secret)`
 (HMAC-SHA256, server secret of at least 32 bytes) produces what to persist, `verifyHashedBackupCode(candidate, hashes,
 secret)` finds a match, and `consumeBackupCode(candidate, { store, key, secret })` spends one atomically through
-`store.remove(key, hash)` (a `DELETE … RETURNING` or Redis `SREM`), so concurrent uses of one code succeed once.
+`store.remove(key, hash)` (a SQL `DELETE` or Redis `SREM`), so concurrent uses of one code succeed once. `remove`
+resolves a boolean or the number of deleted entries (`SREM` resolves `1` / `0`, a SQL `DELETE` a row count); any other
+reply throws `INVALID_ARGUMENT`. `key` is a non-empty string (`String(userId)` for a numeric id).
 `enroll({ backupCodeSecret })` returns the hashes. The `short`, `numeric` and `hex` presets are guessable online
 without a rate limit; always rate-limit verification. This package does not touch persistence.
 
