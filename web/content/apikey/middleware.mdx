@@ -7,7 +7,8 @@ sidebarTitle: Middleware
 
 Ready-to-mount adapters for Express and Fastify. Both share the same
 options and behaviour — the only difference is how they attach the
-verified caller to the request.
+verified caller to the request. `@exortek/apikey/express` and
+`@exortek/apikey/fastify` are shorter paths to the same exports.
 
 ## Express
 
@@ -84,23 +85,8 @@ to control which routes require an API key.
 
 The `WWW-Authenticate` challenge is sent for the default `bearer` scheme only.
 
-## Bring your own framework
+## Other frameworks
 
-The framework-neutral core of the adapters is not a public subpath. On
-another framework, call `verifyApiKey` and map its result to your response:
-
-```js
-import { verifyApiKey } from '@exortek/apikey';
-
-// Returns the key's owner and scopes, or { status, body } to send.
-async function authenticateApiKey(authorization, { store, peppers, requiredScopes }) {
-  const match = /^Bearer (\S+)$/.exec(authorization ?? '');
-  if (!match) return { status: 401, body: { error: 'invalid_api_key', reason: 'missing' } };
-
-  const result = await verifyApiKey(match[1], { store, peppers, requiredScopes });
-  if (result.valid) return { userId: result.userId, scopes: result.scopes };
-  if (result.reason === 'missing_scope') return { status: 403, body: { error: 'insufficient_scope' } };
-  if (result.reason === 'store_unavailable') return { status: 503, body: { error: 'service_unavailable', reason: result.reason } };
-  return { status: 401, body: { error: 'invalid_api_key' } };
-}
-```
+Only the Express and Fastify adapters are shipped. The core they share is
+not a public export. On another framework, call
+[`verifyApiKey`](/apikey/verify) and map its result to your response.
