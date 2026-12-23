@@ -122,14 +122,42 @@ app.post('/auth/signup', async (req, res) => {
 
 ## 2FA + trusted device (skip TOTP for 30 days)
 
+`/auth/totp` reads the user from a short-lived token that `/auth/login` issues
+after the password check, never from the request body; the code endpoint is
+rate-limited per user and each code works once. See
+[Trusted device](/session/trusted-device) for the reasoning.
+
 ```js
 import { createTrustedDeviceCookie } from '@exortek/session/trusted-device';
-import { totp, backupCodes } from '@exortek/otp';
+import { createChallenge, verifyChallenge } from '@exortek/challenge';
+import { memoryStore } from '@exortek/challenge/stores';
+import { verifyTotp } from '@exortek/otp';
+import { password } from '@exortek/password';
+import { rateLimit } from '@exortek/security';
 
 const trusted = createTrustedDeviceCookie({
   secret: process.env.TD_SECRET,
   ttl: '30d',
 });
+
+// One process only: behind a load balancer use redisStore(client) and
+// rateLimit.stores.redis(client) so every instance sees the same state.
+const pendingStore = memoryStore(); // spends a pending-login proof once
+const totpReplay = memoryStore(); // remembers TOTP codes already used
+const totpAttempts = rateLimit.presets.login({ store: rateLimit.stores.memory() }); // 5 per 15 min
+
+// A short-lived signed proof that the password step passed, bound to this
+// user and to the TOTP step. Single use: the next request spends it.
+const issuePending = userId =>
+  createChallenge({
+    secret: process.env.PENDING_SECRET,
+    store: pendingStore,
+    singleUse: true,
+    userId,
+    method: 'password',
+    step: 'totp',
+    expiresIn: '5m',
+  });
 
 app.post('/auth/login', async (req, res) => {
   const user = await db.users.findByEmail(req.body.email);
@@ -138,26 +166,57 @@ app.post('/auth/login', async (req, res) => {
   });
   if (!ok) return res.status(401).end();
 
-  // Trusted-device cookie present + valid → skip TOTP
+  // Skip TOTP if the current browser is trusted for this user
   if (user.totpSecret && !trusted.verify(req, user.id)) {
-    // Hand off to a dedicated /auth/totp handler; store a
-    // pending-auth cookie or a signed token here.
-    return res.json({ next: 'totp' });
+    // Never send a user id that the next request would trust: send the proof.
+    return res.json({ next: 'totp', pending: await issuePending(user.id) });
   }
 
+  // Full sign-in (no second factor needed)
   const { cookie } = await sessions.issue({ userId: user.id });
   res.setHeader('Set-Cookie', cookie);
   res.json({ ok: true });
 });
 
+// The 2FA prompt handler: the browser posts { pending, code, rememberDevice }
 app.post('/auth/totp', async (req, res) => {
-  const user = await db.users.findById(req.body.userId);
-  const ok = await verifyTotp(req.body.code, user.totpSecret);
-  if (!ok) return res.status(401).end();
+  // 1. The user comes from the proof, never from the request body. The
+  //    proof is spent here, whatever the code turns out to be.
+  const proof = await verifyChallenge(req.body.pending, {
+    secret: process.env.PENDING_SECRET,
+    store: pendingStore,
+    consume: true,
+    expectedMethod: 'password',
+    expectedStep: 'totp',
+  });
+  if (!proof.valid) return res.status(401).end();
+  const user = await db.users.findById(proof.payload.userId);
 
+  // 2. Bound the guesses per user, across every proof the attacker requests.
+  const gate = await totpAttempts.check({ key: `totp:${user.id}` });
+  if (!gate.allowed) {
+    res.setHeader('Retry-After', String(gate.retryAfter));
+    return res.status(429).end();
+  }
+
+  // 3. A code is accepted once.
+  const ok = await verifyTotp(req.body.code, user.totpSecret, {
+    replay: { key: user.id, store: totpReplay },
+  });
+  if (!ok) {
+    // Wrong code: a fresh proof lets the user retry without the password
+    // again; the limiter above still caps the attempts.
+    return res.status(401).json({ pending: await issuePending(user.id) });
+  }
+
+  const setCookies = [];
   const { cookie } = await sessions.issue({ userId: user.id });
-  const setCookies = [cookie];
-  if (req.body.rememberDevice) setCookies.push(trusted.issue(user.id));
+  setCookies.push(cookie);
+
+  // "Remember this device" checkbox
+  if (req.body.rememberDevice) {
+    setCookies.push(trusted.issue(user.id));
+  }
   res.setHeader('Set-Cookie', setCookies);
   res.json({ ok: true });
 });
