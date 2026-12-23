@@ -38,6 +38,10 @@ export { generate } from './token.js';
 // Reserved record field holding the absolute expiry (ms since epoch).
 const EXP_FIELD = '_exp';
 
+// No token `create` mints is longer. A longer string cannot be one of ours,
+// so it is answered without hashing it or asking the store.
+const MAX_TOKEN_LENGTH = 512;
+
 /**
  * The clock to judge expiry by: `Date.now()`, or the caller's override. A
  * `NaN` or a string would turn the expiry arithmetic into a comparison that
@@ -87,6 +91,11 @@ export async function create(options) {
   }
 
   const token = generate(tokenOptions);
+  if (token.length > MAX_TOKEN_LENGTH) {
+    throw invalidArgument(
+      `create: the token is ${token.length} characters, above the ${MAX_TOKEN_LENGTH} that verify accepts — shorten the prefix, version or type`,
+    );
+  }
   const hashedToken = hashToken(token, hashAlgo);
   // Parse once — stores also accept a number, so a single ms value keeps
   // the returned expiresAt and the store's TTL calculation in lockstep.
@@ -147,6 +156,9 @@ async function lookup(token, options) {
   const { store, hashAlgo = 'sha256' } = options;
   assertObject(store, 'verify.options.store');
   const now = clock(options.now, 'verify.options.now');
+  if (token.length > MAX_TOKEN_LENGTH) {
+    return { valid: false, reason: 'not_found' };
+  }
 
   const hashedToken = hashToken(token, hashAlgo);
   const record = await callStore('verify.store.get', () => store.get(hashedToken));
@@ -178,6 +190,9 @@ export async function revoke(token, options) {
   assertObject(options, 'revoke.options');
   const { store, hashAlgo = 'sha256' } = options;
   assertObject(store, 'revoke.options.store');
+  if (token.length > MAX_TOKEN_LENGTH) {
+    return false;
+  }
 
   const hashedToken = hashToken(token, hashAlgo);
   return callStore('revoke.store.delete', () => store.delete(hashedToken));
