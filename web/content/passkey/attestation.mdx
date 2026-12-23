@@ -55,11 +55,21 @@ If no anchor is supplied for a format, chain verification is skipped
 (signature still verifies but `attestation.trustPath = 'no-anchor'`).
 This lets you start permissively and tighten later.
 
+Anchors are parsed once per array and cached, so build the anchor arrays
+once at start-up and pass the same arrays to every call. To change the
+set, pass a new array: an array edited in place without a change in
+length is not noticed. `X509Certificate` objects skip the parse
+altogether.
+
 The client chooses the `fmt` it sends, so `registration.finish` only runs
-verifiers you opted into: `none`, plus every format you configured through
-`trustAnchors` or `attestationOptions`. Any other format throws
-`UNSUPPORTED_ATTESTATION_FORMAT`. Pass `allowedAttestationFormats` (for
-example `['packed']` for self attestation) to accept more. Untrusted input is
+verifiers you opted into: `none`, `packed` self attestation (no `x5c`: a
+client may pass it through even when you asked for `attestation: 'none'`,
+and it carries no certificate to parse), plus every format you configured
+through `trustAnchors` or `attestationOptions`. Any other format, a `packed`
+statement with `x5c` included, throws `UNSUPPORTED_ATTESTATION_FORMAT`. Pass
+`allowedAttestationFormats` to accept more; an explicit list replaces the
+default entirely. Self attestation reports `trustPath: 'self'` and
+`verified: false`. Untrusted input is
 bounded before parsing: `maxAttestationObjectBytes` (default 64 KiB),
 `maxX5c` (default 5 certificates) and `maxX5cCertBytes` (default 4 KiB each).
 
@@ -76,16 +86,25 @@ Every certificate the authenticator sends in `x5c` is also checked for:
 
 - an **unrecognised critical extension** (RFC 5280 §6.1.3) — refused;
   name the OIDs you accept with `allowCriticalExtensions: ['1.2.3.4']`;
-- a **broken signature algorithm** (SHA-1, MD5) or an **RSA key under
-  2048 bits** — refused; accept them with `allowWeakCertAlgorithms: true`;
+- a **broken signature algorithm** (SHA-1, MD5, MD4, MD2, RSASSA-PSS
+  with SHA-1 or MD5) or a **weak key** (RSA or RSASSA-PSS under 2048
+  bits, an EC key on a curve other than P-256 / P-384 / P-521, DSA) —
+  refused; accept them with `allowWeakCertAlgorithms: true`;
 - a **duplicated extension** — refused.
+
+The well-known critical extensions are accepted, but not all of them are
+processed: `nameConstraints`, the certificate policy extensions
+(`certificatePolicies`, `policyMappings`, `policyConstraints`,
+`inhibitAnyPolicy`) and `extKeyUsage` are not enforced along the chain
+(the `tpm` verifier reads `extKeyUsage` on the AIK certificate only).
+Choose trust anchors whose issuance you trust without them.
 
 Your trust anchors are never judged on their own algorithm, but an anchor
 that is not in `x5c` and is matched by issuer must be inside its validity
 window.
 
 <Callout type="info">
-  Bundled default root CAs are deliberately NOT shipped in 1.0.0 —
+  Bundled default root CAs are deliberately not shipped —
   vendor rotation would make pinning risky, and shipping stale roots
   would silently reject legitimate authenticators. Fetch the current
   set from the vendors (Apple / Google hardware / TPM manufacturers)
@@ -94,6 +113,12 @@ window.
 </Callout>
 
 ## Format-specific checks
+
+`packed`, `android-key` and `tpm` check that the attestation certificate's
+key fits `attStmt.alg` (WebAuthn §8.2 step 2): an EC key on the curve the
+algorithm names, an Ed25519 key for EdDSA, an `rsa` key for RS256 / RS384 /
+RS512, and an `rsa` or `rsa-pss` key for PS256 / PS384 / PS512. A mismatch
+is `ATTESTATION_INVALID`.
 
 `packed` full attestation requires the leaf subject to carry non-empty
 `C`, `O` and `CN` next to `OU=Authenticator Attestation` (WebAuthn §8.2

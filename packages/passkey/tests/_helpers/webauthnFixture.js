@@ -6,7 +6,7 @@
  */
 
 import { createHash, createSign, generateKeyPairSync, sign as ed25519Sign } from 'node:crypto';
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../../src/internal/base64url.js';
 
 export function concat(...chunks) {
   const total = chunks.reduce((n, c) => n + c.byteLength, 0);

@@ -160,7 +160,7 @@ export function verifyAndroidSafetynet(params) {
 
   assertAttStmtMap(attStmt, 'android-safetynet');
   const responseStr = readResponse(attStmt);
-  const { payload, signature, signingInput, chain } = parseCompactJwsWithX5c(responseStr, {
+  const { decodePayload, signature, signingInput, chain } = parseCompactJwsWithX5c(responseStr, {
     code: ErrorCode.ATTESTATION_INVALID,
     label: 'android-safetynet',
     algs: ['RS256'],
@@ -174,6 +174,7 @@ export function verifyAndroidSafetynet(params) {
     );
   }
 
+  const payload = decodePayload();
   const timestampMs = assertPayload(payload, {
     leaf,
     authDataBytes,

@@ -19,13 +19,73 @@
  * (https://fidoalliance.org/specs/mds/fido-metadata-service-v3.0-ps-20210518.html).
  */
 
-import { chainFailure, verifyChain, toCertificates } from './x509/chain.js';
+import { chainFailure, verifyChain } from './x509/chain.js';
 import { PasskeyError, ErrorCode } from './errors.js';
 import { parseCompactJwsWithX5c, verifyJwsSignature } from './internal/jws-x5c.js';
+import { hasSubjectAttribute } from './x509/subject.js';
+import { findExtension, readChildren, readTlv, TAG } from './asn1/der.js';
 import { isString, isArray, isObject, isInteger } from '@exortek/shared/predicates';
 import { invalidArgument } from './internal/guards.js';
 
 export { PasskeyError, ErrorCode };
+
+/** The host name the FIDO Alliance signs MDS3 blobs under. */
+const FIDO_MDS_SIGNER = 'mds.fidoalliance.org';
+const SUBJECT_ALT_NAME_OID = '2.5.29.17';
+// GeneralName dNSName: [2] IMPLICIT IA5String.
+const SAN_DNS_NAME_TAG = 0x82;
+
+/**
+ * The dNSName entries of a certificate's subjectAltName, read from the DER
+ * (Node's `subjectAltName` string needs unquoting to be read safely).
+ *
+ * @param {Uint8Array} der
+ * @returns {string[]}
+ */
+function sanDnsNames(der) {
+  const san = findExtension(der, SUBJECT_ALT_NAME_OID);
+  if (san === null) {
+    return [];
+  }
+  const names = readTlv(san);
+  if (names.tag !== TAG.SEQUENCE) {
+    return [];
+  }
+  return readChildren(names.contents)
+    .filter(name => name.tag === SAN_DNS_NAME_TAG)
+    .map(name => Buffer.from(name.contents).toString('latin1'));
+}
+
+/**
+ * Refuse a blob whose signing certificate is not issued to `name` (subject
+ * CN or a SAN dNSName, compared ignoring case). The FIDO MDS3 root is a
+ * general-purpose public root: without this any certificate under it, a
+ * TLS server certificate included, could sign a blob.
+ *
+ * @param {import('node:crypto').X509Certificate} leaf
+ * @param {string} name
+ */
+function assertSignerName(leaf, name) {
+  let dnsNames;
+  try {
+    dnsNames = sanDnsNames(new Uint8Array(leaf.raw));
+  } catch (err) {
+    throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, 'mds: signing certificate has a malformed subjectAltName', {
+      cause: err,
+    });
+  }
+  const want = name.toLowerCase();
+  if (
+    hasSubjectAttribute(leaf.subject, 'CN', name, { ignoreCase: true }) ||
+    dnsNames.some(n => n.toLowerCase() === want)
+  ) {
+    return;
+  }
+  throw new PasskeyError(
+    ErrorCode.MDS_BLOB_INVALID,
+    `mds: blob signing certificate is not issued to "${name}" (subject CN or SAN dNSName); pass signerName for a private MDS, or signerName: false to skip the check`,
+  );
+}
 
 /**
  * Verify an MDS3 blob and return the parsed payload plus a chain
@@ -38,6 +98,10 @@ export { PasskeyError, ErrorCode };
  * @param {boolean} [options.requireFresh=false]  refuse a blob past its `nextUpdate` (`MDS_BLOB_STALE`)
  * @param {number} [options.graceMs=0]  how long past `nextUpdate` a blob is still accepted with `requireFresh`
  * @param {number} [options.minNo]  refuse a blob whose serial `no` is lower (`MDS_BLOB_STALE`): store the last accepted `no` and pass it back to stop a replayed older blob
+ * @param {string | false} [options.signerName='mds.fidoalliance.org']
+ *   The name the signing certificate must carry, as its subject CN or a
+ *   SAN dNSName (`MDS_BLOB_INVALID` otherwise). Pass your host name for a
+ *   private MDS, or `false` to skip the check.
  * @returns {{
  *   header: Record<string, unknown>,
  *   payload: {
@@ -65,7 +129,11 @@ export function verifyMdsBlob(jwsCompact, options) {
   if (options.minNo !== undefined && !isInteger(options.minNo)) {
     throw invalidArgument('mds: minNo must be an integer');
   }
-  const { header, payload, signature, signingInput, chain } = parseCompactJwsWithX5c(jwsCompact, {
+  const { signerName = FIDO_MDS_SIGNER } = options;
+  if (signerName !== false && !(isString(signerName) && signerName.length > 0)) {
+    throw invalidArgument('mds: signerName must be a non-empty string, or false to skip the check');
+  }
+  const { header, decodePayload, signature, signingInput, chain } = parseCompactJwsWithX5c(jwsCompact, {
     code: ErrorCode.MDS_BLOB_INVALID,
     label: 'mds',
     algs: ['RS256', 'ES256'],
@@ -78,12 +146,19 @@ export function verifyMdsBlob(jwsCompact, options) {
   try {
     verifyChain({
       x5c: chain,
-      trustAnchors: toCertificates(options.rootAnchors),
+      trustAnchors: options.rootAnchors,
       now: options.now ? new Date(options.now) : undefined,
     });
   } catch (err) {
     throw chainFailure('mds', err);
   }
+  if (signerName !== false) {
+    assertSignerName(chain[0], signerName);
+  }
+
+  // Only a blob from the right signer is worth decoding: a multi-megabyte
+  // payload is parsed after every check above has passed.
+  const payload = decodePayload();
 
   if (!isObject(payload) || !isArray(payload.entries)) {
     throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, 'mds: payload.entries must be an array');
@@ -155,7 +230,8 @@ function currentStatus(reports) {
 }
 
 /**
- * Build a `{ aaguid: entry }` index from an MDS3 payload.
+ * Build a `{ aaguid: entry }` index from an MDS3 payload. Keys are the
+ * lower-case AAGUID.
  *
  * Each entry keeps the FIDO `statusReports`, the current `status` (latest
  * `effectiveDate`) and `compromised`: true when ANY report is a
@@ -182,7 +258,9 @@ export function buildAaguidIndex(mdsPayload) {
     }
     const name = statement.description ?? aaguid;
     const statusReports = isArray(entry.statusReports) ? entry.statusReports : [];
-    out[aaguid] = {
+    // Look-ups use the lower-case hyphenated form authData yields; a blob
+    // entry in another case would otherwise be a silent miss.
+    out[aaguid.toLowerCase()] = {
       name,
       statement,
       statusReports,

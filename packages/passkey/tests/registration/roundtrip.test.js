@@ -348,6 +348,61 @@ describe('registration.finish — fmt "packed" (self attestation)', () => {
     assert.equal(res.attestation.verified, false);
   });
 
+  test('is accepted with default options: a client may pass it through under attestation "none"', async () => {
+    const store = memoryIncrStore();
+    const beginRes = await begin({
+      rp: { id: RP_ID, name: 'Example' },
+      user: { id: 'u_1', name: 'alice', displayName: 'Alice' },
+      challengeSecret: SECRET,
+      challengeStore: store,
+    });
+    const fixture = makePackedSelfResponse({
+      rpId: RP_ID,
+      challengeBase64Url: beginRes.options.challenge,
+      origin: ORIGIN,
+    });
+    const res = await finish({
+      response: fixture.response,
+      challengeToken: beginRes.challengeToken,
+      expectedRpId: RP_ID,
+      expectedOrigin: ORIGIN,
+      challengeSecret: SECRET,
+      challengeStore: store,
+      expectedUserId: 'u_1',
+    });
+    assert.equal(res.attestation.format, 'packed');
+    assert.equal(res.attestation.trustPath, 'self');
+    assert.equal(res.attestation.verified, false);
+  });
+
+  test('requireTrustAnchor still refuses self attestation', async () => {
+    const store = memoryIncrStore();
+    const beginRes = await begin({
+      rp: { id: RP_ID, name: 'Example' },
+      user: { id: 'u_1', name: 'alice', displayName: 'Alice' },
+      challengeSecret: SECRET,
+      challengeStore: store,
+    });
+    const fixture = makePackedSelfResponse({
+      rpId: RP_ID,
+      challengeBase64Url: beginRes.options.challenge,
+      origin: ORIGIN,
+    });
+    await assert.rejects(
+      finish({
+        response: fixture.response,
+        challengeToken: beginRes.challengeToken,
+        expectedRpId: RP_ID,
+        expectedOrigin: ORIGIN,
+        challengeSecret: SECRET,
+        challengeStore: store,
+        expectedUserId: 'u_1',
+        requireTrustAnchor: true,
+      }),
+      err => err instanceof PasskeyError && err.code === ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING,
+    );
+  });
+
   test('rejects packed self attestation with wrong signature', async () => {
     const store = memoryIncrStore();
     const beginRes = await begin({
@@ -519,9 +574,25 @@ describe('registration.finish — attestation input bounds', () => {
 
   const code = c => err => err instanceof PasskeyError && err.code === c;
 
-  test('refuses a non-none fmt unless the caller allows it', async () => {
+  test('refuses a chain-bearing fmt unless the caller allows it', async () => {
+    const leaf = new Uint8Array(16);
+    for (const [fmt, attStmt] of [
+      ['packed', new Map([['x5c', [leaf]]])],
+      ['tpm', new Map()],
+      ['fido-u2f', new Map()],
+      ['apple', new Map()],
+      ['android-key', new Map()],
+      ['android-safetynet', new Map()],
+    ]) {
+      const run = await wrapped({ fmt, attStmt });
+      await assert.rejects(run(), code(ErrorCode.UNSUPPORTED_ATTESTATION_FORMAT), fmt);
+    }
+  });
+
+  test('packed without x5c (self attestation) passes the default gate', async () => {
     const run = await wrapped({ fmt: 'packed', attStmt: new Map() });
-    await assert.rejects(run(), code(ErrorCode.UNSUPPORTED_ATTESTATION_FORMAT));
+    // Past the format gate the packed verifier itself rejects the empty statement.
+    await assert.rejects(run(), code(ErrorCode.ATTESTATION_INVALID));
   });
 
   test('allowedAttestationFormats opts a format in', async () => {

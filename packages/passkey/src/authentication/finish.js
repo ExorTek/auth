@@ -16,7 +16,7 @@
 
 import { parseAuthData } from '../webauthn/auth-data.js';
 import { algorithmForId, verifyCoseSignature } from '../cose/key.js';
-import { consumePasskeyChallenge } from '../internal/challenge.js';
+import { consumePasskeyChallenge, precheckPasskeyChallenge } from '../internal/challenge.js';
 import { concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import {
@@ -24,6 +24,7 @@ import {
   assertCredentialEnvelope,
   ceremonyResult,
   decodeB64uField,
+  FIELD_LIMITS,
   sha256,
   verifyClientData,
   verifyRpAndFlags,
@@ -44,6 +45,7 @@ const CALLER = 'authentication.finish';
  * @property {string} [rawId]
  * @property {Record<string, unknown>} response
  * @property {unknown} [clientExtensionResults]
+ * @property {unknown} [authenticatorAttachment]
  */
 
 /**
@@ -91,10 +93,17 @@ function assertCredentialOwner(stored, challengeUserId) {
 /** @param {Record<string, unknown>} fields  `response.response` */
 function decodeResponseFields(fields) {
   return {
-    clientDataJSON: decodeB64uField(fields.clientDataJSON, 'clientDataJSON', CALLER),
-    authDataBytes: decodeB64uField(fields.authenticatorData, 'authenticatorData', CALLER),
-    signature: decodeB64uField(fields.signature, 'signature', CALLER),
-    userHandle: fields.userHandle ? decodeB64uField(fields.userHandle, 'userHandle', CALLER) : null,
+    clientDataJSON: decodeB64uField(fields.clientDataJSON, 'clientDataJSON', CALLER, FIELD_LIMITS.clientDataJSON),
+    authDataBytes: decodeB64uField(
+      fields.authenticatorData,
+      'authenticatorData',
+      CALLER,
+      FIELD_LIMITS.authenticatorData,
+    ),
+    signature: decodeB64uField(fields.signature, 'signature', CALLER, FIELD_LIMITS.signature),
+    userHandle: fields.userHandle
+      ? decodeB64uField(fields.userHandle, 'userHandle', CALLER, FIELD_LIMITS.userHandle)
+      : null,
   };
 }
 
@@ -114,6 +123,24 @@ function verifyAssertionSignature(stored, { authDataBytes, clientDataJSON, signa
     throw new PasskeyError(
       ErrorCode.SIGNATURE_INVALID,
       'authentication.finish: signature does not verify against stored credential public key',
+    );
+  }
+}
+
+/**
+ * Backup eligibility is fixed when the credential is created (WebAuthn L3
+ * §6.1.3, §7.2): an assertion that disagrees with the stored value does not
+ * come from that credential's authenticator. Records stored without it
+ * (older rows) are not compared.
+ *
+ * @param {boolean | undefined} storedBe  `credential.backupEligible`
+ * @param {boolean} be  the assertion's BE flag
+ */
+function assertBackupEligibility(storedBe, be) {
+  if (storedBe !== undefined && storedBe !== be) {
+    throw new PasskeyError(
+      ErrorCode.AUTH_DATA_INVALID,
+      `authentication.finish: backup eligibility changed (stored ${storedBe}, assertion ${be})`,
     );
   }
 }
@@ -158,6 +185,7 @@ function checkCounter(received, stored, onCounterRollback) {
  *   publicKeyCose?: Map<unknown, unknown>,
  *   algorithm?: number,
  *   counter: number,
+ *   backupEligible?: boolean,
  *   transports?: string[],
  * }} [params.credential]
  *   The stored credential the assertion claims to be. `id` (base64url, as
@@ -165,7 +193,8 @@ function checkCounter(received, stored, onCounterRollback) {
  *   credential id. `userId` — your user id for the owner — is required
  *   with `expectedUserId` and when the challenge names a user; `userHandle` (the WebAuthn user.id, returned by
  *   registration.finish) is compared with the assertion's userHandle when
- *   both are present.
+ *   both are present. `backupEligible` (stored by `serializeCredential`) must
+ *   equal the assertion's BE flag when present.
  * @param {(credentialId: string, userHandle: string | undefined) => unknown} [params.resolveCredential]
  *   Instead of `credential`, for discoverable (usernameless) logins: return
  *   the stored record for `credentialId`, or `null`. The record is held to the
@@ -205,6 +234,9 @@ function checkCounter(received, stored, onCounterRollback) {
  *   userHandle: Uint8Array | null,
  *   userHandleVerified: boolean,
  *   userId: string | undefined,
+ *   userPresent: boolean,
+ *   userVerified: boolean,
+ *   authenticatorAttachment: 'platform' | 'cross-platform' | undefined,
  *   deviceType: 'singleDevice' | 'multiDevice',
  *   backedUp: boolean,
  *   extensionResults: { client: object, authenticator: object },
@@ -239,7 +271,7 @@ export async function finish(params) {
   } = params;
 
   assertCredentialEnvelope(response, CALLER);
-  assertCeremonyConfig({ challengeToken, expectedRpId, expectedOrigin }, CALLER);
+  assertCeremonyConfig(params, CALLER, ['returnUnverifiedUserHandle']);
   if (onCounterRollback !== 'throw' && onCounterRollback !== 'report') {
     throw invalidArgument(`${CALLER}: onCounterRollback must be 'throw' or 'report'`);
   }
@@ -248,9 +280,6 @@ export async function finish(params) {
 
   const assertion = decodeResponseFields(envelope.response);
   const { clientDataJSON, authDataBytes, userHandle } = assertion;
-  let userHandleVerified =
-    resolveCredential === undefined &&
-    matchUserHandle(userHandle, /** @type {StoredCredential} */ (credential).userHandle);
   const clientData = verifyClientData(
     {
       clientDataJSON,
@@ -263,13 +292,22 @@ export async function finish(params) {
     CALLER,
   );
 
+  // The resolver is application code (usually a database lookup): call it
+  // only for a challenge token that is genuine, unexpired and for this
+  // ceremony. The token is consumed below, once the record is known.
+  if (resolveCredential !== undefined) {
+    await precheckPasskeyChallenge({
+      challengeToken,
+      secret: challengeSecret,
+      step: 'authenticate',
+      userId: expectedUserId,
+      prefix: challengePrefix,
+    });
+  }
   const stored =
     resolveCredential === undefined
       ? credential
       : await lookUpCredential(resolveCredential, /** @type {string} */ (presentedId), userHandle, expectedUserId);
-  if (resolveCredential !== undefined) {
-    userHandleVerified = matchUserHandle(userHandle, stored.userHandle);
-  }
 
   const { userId: challengeUserId } = await consumePasskeyChallenge({
     challengeToken,
@@ -298,6 +336,11 @@ export async function finish(params) {
   );
 
   verifyAssertionSignature(stored, assertion);
+  // The userHandle is compared only now: compared earlier, CREDENTIAL_MISMATCH
+  // versus SIGNATURE_INVALID would tell a caller without the private key
+  // whether a guessed handle (the app's user id) owns a credential id.
+  const userHandleVerified = matchUserHandle(userHandle, /** @type {StoredCredential} */ (stored).userHandle);
+  assertBackupEligibility(stored.backupEligible, authData.flags.be);
   const cloneWarning = checkCounter(authData.signCount, stored.counter, onCounterRollback);
 
   return {
@@ -305,11 +348,19 @@ export async function finish(params) {
     // A reported rollback must not lower the stored counter.
     newCounter: cloneWarning ? stored.counter : authData.signCount,
     cloneWarning,
-    credentialId: /** @type {string} */ (envelope.id ?? envelope.rawId),
+    // The stored record's id, not the client's: the two are equal by now,
+    // and only the stored one is known to be a well-formed string.
+    credentialId: /** @type {string} */ (stored.id),
     userHandle: userHandleVerified || returnUnverifiedUserHandle ? userHandle : null,
     userHandleVerified,
     userId: expectedUserId ?? challengeUserId,
-    ...ceremonyResult({ authData, clientData, clientExtensionResults: envelope.clientExtensionResults, rpId }),
+    ...ceremonyResult({
+      authData,
+      clientData,
+      clientExtensionResults: envelope.clientExtensionResults,
+      authenticatorAttachment: envelope.authenticatorAttachment,
+      rpId,
+    }),
     ...(resolveCredential === undefined ? {} : { credential: stored }),
   };
 }

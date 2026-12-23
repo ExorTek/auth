@@ -4,7 +4,7 @@ import { execSync } from 'node:child_process';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, createPrivateKey, createSign, generateKeyPairSync, X509Certificate } from 'node:crypto';
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../../src/internal/base64url.js';
 import { verifyAndroidKey } from '../../src/attestation/android-key.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 import { coseEs256, hex } from '../_helpers/webauthnFixture.js';
@@ -172,6 +172,23 @@ describe('android-key attestation — happy path', { skip: !HAS_OPENSSL ? 'opens
 });
 
 describe('android-key attestation — rejections', { skip: !HAS_OPENSSL ? 'openssl not installed' : false }, () => {
+  test('rejects a P-256 leaf declared as RS256 (-257): the key must fit attStmt.alg', () => {
+    const clientDataHash = new Uint8Array(createHash('sha256').update('client-data-hash-here-32-bytes!!').digest());
+    const cert = mintAndroidKeyCert(clientDataHash);
+    const inputs = buildAndroidKeyInputs({ rpId: 'example.com', credentialId: hex('c0ffee'), cert });
+    const sig = signAttestation({ ...inputs, cert });
+    const attStmt = new Map([
+      ['alg', -257],
+      ['sig', sig],
+      ['x5c', [cert.der]],
+    ]);
+    assert.throws(
+      () => verifyAndroidKey({ attStmt, ...inputs }),
+      err =>
+        err instanceof PasskeyError && err.code === ErrorCode.ATTESTATION_INVALID && /attStmt\.alg/.test(err.message),
+    );
+  });
+
   test('rejects when attestationChallenge does not match clientDataHash', () => {
     const credentialId = hex('01');
     // Bake a WRONG challenge into the extension.

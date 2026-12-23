@@ -477,14 +477,25 @@ export function listExtensions(certDer) {
  * @returns {string}
  */
 export function signatureAlgorithmOid(certDer) {
+  return signatureAlgorithm(certDer).oid;
+}
+
+/**
+ * The outer `signatureAlgorithm` AlgorithmIdentifier of a certificate: its
+ * OID and the parameters TLV, if any.
+ *
+ * @param {Uint8Array} certDer
+ * @returns {{ oid: string, parameters: Tlv | undefined }}
+ */
+export function signatureAlgorithm(certDer) {
   const parts = intoSequence(certDer, TAG.SEQUENCE);
   const algo = parts[1];
   if (!algo || algo.tag !== TAG.SEQUENCE) {
     throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: certificate has no signatureAlgorithm');
   }
-  const id = readChildren(algo.contents)[0];
+  const [id, parameters] = readChildren(algo.contents);
   if (!id || id.tag !== TAG.OBJECT_IDENTIFIER) {
     throw new PasskeyError(ErrorCode.DECODE_ERROR, 'der: signatureAlgorithm has no OID');
   }
-  return decodeOid(id.contents);
+  return { oid: decodeOid(id.contents), parameters };
 }

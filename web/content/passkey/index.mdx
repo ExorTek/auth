@@ -24,8 +24,10 @@ lookup ship out of the box. Zero non-`@exortek/*` runtime
 dependencies.
 
 Server-only. For the browser side use
-[`@simplewebauthn/browser`](https://simplewebauthn.dev/) or
-[`@github/webauthn-json`](https://github.com/github/webauthn-json).
+[`@simplewebauthn/browser`](https://simplewebauthn.dev/), or the browser's own
+`PublicKeyCredential.parseCreationOptionsFromJSON` /
+`parseRequestOptionsFromJSON` to turn the JSON options into what
+`navigator.credentials.create` / `get` take.
 
 <Callout type="info">
   Challenge storage is delegated to

@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign, verify } from 'node:crypto';
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../../src/internal/base64url.js';
 import { importCoseKey, algorithmForId, ALGORITHMS, DEFAULT_SUPPORTED_ALGORITHMS } from '../../src/cose/key.js';
 import { ErrorCode } from '../../src/errors.js';
 

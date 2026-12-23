@@ -47,7 +47,7 @@ import { bytesEqual, concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { isBoolean } from '@exortek/shared/predicates';
 import { invalidArgument, attestationInvalid } from '../internal/guards.js';
-import { assertAttStmtMap, readAlgAndSig, readX5c, resolveTrustPath } from './_common.js';
+import { assertAttStmtMap, assertLeafKeyFitsAlg, readAlgAndSig, readX5c, resolveTrustPath } from './_common.js';
 
 const ANDROID_KEY_OID = '1.3.6.1.4.1.11129.2.1.17';
 
@@ -231,6 +231,7 @@ export function verifyAndroidKey({
 
   // 1. Signature verifies with leaf public key over authData || clientDataHash.
   const signed = concat(authDataBytes, clientDataHash);
+  assertLeafKeyFitsAlg(leaf.publicKey, alg, 'android-key');
   if (!verifyCoseSignature(leaf.publicKey, algParams, signed, sig)) {
     throw new PasskeyError(
       ErrorCode.SIGNATURE_INVALID,

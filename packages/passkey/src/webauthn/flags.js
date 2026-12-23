@@ -79,17 +79,19 @@ export function deviceTypeFromFlags(flags) {
  * the violated bit — callers can distinguish `USER_VERIFICATION_REQUIRED`
  * from `BACKUP_ELIGIBLE_REQUIRED` without string-matching messages.
  *
- * `up` is always required — WebAuthn spec §7.1 step 15 and §7.2 step
- * 17 both mandate it. The rest are opt-in.
+ * `up` is required unless the caller turns it off — WebAuthn L3 §7.1
+ * and §7.2 mandate it, except for a conditional create (§7.1), which has
+ * no user gesture. The rest are opt-in.
  *
  * @param {AuthFlags} flags
  * @param {object} [policy]
+ * @param {boolean} [policy.requireUserPresence=true]
  * @param {boolean} [policy.requireUserVerification]
  * @param {boolean} [policy.requireBackupEligible]
  * @param {boolean} [policy.requireBackedUp]
  */
 export function enforceFlags(flags, policy = {}) {
-  if (!flags.up) {
+  if (policy.requireUserPresence !== false && !flags.up) {
     throw new PasskeyError(
       ErrorCode.USER_PRESENCE_REQUIRED,
       'flags: User Present bit (UP) is required and was not set',

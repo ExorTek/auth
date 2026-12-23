@@ -117,6 +117,49 @@ describe('x509 — verifyChain happy paths', () => {
   });
 });
 
+describe('x509 — verifyChain caches parsed trust anchors per array', () => {
+  // Counts how often verifyChain reads an element, i.e. parses an anchor.
+  function counting(items) {
+    const reads = { count: 0 };
+    const array = new Proxy([...items], {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) {
+          reads.count += 1;
+        }
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    return { array, reads };
+  }
+
+  test('two verifications with the same array parse its anchors once', () => {
+    const { array, reads } = counting([INT_PEM, ROOT_PEM]);
+    verifyChain({ x5c: [LEAF_PEM, INT_PEM], trustAnchors: array, now: NOW });
+    const afterFirst = reads.count;
+    assert.ok(afterFirst > 0);
+    verifyChain({ x5c: [LEAF_PEM, INT_PEM], trustAnchors: array, now: NOW });
+    verifyChain({ x5c: [LEAF_PEM], trustAnchors: array, now: NOW });
+    assert.equal(reads.count, afterFirst);
+  });
+
+  test('an array whose length changed is parsed again', () => {
+    const anchors = [EVIL_PEM];
+    assert.throws(() => verifyChain({ x5c: [LEAF_PEM, INT_PEM], trustAnchors: anchors, now: NOW }));
+    anchors.push(ROOT_PEM);
+    verifyChain({ x5c: [LEAF_PEM, INT_PEM], trustAnchors: anchors, now: NOW });
+  });
+
+  test('a bad anchor is still refused on every call', () => {
+    const anchors = ['not a certificate'];
+    for (let i = 0; i < 2; i += 1) {
+      assert.throws(
+        () => verifyChain({ x5c: [LEAF_PEM], trustAnchors: anchors, now: NOW }),
+        err => err.code === ErrorCode.INVALID_ARGUMENT,
+      );
+    }
+  });
+});
+
 describe('x509 — verifyChain rejections', () => {
   test('empty x5c', () => {
     assert.throws(() => verifyChain({ x5c: [], trustAnchors: [ROOT_PEM], now: NOW }), /x5c is empty/);

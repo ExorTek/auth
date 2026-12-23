@@ -5,7 +5,24 @@
 import * as base64url from '../internal/base64url.js';
 import { importCoseKey } from '../cose/key.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
-import { isArray } from '@exortek/shared/predicates';
+import { isArray, isString } from '@exortek/shared/predicates';
+
+/** `AuthenticatorTransport` values (WebAuthn L3 §5.8.4), plus the legacy `cable`. */
+const TRANSPORTS = new Set(['usb', 'nfc', 'ble', 'smart-card', 'hybrid', 'internal', 'cable']);
+
+/**
+ * The client reports transports unsigned. They are stored and later sent to
+ * other browsers in `allowCredentials`, so only known values are kept.
+ *
+ * @param {unknown} transports
+ * @returns {string[] | undefined}
+ */
+function knownTransports(transports) {
+  if (!isArray(transports)) {
+    return undefined;
+  }
+  return [...new Set(transports.filter(t => isString(t) && TRANSPORTS.has(t)))];
+}
 
 /**
  * Import the credential public key so callers get a Node KeyObject ready for
@@ -41,7 +58,7 @@ export function toCredentialRecord({ authData, algorithm, transports }) {
     publicKeyBase64Url: base64url.encode(attestedCredentialData.credentialPublicKeyBytes),
     algorithm,
     counter: authData.signCount,
-    transports: isArray(transports) ? /** @type {string[]} */ (transports) : undefined,
+    transports: knownTransports(transports),
   };
 }
 

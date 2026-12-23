@@ -70,6 +70,13 @@ export function assertExpectedOrigins(options) {
     throw invalidArgument(`${caller}: rpId is required`);
   }
   const { rpId, expectedOrigin } = options;
+  // A single label (`com`) is a public suffix no browser accepts as an RP ID.
+  if (!rpId.includes('.') && rpId !== 'localhost') {
+    throw invalidArgument(`${caller}: rpId "${rpId}" is not a domain an RP ID can be`);
+  }
+  if (expectedOrigin instanceof RegExp) {
+    throw invalidArgument(`${caller}: a RegExp expectedOrigin cannot be checked here; pass the origins as strings`);
+  }
   const related = options.related === undefined ? [] : httpsOrigins(options.related, `${caller}.related`);
   const list = isString(expectedOrigin) ? [expectedOrigin] : expectedOrigin;
   if (!isArray(list) || list.length === 0) {

@@ -282,8 +282,7 @@ describe('CBOR — hostile containers', () => {
       try {
         decode(bytes);
       } catch (err) {
-        // bad UTF-8 surfaces as a TypeError today; only containers are in scope here
-        assert.ok(err.code === 'DECODE_ERROR' || err instanceof TypeError, String(err));
+        assert.equal(err.code, 'DECODE_ERROR', String(err));
       }
     }
   });

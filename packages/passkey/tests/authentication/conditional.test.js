@@ -10,13 +10,21 @@ describe('authentication.begin — conditional UI', () => {
   test('leaves allowCredentials empty so autofill can offer any passkey', async () => {
     const { options } = await begin({ ...base(), conditional: true, allowCredentials: [{ id: 'AQID' }] });
     assert.deepEqual(options.allowCredentials, []);
-    assert.equal(options.mediation, 'conditional');
+  });
+
+  test('returns mediation beside the options, where navigator.credentials.get reads it', async () => {
+    const result = await begin({ ...base(), conditional: true });
+    assert.equal(result.mediation, 'conditional');
+    // Kept for existing callers until the next major.
+    assert.equal(result.options.mediation, 'conditional');
   });
 
   test('keeps allowCredentials otherwise', async () => {
     const { options } = await begin({ ...base(), allowCredentials: [{ id: 'AQID' }] });
     assert.equal(options.allowCredentials.length, 1);
     assert.equal(options.mediation, undefined);
+    const result = await begin({ ...base() });
+    assert.equal(result.mediation, undefined);
   });
 });
 

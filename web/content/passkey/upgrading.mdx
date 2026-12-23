@@ -9,9 +9,10 @@ import { Callout } from 'nextra/components';
 
 <Callout type="warning">
   **Registrations with an unconfigured attestation format now fail.** `registration.finish` runs only
-  `none` plus the formats you configure. A `packed` self attestation, which many platform
-  authenticators send, is refused with `UNSUPPORTED_ATTESTATION_FORMAT` until you list it in
-  `allowedAttestationFormats`. Check this before you deploy.
+  `none`, `packed` self attestation (no `x5c`) and the formats you configure. A `packed` full
+  attestation (with `x5c`), `tpm`, `android-key` and the other formats are refused with
+  `UNSUPPORTED_ATTESTATION_FORMAT` until you list them in `allowedAttestationFormats`, name them in
+  `trustAnchors` or pass `metadata`. Check this before you deploy.
 </Callout>
 
 This page covers the move from `@exortek/passkey` 2.0.0 to 3.0.0. Version 3.0.0 collects every
@@ -32,7 +33,7 @@ change made since 2.0.0. Every older line (1.x and 2.x) is end of life and depre
 
 | Change | Before (2.0.0) | Now (3.0.0) | What to do |
 | --- | --- | --- | --- |
-| Attestation formats | Every format was verified | Only `none`, plus formats named in `trustAnchors`, `attestationOptions` or `allowedAttestationFormats`; others are `UNSUPPORTED_ATTESTATION_FORMAT` | List the formats you accept in `allowedAttestationFormats`, for example `['none', 'packed']`. |
+| Attestation formats | Every format was verified | Only `none`, `packed` self attestation (no `x5c`), plus formats named in `trustAnchors`, `attestationOptions` or `allowedAttestationFormats`; others are `UNSUPPORTED_ATTESTATION_FORMAT`. With `metadata` and no `allowedAttestationFormats`, every format is allowed. `requireTrustAnchor` still refuses self attestation | List the formats you accept in `allowedAttestationFormats`, for example `['none', 'packed']`. |
 | Format keys in `trustAnchors` / `attestationOptions` | Wire names only; camelCase keys such as `androidKey` were silently ignored | Matched ignoring case and dashes (`androidKey`, `android-key`); an unknown key, a format named twice, or a non-array `trustAnchors` value throws `INVALID_ARGUMENT` | Fix or remove unknown keys. Anchors under camelCase keys now take effect. |
 | `userHandle` from `authentication.finish` | The client-supplied value, though the signature does not cover it | Returned only when it matches the stored `credential.userHandle`; `userHandleVerified` says so | Identify the user from your stored credential row. `returnUnverifiedUserHandle: true` returns the raw value. |
 | `RegExp` `expectedOrigin` | Substring match | Must match the whole origin | Write the full pattern, for example with `.*` where you mean it. |
@@ -57,6 +58,24 @@ change made since 2.0.0. Every older line (1.x and 2.x) is end of life and depre
 | PRF results | Copied into `extensionResults.client.raw` | Not copied; a `PASSKEY_PRF_RESULTS_ON_SERVER` warning is emitted once | Keep PRF outputs on the client. |
 | MDS blob signatures | ES256 read as DER; RS256 accepted with any leaf key | ES256 is raw R‖S (DER refused); the leaf key must fit `alg` | Nothing for the FIDO MDS blob. |
 | `lookup()` from `@exortek/passkey/aaguid` | Returned inherited values for keys such as `constructor` | Returns `null` | Nothing. |
+| `finish` options | A wrong type could switch a check off or on: `requireUserVerification: null`, `allowCrossOriginCeremony: "false"` | Every option is type-checked before anything is decoded or the challenge is spent: flags must be booleans, ids and origins non-empty strings (or arrays; `expectedOrigin` may be a RegExp), size limits positive integers, `supportedAlgorithms` a non-empty array of supported ids, `credential.counter` within `0 … 2^32 - 1`; else `INVALID_ARGUMENT` | Fix the option the error names. |
+| `response.id` / `response.rawId` | Taken as given | Base64url of at most 1,023 bytes. `registration.finish` requires an id and refuses one that is not the attested credential id (`CREDENTIAL_MISMATCH`); `authentication.finish` returns the stored `credential.id` as `credentialId` | Store `credentialId` from the result, not from the request body. |
+| Response field sizes | Unbounded | `clientDataJSON` 4,096 bytes, `authenticatorData` 66,000, `signature` 2,048, `userHandle` 64; else `INVALID_ARGUMENT`. With `resolveCredential`, the challenge token is checked before the resolver runs | Nothing for real authenticators. |
+| Wrong `userHandle` with a bad signature | `CREDENTIAL_MISMATCH`, which told a caller without the key whether a guessed user owns a credential | `SIGNATURE_INVALID`: the handle is compared only after the signature verified | Treat both codes as a failed login. |
+| Backup eligibility | Not compared | An assertion whose backup-eligibility flag differs from a stored `credential.backupEligible` is `AUTH_DATA_INVALID`; rows without the field are not compared | Nothing. |
+| `credential.transports` | Any strings kept | Only known `AuthenticatorTransport` values, de-duplicated | Nothing. |
+| `authentication.begin` `allowCredentials` / `rpId` | Passed through | `allowCredentials` is validated like `excludeCredentials`; `rpId` must be a non-empty string or a non-empty array of them | Fix the options the error names. |
+| `deserializeCredential` | Read any row | Refuses a counter above `2^32 - 1`, an unsupported algorithm, a non-string `userHandle` / `userId` / `transports` and non-boolean backup flags | Fix the stored row. |
+| `relatedOrigins.assertExpectedOrigins` | Accepted any `rpId` | Refuses a single-label `rpId` other than `localhost`, and names a RegExp `expectedOrigin` as unsupported | Use a registrable domain. |
+| Attestation certificate key | Not compared with `attStmt.alg` | Must fit it (packed, android-key, tpm): RS256/384/512 take an `rsa` key, PS256/384/512 an `rsa` or `rsa-pss` key; else `ATTESTATION_INVALID`. A stored `rsa-pss` KeyObject with an RS algorithm is `UNSUPPORTED_ALGORITHM` at login | Nothing for real authenticators. |
+| Weak certificate gate | SHA-1 / MD5 signatures and RSA keys under 2048 bits | Also RSASSA-PSS with SHA-1 or no hash parameters, MD4 / MD2, RSA-PSS keys under 2048 bits, EC keys off P-256 / P-384 / P-521 and DSA keys | `allowWeakCertAlgorithms: true` still waives it. |
+| `metadata` with `requireMetadata: true` | `fmt: "none"` with a copied AAGUID passed | The attestation must chain to a trust anchor (`ATTESTATION_TRUST_ANCHOR_MISSING`). When the entry lists `attestationRootCertificates`, only those are used, no longer merged with your anchors. `buildAaguidIndex` keys are lower case | Ask for an attestation statement (`attestation: 'direct'`) when you register against metadata. |
+| `verifyMdsBlob` signer | Any certificate that chained to the root | The leaf's subject CN or a SAN dNSName must equal `signerName` (default `'mds.fidoalliance.org'`), else `MDS_BLOB_INVALID`. The blob is verified before its payload is decoded | Pass `signerName` for a private MDS, or `signerName: false` to skip. |
+| `userVerification` default in `begin` | `'preferred'`, while `finish` required UV by default | `'required'` in `registration.begin` (`authenticatorSelection.userVerification`) and `authentication.begin` | Pass `'preferred'` together with `requireUserVerification: false` in `finish` if you accept UP-only logins. |
+| `residentKey` when `credProps.rk` is absent | `false` | `undefined` (unknown) | Treat `undefined` as unknown, not as a non-discoverable credential. |
+| `response.type` that is not a string | Raw `TypeError` | `INVALID_ARGUMENT` | Catch `PasskeyError` only. |
+| Trust anchors with the same subject | The first one was tried | All are tried | Nothing. |
+| Trust anchor arrays | Parsed on every registration | Parsed once per array and cached | Pass a new array instead of changing one in place. |
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node. |
 
 ## Code changes

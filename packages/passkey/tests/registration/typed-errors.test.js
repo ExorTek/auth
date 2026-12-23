@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../../src/internal/base64url.js';
 import { begin } from '../../src/registration/begin.js';
 import { finish } from '../../src/registration/finish.js';
 import { begin as beginAuthentication } from '../../src/authentication/begin.js';

@@ -6,8 +6,10 @@
 import { parseAuthData } from '../webauthn/auth-data.js';
 import { COSE_LABEL } from '../cose/key.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
-import { decodeB64uField } from '../internal/ceremony.js';
-import { attestationInvalid } from '../internal/guards.js';
+import { decodeB64uField, FIELD_LIMITS } from '../internal/ceremony.js';
+import { attestationInvalid, invalidArgument } from '../internal/guards.js';
+import * as base64url from '../internal/base64url.js';
+import { isString } from '@exortek/shared/predicates';
 
 export const CALLER = 'registration.finish';
 
@@ -18,7 +20,7 @@ export const CALLER = 'registration.finish';
  * @param {number} maxAttestationObjectBytes
  */
 export function decodeResponseFields(fields, maxAttestationObjectBytes) {
-  const clientDataJSON = decodeB64uField(fields.clientDataJSON, 'clientDataJSON', CALLER);
+  const clientDataJSON = decodeB64uField(fields.clientDataJSON, 'clientDataJSON', CALLER, FIELD_LIMITS.clientDataJSON);
   const attestationObjectBytes = decodeB64uField(fields.attestationObject, 'attestationObject', CALLER);
   if (attestationObjectBytes.byteLength > maxAttestationObjectBytes) {
     throw attestationInvalid(
@@ -43,6 +45,35 @@ export function parseAttestedAuthData(authDataBytes) {
     );
   }
   return { ...authData, attestedCredentialData };
+}
+
+/**
+ * The response must name the credential it registers, and that id must be
+ * the one in the signed authenticator data: the client's `id` / `rawId` are
+ * otherwise only compared with each other.
+ *
+ * @param {{ id?: string, rawId?: string }} envelope
+ * @returns {string} the presented id
+ */
+export function assertPresentedId(envelope) {
+  const presented = envelope.rawId ?? envelope.id;
+  if (!isString(presented)) {
+    throw invalidArgument(`${CALLER}: response.id (the base64url credential id) is required`);
+  }
+  return presented;
+}
+
+/**
+ * @param {string} presentedId
+ * @param {Uint8Array} credentialId  from the attested credential data
+ */
+export function assertPresentedIdMatches(presentedId, credentialId) {
+  if (presentedId !== base64url.encode(credentialId)) {
+    throw new PasskeyError(
+      ErrorCode.CREDENTIAL_MISMATCH,
+      `${CALLER}: response.id does not match the credential id in the authenticator data`,
+    );
+  }
 }
 
 /**

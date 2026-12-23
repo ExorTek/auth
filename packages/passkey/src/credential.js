@@ -7,7 +7,18 @@
 
 import { invalidArgument } from './internal/guards.js';
 import { decode } from './internal/base64url.js';
-import { isObject, isNonEmptyString, isInteger, isString, isBigInt, isArray } from '@exortek/shared/predicates';
+import {
+  isObject,
+  isNonEmptyString,
+  isInteger,
+  isString,
+  isBigInt,
+  isArray,
+  isBoolean,
+} from '@exortek/shared/predicates';
+import { ALGORITHMS } from './cose/key.js';
+
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
 /**
  * @typedef {object} CredentialRecord
@@ -57,8 +68,10 @@ export function serializeCredential(result, options = {}) {
  */
 function readCounter(counter) {
   const numeric = isBigInt(counter) || (isString(counter) && /^\d+$/.test(counter)) ? Number(counter) : counter;
-  if (!isInteger(numeric) || /** @type {number} */ (numeric) < 0) {
-    throw invalidArgument('deserializeCredential: counter must be a non-negative integer');
+  // The WebAuthn signature counter is a uint32; a larger stored value would
+  // lock the credential with COUNTER_ROLLBACK on every login.
+  if (!isInteger(numeric) || /** @type {number} */ (numeric) < 0 || /** @type {number} */ (numeric) > 0xffffffff) {
+    throw invalidArgument('deserializeCredential: counter must be an integer from 0 to 4294967295');
   }
   return /** @type {number} */ (numeric);
 }
@@ -74,9 +87,25 @@ export function deserializeCredential(row) {
   if (!isNonEmptyString(row.id) || !isNonEmptyString(row.publicKeyBase64Url)) {
     throw invalidArgument('deserializeCredential: id and publicKeyBase64Url must be non-empty strings');
   }
-  if (!isInteger(row.algorithm)) {
-    throw invalidArgument('deserializeCredential: algorithm must be a COSE algorithm id');
+  if (!isInteger(row.algorithm) || !(String(row.algorithm) in ALGORITHMS)) {
+    throw invalidArgument('deserializeCredential: algorithm must be a supported COSE algorithm id');
   }
+  /**
+   * @param {string} field
+   * @param {(value: unknown) => boolean} check
+   * @param {string} what
+   */
+  const optional = (field, check, what) => {
+    if (row[field] !== undefined && row[field] !== null && !check(row[field])) {
+      throw invalidArgument(`deserializeCredential: ${field} must be ${what} when present`);
+    }
+  };
+  optional('userId', isNonEmptyString, 'a non-empty string');
+  optional('userHandle', v => isString(v) && BASE64URL.test(v), 'a base64url string');
+  optional('transports', v => isArray(v) && v.every(isString), 'an array of strings');
+  optional('aaguid', isString, 'a string');
+  optional('backupEligible', isBoolean, 'a boolean');
+  optional('backedUp', isBoolean, 'a boolean');
   // A NULL column becomes an absent field, not a `null` the ceremony would see.
   return {
     id: row.id,
@@ -85,7 +114,7 @@ export function deserializeCredential(row) {
     publicKeyBase64Url: row.publicKeyBase64Url,
     algorithm: row.algorithm,
     counter: readCounter(row.counter),
-    transports: isArray(row.transports) ? row.transports : undefined,
+    transports: row.transports ?? undefined,
     aaguid: row.aaguid ?? undefined,
     backupEligible: row.backupEligible ?? undefined,
     backedUp: row.backedUp ?? undefined,

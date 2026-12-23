@@ -30,7 +30,16 @@
 
 import { X509Certificate } from 'node:crypto';
 import { PasskeyError, ErrorCode } from '../errors.js';
-import { findExtension, listExtensions, readChildren, readTlv, signatureAlgorithmOid, TAG } from '../asn1/der.js';
+import {
+  contextTag,
+  decodeOid,
+  findExtension,
+  listExtensions,
+  readChildren,
+  readTlv,
+  signatureAlgorithm,
+  TAG,
+} from '../asn1/der.js';
 import { isString, isArray, isBoolean } from '@exortek/shared/predicates';
 import { invalidArgument, attestationInvalid } from '../internal/guards.js';
 import { bytesEqual } from '../internal/bytes.js';
@@ -119,23 +128,51 @@ export function toCertificates(inputs) {
 }
 
 /**
- * Look for the certificate in `anchors` that issued `cert`. We use
+ * Parsed trust anchors per caller array. RPs pass the same anchor bundle to
+ * every ceremony; parsing and fingerprinting it each time costs one OpenSSL
+ * parse per anchor. Keyed by the array object, so a caller that replaces the
+ * array gets a fresh parse. An array whose length changed is parsed again;
+ * one mutated in place without a length change is not noticed, so callers
+ * must not edit anchor arrays in place.
+ *
+ * @type {WeakMap<object, { length: number, certificates: X509Certificate[], fingerprints: Set<string> }>}
+ */
+const anchorCache = new WeakMap();
+
+/**
+ * @param {Array<X509Certificate | Uint8Array | Buffer | string>} trustAnchors
+ * @returns {{ certificates: X509Certificate[], fingerprints: Set<string> }}
+ */
+function parseTrustAnchors(trustAnchors) {
+  const cached = isArray(trustAnchors) ? anchorCache.get(trustAnchors) : undefined;
+  if (cached !== undefined && cached.length === trustAnchors.length) {
+    return cached;
+  }
+  const certificates = toCertificates(trustAnchors);
+  const parsed = {
+    length: certificates.length,
+    certificates,
+    fingerprints: new Set(certificates.map(c => c.fingerprint256)),
+  };
+  anchorCache.set(trustAnchors, parsed);
+  return parsed;
+}
+
+/**
+ * The certificates in `anchors` that may have issued `cert`. We use
  * `X509Certificate#checkIssued`, which compares issuer / subject DN
  * per Node's built-in DN normaliser — safer than comparing the DN
  * strings Node exposes on `.subject` / `.issuer` (their format has
- * changed between Node versions).
+ * changed between Node versions). Several anchors can match: a vendor
+ * that re-keys a root keeps its name, and a certificate without an
+ * authorityKeyIdentifier matches both.
  *
  * @param {X509Certificate} cert
  * @param {X509Certificate[]} anchors
- * @returns {X509Certificate | null}
+ * @returns {X509Certificate[]}
  */
-function findIssuerAnchor(cert, anchors) {
-  for (const anchor of anchors) {
-    if (cert.checkIssued(anchor)) {
-      return anchor;
-    }
-  }
-  return null;
+function findIssuerAnchors(cert, anchors) {
+  return anchors.filter(anchor => cert.checkIssued(anchor));
 }
 
 // keyUsage keyCertSign needs no check of its own: X509Certificate#checkIssued
@@ -170,6 +207,7 @@ const KNOWN_CRITICAL_OIDS = new Set([
 // Signature algorithms with a practical collision / preimage break.
 const WEAK_SIGNATURE_OIDS = new Map([
   ['1.2.840.113549.1.1.2', 'md2WithRSA'],
+  ['1.2.840.113549.1.1.3', 'md4WithRSA'],
   ['1.2.840.113549.1.1.4', 'md5WithRSA'],
   ['1.2.840.113549.1.1.5', 'sha1WithRSA (SHA-1)'],
   ['1.2.840.10045.4.1', 'ecdsa-with-SHA1 (SHA-1)'],
@@ -177,6 +215,20 @@ const WEAK_SIGNATURE_OIDS = new Map([
   ['1.3.14.3.2.29', 'sha1WithRSA (SHA-1)'],
 ]);
 const MIN_RSA_BITS = 2048;
+
+// RSASSA-PSS names its hash in the AlgorithmIdentifier parameters, not in
+// the OID (RFC 4055 §3.1); an absent hashAlgorithm means SHA-1.
+const RSASSA_PSS_OID = '1.2.840.113549.1.1.10';
+const SHA1_OID = '1.3.14.3.2.26';
+const WEAK_HASH_OIDS = new Map([
+  ['1.2.840.113549.2.2', 'MD2'],
+  ['1.2.840.113549.2.4', 'MD4'],
+  ['1.2.840.113549.2.5', 'MD5'],
+  [SHA1_OID, 'SHA-1'],
+]);
+
+// EC curves accepted on a chain certificate key (Node's names).
+const STRONG_CURVES = new Set(['prime256v1', 'secp384r1', 'secp521r1']);
 
 /**
  * Reject a chain certificate RFC 5280 §6.1.3 would: an unknown critical
@@ -208,27 +260,89 @@ function assertCriticalExtensionsKnown(cert, position, allowed) {
 }
 
 /**
- * Reject a chain certificate signed with a broken hash, or carrying an RSA
- * key under 2048 bits.
+ * The hash OID of an RSASSA-PSS AlgorithmIdentifier's parameters
+ * (`RSASSA-PSS-params`, RFC 4055 §3.1): `hashAlgorithm [0]`, SHA-1 when
+ * absent.
+ *
+ * @param {import('../asn1/der.js').Tlv | undefined} parameters
+ * @returns {string}
+ */
+function pssHashOid(parameters) {
+  if (parameters === undefined || parameters.tag !== TAG.SEQUENCE) {
+    return SHA1_OID;
+  }
+  const hashField = readChildren(parameters.contents).find(field => field.tag === contextTag(0));
+  if (hashField === undefined) {
+    return SHA1_OID;
+  }
+  const hashAlgorithm = readTlv(hashField.contents);
+  const id = hashAlgorithm.tag === TAG.SEQUENCE ? readChildren(hashAlgorithm.contents)[0] : undefined;
+  if (id === undefined || id.tag !== TAG.OBJECT_IDENTIFIER) {
+    throw attestationInvalid('x509.verifyChain: RSASSA-PSS hashAlgorithm has no OID');
+  }
+  return decodeOid(id.contents);
+}
+
+/**
+ * The name of the broken algorithm `cert` is signed with, if any.
+ *
+ * @param {X509Certificate} cert
+ * @param {number} position
+ * @returns {string | undefined}
+ */
+function weakSignatureAlgorithm(cert, position) {
+  let algorithm;
+  let hashOid;
+  try {
+    algorithm = signatureAlgorithm(new Uint8Array(cert.raw));
+    hashOid = algorithm.oid === RSASSA_PSS_OID ? pssHashOid(algorithm.parameters) : undefined;
+  } catch (err) {
+    throw attestationInvalid(
+      `x509.verifyChain: certificate ${position} has a malformed signatureAlgorithm (${/** @type {Error} */ (err).message})`,
+      { cause: err },
+    );
+  }
+  if (hashOid !== undefined) {
+    const hash = WEAK_HASH_OIDS.get(hashOid);
+    return hash === undefined ? undefined : `RSASSA-PSS with ${hash}`;
+  }
+  return WEAK_SIGNATURE_OIDS.get(algorithm.oid);
+}
+
+/**
+ * Reject a chain certificate signed with a broken hash (RSASSA-PSS
+ * included), or carrying a weak key: RSA (`rsa` or `rsa-pss`) under 2048
+ * bits, an EC key off P-256 / P-384 / P-521, or DSA.
  *
  * @param {X509Certificate} cert
  * @param {number} position
  */
 function assertStrongAlgorithms(cert, position) {
-  const weak = WEAK_SIGNATURE_OIDS.get(signatureAlgorithmOid(new Uint8Array(cert.raw)));
+  const waive = 'pass allowWeakCertAlgorithms to accept it';
+  const weak = weakSignatureAlgorithm(cert, position);
   if (weak) {
     throw attestationInvalid(
-      `x509.verifyChain: certificate ${position} is signed with a weak algorithm (${weak}); pass allowWeakCertAlgorithms to accept it`,
+      `x509.verifyChain: certificate ${position} is signed with a weak algorithm (${weak}); ${waive}`,
     );
   }
   const key = cert.publicKey;
-  if (key.asymmetricKeyType === 'rsa') {
+  const type = key.asymmetricKeyType;
+  if (type === 'rsa' || type === 'rsa-pss') {
     const bits = key.asymmetricKeyDetails?.modulusLength ?? 0;
     if (bits < MIN_RSA_BITS) {
       throw attestationInvalid(
-        `x509.verifyChain: certificate ${position} has a ${bits}-bit RSA key (minimum ${MIN_RSA_BITS}); pass allowWeakCertAlgorithms to accept it`,
+        `x509.verifyChain: certificate ${position} has a ${bits}-bit ${type} key (minimum ${MIN_RSA_BITS}); ${waive}`,
       );
     }
+  } else if (type === 'ec') {
+    const curve = key.asymmetricKeyDetails?.namedCurve;
+    if (curve === undefined || !STRONG_CURVES.has(curve)) {
+      throw attestationInvalid(
+        `x509.verifyChain: certificate ${position} has an EC key on curve ${curve ?? 'unknown'} (accepted: P-256, P-384, P-521); ${waive}`,
+      );
+    }
+  } else if (type === 'dsa') {
+    throw attestationInvalid(`x509.verifyChain: certificate ${position} has a DSA key; ${waive}`);
   }
 }
 
@@ -333,20 +447,23 @@ function assertChainOptions({ chain, anchors, now, allowCriticalExtensions, allo
   }
 }
 
+const signatureMismatch = (/** @type {number} */ i) =>
+  attestationInvalid(`x509.verifyChain: certificate ${i} signature does not verify against its issuer`);
+
 /**
- * The certificate that must have signed `chain[i]`. Preference: the next
- * certificate in the supplied chain. Falling back to an anchor whose subject DN
- * matches the current certificate's issuer DN is what makes termination
- * possible when the RP pinned a root/intermediate that the authenticator did
- * not embed in x5c.
+ * Find the certificate that signed `chain[i]` and check its signature.
+ * Preference: the next certificate in the supplied chain. Falling back to an
+ * anchor whose subject DN matches the current certificate's issuer DN is
+ * what makes termination possible when the RP pinned a root/intermediate
+ * that the authenticator did not embed in x5c. Every such anchor is tried;
+ * the first that is an acceptable CA and whose key verifies wins.
  *
  * @param {X509Certificate[]} chain
  * @param {number} i
  * @param {X509Certificate[]} anchors
  * @param {Date} now
- * @returns {X509Certificate}
  */
-function locateSigner(chain, i, anchors, now) {
+function verifySignedByIssuer(chain, i, anchors, now) {
   const current = chain[i];
   if (i + 1 < chain.length) {
     const next = chain[i + 1];
@@ -354,24 +471,41 @@ function locateSigner(chain, i, anchors, now) {
       throw attestationInvalid(`x509.verifyChain: certificate ${i} not issued by certificate ${i + 1} (DN mismatch)`);
     }
     assertIssuerIsCa(next, i);
-    return next;
+    if (!current.verify(next.publicKey)) {
+      throw signatureMismatch(i);
+    }
+    return;
   }
-  const anchor = findIssuerAnchor(current, anchors);
-  if (!anchor) {
+  const candidates = findIssuerAnchors(current, anchors);
+  if (candidates.length === 0) {
     // This is the branch that stops a self-signed x5c leaf/root
     // from bypassing the anchor set — the CVE fix. If the
     // certificate is self-signed and not itself in `anchors`,
-    // `findIssuerAnchor` cannot find any candidate (its issuer
+    // `findIssuerAnchors` cannot find any candidate (its issuer
     // DN only ever matches its own subject), and we throw here.
     throw attestationInvalid(
       `x509.verifyChain: no trust anchor terminates chain (leaf-most orphan subject: ${current.subject.replace(/\n/g, ' ')})`,
     );
   }
-  assertIssuerIsCa(anchor, i);
-  // An anchor located by issuer lookup is not in x5c, so the loop never
-  // sees it: its own validity window has to be checked here.
-  assertWithinValidity(anchor, now, 'trust anchor');
-  return anchor;
+  /** @type {unknown} */
+  let firstFailure;
+  for (const anchor of candidates) {
+    try {
+      assertIssuerIsCa(anchor, i);
+      // An anchor located by issuer lookup is not in x5c, so the loop never
+      // sees it: its own validity window has to be checked here.
+      assertWithinValidity(anchor, now, 'trust anchor');
+    } catch (err) {
+      firstFailure ??= err;
+      continue;
+    }
+    if (current.verify(anchor.publicKey)) {
+      return;
+    }
+  }
+  // Report why an anchor that matched by name was unusable; a plain
+  // signature mismatch only when every candidate was a usable CA.
+  throw firstFailure ?? signatureMismatch(i);
 }
 
 /**
@@ -424,14 +558,17 @@ function assertWithinValidity(cert, now, label) {
  *   Root and/or intermediate certificates the RP trusts. Empty means
  *   the chain has no acceptable termination — the call will always
  *   throw. Callers that want to skip chain validation should not
- *   call this function.
+ *   call this function. The parsed anchors are cached per array: reuse
+ *   one array across calls, and replace it rather than edit it in place.
  * @param {Date} [params.now]  clock reference for validity checks
  * @param {string[]} [params.allowCriticalExtensions]
  *   Extra critical-extension OIDs to accept. A critical extension that is
  *   neither well known nor listed here makes the certificate unacceptable.
  * @param {boolean} [params.allowWeakCertAlgorithms=false]
- *   Accept chain certificates signed with SHA-1 / MD5, or with an RSA key
- *   under 2048 bits. Trust anchors are never judged on their own algorithm.
+ *   Accept chain certificates signed with SHA-1 / MD5 (RSASSA-PSS
+ *   included), or holding an RSA / RSASSA-PSS key under 2048 bits, an EC
+ *   key off P-256 / P-384 / P-521, or a DSA key. Trust anchors are never
+ *   judged on their own algorithm.
  */
 export function verifyChain({
   x5c,
@@ -441,12 +578,10 @@ export function verifyChain({
   allowWeakCertAlgorithms = false,
 }) {
   const chain = toCertificates(x5c);
-  const anchors = toCertificates(trustAnchors);
+  const { certificates: anchors, fingerprints: anchorFingerprints } = parseTrustAnchors(trustAnchors);
 
   assertChainOptions({ chain, anchors, now, allowCriticalExtensions, allowWeakCertAlgorithms });
   const allowedCritical = new Set(allowCriticalExtensions ?? []);
-
-  const anchorFingerprints = new Set(anchors.map(c => c.fingerprint256));
 
   for (let i = 0; i < chain.length; i += 1) {
     const current = chain[i];
@@ -466,16 +601,12 @@ export function verifyChain({
       assertStrongAlgorithms(current, i);
     }
 
-    const signer = locateSigner(chain, i, anchors, now);
-
-    if (!current.verify(signer.publicKey)) {
-      throw attestationInvalid(`x509.verifyChain: certificate ${i} signature does not verify against its issuer`);
-    }
+    verifySignedByIssuer(chain, i, anchors, now);
   }
 
   // Reaching this point means the last certificate in `chain`
   // wasn't itself an anchor but WAS signature-verified against an
-  // anchor found via `findIssuerAnchor`. Chain accepted.
+  // anchor found via `findIssuerAnchors`. Chain accepted.
 }
 
 /**

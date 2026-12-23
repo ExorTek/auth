@@ -4,8 +4,9 @@
  */
 
 import { findExtension, readTlv, TAG } from '../asn1/der.js';
-import { COSE_EC2, COSE_KTY, COSE_LABEL, EC_CURVE } from '../cose/key.js';
-import { chainFailure, verifyChain, toCertificates } from '../x509/chain.js';
+import { COSE_EC2, COSE_KTY, COSE_LABEL, EC_CURVE, assertKeyMatchesAlgorithm } from '../cose/key.js';
+import { PasskeyError } from '../errors.js';
+import { chainFailure, verifyChain } from '../x509/chain.js';
 import { bytesEqual } from '../internal/bytes.js';
 import { isArray } from '@exortek/shared/predicates';
 import { attestationInvalid } from '../internal/guards.js';
@@ -62,6 +63,28 @@ export function readAlgAndSig(attStmt, label) {
 }
 
 /**
+ * WebAuthn L3 §8.2 step 2: the attestation certificate's key must fit
+ * `attStmt.alg`. Node verifies with whatever the key is, so an ECDSA leaf
+ * declared as RS256 would otherwise verify.
+ *
+ * @param {import('node:crypto').KeyObject} publicKey  leaf certificate key
+ * @param {number} alg  `attStmt.alg`
+ * @param {string} label
+ */
+export function assertLeafKeyFitsAlg(publicKey, alg, label) {
+  try {
+    assertKeyMatchesAlgorithm(publicKey, alg);
+  } catch (err) {
+    if (!(err instanceof PasskeyError)) {
+      throw err;
+    }
+    throw attestationInvalid(`${label}: attestation certificate key does not fit attStmt.alg (${err.message})`, {
+      cause: err,
+    });
+  }
+}
+
+/**
  * `attStmt.x5c` as a non-empty array of byte strings, not yet parsed.
  *
  * @param {Map<unknown, unknown>} attStmt
@@ -97,7 +120,8 @@ export function resolveTrustPath({ chain, trustAnchors, allowCriticalExtensions,
   try {
     verifyChain({
       x5c: chain,
-      trustAnchors: toCertificates(/** @type {any} */ (trustAnchors)),
+      // The caller's array as given: verifyChain caches its parse per array.
+      trustAnchors: /** @type {any} */ (trustAnchors),
       allowCriticalExtensions,
       allowWeakCertAlgorithms,
     });

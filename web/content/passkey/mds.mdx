@@ -62,7 +62,27 @@ a model with any `REVOKED` / `*_COMPROMISE` report is refused
 
 `verifyMdsBlob` runs the full chain verification via
 `x509/chain.verifyChain` — the GHSA-6hxq-p678-4hr2 self-signed-x5c
-guard applies. `buildAaguidIndex` skips entries without a
+guard applies. The signature, the chain and the signer name are checked
+before the payload is decoded, so a forged blob costs no JSON parse.
+Verifying the real blob (several megabytes) is still one synchronous
+block of tens of milliseconds: run it in a start-up or scheduled job,
+not in a request handler, and reuse the index it yields.
+
+## Signer name
+
+The FIDO MDS3 root is a general-purpose public root, so a valid chain
+alone would accept a blob signed by any certificate under it, a TLS
+server certificate included. `verifyMdsBlob` therefore also requires the
+signing certificate to be issued to `mds.fidoalliance.org` (its subject
+`CN` or a SAN `dNSName`, compared ignoring case); anything else is
+`MDS_BLOB_INVALID`. For a private metadata service pass its host name,
+and pass `false` only if you have another way to tie the blob to its
+publisher:
+
+```js
+verifyMdsBlob(jws, { rootAnchors: [myMdsRootPem], signerName: 'mds.example.com' });
+verifyMdsBlob(jws, { rootAnchors: [testRootPem], signerName: false }); // skip the check
+``` `buildAaguidIndex` skips entries without a
 `metadataStatement`, so the returned map only carries entries with
 a usable description.
 
@@ -105,12 +125,30 @@ await registration.finish({
 
 When `metadata` is given:
 
+- every attestation format is allowed (unless you pass an explicit
+  `allowedAttestationFormats`), so attested registrations reach the
+  model's roots;
 - a model with **any** status report in `rejectStatuses` is refused with
   `MDS_STATUS_REJECTED`;
-- the model's `attestationRootCertificates` are added to the trust anchors
-  for the attestation format, next to any you configured in
-  `trustAnchors`;
+- when the model's statement lists `attestationRootCertificates`, the
+  chain is verified against those roots **only**; the anchors you
+  configured in `trustAnchors` apply to models without roots and to
+  AAGUIDs the index does not list;
 - an AAGUID missing from the index is accepted, unless `requireMetadata`
-  is set (`MDS_METADATA_MISSING`).
+  is set (`MDS_METADATA_MISSING`);
+- `requireMetadata` also requires a chain verified to a trust anchor
+  (`ATTESTATION_TRUST_ANCHOR_MISSING` otherwise), so `fmt: 'none'` with
+  an AAGUID copied from a listed model is refused;
+- the result carries `attestation.metadata: { name, status }` for a
+  listed model (`status` is its current status report).
+
+Index keys are lower-case AAGUIDs; `buildAaguidIndex` lower-cases them.
+
+<Callout type="warning">
+  The AAGUID is what the authenticator claims. Without a verified chain
+  (`fmt: 'none'`, or no anchor) a client can send a zero AAGUID to skip
+  `rejectStatuses`, or copy a listed one. `rejectStatuses` without
+  `requireTrustAnchor` (or `requireMetadata`) only stops honest clients.
+</Callout>
 
 Without `metadata` nothing changes.

@@ -12,26 +12,19 @@
  */
 
 import * as base64url from '../internal/base64url.js';
-import { issuePasskeyChallenge } from '../internal/challenge.js';
+import { issuePasskeyChallenge, registrationStep } from '../internal/challenge.js';
 import { buildRegistrationExtensions } from '../webauthn/extensions.js';
 import { ALGORITHMS, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
 import {
   DEFAULT_CHALLENGE_TTL,
   assertChallengeConfig,
+  assertCredentialDescriptors,
   assertHints,
   resolveTimeout,
   toCredentialDescriptors,
 } from '../internal/ceremony.js';
 import { invalidArgument } from '../internal/guards.js';
-import {
-  isString,
-  isNonEmptyString,
-  isArray,
-  isObject,
-  isBoolean,
-  isInteger,
-  isUint8Array,
-} from '@exortek/shared/predicates';
+import { isString, isNonEmptyString, isArray, isObject, isBoolean, isInteger } from '@exortek/shared/predicates';
 
 // 'indirect' is deliberately absent: it has no meaning to a server that
 // verifies the statement itself, and browsers treat it like 'direct'.
@@ -39,7 +32,6 @@ const ATTESTATION_VALUES = new Set(['none', 'direct', 'enterprise']);
 const ATTACHMENT_VALUES = new Set(['platform', 'cross-platform']);
 const RESIDENT_KEY_VALUES = new Set(['discouraged', 'preferred', 'required']);
 const UV_VALUES = new Set(['required', 'preferred', 'discouraged']);
-const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
 /** @param {string} message */
 const invalid = message => invalidArgument(`registration.begin: ${message}`);
@@ -71,50 +63,33 @@ function checkAuthenticatorSelection(selection) {
   }
 }
 
-/** @param {unknown} list */
-function checkExcludeCredentials(list) {
-  if (list === undefined) {
-    return;
-  }
-  if (!isArray(list)) {
-    throw invalid('excludeCredentials must be an array');
-  }
-  list.forEach((c, i) => {
-    const at = `excludeCredentials[${i}]`;
-    if (!isObject(c)) {
-      throw invalid(`${at} must be an object`);
-    }
-    const ok = isUint8Array(c.id) ? c.id.byteLength > 0 : isNonEmptyString(c.id) && BASE64URL.test(c.id);
-    if (!ok) {
-      throw invalid(`${at}.id must be non-empty bytes or a base64url string`);
-    }
-    if (c.type !== undefined && c.type !== 'public-key') {
-      throw invalid(`${at}.type must be 'public-key'`);
-    }
-    if (c.transports !== undefined && !(isArray(c.transports) && c.transports.every(isString))) {
-      throw invalid(`${at}.transports must be an array of strings`);
-    }
-  });
-}
-
 /**
  * @param {object} params
  * @param {{ id: string, name: string }} params.rp
  * @param {{ id: string, name: string, displayName: string }} params.user
  * @param {string | Buffer} params.challengeSecret
  * @param {import('@exortek/challenge').IncrStore} params.challengeStore
- * @param {object} [params.authenticatorSelection]
+ * @param {{ authenticatorAttachment?: 'platform' | 'cross-platform', residentKey?: 'required' | 'preferred' | 'discouraged', requireResidentKey?: boolean, userVerification?: 'required' | 'preferred' | 'discouraged' }} [params.authenticatorSelection]
+ *   `userVerification` defaults to `'required'` (`'preferred'` with
+ *   `conditional`), matching `registration.finish`'s `requireUserVerification`.
  * @param {'none' | 'direct' | 'enterprise'} [params.attestation='none']
  * @param {Array<'security-key' | 'client-device' | 'hybrid'>} [params.hints]
  * @param {number} [params.timeoutMs=60_000]
  * @param {Array<{ id: string | Uint8Array, type?: string, transports?: string[] }>} [params.excludeCredentials]
  * @param {object} [params.extensions]
  * @param {number[]} [params.supportedAlgorithms]
+ * @param {boolean} [params.conditional=false]
+ *   Conditional create (an automatic passkey upgrade after a password
+ *   login). The result carries `mediation: 'conditional'` to pass to the
+ *   browser beside the options, `navigator.credentials.create({ publicKey,
+ *   mediation })`, and the challenge is marked so that only
+ *   `registration.finish({ conditional: true })` accepts it.
  * @param {string | number} [params.challengeExpiresIn='5m']
  * @param {string} [params.challengePrefix]
  * @returns {Promise<{
  *   options: Record<string, unknown>,
  *   challengeToken: string,
+ *   mediation?: 'conditional',
  * }>}
  */
 export async function begin(params) {
@@ -132,6 +107,10 @@ export async function begin(params) {
     );
   }
   assertChallengeConfig(params, 'registration.begin');
+  if (params.conditional !== undefined && !isBoolean(params.conditional)) {
+    throw invalidArgument('registration.begin: conditional must be a boolean');
+  }
+  const conditional = params.conditional === true;
 
   const attestation = params.attestation ?? 'none';
   if (!ATTESTATION_VALUES.has(attestation)) {
@@ -144,7 +123,7 @@ export async function begin(params) {
   assertHints(hints, 'registration.begin');
   const timeout = resolveTimeout(params.timeoutMs, 'registration.begin');
   checkAuthenticatorSelection(params.authenticatorSelection);
-  checkExcludeCredentials(params.excludeCredentials);
+  assertCredentialDescriptors(params.excludeCredentials, 'excludeCredentials', 'registration.begin');
   const supported = params.supportedAlgorithms;
   if (
     supported !== undefined &&
@@ -160,7 +139,7 @@ export async function begin(params) {
   const { challengeToken, challengeBase64Url } = await issuePasskeyChallenge({
     secret: params.challengeSecret,
     store: params.challengeStore,
-    step: 'register',
+    step: registrationStep(conditional),
     userId: user.id,
     expiresIn: params.challengeExpiresIn ?? DEFAULT_CHALLENGE_TTL,
     prefix: params.challengePrefix,
@@ -181,7 +160,13 @@ export async function begin(params) {
     pubKeyCredParams: algorithms.map(alg => ({ type: 'public-key', alg })),
     timeout,
     attestation,
-    authenticatorSelection: params.authenticatorSelection,
+    // finish requires user verification by default; ask the browser for it,
+    // or an authenticator that skips UV is accepted here and refused there.
+    // A conditional create defaults to no UV at finish, so it asks for 'preferred'.
+    authenticatorSelection: {
+      ...params.authenticatorSelection,
+      userVerification: params.authenticatorSelection?.userVerification ?? (conditional ? 'preferred' : 'required'),
+    },
     excludeCredentials: toCredentialDescriptors(params.excludeCredentials),
   };
   if (hints !== undefined) {
@@ -191,5 +176,7 @@ export async function begin(params) {
     options.extensions = extensions;
   }
 
-  return { options, challengeToken };
+  return conditional
+    ? { options, challengeToken, mediation: /** @type {const} */ ('conditional') }
+    : { options, challengeToken };
 }

@@ -54,11 +54,18 @@ export function decodeAttestationObject(bytes) {
  * @param {string[] | undefined} explicit
  * @param {Record<string, unknown>} trustAnchors
  * @param {Record<string, unknown>} attestationOptions
+ * @param {unknown} metadata
  * @returns {Set<string>}
  */
-function resolveAllowedFormats(explicit, trustAnchors, attestationOptions) {
+function resolveAllowedFormats(explicit, trustAnchors, attestationOptions, metadata) {
   if (isArray(explicit)) {
     return new Set(explicit.map(entry => (isString(entry) ? (canonicalFormat(entry) ?? entry) : entry)));
+  }
+  // FIDO metadata carries the attestation roots of each model, so a caller
+  // that passes it means to verify attested registrations: every
+  // chain-bearing format is allowed.
+  if (metadata !== undefined) {
+    return new Set(KNOWN_FORMATS);
   }
   // `trustAnchors` and `attestationOptions` are keyed by wire fmt already
   // (see normaliseFormatConfig).
@@ -132,16 +139,33 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
  * @param {string[] | undefined} params.allowedAttestationFormats
  * @param {Record<string, unknown>} params.trustAnchors
  * @param {Record<string, unknown>} params.attestationOptions
+ * @param {Record<string, object>} [params.metadata]  `buildAaguidIndex()` result
  * @param {number} params.maxX5c
  * @param {number} params.maxX5cCertBytes
  */
 export function assertAttestationAllowed(params) {
-  const { fmt, attStmt, allowedAttestationFormats, trustAnchors, attestationOptions, maxX5c, maxX5cCertBytes } = params;
-  const allowedFormats = resolveAllowedFormats(allowedAttestationFormats, trustAnchors, attestationOptions);
-  if (!allowedFormats.has(fmt)) {
+  const {
+    fmt,
+    attStmt,
+    allowedAttestationFormats,
+    trustAnchors,
+    attestationOptions,
+    metadata,
+    maxX5c,
+    maxX5cCertBytes,
+  } = params;
+  const allowedFormats = resolveAllowedFormats(allowedAttestationFormats, trustAnchors, attestationOptions, metadata);
+  // Packed self attestation carries no certificate: one signature check with
+  // the credential key, and it reports `trustPath: 'self'`. A client may pass
+  // it through unchanged even when the RP asked for `attestation: 'none'`
+  // (WebAuthn L3 §5.1.3), so the default gate lets it in. With an explicit
+  // list the caller decides.
+  const selfAttestation = !isArray(allowedAttestationFormats) && fmt === 'packed' && attStmt.get('x5c') === undefined;
+  if (!allowedFormats.has(fmt) && !selfAttestation) {
     throw new PasskeyError(
       ErrorCode.UNSUPPORTED_ATTESTATION_FORMAT,
-      `registration.finish: attestation format "${fmt}" is not allowed (allowed: ${[...allowedFormats].join(', ')}); ` +
+      `registration.finish: attestation format "${fmt}" is not allowed (allowed: ${[...allowedFormats].join(', ')}` +
+        `${allowedFormats.has('packed') || isArray(allowedAttestationFormats) ? '' : ', packed without x5c'}); ` +
         'pass allowedAttestationFormats to accept it',
     );
   }

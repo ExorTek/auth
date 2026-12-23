@@ -11,7 +11,7 @@
 
 📖 **Docs:** [**auth.memet.dev/passkey**](https://auth.memet.dev/passkey)
 
-Server-only. For the browser side use `@simplewebauthn/browser` or `@github/webauthn-json`.
+Server-only. For the browser side use `@simplewebauthn/browser`, or the browser's own `PublicKeyCredential.parseCreationOptionsFromJSON` / `parseRequestOptionsFromJSON` to turn the JSON options into what `navigator.credentials.create` / `get` take.
 
 ## Why
 
@@ -137,7 +137,6 @@ Two flows, two calls each. Every function throws `PasskeyError` on failure — n
 - `authentication.finish({ response, challengeToken, expectedRpId, expectedOrigin, credential, ... })` → `{ verified, newCounter, cloneWarning, credentialId, userHandle, userHandleVerified, userId, deviceType, backedUp, extensionResults, rpId }`
 
 - `authentication.finish({ ..., resolveCredential })` — instead of `credential`, for usernameless logins
-- `authentication.finish({ ..., resolveCredential })` — instead of `credential`, for usernameless logins
 - `relatedOrigins.wellKnown({ origins })` / `relatedOrigins.assertExpectedOrigins({ rpId, expectedOrigin, related })` — [Related Origin Requests](https://w3c.github.io/webauthn/#sctn-related-origins)
 - `signal.unknownCredential(...)` / `signal.allAcceptedCredentials(...)` / `signal.currentUserDetails(...)` — payloads for the client's `PublicKeyCredential.signal*()` calls
 - `serializeCredential(result, { userId? })` → the JSON-safe record to store; `deserializeCredential(row)` → the `credential` argument of `authentication.finish`
@@ -160,9 +159,9 @@ All seven WebAuthn L3 formats verified out of the box:
 
 `attestation.verified` is `true` only when a certificate chain verified to one of your `trustAnchors`; `none`, packed self and unanchored attestation report `false`. `attestation.trustPath` keeps the detail (`'trust-anchor'`, `'no-anchor'`, `'self'`).
 
-The client picks the `fmt` it sends, so `registration.finish` only runs verifiers you opted into: `none`, plus any format you configured through `trustAnchors` or `attestationOptions`. Pass `allowedAttestationFormats: ['packed']` (or any list) to accept others, for example packed self attestation. It also bounds untrusted input: `maxAttestationObjectBytes` (64 KiB), `maxX5c` (5 certificates) and `maxX5cCertBytes` (4 KiB per certificate).
+The client picks the `fmt` it sends, so `registration.finish` only runs verifiers you opted into: `none`, packed self attestation (`packed` without `x5c`, which a client may send even under `attestation: 'none'`), plus any format you configured through `trustAnchors` or `attestationOptions`. Pass `allowedAttestationFormats` (an explicit list replaces the default) to accept others, for example `['none', 'packed']` for packed with a certificate chain. It also bounds untrusted input: `maxAttestationObjectBytes` (64 KiB), `maxX5c` (5 certificates) and `maxX5cCertBytes` (4 KiB per certificate).
 
-Trust-anchor chain verification carries the GHSA-6hxq-p678-4hr2 fix — a self-signed cert inside `x5c` cannot bypass RP-supplied anchors. Bundled default root CAs are not shipped in 1.0.0 (vendor rotation makes pinning risky); pass `trustAnchors` per format if you want the chain check to enforce.
+Trust-anchor chain verification carries the GHSA-6hxq-p678-4hr2 fix — a self-signed cert inside `x5c` cannot bypass RP-supplied anchors. Bundled default root CAs are not shipped (vendor rotation makes pinning risky); pass `trustAnchors` per format if you want the chain check to enforce.
 
 ## Subpaths
 
@@ -187,8 +186,8 @@ Every code branches on `err.code` and maps to an HTTP status via `err.status`. F
 
 - All seven WebAuthn L3 attestation formats.
 - WebAuthn L3 hints, Related Origin Requests (`relatedOrigins`), several RP IDs (`rpId` and `expectedRpId` accept string or string[]).
-- Conditional UI mediation (`authentication.begin({ conditional: true })`, field marked `autocomplete="username webauthn"`).
-- `registration.finish` reports `residentKey` (`credProps.rk`, request it with `extensions: { credProps: true }`).
+- Conditional UI mediation (`authentication.begin({ conditional: true })` returns `mediation: 'conditional'` for `navigator.credentials.get({ publicKey, mediation })`; field marked `autocomplete="username webauthn"`).
+- `registration.finish` reports `residentKey` (`credProps.rk`, request it with `extensions: { credProps: true }`): `true` or `false` as the client reports it, `undefined` when the client does not know.
 - Backup-state policy dials (`requireBackedUp`, `requireBackupEligible`).
 - SafetyNet CTS toggle, RSA-PSS, EdDSA/Ed25519, ES256/384/512, the RFC 9864 fully-specified ids ESP256 (-9), Ed25519 (-19) and Ed448 (-53) via `supportedAlgorithms`.
 - In-house CBOR + COSE + minimal ASN.1/DER — no `@peculiar/asn1-*`, no `cbor-x`, no transitive dep bloat.

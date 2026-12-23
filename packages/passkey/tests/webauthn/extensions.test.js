@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../../src/internal/base64url.js';
 import {
   buildRegistrationExtensions,
   buildAuthenticationExtensions,
@@ -107,11 +107,12 @@ describe('extensions — readClientExtensionResults', () => {
     assert.throws(() => readClientExtensionResults([]), /must be an object/);
   });
 
-  test('credProps.rk normalised to boolean', () => {
-    const out = readClientExtensionResults({ credProps: { rk: true } });
-    assert.deepEqual(out.credProps, { rk: true });
-    const out2 = readClientExtensionResults({ credProps: {} });
-    assert.deepEqual(out2.credProps, { rk: false });
+  test('credProps.rk kept when boolean; an omitted or non-boolean rk stays unknown', () => {
+    assert.deepEqual(readClientExtensionResults({ credProps: { rk: true } }).credProps, { rk: true });
+    assert.deepEqual(readClientExtensionResults({ credProps: { rk: false } }).credProps, { rk: false });
+    // The client omits rk when it does not know (WebAuthn L3 §10.1.3).
+    assert.deepEqual(readClientExtensionResults({ credProps: {} }).credProps, {});
+    assert.deepEqual(readClientExtensionResults({ credProps: { rk: 'yes' } }).credProps, {});
   });
 
   test('largeBlob.blob decoded from base64url', () => {

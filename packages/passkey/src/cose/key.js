@@ -369,9 +369,13 @@ function rsaToJwk(coseKey) {
 const NODE_CURVES = Object.freeze({ 'P-256': 'prime256v1', 'P-384': 'secp384r1', 'P-521': 'secp521r1' });
 
 /**
- * Check that a caller-supplied public `KeyObject` can verify under the given
- * COSE algorithm: right key kind, right curve. Without this a mismatch
- * surfaces as a raw OpenSSL error (or a wrong scheme) at verify time.
+ * Check that a public `KeyObject` can verify under the given COSE algorithm:
+ * right key kind, right curve. Node picks the signature scheme from the key,
+ * not from the digest name, so without this an ECDSA signature passes as
+ * "RS256", and a mismatch can surface as a raw OpenSSL error.
+ *
+ * RS256 / RS384 / RS512 (PKCS#1 v1.5) take an `rsa` key only; PS256 /
+ * PS384 / PS512 take `rsa` or `rsa-pss`.
  *
  * @param {import('node:crypto').KeyObject} publicKey
  * @param {number} algId
@@ -400,7 +404,7 @@ export function assertKeyMatchesAlgorithm(publicKey, algId) {
     ) {
       throw mismatch();
     }
-  } else if (type !== 'rsa' && type !== 'rsa-pss') {
+  } else if (type !== 'rsa' && !(type === 'rsa-pss' && params.verifyOptions.padding !== undefined)) {
     throw mismatch();
   }
 }

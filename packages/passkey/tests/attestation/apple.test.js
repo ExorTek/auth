@@ -4,7 +4,7 @@ import { execSync } from 'node:child_process';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, createPublicKey, X509Certificate } from 'node:crypto';
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../../src/internal/base64url.js';
 import { verifyApple } from '../../src/attestation/apple.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 import { coseEs256, hex } from '../_helpers/webauthnFixture.js';

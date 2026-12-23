@@ -244,7 +244,9 @@ export function readClientExtensionResults(results) {
   const out = {};
 
   if (isObject(results.credProps)) {
-    out.credProps = { rk: results.credProps.rk === true };
+    // rk is omitted when the client does not know whether the credential is
+    // discoverable (WebAuthn L3 §10.1.3): keep "unknown" apart from false.
+    out.credProps = isBoolean(results.credProps.rk) ? { rk: results.credProps.rk } : {};
   }
 
   if (isObject(results.largeBlob)) {
