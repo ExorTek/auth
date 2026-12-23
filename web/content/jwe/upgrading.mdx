@@ -1,0 +1,182 @@
+---
+title: 'jwe/upgrading — from 2.x to 3.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading `@exortek/jwe` from 2.x to 3.0.0
+
+This page covers the move from `@exortek/jwe` 2.0.0, the last 2.x release on
+npm, to 3.0.0. The 2.x line and every older line are end of life, and every
+version before 3.0.0 is deprecated on npm. Most callers need to check four
+things: numeric `expiresIn` values, JWKs whose `use`, `alg` or `key_ops` do
+not fit the operation, RSA keys under 2048 bits, and code that reads the
+message of a `DECRYPTION_FAILED` error.
+
+## Before you upgrade
+
+- **Node.js 22.10.0 or later.** The `engines` field is now `>=22.10.0`
+  (it was `>=22.0.0`). Package managers that enforce `engines` refuse the
+  install on Node.js 22.0 to 22.9.
+- **No new dependencies.** `@exortek/jwe` still has no runtime dependencies.
+- **Upgrade the JOSE packages together.** If you also use `jwk`, `jws`, `jwt`
+  or `jwks`, move them to their new majors in the same change. See their own
+  upgrading pages.
+
+## What changed
+
+| Change | Before (2.0.0) | Now (3.0.0) | What to do |
+| --- | --- | --- | --- |
+| Node.js floor | `>=22.0.0` | `>=22.10.0` | Run Node.js 22.10.0 or later. |
+| Bare-number `expiresIn` | A bare number was milliseconds, so `900` made a token that expired after 0.9 s | A non-zero number whose absolute value is below 1000, or such a number as a string, throws `INVALID_ARGUMENT` | Pass a unit: `'15m'`, `'1h'`. `0` and numbers from 1000 up still mean milliseconds. |
+| JWK `use` | Not checked | A JWK with `use` other than `enc` throws `INVALID_KEY` | Use an encryption key, or drop a wrong `use` from the JWK. |
+| JWK `alg` | Not checked | A JWK whose `alg` differs from the JWE `alg` throws `INVALID_KEY` | Make the JWK `alg` match, or remove it. |
+| JWK `key_ops` | Not checked | Must permit the operation, else `INVALID_KEY` (see below) | Add the right operation to `key_ops`, or remove `key_ops`. |
+| RSA-OAEP key size on decrypt | Only `encrypt` refused a modulus under 2048 bits | `decrypt` and `decryptJson` refuse it too, with `INVALID_KEY` | Replace the key with one of 2048 bits or more. Tokens made for the old key cannot be decrypted with 3.0.0. |
+| `DECRYPTION_FAILED` message | A specific reason, for example `A256GCM: AEAD authentication failed.` | Always `decryption failed`; the reason is in `err.cause` | Branch on `err.code`. Log `err.cause` for the detail. |
+| Bare `ECDH-ES` with an Encrypted Key segment | Segment ignored | `DECRYPTION_FAILED`, as for `dir` | No action for tokens made by this library. Such a token is malformed. |
+| `crit` on decrypt | Spec-defined names such as `enc` were skipped; an empty array passed | An empty array, a duplicate name, an empty-string name or a spec-defined name throws `INVALID_HEADER` | Fix the producer. List only extension names in `crit`. |
+| `crit` on encrypt | Not checked | `encrypt` and `encryptJson` apply the same rules, and every listed name must be in the header, else `INVALID_HEADER` | Put each name you list in `crit` into `options.header` too. |
+| `clockTolerance` | Seconds as a number. A string made the check `NaN`, so expired tokens were accepted | Seconds as a number or numeric string, or a duration such as `'30s'`. Anything else, or a negative value, throws `INVALID_ARGUMENT` | Check the value you pass. It is validated on every call, even when the token has no `exp`. |
+| Non-numeric `exp` claim | Ignored, so the token never expired | `INVALID_PAYLOAD` (new error code) | Treat `INVALID_PAYLOAD` like a rejected token. |
+| Key arrays and resolver functions | Not supported | `decrypt` and `decryptJson` accept an array of JWKs, an array of `{ kid, key }` entries, or a `(header) => key` function. A key that cannot be selected throws `KEY_NOT_FOUND` | No action. A single key works as before. |
+| `decryptJson` and unexpected errors | Any error from a recipient was swallowed and could end as `KEY_NOT_FOUND` | A non-`JweError` (for example a key store outage in your resolver) is rethrown as is | Handle your own resolver errors. The fallback `KEY_NOT_FOUND` now carries the last recipient error as `cause`. |
+| `decryptJson` with a non-object recipient | Plain `TypeError` | `INVALID_TOKEN` | Branch on `err.code`. |
+| Compact `maxTokenSize` | Measured in UTF-16 characters | Measured in UTF-8 bytes, like `decryptJson` | No action for normal tokens. Defaults are unchanged: 8192 compact, 65536 JSON. |
+| Inherited names as `alg` or `enc` (for example `toString`) | Could reach the algorithm table and fail with a plain error | `UNSUPPORTED_ALGORITHM` or `UNSUPPORTED_ENCRYPTION` | No action. |
+| `decrypt` result | `{ protectedHeader, payload }` | Adds `header` and `kid`. `protectedHeader` stays | No action. |
+| `@exortek/jwe/decode` exports | Also exported `_splitCompact` | `_splitCompact` removed. It was never documented | Use `decode` or `decodeProtectedHeader`. |
+| Errors across subpaths | Each subpath bundled its own `JweError` class | One shared class, so `instanceof` works across subpaths | No action. Workarounds for the old split can go. |
+
+## Pass a unit to `expiresIn`
+
+In `@exortek/jwe` a bare number is milliseconds. In `@exortek/jwt` it is
+seconds. The same `900` gave a 15-minute JWT and a 0.9-second JWE. Version
+3.0.0 refuses the values where the two readings clash. Write the unit.
+
+```diff
+- const token = await encrypt(claims, key, { alg: 'dir', enc: 'A256GCM', expiresIn: 900 })
++ const token = await encrypt(claims, key, { alg: 'dir', enc: 'A256GCM', expiresIn: '15m' })
+```
+
+A numeric string such as `'900'` is refused the same way. `0` and numbers
+from 1000 up are still read as milliseconds, so `expiresIn: 900_000` keeps
+working, but a unit is clearer.
+
+## JWKs must fit the operation
+
+When the key is a JWK, `encrypt`, `decrypt`, `encryptJson` and `decryptJson`
+now read its `use`, `alg` and `key_ops` members. A member that is absent is not
+checked. Keys passed as a `KeyObject`, PEM string or bytes are not affected.
+
+- `use` must be `enc`. A key marked `use: 'sig'` is refused.
+- `alg` must equal the JWE `alg`. A JWK with `alg: 'RSA-OAEP'` cannot be used
+  for `RSA-OAEP-256`.
+- `key_ops` must contain one of these operations:
+
+| JWE `alg` family | Encrypt | Decrypt |
+| --- | --- | --- |
+| `dir` | `encrypt` | `decrypt` |
+| AES-KW (`A128KW`, `A256KW`) | `wrapKey` or `encrypt` | `unwrapKey` or `decrypt` |
+| RSA-OAEP | `wrapKey` or `encrypt` | `unwrapKey` or `decrypt` |
+| ECDH-ES | not checked | `deriveKey` or `deriveBits` |
+
+```diff
+  const privateJwk = {
+    kty: 'EC', crv: 'P-256', x, y, d,
+-   use: 'sig',
+-   key_ops: ['sign'],
++   use: 'enc',
++   key_ops: ['deriveKey'],
+  }
+```
+
+A failure throws `INVALID_KEY`. Its message names the member that does not
+fit.
+
+## RSA-OAEP keys under 2048 bits
+
+`encrypt` already refused an RSA key under 2048 bits in 2.0.0. `decrypt` did
+not, so a small private key could still open old tokens. It now throws
+`INVALID_KEY`. Move to a key of 2048 bits or more. Tokens encrypted to the old
+key cannot be decrypted after the upgrade, so re-issue them first if you still
+need them.
+
+## `DECRYPTION_FAILED` has one message
+
+Every `DECRYPTION_FAILED` error now has the message `decryption failed`. A
+wrong key, a bad tag or a bad IV all look the same to a caller, so an error
+message echoed to a client cannot act as an oracle. The specific reason is in
+`err.cause`.
+
+```diff
+  } catch (err) {
+-   if (err.message.includes('AEAD authentication failed')) return reject()
++   if (err.code === 'DECRYPTION_FAILED') {
++     log.debug(err.cause)
++     return reject()
++   }
+  }
+```
+
+## `crit` must list extension names only
+
+`crit` names header parameters that a reader must understand. The names that
+the JOSE specs define, such as `enc`, `kid` or `epk`, are understood by
+definition and must not be listed. Version 3.0.0 refuses them on both sides,
+and `encrypt` now checks that each name in `crit` is present in the header.
+
+```diff
+  await encrypt(payload, key, {
+    alg: 'A256KW',
+    enc: 'A256GCM',
+-   header: { crit: ['enc', 'exp'] },
++   header: { crit: ['exp'], exp: 1767225600 },
+  })
+```
+
+The reader still passes `knownCriticalHeaders: ['exp']` to `decrypt`.
+
+## `clockTolerance` accepts duration strings
+
+`clockTolerance` is seconds, as before. A string such as `'30s'` now works.
+In 2.0.0 it turned the expiry check into `NaN`, so every expired token passed.
+A value that is not a valid duration, or is negative, throws
+`INVALID_ARGUMENT` before any decryption.
+
+```diff
+  await decrypt(token, key, {
+    alg: ['dir'],
+    enc: ['A256GCM'],
+-   clockTolerance: 'thirty seconds',
++   clockTolerance: '30s',
+  })
+```
+
+<Callout type="warning">
+If you passed a string `clockTolerance` to 2.0.0, expired tokens were
+accepted. Upgrading closes this; pass a valid duration.
+</Callout>
+
+## Key sets and resolvers
+
+`decrypt` and `decryptJson` take the same key shapes as `@exortek/jws` and
+`@exortek/jwt`. This is new, so no change is needed. The key is chosen only
+after the `alg` and `enc` allowlists pass.
+
+```js
+import { decrypt } from '@exortek/jwe';
+
+const { payload, kid } = await decrypt(token, [currentJwk, previousJwk], {
+  alg: ['ECDH-ES+A256KW'],
+  enc: ['A256GCM'],
+});
+```
+
+An array is matched on the token's `kid`. If the token has no `kid` and the
+array holds more than one key, or no key matches, the call throws
+`KEY_NOT_FOUND`.
+
+The full list of changes is in the
+[changelog](https://github.com/ExorTek/auth/blob/master/packages/jwe/CHANGELOG.md).

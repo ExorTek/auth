@@ -5,4 +5,5 @@ export default {
   'token-pair': 'tokenPair — access + refresh',
   stores: 'stores — blacklist adapters',
   errors: 'errors — JwtError',
+  upgrading: 'upgrading — from 2.x',
 };

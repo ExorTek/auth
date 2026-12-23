@@ -56,3 +56,9 @@ try {
 | `REVOKED`             |  401   | Refresh token unknown or already revoked.                  |
 | `REFRESH_REUSED`      |  401   | Rotated refresh replayed — family revoked (RFC 6749 §10.4).|
 | `STORE_ERROR`         |  500   | Backing store rejected an operation.                       |
+
+Renamed in 3.0.0: `SIGNATURE_INVALID` → `INVALID_SIGNATURE`; `ErrorCode.SIGNATURE_INVALID` remains as a deprecated alias with the new value.
+
+Renamed in 3.0.0: `NOT_YET_VALID` → `TOKEN_NOT_YET_VALID`; `ErrorCode.NOT_YET_VALID` remains as a deprecated alias with the new value.
+
+Also in 3.0.0, an issuer, subject or audience mismatch raises `INVALID_ISSUER`, `INVALID_SUBJECT` or `INVALID_AUDIENCE` instead of `CLAIM_MISMATCH`. There is no alias for this split. See [upgrading](/paseto/upgrading).

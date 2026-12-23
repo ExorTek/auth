@@ -1,0 +1,174 @@
+---
+title: 'paseto/upgrading — from 2.x to 3.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading `@exortek/paseto` from 2.x to 3.0.0
+
+This page covers the move from `@exortek/paseto` 2.0.0 to 3.0.0. Version
+3.0.0 collects every change made since 2.0.0. Every older line (1.x and
+2.x) is end of life and deprecated on npm. If you are still on 1.x, read
+the 2.0.0 section of the changelog first, then this page.
+
+## Before you upgrade
+
+- **Node.js 22.10 or later.** `engines.node` is now `>=22.10.0` (it was
+  `>=22.0.0`). Package managers that enforce `engines` refuse the install on
+  an older Node.
+- **No new runtime dependencies.** The package still depends only on
+  `node:crypto`.
+- **Redis clients.** `ioredis` and `redis` are now declared as optional peer
+  dependencies. Nothing changes if you already install one of them.
+- **Redis Cluster is not supported for the token-pair store.** Refresh
+  rotation now runs one Lua script over keys in several hash slots, and
+  Redis Cluster refuses it with `CROSSSLOT`. Use a single Redis instance, or
+  a primary with replicas.
+
+## What changed
+
+| Change | Before (2.0.0) | Now (3.0.0) | What to do |
+| --- | --- | --- | --- |
+| Node.js floor | `>=22.0.0` | `>=22.10.0` | Run Node 22.10 or later. |
+| Signature error code | `SIGNATURE_INVALID` | `INVALID_SIGNATURE` | Compare against `ErrorCode.INVALID_SIGNATURE` or the string `'INVALID_SIGNATURE'`. `ErrorCode.SIGNATURE_INVALID` is a deprecated alias with the new value. |
+| `nbf` error code | `NOT_YET_VALID` | `TOKEN_NOT_YET_VALID` | Compare against `ErrorCode.TOKEN_NOT_YET_VALID`. `ErrorCode.NOT_YET_VALID` is a deprecated alias with the new value. |
+| Issuer, subject, audience mismatch | `CLAIM_MISMATCH` | `INVALID_ISSUER`, `INVALID_SUBJECT`, `INVALID_AUDIENCE` | Branch on the three new codes. `CLAIM_MISMATCH` now means a missing `exp` / `iat`, a `maxAge` failure, or claims required from a non-object payload. |
+| Bare-number durations | A number was milliseconds, so `expiresIn: 900` made a 0.9 s token | A bare number from 1 to 999, or a unit-less numeric string in that range, throws `INVALID_ARGUMENT` | Pass a unit: `'15m'`, `'30s'`. Applies to `expiresIn`, `notBefore`, `clockTolerance` and `maxAge`. `0` and values of 1000 or more still mean milliseconds. |
+| Claim options vs payload claims | A claim already on the payload won over the option | The option wins: `expiresIn`, `notBefore`, `issuer`, `subject`, `audience`, `jti` overwrite the claim; `iat` is always stamped unless `iat: false` | Do not rely on a payload `exp` / `iss` / `aud` / `sub` / `iat` beating the option. Drop the option if the payload must set the claim. |
+| Time claim parsing | Any string `Date.parse` accepted | Strict RFC 3339 with a zone; anything else throws `INVALID_TOKEN` | Issue `exp` / `nbf` / `iat` as ISO strings with `Z` or an offset. Tokens minted by this package already do. |
+| `requireExp`, `maxAge` (decrypt / verify) | Not available | New opt-in options | Optional. `maxAge` needs `iat` and also refuses an `iat` in the future, with `CLAIM_MISMATCH`. |
+| `Buffer` / `Uint8Array` payload or footer | JSON-encoded as an object of bytes | Passed through as the raw bytes | If you sent bytes and read back the JSON form, read the bytes instead. |
+| `decode` with an empty footer segment | Accepted | Throws `INVALID_TOKEN`, as `decrypt` and `verify` already did | None, unless you build tokens by hand. |
+| `@exortek/paseto/token-pair` subpath | Unusable: every key was refused, because each subpath bundled its own `PasetoKey` class | Works with keys from `@exortek/paseto` | Use the subpath. See below. |
+| `revoke(token)` on a token that was already rotated | Deleted only that record; the successor stayed valid | Revokes the whole family | Expect the session to end. Revoking an unused token still deletes only that token. |
+| `revoke` / `revokeAll` options | `{ store }` | `{ store, expiresIn }`; `expiresIn` is the lifetime of the family tombstone, default 30 days | Pass your `refresh.expiresIn`. |
+| `reuseWindow` | Any duration | More than 60 seconds throws `INVALID_ARGUMENT` | Use 60 seconds or less. |
+| `refresh.tokenSize` | Any value | Must be an integer of at least 16 bytes, else `INVALID_ARGUMENT` | Use 16 or more (default 32). |
+| `rotate` / `revoke` with a non-string or empty token | Hashed and looked up | Throws `INVALID_ARGUMENT` | Check for a missing cookie or header before you call. |
+| Replay inside the grace window | Minted a second refresh token | Returns the same successor refresh token with a fresh access token | Do not expect a different refresh token from a retried rotation. |
+| Error thrown by a custom store | Reached the caller unchanged | Wrapped as `STORE_ERROR`, original error in `cause` | Branch on `err.code === 'STORE_ERROR'`. |
+| Redis store client check | Missing methods failed on first use | `createStore('redis', ...)` throws `STORE_ERROR` if the client lacks `get`, `set`, `del`, `exists`, `scan` or `eval` | Pass a full client. |
+| Memory store size | Unbounded by default | Default `maxSize` is `1_000_000`; a full store throws `STORE_ERROR`; a `maxSize` that is not a positive integer throws at creation | Raise `maxSize` or use Redis for large deployments. |
+| Memory store with `gc: { strategy: 'lru' }` | Evicted any record at `maxSize` | Evicts only refresh records that were never rotated; tombstones and used records stay until they expire | If only those remain, `add` throws `STORE_ERROR`. Raise `maxSize`. |
+| `revokeAll` of a family written by 2.0.0 on Redis | Scanned the keyspace | No scan; old records stay refused by the family tombstone and expire on their own | Set `scanLegacyFamilies: true` on the Redis store to delete them by scanning. |
+
+## Error code branches
+
+Compare against the new names. The old `ErrorCode` keys still exist as
+deprecated aliases, but their value is now the new string, so a comparison
+against a string literal must change.
+
+```diff
+- if (err.code === 'SIGNATURE_INVALID') reject();
++ if (err.code === ErrorCode.INVALID_SIGNATURE) reject();
+
+- if (err.code === 'NOT_YET_VALID') retryLater();
++ if (err.code === ErrorCode.TOKEN_NOT_YET_VALID) retryLater();
+
+- if (err.code === ErrorCode.CLAIM_MISMATCH) wrongAudience();
++ if (
++   err.code === ErrorCode.INVALID_ISSUER ||
++   err.code === ErrorCode.INVALID_SUBJECT ||
++   err.code === ErrorCode.INVALID_AUDIENCE
++ ) wrongAudience();
+```
+
+## Durations need a unit
+
+`encrypt`, `sign`, `decrypt` and `verify` read a bare number as
+milliseconds, while `@exortek/jwt` reads it as seconds. A small bare number
+now throws instead of minting a token that expires at once.
+
+```diff
+- const token = encrypt(payload, key, { expiresIn: 900 });
++ const token = encrypt(payload, key, { expiresIn: '15m' });
+
+- const data = decrypt(token, key, { clockTolerance: 30 });
++ const data = decrypt(token, key, { clockTolerance: '30s' });
+```
+
+Token-pair durations (`access.expiresIn`, `refresh.expiresIn`,
+`reuseWindow`) are unchanged: a bare number there means seconds.
+
+## Claim options win over the payload
+
+In 2.0.0 a claim already on the payload was kept and the option ignored.
+Now the option overwrites it. This matters when the payload comes from
+user input.
+
+```diff
+  const token = encrypt(
+-   { sub: 'u1', exp: someLaterDate },   // payload exp won over expiresIn
++   { sub: 'u1' },                       // set the lifetime with the option
+    key,
+    { expiresIn: '15m' },
+  );
+```
+
+## New verify options
+
+```diff
+  const data = decrypt(token, key, {
+    issuer: 'api.myapp.com',
++   requireExp: true,   // refuse a token without exp
++   maxAge: '1h',       // require iat, no older than 1 hour, not in the future
+  });
+```
+
+## Token pair
+
+The `@exortek/paseto/token-pair` subpath did not work in 2.0.0: it carried
+its own copy of the key class, so keys made with `generateKey` from the
+package root were always refused. In 3.0.0 the subpaths share one copy, and
+the same keys work everywhere.
+
+Pass `expiresIn` to `revoke` and `revokeAll`, so the family tombstone lives
+as long as the refresh tokens it blocks.
+
+```diff
+- await revoke(refreshToken, { store });
+- await revokeAll(familyId, { store });
++ await revoke(refreshToken, { store, expiresIn: '7d' });
++ await revokeAll(familyId, { store, expiresIn: '7d' });
+```
+
+```diff
+  await rotate(refreshToken, {
+    secret, access, refresh,
+-   reuseWindow: '5m',
++   reuseWindow: 5,   // seconds, at most 60
+  });
+```
+
+### Refresh tokens issued before the upgrade
+
+The Redis key prefix (`paseto:rt:`) and the record format are unchanged, so
+refresh tokens written by an earlier version stay valid after the upgrade:
+
+- An unused old refresh token rotates normally. Its successor starts a new
+  lineage at the time of that rotation.
+- An old record has no lineage start time, so any family tombstone refuses
+  it, whenever the tombstone was written.
+- An old record that was already used has no recorded successor. A replay
+  inside the grace window gets `REVOKED`; a replay outside it is reuse and
+  revokes the family.
+- On Redis, old families have no family index. `revokeAll` writes the
+  tombstone but does not delete their records unless you set
+  `scanLegacyFamilies: true`; the records expire on their own.
+
+Rotation is now one atomic store step. A failure in the middle leaves the
+old refresh token usable, instead of spending it and turning the retry into
+reuse. A custom store can implement the new optional
+`rotate(key, nowSec, child, guard)` method; without it the `markUsed` path
+is used.
+
+<Callout type="warning">
+  Do not run the token registry on Redis Cluster. The rotation script
+  touches keys in several hash slots and fails with `CROSSSLOT`.
+</Callout>
+
+## Full changelog
+
+Every entry, with the reason for each change:
+https://github.com/ExorTek/auth/blob/master/packages/paseto/CHANGELOG.md

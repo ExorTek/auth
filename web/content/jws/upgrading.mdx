@@ -1,0 +1,105 @@
+---
+title: 'jws/upgrading — from 1.x to 2.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading `@exortek/jws` from 1.x to 2.0.0
+
+This page covers the move from `@exortek/jws` 1.1.0, the last 1.x release on
+npm, to 2.0.0. Version 2.0.0 collects every change made since 1.1.0. The 1.x
+line is end of life and every 1.x version is deprecated on npm. There will be
+no more 1.x releases, including security fixes.
+
+<Callout type="error">
+  **Upgrade now if one allowlist mixes HS\* and asymmetric algorithms.** In
+  1.1.0 a `Buffer` key was always taken as an HMAC secret, even when it held a
+  PEM or DER public key. So
+  `verify(token, fs.readFileSync('public.pem'), { alg: ['RS256', 'HS256'] })`
+  accepted an HS256 token that an attacker signed with the
+  public key bytes as the secret. Anyone who knows the public key could forge
+  tokens. 2.0.0 refuses PEM and DER bytes as an HMAC key with `INVALID_KEY`.
+</Callout>
+
+## Before you upgrade
+
+- **Node.js 22.10.0 or later.** `engines` is now `"node": ">=22.10.0"` (it was
+  `>=22.0.0`). A package manager that enforces `engines` refuses the install on
+  Node 22.0 to 22.9.
+- **No new dependencies.** `@exortek/jws` still has no runtime dependency on
+  another `@exortek/*` package.
+- **Error codes are unchanged.** No code was added, removed or renamed. Some
+  inputs now fail with a different code than before; the table lists them.
+
+## What changed
+
+| Change | Before (1.1.0) | Now (2.0.0) | What to do |
+| --- | --- | --- | --- |
+| PEM or DER bytes as an HMAC key | A `Buffer` / `Uint8Array` was always an HMAC secret, even a PEM file or DER key | HS256/384/512 refuse bytes that contain a PEM block or parse as an SPKI, PKCS#1, PKCS#8 or SEC1 DER key, with `INVALID_KEY` | Pass a `KeyObject` or JWK for asymmetric keys. Use random bytes for HMAC secrets. Keep HS\* and asymmetric algorithms in separate allowlists |
+| Top-level `kid` vs `header.kid` in `sign`, `signDetached`, `signJson` | `options.header.kid` overrode the top-level `kid` | The top-level `kid` wins | Pass the `kid` in one place only. Remove the top-level `kid` to keep the value from `header` |
+| `alg`, `crit` or `b64` inside `options.header` when signing | `header.alg` was ignored silently; `header.crit` and `header.b64` were copied into the header | `sign`, `signDetached` and `signJson` throw `INVALID_HEADER` | Use the `alg`, `crit` and `b64` options instead |
+| `b64` header that is not a boolean | Accepted by `verify`, `verifyDetached` and `decode` | `INVALID_HEADER` | Re-issue such tokens with a boolean `b64` |
+| `b64: false` header whose `crit` does not list `b64` | Payload was read as unencoded | `INVALID_HEADER` from `verify`, `verifyDetached` and `decode` | Tokens from `sign` with `b64: false` already list `b64` in `crit`. Fix other issuers |
+| `b64: false` in `verifyJson` | Verified as if the payload were base64url | `CRIT_UNSUPPORTED` | Use the compact form for unencoded payloads |
+| `b64: false` in `signJson` | Ignored; an ordinary base64url JWS came out | `INVALID_ARGUMENT` | Use `sign` or `signDetached` for unencoded payloads |
+| `sign` with `b64: false` and a payload outside `%x20-2D / %x2F-7E` | Signed; the token could not be verified | `INVALID_PAYLOAD` | Use `signDetached` for such payloads |
+| ES256 / ES384 / ES512 / ES256K with a `KeyObject` or PEM key on another curve | Accepted; ES256 and ES256K could cross over | `INVALID_KEY` | Use a key on the curve the algorithm names |
+| `EdDSA` with an X25519 or X448 JWK | Raw OpenSSL error | `INVALID_KEY` | Use an Ed25519 or Ed448 key |
+| Key array entries | JWK objects only; a `KeyObject` in an array never matched a token with a `kid` | `{ kid, key }` entries are accepted, and a lone key without its own `kid` is used even when the token has one | Optional: wrap `KeyObject`s as `{ kid, key }` |
+| `_splitCompact` / `_decodePayload` exports of `@exortek/jws/decode` | Exported (undocumented) | Removed | Use `decode` |
+| Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node.js |
+
+## PEM or DER bytes as a key
+
+Read the PEM into a `KeyObject` before you hand it to `verify`. Verify HMAC
+tokens with a separate call and a separate secret.
+
+```diff
+- const publicKey = fs.readFileSync('public.pem')
+- await verify(token, publicKey, { alg: ['RS256', 'HS256'] })
++ const publicKey = createPublicKey(fs.readFileSync('public.pem'))
++ await verify(token, publicKey, { alg: ['RS256'] })
+```
+
+If you must accept both kinds of token, pick the key by the token's `kid` in a
+resolver function, and keep each key bound to one algorithm family. Do not take
+the allowlist from the token itself.
+
+An HMAC secret that happens to be a valid DER key is now refused. Generate a
+new secret from random bytes, for example with `randomBytes(32)`.
+
+## `kid` precedence
+
+Calls that set the same `kid` in both places, or only in one, are unchanged.
+Calls that set different values now get the top-level one.
+
+```diff
+- await sign(payload, key, { alg: 'ES256', kid: 'a', header: { kid: 'b' } }) // kid "b"
++ await sign(payload, key, { alg: 'ES256', header: { kid: 'b' } })           // kid "b"
+```
+
+## Reserved names in `options.header`
+
+```diff
+- await sign(payload, key, { alg: 'HS256', header: { crit: ['exp'], exp: 1 } })
++ await sign(payload, key, { alg: 'HS256', crit: ['exp'], header: { exp: 1 } })
+```
+
+```diff
+- await sign(payload, key, { alg: 'HS256', header: { b64: false } })
++ await sign(payload, key, { alg: 'HS256', b64: false })
+```
+
+## `KeyObject`s in a key array
+
+A `KeyObject` has no `kid`, so in 1.1.0 an array of them could not match a
+token that carries one. Wrap each key with its `kid`.
+
+```diff
+- await verify(token, [keyA, keyB], { alg: ['ES256'] })
++ await verify(token, [{ kid: 'a', key: keyA }, { kid: 'b', key: keyB }], { alg: ['ES256'] })
+```
+
+The full list of changes is in the
+[changelog](https://github.com/ExorTek/auth/blob/master/packages/jws/CHANGELOG.md).

@@ -46,6 +46,10 @@ sign(payload, key, options) → Promise<string | SignResultMeta>
 | `noTimestamp`     | `boolean`                           | Skip the auto `iat` inject.                                                                   |
 | `returnMetadata`  | `boolean`                           | Return `{ token, jti, expiresAt, issuedAt, alg, kid }` instead of the token string.           |
 
+The top-level `typ` and `kid` options win over `header.typ` and `header.kid`.
+When you pass both with different values, the token carries the top-level
+value. Before 3.0.0, `header` won.
+
 ## `jwtId`
 
 <Callout type="info">
