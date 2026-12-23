@@ -25,6 +25,33 @@ security: { par: { required: true } }         // server-wide
 then carries only `request_uri`. When PAR is required, a plain
 front-channel request is refused.
 
+A pushed request is held until it is used or its `ttl` (default `'90s'`)
+ends, and a public client pushes with its `client_id` alone, so the
+endpoint is bounded:
+
+- Only the authorization request parameters are stored (`response_type`,
+  `redirect_uri`, `scope`, `state`, PKCE, `nonce`, `resource`,
+  `authorization_details`, the OIDC request parameters, `dpop_jkt`). Other
+  fields are dropped.
+- `maxRequestBytes` (default `16384`) caps the stored parameters of one
+  request, counted as UTF-8; a larger request is refused with
+  `invalid_request`.
+- `maxPerClient` (default `100`) caps the requests one client may push
+  within one `ttl`. Further pushes answer `429 temporarily_unavailable`
+  with `Retry-After`; other clients are not affected. The count lives in
+  `stores.attempts`, so give every node the same store. Raise it for a
+  busy client.
+
+```js
+security: { par: { ttl: '90s', maxRequestBytes: 16 * 1024, maxPerClient: 100 } }
+```
+
+<Callout type="warning">
+  These limits apply to what is stored, after the body was parsed. Express
+  and Fastify cap request bodies (100 kB and 1 MB by default); on a bare
+  `node:http` mount, limit the body size yourself.
+</Callout>
+
 ## Resource indicators (RFC 8707)
 
 The client names the resource server(s) it wants a token for; the issued
