@@ -12,26 +12,67 @@ Add an authenticator-app second factor (Google Authenticator, 1Password, …)
 with [`@exortek/otp`](/otp). RFC 6238 TOTP, backup codes, and a QR provisioning
 URI — you render the QR and store the secret.
 
+Three rules make the second factor hold against someone who already has the
+password: the login step carries the passed password check in a signed,
+single-use token (never a user id the client sends back); code attempts are
+limited per user; and a code is accepted once.
+
 <Steps>
+
+### Setup — keys, stores, helpers
+
+```js
+import { createChallenge, verifyChallenge } from '@exortek/challenge';
+import { memoryStore } from '@exortek/challenge/stores';
+import { jwe } from '@exortek/jwe';
+import { consumeBackupCode, enroll, verifyTotp } from '@exortek/otp';
+import { rateLimit } from '@exortek/security';
+
+const PENDING_SECRET = process.env.PENDING_SECRET; // >= 32 bytes
+const BACKUP_CODE_SECRET = process.env.BACKUP_CODE_SECRET; // >= 32 bytes, kept outside the database
+const TOTP_KEY = Buffer.from(process.env.TOTP_KEY, 'base64'); // 32 random bytes
+
+// One process only: behind a load balancer use redisStore(client) and
+// rateLimit.stores.redis(client) so every instance sees the same state.
+const pendingStore = memoryStore(); // spends a pending-login token once
+const replayStore = memoryStore(); // remembers TOTP codes already used
+const attempts = rateLimit.fixed({ requests: 5, window: '15m', store: rateLimit.stores.memory() });
+
+// The TOTP secret is a credential: encrypt it at rest.
+const sealTotpSecret = secret => jwe.encrypt(secret, TOTP_KEY, { alg: 'dir', enc: 'A256GCM' });
+const openTotpSecret = async sealed =>
+  (await jwe.decrypt(sealed, TOTP_KEY, { alg: ['dir'], enc: ['A256GCM'] })).payload;
+
+// Backup codes: one row per hash; remove resolves the number of deleted rows.
+const backupStore = { remove: (userId, hash) => db.backupCodes.delete(userId, hash) };
+
+// Proof that the password step passed, bound to the user and the 2FA step.
+const issuePending = userId =>
+  createChallenge({
+    secret: PENDING_SECRET,
+    store: pendingStore,
+    singleUse: true,
+    userId,
+    method: 'password',
+    step: '2fa',
+    expiresIn: '5m',
+  });
+```
 
 ### Enrol — mint a secret and show the QR
 
 ```js
-import { enroll } from '@exortek/otp';
-
 app.post('/2fa/setup', async (req, res) => {
-  const { secret, uri, backupCodes } = enroll({
+  const { secret, uri, backupCodes, backupCodeHashes } = enroll({
     label: req.user.email, // shown in the authenticator app
     issuer: 'MyApp',
+    backupCodeSecret: BACKUP_CODE_SECRET, // adds backupCodeHashes (HMAC digests)
   });
 
-  // Persist the secret against the user, and store *hashes* of the backup
-  // codes — never the raw codes. Mark 2FA as "pending" until confirmed.
-  await db.users.update(req.user.id, {
-    totpSecret: secret,
-    totpPending: true,
-    backupCodes: await Promise.all(backupCodes.map(hashCode)),
-  });
+  // Store the secret encrypted and the backup codes as hashes only.
+  // Mark 2FA as "pending" until the first code is confirmed.
+  await db.users.update(req.user.id, { totpSecret: await sealTotpSecret(secret), totpPending: true });
+  await db.backupCodes.replace(String(req.user.id), backupCodeHashes);
 
   // `uri` is an otpauth:// URL — render it as a QR with any QR library.
   res.json({ uri, backupCodes }); // show backupCodes once, then discard
@@ -41,11 +82,12 @@ app.post('/2fa/setup', async (req, res) => {
 ### Confirm — verify the first code before enabling
 
 ```js
-import { verifyTotp } from '@exortek/otp';
-
 app.post('/2fa/confirm', async (req, res) => {
   const user = await db.users.find(req.user.id);
-  const ok = await verifyTotp(req.body.code, user.totpSecret, { window: 1 });
+  const ok = await verifyTotp(req.body.code, await openTotpSecret(user.totpSecret), {
+    window: 1,
+    replay: { key: String(user.id), store: replayStore },
+  });
   if (!ok) return res.status(401).json({ error: 'invalid code' });
 
   await db.users.update(user.id, { totpPending: false, totpEnabled: true });
@@ -53,20 +95,52 @@ app.post('/2fa/confirm', async (req, res) => {
 });
 ```
 
-### Challenge — verify at login
+### Login — password first, then the code
 
 ```js
-app.post('/login/2fa', async (req, res) => {
-  const user = await db.users.find(req.session.pendingUserId);
+app.post('/login', async (req, res) => {
+  const user = await verifyPassword(req.body); // see the password guide
+  if (!user) return res.status(401).json({ error: 'invalid credentials' });
+  if (!user.totpEnabled) return finishLogin(req, res, user);
 
-  const ok = await verifyTotp(req.body.code, user.totpSecret, { window: 1 });
+  res.json({ mfaRequired: true, pending: await issuePending(user.id) });
+});
+
+app.post('/login/2fa', async (req, res) => {
+  // The user comes from the token, never from the request body. The token
+  // is spent here, whatever the code turns out to be.
+  const proof = await verifyChallenge(req.body.pending, {
+    secret: PENDING_SECRET,
+    store: pendingStore,
+    consume: true,
+    expectedMethod: 'password',
+    expectedStep: '2fa',
+  });
+  if (!proof.valid) return res.status(401).json({ error: 'login again' });
+  const user = await db.users.find(proof.payload.userId);
+
+  // At most 5 codes per user per 15 minutes, across every token.
+  const gate = await attempts.check({ key: `2fa:${user.id}` });
+  if (!gate.allowed) {
+    res.setHeader('Retry-After', String(gate.retryAfter));
+    return res.status(429).json({ error: 'too many attempts' });
+  }
+
+  const ok =
+    (await verifyTotp(req.body.code, await openTotpSecret(user.totpSecret), {
+      window: 1,
+      replay: { key: String(user.id), store: replayStore }, // a code works once
+    })) ||
+    // Fall back to a one-time backup code, spent atomically.
+    (await consumeBackupCode(req.body.code, {
+      store: backupStore,
+      key: String(user.id),
+      secret: BACKUP_CODE_SECRET,
+    }));
   if (ok) return finishLogin(req, res, user);
 
-  // Fall back to a one-time backup code.
-  const match = await consumeBackupCode(user, req.body.code);
-  if (match) return finishLogin(req, res, user);
-
-  res.status(401).json({ error: 'invalid code' });
+  // Wrong code: a fresh token lets the user retry; the limiter caps attempts.
+  res.status(401).json({ error: 'invalid code', pending: await issuePending(user.id) });
 });
 ```
 
@@ -74,17 +148,18 @@ app.post('/login/2fa', async (req, res) => {
 
 <Callout type="info">
   `window: 1` accepts the current 30-second step plus one on either side, which
-  absorbs clock drift. Raise it only if you must — each extra step widens the
-  replay window. `@exortek/otp` also ships opt-in replay defense; see the
-  [package reference](/otp).
+  absorbs clock drift. Raise it only if you must: each extra step is one more
+  code an attacker can guess. Without `replay`, a code stays valid for its whole
+  window and can be used twice; without a limiter, the 6-digit code can be
+  guessed. See the [package reference](/otp).
 </Callout>
 
 ## What to store
 
 | Value | Store as |
 | --- | --- |
-| TOTP `secret` | encrypted at rest (e.g. wrap it with [`@exortek/jwe`](/jwe) `dir`) |
-| backup codes | **hashes only** — treat them like passwords |
+| TOTP `secret` | encrypted at rest ([`@exortek/jwe`](/jwe) `dir`, as above) |
+| backup codes | **hashes only** (`hashBackupCodes` / `backupCodeHashes`), one row per code |
 | enabled / pending flags | plain columns |
 
 Next: [Passwordless magic link →](/guides/magic-link)
