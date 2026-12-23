@@ -44,8 +44,51 @@ export function bindCookieHelpers({ getHeader, setHeader }, sessions, req) {
   const clearSessionCookie = () => {
     setSessionCookie(sessions.deleteCookie());
     const revoked = sessions.revoke(req);
+    req.session = null;
     revoked.catch(() => {});
     return revoked;
   };
   return { setSessionCookie, clearSessionCookie };
+}
+
+/**
+ * The manager as a route handler sees it on `req.sessions`. Calls that
+ * create, replace or end the request's own session also update
+ * `req.session`, so code that reads it later in the same request (a CSRF
+ * token for the page rendered right after login, say) sees the session the
+ * response is about to set, not the one the request came in with.
+ *
+ * @param {ReturnType<typeof createSessionManager>} sessions
+ * @param {any} req
+ * @returns {ReturnType<typeof createSessionManager>}
+ */
+export function bindRequestManager(sessions, req) {
+  /** @param {{ session?: unknown } | null | undefined} result */
+  const adopt = result => {
+    if (result && result.session) {
+      req.session = result.session;
+    }
+    return result;
+  };
+  const bound = Object.create(sessions);
+  // `issue` takes no request: a handler that issues a session is logging in
+  // the client it is answering.
+  bound.issue = (/** @type {any[]} */ ...args) => sessions.issue(...args).then(adopt);
+  for (const name of /** @type {const} */ (['rotate', 'upgrade', 'impersonate'])) {
+    bound[name] = (/** @type {any} */ target, /** @type {any[]} */ ...rest) => {
+      const pending = /** @type {(...a: any[]) => Promise<any>} */ (sessions[name])(target, ...rest);
+      return target === req ? pending.then(adopt) : pending;
+    };
+  }
+  bound.revoke = (/** @type {any} */ target, /** @type {any[]} */ ...rest) => {
+    const pending = sessions.revoke(target, ...rest);
+    if (target !== req) {
+      return pending;
+    }
+    return pending.then(result => {
+      req.session = null;
+      return result;
+    });
+  };
+  return bound;
 }

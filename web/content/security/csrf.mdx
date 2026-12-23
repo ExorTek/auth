@@ -161,12 +161,16 @@ Middleware options:
 | `cookieName`       | `'__Host-csrf'`                                       | Set-Cookie name. Without the `__Host-` prefix a sibling subdomain can plant a valid token pair, so the middleware warns (`EXORTEK_SECURITY_CSRF_COOKIE_PREFIX`) — keep it in production or bind tokens with `generateForSession` |
 | `headerName`       | `'x-csrf-token'`                                      | Header the client submits                            |
 | `ignoreMethods`    | `['GET','HEAD','OPTIONS']`                            | Methods NOT verified                                 |
-| `cookieOptions`    | `{ httpOnly, secure, sameSite: 'strict', path: '/' }` | Override individual flags (`partitioned: true` for CHIPS, needs `secure`) |
+| `cookieOptions`    | `{ httpOnly, secure, sameSite: 'lax', path: '/' }`    | Override individual flags (`partitioned: true` for CHIPS, needs `secure`) |
 | `tokenFromRequest` | header → form body                                    | Custom extractor                                     |
 | `fetchMetadata`    | `false`                                               | Decide unsafe requests by `Sec-Fetch-Site` first     |
+| `eager`            | `false`                                               | Issue the cookie on every safe request without one   |
 
-On safe methods, the middleware ensures the browser has a cookie for the next unsafe request. On unsafe methods, it
-verifies the cookie-vs-header pair.
+The cookie is issued when a handler calls `req.csrfToken()` to render a form. A response that carries a token gets
+`Cache-Control: private, no-store`, set again as the response is sent, so a handler or static middleware that sets its
+own policy cannot let a shared cache store one visitor's token. Pages that render no token set no cookie and keep their
+cache policy. `eager: true` issues the cookie on every safe request that arrives without one, as earlier versions did.
+On unsafe methods, the middleware verifies the cookie-vs-header pair.
 
 ### Session mode
 
@@ -174,13 +178,21 @@ With `mode: 'session'` the middleware uses `generateForSession` / `verifyForSess
 verifying when the session id changes. Register your session middleware first.
 
 ```js
-app.use(session({ secret: process.env.SESSION_SECRET }));
-app.use(csrfMiddleware({ secret: process.env.CSRF_SECRET, mode: 'session', getSessionId: req => req.session.id }));
+import { sessionMiddleware } from '@exortek/session/express';
+import { csrfMiddleware } from '@exortek/security/express';
+
+const { middleware: session } = sessionMiddleware({ secret: process.env.SESSION_SECRET, ttl: '7d', idleTtl: '30m' });
+app.use(session);
+app.use(csrfMiddleware({ secret: process.env.CSRF_SECRET, mode: 'session', getSessionId: req => req.session?.id }));
 
 app.get('/form', (req, res) => res.json({ csrf: req.csrfToken() }));
 ```
 
-`req.csrfToken()` returns `undefined` without a session, and an unsafe request without one is refused. For pre-login
+`getSessionId` returns the id of the session the request carries; with `@exortek/session` that is `req.session?.id`
+(`req.session` is `null` for a visitor without one). A lookup that throws on an unsafe request counts as "no session".
+`req.csrfToken()` returns `undefined` without a session, and an unsafe request without one is refused. After a login or a
+rotation made through `req.sessions`, `req.session` is already the new session, so the token rendered in that response
+verifies on the next request. For pre-login
 forms, create the session before rendering the form, and make sure it is saved: a session id that changes on every
 request never verifies.
 

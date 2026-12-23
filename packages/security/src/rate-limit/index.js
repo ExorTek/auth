@@ -32,7 +32,8 @@ import { presets } from './presets.js';
  * @property {(key: string, ttlMs: number, hint?: { limit?: number }) => Promise<StoreEntry>} incr
  *   Atomically increment (or create) the key and return the new state.
  *   `hint.limit` is the limit the counter is checked against; a bounded
- *   store may use it to keep an over-limit counter from being evicted.
+ *   store may use it to keep a counter that has reached it from being
+ *   evicted. `limit: 0` marks a counter that must always be kept.
  *   Stores that do not need it ignore it.
  * @property {(key: string, count: number, ttlMs: number, hint?: { protect?: boolean, protectKey?: string }) => Promise<void>} set
  *   Overwrite (or create) the key with an explicit count and TTL.
@@ -54,6 +55,27 @@ import { presets } from './presets.js';
  *   `true` when the write happened. `tokenBucket` / `leakyBucket` use
  *   this as a CAS so concurrent requests can't double-spend a token —
  *   stores that omit it fall back to last-writer-wins `set`.
+ * @property {(key: string, params: TakeTokenParams) => Promise<TakeTokenResult>} [takeToken]
+ *   Optional: refill, spend one token and write the bucket state in one
+ *   atomic step. `tokenBucket` / `leakyBucket` use it when present, so any
+ *   number of concurrent checks on one key cost one store call each and
+ *   none is denied while tokens remain. Without it they fall back to a
+ *   `get` + `compareAndSet` loop.
+ */
+
+/**
+ * @typedef {object} TakeTokenParams
+ * @property {number} capacity    Bucket size in tokens.
+ * @property {number} ratePerSec  Refill (token bucket) or leak (leaky bucket) rate per second.
+ * @property {number} ttlMs       Expiry of the written state.
+ * @property {number} now         Current unix-ms time, from the caller.
+ * @property {boolean} leaky      The state stores the fill level (`capacity - tokens`) instead of the tokens.
+ */
+
+/**
+ * @typedef {object} TakeTokenResult
+ * @property {boolean} allowed  A token was spent.
+ * @property {number} tokens    Tokens left after the spend (allowed) or available now (denied); may be fractional.
  */
 
 /**
@@ -76,6 +98,12 @@ import { presets } from './presets.js';
  *
  * @typedef {object} Limiter
  * @property {(input: CheckInput) => Promise<LimiterResult>} check
+ * @property {(input: CheckInput) => Promise<void>} [reset]
+ *   Forget the key's hits, as after a correct password: every algorithm,
+ *   `multi()` (each layer) and `withBan()` (also its violations and ban).
+ * @property {(input: CheckInput) => Promise<void>} [refund]
+ *   Give back the key's latest hit (`fixed`, `sliding`, and `multi()` /
+ *   `withBan()` over them), for a request that should not have counted.
  * @property {string} [namespace]  Key prefix (`<name>:`) this limiter writes under; empty with `name: false`.
  */
 

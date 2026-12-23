@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { assertStoreIsolation } from '@exortek/shared/test-helpers/store-contract';
 
 import { memoryStore } from '../../src/stores/memory.js';
+import { createSessionManager } from '../../src/index.js';
 
 function makeRecord(overrides = {}) {
   const now = Date.now();
@@ -327,4 +328,24 @@ test('memory store shares no object with its caller (same as Redis)', async () =
     get: async () => (await store.listByUser('u2'))[0].claims,
   });
   store._stop?.();
+});
+
+test('rotations of one device never evict the other device at the per-user cap', async () => {
+  const SECRET = 'thirty-two-byte-secret-for-session-tests';
+  const store = memoryStore({ maxSessionsPerUser: 50 });
+  const sessions = createSessionManager({ secret: SECRET, ttl: '7d', idleTtl: '30m', store });
+  const cookie = token => ({ headers: { cookie: `__Host-sid=${encodeURIComponent(token)}` } });
+  const laptop = await sessions.issue({ userId: 'u' });
+  let phone = await sessions.issue({ userId: 'u' });
+  for (let i = 0; i < 60; i++) {
+    phone = await sessions.rotate(cookie(phone.token));
+  }
+  assert.ok(await sessions.verify(cookie(laptop.token)), 'laptop session still valid');
+  assert.equal(await store.countActive('u'), 2);
+  // A revoked record still answers as revoked until the sweep.
+  const old = await store.get(laptop.session.id);
+  assert.equal(old.revoked, false);
+  await sessions.revokeById(laptop.session.id);
+  assert.ok((await store.get(laptop.session.id)).revoked);
+  store._stop();
 });

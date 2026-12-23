@@ -3,6 +3,7 @@ import { isNumber } from '@exortek/shared/predicates';
 import { createSweeper } from '@exortek/shared/sweeper';
 
 import { invalidArgument } from '../../internal/guards.js';
+import { spendToken } from '../algorithms/bucket-state.js';
 
 /**
  * @typedef {object} MemoryEntry
@@ -27,7 +28,7 @@ import { invalidArgument } from '../../internal/guards.js';
  * past its limit (`incr` with `{ limit }`), a throttled sliding window
  * (`decr` with `{ protect: true }`, plus the previous window named by
  * `protectKey`) or an exhausted bucket
- * (`compareAndSet` with `{ protect: true }`). When every key is protected
+ * (`compareAndSet` with `{ protect: true }`, or `takeToken`). When every key is protected
  * only the new key is refused, with a `StoreFullError` (`code:
  * 'STORE_FULL'`); existing keys keep working. Callers who write without a
  * hint get plain LRU eviction. Attacker-chosen keys at scale still need a
@@ -64,7 +65,8 @@ export function memoryStore(options = {}) {
     name: 'rateLimit.memoryStore',
     isExpired: (/** @type {MemoryEntry} */ entry, /** @type {number} */ t) => entry.expiresAt <= t,
     isProtected: (/** @type {MemoryEntry} */ entry) =>
-      entry.protect === true || (entry.limit !== undefined && /** @type {number} */ (entry.count) > entry.limit),
+      // At the limit already holds the caller back: the next hit is denied.
+      entry.protect === true || (entry.limit !== undefined && /** @type {number} */ (entry.count) >= entry.limit),
   });
   const sweeper = createSweeper(map.sweep, sweepMs);
 
@@ -184,6 +186,22 @@ export function memoryStore(options = {}) {
       map.delete(key);
       map.set(key, { count: value, expiresAt: now() + ttlMs, protect: hint?.protect === true });
       return true;
+    },
+
+    // Refill + spend + write for the bucket algorithms, with no await in
+    // between, so concurrent checks on one key are serialised for free.
+    async takeToken(key, params) {
+      sweeper.start();
+      const entry = peekFresh(key);
+      const spent = spendToken(entry ? entry.count : null, params);
+      if (spent.state !== null) {
+        map.delete(key);
+        // The write that spends the last token holds the caller back.
+        map.set(key, { count: spent.state, expiresAt: now() + params.ttlMs, protect: spent.tokens < 1 });
+      } else if (entry) {
+        refresh(key, entry);
+      }
+      return { allowed: spent.allowed, tokens: spent.tokens };
     },
 
     async delete(key) {

@@ -130,3 +130,52 @@ test('a per-call impersonation ttl can shorten but not extend the configured one
   assert.ok(short.session.expiresAt - Date.now() <= 5 * 60 * 1000 + 1000);
   sessions.store._stop();
 });
+
+test('impersonate: revoking the admin ends the impersonation sessions they started', async () => {
+  const sessions = createSessionManager({
+    secret: SECRET,
+    ttl: '7d',
+    idleTtl: '30m',
+    impersonation: true,
+    impersonationAuthorize: () => true,
+  });
+  const admin = await sessions.issue({ userId: 'admin' });
+  const adminReq = mkReq(`__Host-sid=${encodeURIComponent(admin.token)}`);
+  const imp = await sessions.impersonate(adminReq, 'target-user');
+  const impCookie = `__Host-sid=${encodeURIComponent(imp.token)}`;
+  assert.ok(await sessions.verify(mkReq(impCookie)));
+
+  // Rotation keeps the link to the admin.
+  const rotated = await sessions.rotate(mkReq(impCookie));
+  const rotatedCookie = `__Host-sid=${encodeURIComponent(rotated.token)}`;
+
+  await sessions.revokeAllForUser('admin');
+  assert.equal(await sessions.verify(mkReq(rotatedCookie)), null);
+
+  // A session the admin starts afterwards is not affected.
+  const admin2 = await sessions.issue({ userId: 'admin', now: Date.now() + 1 });
+  const imp2 = await sessions.impersonate(mkReq(`__Host-sid=${encodeURIComponent(admin2.token)}`), 'target-user', {
+    now: Date.now() + 2,
+  });
+  assert.ok(await sessions.verify(mkReq(`__Host-sid=${encodeURIComponent(imp2.token)}`)));
+  sessions.store._stop();
+});
+
+test('impersonate: markFresh is refused inside an impersonation session', async () => {
+  const sessions = createSessionManager({
+    secret: SECRET,
+    ttl: '7d',
+    idleTtl: '30m',
+    impersonation: true,
+    impersonationAuthorize: () => true,
+  });
+  const admin = await sessions.issue({ userId: 'admin' });
+  const imp = await sessions.impersonate(mkReq(`__Host-sid=${encodeURIComponent(admin.token)}`), 'target-user');
+  const impReq = () => mkReq(`__Host-sid=${encodeURIComponent(imp.token)}`);
+  await assert.rejects(
+    sessions.markFresh(impReq()),
+    err => err instanceof SessionError && err.code === ErrorCode.FORBIDDEN,
+  );
+  assert.equal(await sessions.requireFreshAuth(impReq(), { maxAgeSeconds: 300 }), false);
+  sessions.store._stop();
+});

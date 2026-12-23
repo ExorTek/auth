@@ -5,6 +5,8 @@
  * what any function here returns for a given input invalidates them.
  */
 
+import { isIP } from 'node:net';
+
 import { isString } from './predicates.js';
 
 /**
@@ -18,15 +20,31 @@ function stripZone(addr) {
 }
 
 /**
- * Unwrap an IPv4-mapped address. Dual-stack listeners report IPv4 peers as
- * `::ffff:a.b.c.d`, which must key on the same value as `a.b.c.d`.
+ * Unwrap an IPv4 address carried inside IPv6, so it keys on the same value
+ * as the plain IPv4 address:
+ *
+ * - IPv4-mapped, as dual-stack listeners report IPv4 peers, in either
+ *   spelling: `::ffff:203.0.113.7` or `::ffff:cb00:7107`;
+ * - the NAT64 well-known prefix `64:ff9b::/96` (RFC 6052), where every IPv4
+ *   client of the translator would otherwise share one IPv6 /64.
  *
  * @param {string} addr
  * @returns {string}
  */
 export function unmapIpv4(addr) {
   const mapped = addr.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
-  return mapped ? mapped[1] : addr;
+  if (mapped) {
+    return mapped[1];
+  }
+  if (isIP(addr) !== 6) {
+    return addr;
+  }
+  const groups = expandIpv6Groups(addr).map(group => Number.parseInt(group, 16));
+  const prefix = groups.slice(0, 6).join(',');
+  if (prefix !== '0,0,0,0,0,65535' && prefix !== '100,65435,0,0,0,0') {
+    return addr;
+  }
+  return [groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff].join('.');
 }
 
 /**

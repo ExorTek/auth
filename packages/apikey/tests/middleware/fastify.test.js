@@ -65,3 +65,7 @@ test('fastify plugin answers a store outage with 503 service_unavailable and no 
   assert.equal(reply.sent.headers?.['www-authenticate'], undefined);
   assert.equal(req.apiKey, undefined);
 });
+
+test('apiKeyPlugin declares the Fastify range it supports', () => {
+  assert.equal(apiKeyPlugin[Symbol.for('plugin-meta')].fastify, '^4.28.0 || ^5.0.0');
+});

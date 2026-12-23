@@ -93,14 +93,14 @@ headers({
 
 ### CSRF cookie and `SameSite`
 
-The CSRF cookie defaults to `SameSite=Strict`. A cross-site top-level navigation, such as a link from an email or
-another site, then arrives without the cookie. The middleware mints a new token, and forms already open in other tabs
-fail on submit. The signed token is the CSRF defence, so if your app hits this, relax the cookie:
+The CSRF cookie defaults to `SameSite=Lax`. The signed token is the CSRF defence, not the cookie's `SameSite`; with
+`Strict`, a link from an email or another site arrived without the cookie, a new token replaced it, and forms already
+open in other tabs failed on submit. To keep `Strict` anyway:
 
 ```js
 csrfMiddleware({
   secret: process.env.CSRF_SECRET,
-  cookieOptions: { sameSite: 'lax' }, // bundle: csrf: { secret, cookieOptions }
+  cookieOptions: { sameSite: 'strict' }, // bundle: csrf: { secret, cookieOptions }
 });
 ```
 
@@ -112,7 +112,7 @@ Do not enable it on routes another site must `POST` to, such as an OAuth `form_p
 
 ### Session-bound tokens
 
-`csrfMiddleware({ secret, mode: 'session', getSessionId: req => req.session.id })` derives the token from the session id,
+`csrfMiddleware({ secret, mode: 'session', getSessionId: req => req.session?.id })` derives the token from the session id,
 so there is no CSRF cookie. Register the session middleware first; `getSessionId` is synchronous.
 
 `@exortek/session` ships its own session-bound helpers (`deriveCsrfToken` / `verifyCsrfToken`). The two token formats are
@@ -181,12 +181,15 @@ Codes: `INVALID_ARGUMENT`, `PATH_TRAVERSAL`, `BODY_TOO_LARGE`, `REQUEST_TIMEOUT`
 - **`rateLimit.multi(...)` + `withBan(...)`.** Layer 100/min AND 1000/hour AND after-5-denials-ban-for-1h without
   writing custom logic.
 - **Bounded memory store.** LRU eviction that never drops a key that is holding a caller back: active `withBan` bans,
-  counters past their limit and exhausted buckets are kept. If only those remain, the new key is refused (`STORE_FULL`,
+  counters at their limit and exhausted buckets are kept. If only those remain, the new key is refused (`STORE_FULL`,
   answered as `429` by the middleware). A flood of junk keys cannot lift a victim's throttle.
 - **Custom keys and denial hooks.** `rateLimit.keyGenerator` may be async (`async (req) => apiKeyId(req)`); a key
   that resolves empty falls back to `onMissingKey` (`'shared'` bucket by default, or `'deny'`), never unlimited.
   `rateLimit.onDenied(req, res, result)` runs on every denial and the request ends afterwards: if it sent no response,
   the default `429` goes out. Return exactly `false` to let the request continue (log-only / shadow mode).
+- **Store outages.** When the limiter's store fails, both adapters answer `503 { error: 'RateLimitUnavailable' }` with
+  `Retry-After: 5` and no driver text; `rateLimit.onStoreError: 'allow'` (or a function) lets requests through instead,
+  and `onError(err, req)` gets the error for logging.
 - **Standard rate-limit headers.** `headers: 'draft-8'` sends `RateLimit` / `RateLimit-Policy` structured fields
   (draft-ietf-httpapi-ratelimit-headers-08); `'draft'` keeps the draft-06 `RateLimit-*` names; the default stays
   `X-RateLimit-*`.

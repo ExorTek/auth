@@ -9,6 +9,7 @@ import { cors as buildCorsCheck } from '../cors/index.js';
 import { headers as buildHeaders } from '../headers/index.js';
 import { assertSecret } from '../internal/csrf-secret.js';
 import { invalidArgument } from '../internal/guards.js';
+import { isHttpToken } from '../internal/http-token.js';
 import { SAFE_METHODS } from '../internal/patterns.js';
 import { assertLimiter } from '../rate-limit/options.js';
 import { serializeCookie } from './cookies.js';
@@ -31,6 +32,9 @@ import { serializeCookie } from './cookies.js';
  * @property {string[]} [ignoreMethods=['GET','HEAD','OPTIONS']]
  * @property {object} [cookieOptions]       Overrides for the Set-Cookie flags, e.g. `{ partitioned: true }` (needs secure).
  * @property {(req: unknown) => string | undefined} [tokenFromRequest]
+ * @property {boolean} [eager=false]  Issue the cookie on every safe request that arrives
+ *   without one. By default it is issued only when the handler calls
+ *   `req.csrfToken()`, so pages that render no form set no cookie and stay cacheable.
  * @property {boolean} [fetchMetadata=false]  Decide unsafe requests by `Sec-Fetch-Site`
  *   where the browser sends it: `same-origin` / `none` pass without a token,
  *   `cross-site` is refused. `same-site`, or no header, needs the token.
@@ -40,6 +44,9 @@ import { serializeCookie } from './cookies.js';
  * @typedef {object} RateLimitMiddlewareOptions
  * @property {{ check: Function }} limiter
  * @property {(req: unknown) => string | undefined | Promise<string | undefined>} [keyGenerator]
+ * @property {(req: unknown) => boolean | Promise<boolean>} [skip]
+ *   Return true to let a request through without counting it (a health
+ *   check, a monitor that proves who it is). Runs before the key is derived.
  * @property {(req: unknown, res: unknown, result: object) => unknown} [onDenied]
  *   Runs when a request is denied. The request ends afterwards: if the callback
  *   sent no response, the default 429 is sent. Return exactly `false` to let the
@@ -50,6 +57,20 @@ import { serializeCookie } from './cookies.js';
  *   common bucket; `'deny'` answers 429. Never unlimited.
  * @property {false | 'legacy' | 'draft' | 'draft-8' | RateLimitHeaderNames} [headers='legacy']
  *   Which rate-limit response headers to send.
+ * @property {'deny' | 'allow' | ((err: unknown, req: unknown) => 'deny' | 'allow' | Promise<'deny' | 'allow'>)} [onStoreError='deny']
+ *   What to do when the limiter cannot answer (its store is down). `'deny'`
+ *   answers 503 `{ error: 'RateLimitUnavailable' }` with `Retry-After: 5` on
+ *   every framework, never the error's message; `'allow'` lets the request
+ *   through unlimited. A function decides per request; a throw means `'deny'`.
+ * @property {(err: unknown, req: unknown) => unknown} [onError]
+ *   Called with the limiter's error before `onStoreError` decides, for
+ *   logging. Its own errors are ignored.
+ * @property {'onRequest' | 'preHandler'} [hook]
+ *   Fastify only: the hook the limiter runs in. `onRequest` (the default
+ *   without a `keyGenerator`) refuses a client before its body is read;
+ *   `preHandler` (the default with one) runs after the body is parsed and
+ *   after earlier `preHandler` hooks, such as the session plugin's, so a
+ *   `keyGenerator` can read `request.body` or `request.session`.
  * @property {number} [ipv6Subnet=64]
  *   The default key groups IPv6 clients by this prefix length — one host
  *   usually owns a whole /64, so a per-address key lets it rotate through
@@ -72,7 +93,10 @@ import { serializeCookie } from './cookies.js';
 const CSRF_DEFAULT_COOKIE_FLAGS = Object.freeze({
   httpOnly: true,
   secure: true,
-  sameSite: 'strict',
+  // Lax: the signed token is the defence. Strict drops the cookie on a
+  // link from another site, and the token minted then breaks forms open in
+  // other tabs.
+  sameSite: 'lax',
   path: '/',
 });
 
@@ -110,6 +134,10 @@ export function normalizeCsrf(options) {
   if (!isBoolean(fetchMetadata)) {
     throw invalidArgument('csrf.fetchMetadata must be a boolean');
   }
+  const eager = options.eager ?? false;
+  if (!isBoolean(eager)) {
+    throw invalidArgument('csrf.eager must be a boolean');
+  }
   const cookieOptions = { ...CSRF_DEFAULT_COOKIE_FLAGS, ...(options.cookieOptions ?? {}) };
   // Serialise once and discard: a bad name or attribute throws at boot, not on the first request.
   if (!session) {
@@ -127,6 +155,7 @@ export function normalizeCsrf(options) {
     cookieOptions,
     tokenFromRequest: options.tokenFromRequest,
     fetchMetadata,
+    eager,
   };
 }
 
@@ -144,6 +173,11 @@ export function normalizeRateLimit(options) {
       "rateLimit.trustProxy is not supported — configure your framework's trust-proxy setting instead",
     );
   }
+  for (const name of /** @type {const} */ (['keyGenerator', 'onDenied', 'skip'])) {
+    if (options[name] !== undefined && !isFunction(options[name])) {
+      throw invalidArgument(`rateLimit.${name} must be a function`);
+    }
+  }
   const onMissingKey = options.onMissingKey ?? 'shared';
   if (onMissingKey !== 'shared' && onMissingKey !== 'deny') {
     throw invalidArgument("rateLimit.onMissingKey must be 'shared' or 'deny'");
@@ -152,11 +186,26 @@ export function normalizeRateLimit(options) {
   if (!isInteger(ipv6Subnet) || ipv6Subnet < 1 || ipv6Subnet > 128) {
     throw invalidArgument('rateLimit.ipv6Subnet must be an integer between 1 and 128');
   }
+  const onStoreError = options.onStoreError ?? 'deny';
+  if (onStoreError !== 'deny' && onStoreError !== 'allow' && !isFunction(onStoreError)) {
+    throw invalidArgument("rateLimit.onStoreError must be 'deny', 'allow' or a function");
+  }
+  if (options.onError !== undefined && !isFunction(options.onError)) {
+    throw invalidArgument('rateLimit.onError must be a function');
+  }
+  const hook = options.hook ?? (options.keyGenerator === undefined ? 'onRequest' : 'preHandler');
+  if (hook !== 'onRequest' && hook !== 'preHandler') {
+    throw invalidArgument("rateLimit.hook must be 'onRequest' or 'preHandler'");
+  }
   return {
     limiter: options.limiter,
     keyGenerator: options.keyGenerator,
+    skip: options.skip,
     onDenied: options.onDenied,
     onMissingKey,
+    onStoreError,
+    onError: options.onError,
+    hook: /** @type {'onRequest' | 'preHandler'} */ (hook),
     ipv6Subnet,
     headers: normalizeRateLimitHeaders(options.headers ?? 'legacy'),
   };
@@ -238,6 +287,14 @@ function normalizeRateLimitHeaders(input) {
     return { ...preset };
   }
   if (isObject(input)) {
+    for (const field of /** @type {const} */ (['limit', 'remaining', 'reset', 'retryAfter'])) {
+      const name = input[field];
+      if (name !== undefined && name !== false && !isHttpToken(name)) {
+        throw invalidArgument(
+          `rateLimit.headers.${field} must be a header name or false; got ${JSON.stringify(name) ?? String(name)}`,
+        );
+      }
+    }
     // Start from the legacy preset and let user-supplied fields override.
     // `false` on any field disables just that header.
     return {

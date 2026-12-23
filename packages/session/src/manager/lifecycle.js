@@ -10,7 +10,8 @@ import { generateSessionId } from '../token.js';
 import { detectSuspicious } from './suspicious.js';
 import { copyOptionalFields } from './project.js';
 import { mintSession } from './mint.js';
-import { loginTime, USER_CUTOFF_TTL_MS } from '../internal/cutoff.js';
+import { cutoffTtlMs, loginTime } from '../internal/cutoff.js';
+import { normalizeClaims } from '../internal/claims.js';
 
 /**
  * @param {import('./types.js').ManagerContext} ctx
@@ -85,7 +86,10 @@ export function createLifecycle(ctx, { verify, issue }) {
     // extend — rotation should not become a way to keep an old session
     // alive forever.
     const expiresAt = oldRecord.expiresAt;
-    const claims = options.claims ?? oldRecord.claims;
+    const claims =
+      options.claims === undefined || options.claims === null
+        ? oldRecord.claims
+        : normalizeClaims(options.claims, 'rotate.options.claims', ctx.maxClaimsBytes);
 
     /** @type {import('./types.js').SessionRecord} */
     const next = {
@@ -135,7 +139,7 @@ export function createLifecycle(ctx, { verify, issue }) {
     }
     if (cutoff.keep === previousId && isFunction(store.setUserCutoff)) {
       // The kept session moves to its successor.
-      await store.setUserCutoff(next.uid, { ...cutoff, keep: next.sid }, USER_CUTOFF_TTL_MS);
+      await store.setUserCutoff(next.uid, { ...cutoff, keep: next.sid }, cutoffTtlMs(ctx));
       return;
     }
     await store.revoke(next.sid, 'revoked');

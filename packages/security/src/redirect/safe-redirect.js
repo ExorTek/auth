@@ -1,7 +1,7 @@
-import { isArray } from '@exortek/shared/predicates';
+import { isArray, isObject } from '@exortek/shared/predicates';
 
 import { invalidArgument } from '../internal/guards.js';
-import { hostMatches, isValidHostname } from '../internal/hosts.js';
+import { checkHostPattern, hostMatches, isValidHostname } from '../internal/hosts.js';
 
 /**
  * @typedef {object} SafeRedirectOptions
@@ -13,7 +13,9 @@ import { hostMatches, isValidHostname } from '../internal/hosts.js';
  *   leading `*.` for subdomain wildcards: `*.example.com` matches
  *   `app.example.com` and `sub.app.example.com` but NOT `example.com`
  *   itself. Absolute URLs whose hostname doesn't match any entry are
- *   rejected. Omit to disallow all absolute URLs.
+ *   rejected. Omit to disallow all absolute URLs. Entries are host names
+ *   only: a scheme, port or path, a leading dot, a bare `*` or a wildcard
+ *   over a top-level domain (`*.com`) throws. Ports are not compared.
  * @property {Array<string>} [allowedSchemes=['https']]
  *   Schemes permitted on absolute URLs. `http` is off by default so an
  *   allowlisted host cannot be reached over cleartext; pass
@@ -79,12 +81,23 @@ function normalizeHosts(hosts) {
     return null;
   }
   const list = isArray(hosts) ? hosts : [hosts];
-  return list.map(h => {
-    if (typeof h !== 'string' || h.length === 0) {
-      throw invalidArgument(`safeRedirect: allowedHosts entries must be non-empty strings; got ${JSON.stringify(h)}`);
-    }
-    return h.toLowerCase();
-  });
+  return list.map(h => checkHostPattern(h, 'safeRedirect: allowedHosts', invalidArgument));
+}
+
+/**
+ * @param {unknown} schemes
+ * @returns {Set<string> | null}
+ */
+function normalizeSchemes(schemes) {
+  if (schemes === undefined || schemes === null) {
+    return null;
+  }
+  if (!isArray(schemes) || !schemes.every(s => typeof s === 'string' && /^[a-z][a-z0-9+.-]*$/i.test(s))) {
+    throw invalidArgument(
+      `safeRedirect: allowedSchemes must be an array of scheme names, such as ['https']; got ${JSON.stringify(schemes)}`,
+    );
+  }
+  return new Set(schemes.map(s => s.toLowerCase()));
 }
 
 /**
@@ -126,9 +139,11 @@ function isProtocolRelative(path) {
  * @returns {RedirectPolicy}
  */
 function compilePolicy(options, base) {
+  if (!isObject(options)) {
+    throw invalidArgument(`safeRedirect: options must be an object; got ${options === null ? 'null' : typeof options}`);
+  }
   const defaultTo = options.defaultTo ?? base.defaultTo;
-  const schemes = options.allowedSchemes ?? null;
-  const allowedSchemes = schemes === null ? base.allowedSchemes : new Set(schemes.map(s => s.toLowerCase()));
+  const allowedSchemes = normalizeSchemes(options.allowedSchemes) ?? base.allowedSchemes;
   const allowedHosts = normalizeHosts(options.allowedHosts) ?? base.allowedHosts;
   const allowRelative = (options.allowRelative ?? base.allowRelative) !== false;
 
@@ -177,14 +192,16 @@ function checkTarget(input, policy) {
     if (!allowRelative) {
       return unsafe(defaultTo, 'relative-not-allowed');
     }
-    // Encoded `/` or `\` survive the browser but become separators once a
-    // proxy or a later `res.redirect(req.path)` decodes them.
-    if (/%(2f|5c)/i.test(input)) {
-      return unsafe(defaultTo, 'illegal-chars');
-    }
     // Resolve dot segments the way the browser will: `/..//evil.com`
     // collapses to the protocol-relative `//evil.com`.
     const resolved = new URL(input, 'http://x');
+    // Encoded `/` or `\` in the path survive the browser but become
+    // separators once a proxy or a later `res.redirect(req.path)` decodes
+    // them. In the query string or fragment they are ordinary data (a
+    // nested return URL, an OAuth `redirect_uri`), so only the path is checked.
+    if (/%(2f|5c)/i.test(resolved.pathname)) {
+      return unsafe(defaultTo, 'illegal-chars');
+    }
     if (resolved.pathname.startsWith('//')) {
       return unsafe(defaultTo, 'protocol-relative');
     }

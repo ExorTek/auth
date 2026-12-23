@@ -11,6 +11,18 @@ describe('normalizeIp', () => {
     assert.equal(normalizeIp('203.0.113.5'), '203.0.113.5');
   });
 
+  it('unwraps IPv4 carried in IPv6 in every spelling, and NAT64', () => {
+    assert.equal(normalizeIp('::ffff:cb00:7107'), '203.0.113.7');
+    assert.equal(normalizeIp('0:0:0:0:0:FFFF:CB00:7107'), '203.0.113.7');
+    assert.equal(normalizeIp('64:ff9b::203.0.113.7'), '203.0.113.7');
+    assert.equal(normalizeIp('64:ff9b::cb00:7107'), '203.0.113.7');
+    assert.equal(normalizeIp('64:ff9b::c633:6463'), '198.51.100.99');
+    // Other prefixes stay IPv6.
+    assert.equal(normalizeIp('64:ff9b:1::cb00:7107'), '64:ff9b:1::cb00:7107');
+    assert.equal(normalizeIp('2001:db8::cb00:7107'), '2001:db8::cb00:7107');
+    assert.equal(normalizeIp('not-an-ip'), 'not-an-ip');
+  });
+
   it('keeps the two steps separate', () => {
     assert.equal(unmapIpv4('fe80::1%en0'), 'fe80::1%en0');
   });

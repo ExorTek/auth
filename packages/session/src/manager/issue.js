@@ -1,7 +1,5 @@
 /** Session creation: a fresh login, and an admin borrowing an identity. */
 
-import { isObject } from '@exortek/shared/predicates';
-
 import { SessionError, ErrorCode } from '../errors.js';
 import { assertNonEmptyString, invalidArgument } from '../internal/guards.js';
 import { fire } from '../internal/events.js';
@@ -9,6 +7,7 @@ import { parseDuration } from '../internal/duration.js';
 import { generateSessionId } from '../token.js';
 import { readIp, readUserAgent } from '../fingerprint.js';
 import { mintSession } from './mint.js';
+import { normalizeClaims } from '../internal/claims.js';
 
 const REMEMBER_ME_TTL_FACTOR = 2;
 
@@ -72,21 +71,22 @@ export function createIssue(ctx, { verify }) {
       // already be OVER it (limit lowered between deploys, or a
       // multi-worker race slipped extras in), and a single eviction
       // would leave it there forever.
-      let active = await store.countActive(userId, { limit: concurrentLimit });
-      while (active >= concurrentLimit) {
+      const active = await store.countActive(userId, { limit: concurrentLimit });
+      if (active >= concurrentLimit) {
+        // One read of the list (newest-seen first) covers every eviction.
         const list = await store.listByUser(userId);
-        const oldest = list[list.length - 1];
-        if (!oldest) {
-          break;
+        for (let i = list.length - 1; i >= 0 && i >= concurrentLimit - 1; i--) {
+          await store.revoke(list[i].sid, 'concurrent-limit');
+          await fire(events.onRevoke, list[i].sid, 'concurrent-limit');
         }
-        await store.revoke(oldest.sid, 'concurrent-limit');
-        await fire(events.onRevoke, oldest.sid, 'concurrent-limit');
-        active -= 1;
       }
     }
     const durationMs = options.rememberMe ? ttlMs * REMEMBER_ME_TTL_FACTOR : ttlMs;
     const expiresAt = now + durationMs;
-    const claims = isObject(options.claims) ? options.claims : {};
+    const claims =
+      options.claims === undefined || options.claims === null
+        ? {}
+        : normalizeClaims(options.claims, 'issue.options.claims', ctx.maxClaimsBytes);
 
     const req = options.req;
     if (bindTo && !req) {
@@ -196,7 +196,10 @@ export function createIssue(ctx, { verify }) {
     const record = {
       sid: generateSessionId(),
       uid: targetUserId,
-      claims: options.claims ?? {},
+      claims:
+        options.claims === undefined || options.claims === null
+          ? {}
+          : normalizeClaims(options.claims, 'impersonate.options.claims', ctx.maxClaimsBytes),
       issuedAt: now,
       authAt: now,
       expiresAt,

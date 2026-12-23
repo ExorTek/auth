@@ -141,7 +141,7 @@ test('fastify: rateLimitPlugin honors custom header names via object', async () 
 test('fastify: csrfPlugin issues cookie on GET, verifies on POST', async () => {
   const app = await build(async a => {
     await a.register(fastifyCookie);
-    await a.register(csrfPlugin, { secret: SECRET });
+    await a.register(csrfPlugin, { secret: SECRET, eager: true });
   });
 
   // GET issues cookie.
@@ -205,7 +205,7 @@ test('fastify: securityPlugin composes all four when enabled', async () => {
     await a.register(securityPlugin, {
       headers: {},
       cors: { origin: 'https://app.example.com' },
-      csrf: { secret: SECRET },
+      csrf: { secret: SECRET, eager: true },
       rateLimit: {
         limiter: rateLimit.fixed({ requests: 10, window: '1m', store }),
         keyGenerator: () => 'user',
@@ -229,7 +229,7 @@ test('fastify: securityPlugin composes all four when enabled', async () => {
 test('fastify: csrfPlugin accepts the token from the parsed body', async () => {
   const app = await build(async a => {
     await a.register(fastifyCookie);
-    await a.register(csrfPlugin, { secret: SECRET, formField: '_csrf' });
+    await a.register(csrfPlugin, { secret: SECRET, formField: '_csrf', eager: true });
   });
   const get = await app.inject({ method: 'GET', url: '/ping' });
   const token = get.headers['set-cookie'].match(/__Host-csrf=([^;]+)/)?.[1];
@@ -310,11 +310,24 @@ test('fastify: CORS keeps a Vary an earlier hook already set, on allowed and den
 test('fastify: csrf cookie response is marked private, no-store', async () => {
   const app = await build(async a => {
     await a.register(fastifyCookie);
-    await a.register(csrfPlugin, { secret: SECRET });
+    await a.register(csrfPlugin, { secret: SECRET, eager: true });
   });
   const res = await app.inject({ method: 'GET', url: '/ping' });
   assert.match(String(res.headers['set-cookie']), /__Host-csrf=/);
   assert.equal(res.headers['cache-control'], 'private, no-store');
+  await app.close();
+});
+
+test("fastify: csrf mode 'session' refuses a logged-out request whose session lookup throws", async () => {
+  const app = Fastify();
+  app.decorateRequest('session', null);
+  app.addHook('onRequest', async req => {
+    req.session = req.headers['x-sid'] ? { id: req.headers['x-sid'] } : null;
+  });
+  await app.register(csrfPlugin, { secret: 'x'.repeat(32), mode: 'session', getSessionId: req => req.session.id });
+  app.post('/p', async () => ({ ok: true }));
+  const res = await app.inject({ method: 'POST', url: '/p', headers: { 'x-csrf-token': 'x' } });
+  assert.equal(res.statusCode, 403);
   await app.close();
 });
 
@@ -335,8 +348,8 @@ test("fastify: csrf mode 'session' works without @fastify/cookie", async () => {
 });
 
 for (const [label, register] of [
-  ['csrfPlugin', app => app.register(csrfPlugin, { secret: SECRET })],
-  ['securityPlugin', app => app.register(securityPlugin, { csrf: { secret: SECRET } })],
+  ['csrfPlugin', app => app.register(csrfPlugin, { secret: SECRET, eager: true })],
+  ['securityPlugin', app => app.register(securityPlugin, { csrf: { secret: SECRET, eager: true } })],
 ]) {
   test(`fastify: ${label} issues and verifies the CSRF cookie without @fastify/cookie`, async () => {
     const app = Fastify();
@@ -352,7 +365,7 @@ for (const [label, register] of [
     const setCookies = [issued.headers['set-cookie']].flat();
     assert.ok(setCookies.includes('other=1'), 'other cookies are kept');
     const csrfCookie = setCookies.find(c => c.startsWith('__Host-csrf='));
-    for (const flag of [/; Path=\//i, /; HttpOnly/i, /; Secure/i, /; SameSite=Strict/i]) {
+    for (const flag of [/; Path=\//i, /; HttpOnly/i, /; Secure/i, /; SameSite=Lax/i]) {
       assert.match(csrfCookie, flag);
     }
     const cookie = csrfCookie.split(';')[0];
@@ -365,3 +378,63 @@ for (const [label, register] of [
     await app.close();
   });
 }
+
+test('fastify: a keyGenerator that reads the body keys every client apart', async () => {
+  const app = Fastify();
+  const store = rateLimit.stores.memory();
+  await app.register(rateLimitPlugin, {
+    limiter: rateLimit.fixed({ requests: 1, window: '1h', store }),
+    keyGenerator: req => req.body?.email,
+  });
+  app.post('/login', async () => ({ ok: true }));
+  const codes = [];
+  for (const email of ['a@x', 'b@x', 'c@x', 'd@x']) {
+    codes.push((await app.inject({ method: 'POST', url: '/login', payload: { email } })).statusCode);
+  }
+  assert.deepEqual(codes, [200, 200, 200, 200]);
+  assert.equal((await app.inject({ method: 'POST', url: '/login', payload: { email: 'a@x' } })).statusCode, 429);
+  await app.close();
+  store._stop();
+});
+
+test('fastify: a keyGenerator that reads a session set in an earlier preHandler keys users apart', async () => {
+  const app = Fastify();
+  const store = rateLimit.stores.memory();
+  // Stands in for the session plugin: it fills request.session in preHandler.
+  app.decorateRequest('session', null);
+  app.addHook('preHandler', async request => {
+    request.session = { userId: request.headers['x-user'] };
+  });
+  await app.register(securityPlugin, {
+    rateLimit: { limiter: rateLimit.fixed({ requests: 1, window: '1h', store }), keyGenerator: r => r.session?.userId },
+  });
+  app.get('/', async () => ({ ok: true }));
+  const get = user => app.inject({ url: '/', headers: { 'x-user': user } });
+  assert.equal((await get('u1')).statusCode, 200);
+  assert.equal((await get('u2')).statusCode, 200);
+  assert.equal((await get('u1')).statusCode, 429);
+  await app.close();
+  store._stop();
+});
+
+test('fastify: rateLimit.hook picks the hook, and an unattributed request warns once', async t => {
+  const warn = t.mock.method(process, 'emitWarning', () => {});
+  const app = Fastify();
+  const store = rateLimit.stores.memory();
+  await app.register(rateLimitPlugin, {
+    limiter: rateLimit.fixed({ requests: 5, window: '1h', store }),
+    keyGenerator: req => req.body?.email,
+    hook: 'onRequest',
+  });
+  app.post('/login', async () => ({ ok: true }));
+  for (let i = 0; i < 2; i++) {
+    await app.inject({ method: 'POST', url: '/login', payload: { email: `${i}@x` } });
+  }
+  const unattributed = warn.mock.calls.filter(c => c.arguments[1]?.code === 'EXORTEK_SECURITY_UNATTRIBUTED_RATE_LIMIT');
+  assert.equal(unattributed.length, 1);
+  await app.close();
+  store._stop();
+  const bad = Fastify();
+  bad.register(rateLimitPlugin, { limiter: rateLimit.fixed({ requests: 1, window: '1h', store }), hook: 'later' });
+  await assert.rejects(bad.ready(), /hook/);
+});

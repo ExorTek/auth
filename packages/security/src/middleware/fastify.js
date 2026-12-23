@@ -33,6 +33,37 @@ import {
  *   })
  */
 
+// Headers an `onSend` hook sets again as the response goes out.
+const AT_SEND = Symbol('exortek.security.atSend');
+
+/**
+ * @param {import('fastify').FastifyInstance} fastify
+ */
+function decorateCsrfToken(fastify) {
+  // Declared up front so every request object has the same shape.
+  if (!fastify.hasRequestDecorator('csrfToken')) {
+    fastify.decorateRequest('csrfToken', null);
+  }
+}
+
+/**
+ * Re-apply the headers a runner asked to keep, over whatever the handler
+ * set. Registered once per plugin that may ask.
+ *
+ * @param {import('fastify').FastifyInstance} fastify
+ */
+function attachAtSendHeaders(fastify) {
+  fastify.addHook('onSend', async (_req, reply, payload) => {
+    const forced = /** @type {Map<string, string> | undefined} */ (/** @type {any} */ (reply)[AT_SEND]);
+    if (forced) {
+      for (const [name, value] of forced) {
+        reply.header(name, value);
+      }
+    }
+    return payload;
+  });
+}
+
 /**
  * Build the framework-neutral `AdapterContext` from Fastify's
  * `(request, reply)`. Runners in `core.js` do the actual work.
@@ -80,6 +111,10 @@ function makeFastifyContext(request, reply) {
     },
     // `@fastify/cookie` is optional. Without it, Fastify appends each
     // `set-cookie` header to the ones already set.
+    setHeaderAtSend: (name, value) => {
+      reply.header(name, value);
+      (reply[AT_SEND] ??= new Map()).set(name, value);
+    },
     setCookie: (name, value, opts) => {
       if (isFunction(reply.setCookie)) {
         reply.setCookie(name, value, opts);
@@ -180,6 +215,8 @@ export const csrfPlugin = definePlugin(async function csrfPluginImpl(
   /** @type {import('./core.js').CsrfMiddlewareOptions} */ options,
 ) {
   const csrf = normalizeCsrf(options);
+  decorateCsrfToken(fastify);
+  attachAtSendHeaders(fastify);
   // preHandler, not onRequest: the form-field token lives in the body,
   // which Fastify has not parsed yet during onRequest.
   attachRunner(fastify, ctx => runCsrf(csrf, ctx), 'preHandler');
@@ -191,7 +228,7 @@ export const rateLimitPlugin = definePlugin(async function rateLimitPluginImpl(
   /** @type {import('./core.js').RateLimitMiddlewareOptions} */ options,
 ) {
   const rl = normalizeRateLimit(options);
-  attachRunner(fastify, ctx => runRateLimit(rl, ctx));
+  attachRunner(fastify, ctx => runRateLimit(rl, ctx), rl.hook);
 }, '@exortek/security/rate-limit');
 
 /**
@@ -218,9 +255,11 @@ export const securityPlugin = definePlugin(async function securityPluginImpl(
     attachRunner(fastify, ctx => runCors(corsCheck, ctx, headersEntries));
   }
   if (rateLimit) {
-    attachRunner(fastify, ctx => runRateLimit(rateLimit, ctx));
+    attachRunner(fastify, ctx => runRateLimit(rateLimit, ctx), rateLimit.hook);
   }
   if (csrf) {
+    decorateCsrfToken(fastify);
+    attachAtSendHeaders(fastify);
     attachRunner(fastify, ctx => runCsrf(csrf, ctx), 'preHandler');
   }
 }, '@exortek/security');

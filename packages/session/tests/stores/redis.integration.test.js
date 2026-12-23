@@ -113,7 +113,7 @@ forEachRedisDriver('session redis store', ({ test, client, ns, raw }) => {
 });
 
 forEachRedisDriver('session redis store — countActive', ({ test, client, ns, raw }) => {
-  test('answers from the index size below the limit and prunes revoked sids above it', async () => {
+  test('answers a limit hint from the index size; listByUser prunes revoked sids', async () => {
     const prefix = ns('n');
     const store = redisStore(client(), { keyPrefix: prefix });
     for (const sid of ['a', 'b', 'c']) {
@@ -122,13 +122,14 @@ forEachRedisDriver('session redis store — countActive', ({ test, client, ns, r
     await store.revoke('a');
 
     assert.equal(await store.countActive('u1', { limit: 10 }), 3, 'upper bound below the limit');
-    assert.equal(await store.countActive('u1', { limit: 3 }), 2);
+    assert.equal(await store.countActive('u1', { limit: 3 }), 3, 'upper bound at the limit');
+    assert.equal((await store.listByUser('u1')).length, 2);
     assert.deepEqual((await raw.smembers(`${prefix}u:sess:u1`)).sort(), ['b', 'c']);
     assert.equal(await store.countActive('u1'), 2);
   });
 });
 
-forEachRedisDriver('session redis store — revokeAllForUser racing rotate', ({ test, client, ns }) => {
+forEachRedisDriver('session redis store — revokeAllForUser racing rotate', ({ test, client, ns, raw }) => {
   const SECRET = 'thirty-two-byte-secret-for-session-tests';
   const cookie = token => ({ headers: { cookie: `__Host-sid=${encodeURIComponent(token)}` } });
 
@@ -156,5 +157,25 @@ forEachRedisDriver('session redis store — revokeAllForUser racing rotate', ({ 
       }
     }
     assert.equal(survivors, 0);
+  });
+  test('revoking an admin from another worker ends their impersonation session', async () => {
+    const prefix = ns('imp');
+    const make = () =>
+      createSessionManager({
+        secret: SECRET,
+        ttl: '7d',
+        idleTtl: '30m',
+        impersonation: true,
+        impersonationAuthorize: () => true,
+        store: redisStore(client(), { keyPrefix: prefix }),
+      });
+    const worker1 = make();
+    const worker2 = make();
+    const admin = await worker1.issue({ userId: 'admin' });
+    const imp = await worker1.impersonate(cookie(admin.token), 'victim');
+    assert.ok(await worker2.verify(cookie(imp.token)));
+    await worker2.revokeAllForUser('admin');
+    assert.equal(await worker1.verify(cookie(imp.token)), null);
+    assert.ok((await raw.pttl(`${prefix}rb:admin`)) > 5 * 60_000);
   });
 });

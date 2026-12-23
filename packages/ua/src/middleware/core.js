@@ -62,6 +62,11 @@ function assertEach(options, path, names, assert) {
   }
 }
 
+// The names become `Accept-CH` and `Vary` values: each must be a header name.
+const HTTP_TOKEN = /^[!#$%&'*+\-.^_`|~0-9a-z]+$/i;
+// `attach` names a property set on the request.
+const RESERVED_PROPERTIES = new Set(['__proto__', 'constructor', 'prototype']);
+
 /**
  * @param {UAMiddlewareOptions} [options]
  */
@@ -71,8 +76,13 @@ export function normalizeUaOptions(options) {
   if (options) {
     assertEach(options, path, ['clientHints', 'sendAcceptCH', 'detectBots'], assertBoolean);
     assertEach(options, path, ['onUnknown', 'onBot', 'onParsed'], assertFunction);
-    assertOptionalNonEmptyString(options.attach, `${path}.attach`);
-    assertOptionalNonEmptyString(options.property, `${path}.property`);
+    for (const name of ['attach', 'property']) {
+      const value = /** @type {Record<string, unknown>} */ (options)[name];
+      assertOptionalNonEmptyString(value, `${path}.${name}`);
+      if (RESERVED_PROPERTIES.has(/** @type {string} */ (value))) {
+        throw invalidArgument(`${path}.${name} must not be ${String(value)}`);
+      }
+    }
   }
   const opts = {
     clientHints: true,
@@ -96,7 +106,7 @@ function resolveHints(hints) {
   if (hints === 'all') {
     return ACCEPT_CH.split(', ');
   }
-  if (!isArray(hints) || !hints.every(isString)) {
+  if (!isArray(hints) || !hints.every(name => isString(name) && HTTP_TOKEN.test(name))) {
     throw invalidArgument("uaMiddleware.options.hints must be 'all' or an array of header names");
   }
   return hints.map(name => name.toLowerCase());
@@ -120,6 +130,31 @@ function hintHeaders(headers, opts) {
   return Object.fromEntries(opts.hints.map(name => [name, headers[name]]));
 }
 
+/** @type {WeakMap<object, PropertyDescriptorMap>} */
+const descriptorCache = new WeakMap();
+
+/**
+ * The property descriptors of a (frozen, shared) parse result, made
+ * configurable again so each request's copy is an ordinary object.
+ *
+ * @param {object} parsed
+ * @returns {PropertyDescriptorMap}
+ */
+function descriptorsOf(parsed) {
+  let descriptors = descriptorCache.get(parsed);
+  if (!descriptors) {
+    descriptors = Object.getOwnPropertyDescriptors(parsed);
+    for (const descriptor of Object.values(descriptors)) {
+      descriptor.configurable = true;
+      if ('value' in descriptor) {
+        descriptor.writable = true;
+      }
+    }
+    descriptorCache.set(parsed, descriptors);
+  }
+  return descriptors;
+}
+
 /**
  * Parse one request and run the callbacks in order: `onBot`, `onUnknown`,
  * `onParsed`. A denied request stops after `onBot`.
@@ -137,9 +172,10 @@ export function runUa(headers, opts, req) {
 
   const bot = opts.detectBots ? detectBot(ua) : null;
   // Copy the lazy getters rather than spreading them — a spread reads every
-  // getter and runs every parser, though most handlers read one field.
+  // getter and runs every parser, though most handlers read one field. The
+  // descriptors are built once per cached parse result.
   const result = /** @type {import('../index.js').UAResult & { bot: import('../bots.js').BotInfo | null }} */ (
-    Object.defineProperties({}, Object.getOwnPropertyDescriptors(parsed))
+    Object.defineProperties({}, descriptorsOf(parsed))
   );
   result.bot = bot;
 

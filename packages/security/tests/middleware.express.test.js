@@ -104,7 +104,7 @@ test('express: rateLimitMiddleware denies over limit', async () => {
 test('express: csrfMiddleware issues + verifies', async () => {
   const app = makeApp(a => {
     a.use(cookieParser());
-    a.use(csrfMiddleware({ secret: SECRET }));
+    a.use(csrfMiddleware({ secret: SECRET, eager: true }));
   });
 
   const g = await fetchTest(app, { path: '/ping' });
@@ -388,7 +388,7 @@ test('express: the draft rate-limit preset sends delta-seconds and the limit, no
 test('express: csrf cookie response is marked private, no-store', async () => {
   const app = makeApp(a => {
     a.use(cookieParser());
-    a.use(csrfMiddleware({ secret: SECRET }));
+    a.use(csrfMiddleware({ secret: SECRET, eager: true }));
   });
   const g = await fetchTest(app, { path: '/ping' });
   assert.match(g.headers['set-cookie'], /__Host-csrf=/);
@@ -431,7 +431,7 @@ test('csrfMiddleware accepts a Uint8Array secret, like csrf.generate', () => {
 });
 
 test('express: csrf fetchMetadata trusts Sec-Fetch-Site and falls back to the token', async () => {
-  const app = makeApp(a => a.use(csrfMiddleware({ secret: SECRET, fetchMetadata: true })));
+  const app = makeApp(a => a.use(csrfMiddleware({ secret: SECRET, fetchMetadata: true, eager: true })));
   const post = site =>
     fetchTest(app, { method: 'POST', path: '/echo', headers: site ? { 'sec-fetch-site': site } : {} });
   assert.equal((await post('same-origin')).status, 200);
@@ -489,6 +489,22 @@ test("express: csrf mode 'session' binds the token to the session and sets no co
 
   const anonymous = await fetchTest(app, { path: '/token' });
   assert.equal(anonymous.body.token, null);
+});
+
+test("express: csrf mode 'session' refuses a logged-out request whose session lookup throws", async () => {
+  // `req.session` is null without a session, so `req.session.id` throws.
+  const app = makeApp(a => {
+    a.use((req, _res, next) => {
+      req.session = req.headers['x-sid'] ? { id: req.headers['x-sid'] } : null;
+      next();
+    });
+    a.use(csrfMiddleware({ secret: SECRET, mode: 'session', getSessionId: req => req.session.id }));
+  });
+  const res = await fetchTest(app, { method: 'POST', path: '/echo', headers: { 'x-csrf-token': 'x' } });
+  assert.equal(res.status, 403);
+  const token = csrf.generateForSession('s1', SECRET);
+  const ok = await fetchTest(app, { method: 'POST', path: '/echo', headers: { 'x-sid': 's1', 'x-csrf-token': token } });
+  assert.equal(ok.status, 200);
 });
 
 test("express: csrf mode 'session' rejects a misconfigured session lookup", async () => {

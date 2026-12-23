@@ -56,6 +56,14 @@ describe('createFingerprint()', () => {
     assert.notEqual(fp1, fp2);
   });
 
+  it('reads IPv4 inside IPv6 (hex-mapped, NAT64) as the IPv4 address', () => {
+    const fp = ip => createFingerprint({ ua: CHROME_WIN_UA, ip }, { subnet: true });
+    assert.equal(fp('::ffff:cb00:7107'), fp('203.0.113.7'));
+    assert.equal(fp('64:ff9b::203.0.113.7'), fp('203.0.113.7'));
+    assert.notEqual(fp('::ffff:cb00:7107'), fp('::ffff:c633:6463'));
+    assert.notEqual(fp('64:ff9b::203.0.113.7'), fp('64:ff9b::198.51.100.99'));
+  });
+
   it('ignores IP by default', () => {
     const fp1 = createFingerprint({ ua: CHROME_WIN_UA, ip: '1.2.3.4' });
     const fp2 = createFingerprint({ ua: CHROME_WIN_UA, ip: '5.6.7.8' });

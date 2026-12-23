@@ -122,6 +122,17 @@ set — end them the same way you end any other session:
 - `sessions.revokeAllForUser(targetUserId)` — includes the
   impersonation session because it belongs to the target user in the
   store's index.
+- `sessions.revokeAllForUser(adminUserId)` (or the admin's
+  `revokeAllExceptCurrent`) — ends every impersonation session that admin
+  started before the call, so off-boarding or a compromise response on the
+  admin account also ends the borrowed identities. The next request on such
+  a session is denied with `onDeny('impersonator-revoked')`. This needs a
+  store with `setUserCutoff` / `getUserCutoff` (both bundled stores have
+  them).
+
+`markFresh(req)` inside an impersonation session throws `FORBIDDEN`: a
+fresh-auth stamp says the account holder just re-authenticated, and in an
+impersonation session nobody did, so sudo-gated routes stay closed.
 
 <Callout type="warning">
   **The admin does not automatically get their own session back on

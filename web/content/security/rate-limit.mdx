@@ -50,6 +50,16 @@ Every `check()` returns:
 
 Middleware translates this into `429` + `Retry-After` + standard `X-RateLimit-*` response headers.
 
+## `reset` and `refund`
+
+```ts
+limiter.reset({ key }): Promise<void>   // every algorithm, multi, withBan
+limiter.refund({ key }): Promise<void>  // fixed, sliding, and multi / withBan over them
+```
+
+`reset` forgets the key's hits, as after a correct password; on `withBan` it also clears the key's violations and ban.
+`refund` gives back the latest hit, for a request that should not have counted.
+
 ## `fixed`
 
 ```ts
@@ -148,14 +158,26 @@ A `sliding` limiter for password and one-time-code endpoints: 5 attempts per 15 
 by the account being tried as well as by client IP.
 
 ```js
-const limiter = rateLimit.presets.login({ store: rateLimit.stores.memory() });
-await limiter.check({ key: `${ip}:${email}` });
+const login = rateLimit.presets.login({ store: rateLimit.stores.memory() });
+
+const verdict = await login.check({ key: `acct:${email}` });
+if (!verdict.allowed) return res.status(429).set('Retry-After', String(verdict.retryAfter)).end();
+if (await passwordOk(email, password)) await login.reset({ key: `acct:${email}` });
 ```
+
+Every attempt counts, the successful ones too, so call `reset` after a correct password; otherwise a user who signs in
+five times in a quarter of an hour is locked out.
+
+<Callout type="warning">
+  A key per account lets anyone who knows the account name lock its owner out for the window. That is the price of
+  stopping a distributed guess at one account. Put a per-IP layer in front of it so one client cannot burn every
+  account's budget: `multi({ limiters: [byIp, byAccount], sequential: true })`.
+</Callout>
 
 ## `multi`
 
 ```ts
-rateLimit.multi({ limiters }): Limiter
+rateLimit.multi({ limiters, sequential? }): Limiter
 ```
 
 Combine multiple limiters. The request is allowed only if **every** inner limiter allows it; when any denies, the
@@ -170,9 +192,14 @@ const perDay = rateLimit.sliding({ requests: 10_000, window: '1d', store });
 const limiter = rateLimit.multi({ limiters: [perMin, perHour, perDay] });
 ```
 
-Every inner limiter has already recorded the hit against its own store by the time `multi` reads the result, so a
-partial-failure "roll back across layers" is not attempted. If atomicity across layers matters, use a single limiter
-with a longer window.
+By default every inner limiter is checked at once and has recorded the hit by the time `multi` reads the result, so a
+partial-failure "roll back across layers" is not attempted. With `sequential: true` the layers run in order and the
+first denial stops the rest. Put the per-IP layer first: a client it refuses then no longer spends the per-account
+budget of the accounts it tries.
+
+```js
+const limiter = rateLimit.multi({ limiters: [byIp, byAccount], sequential: true });
+```
 
 ## `withBan`
 
@@ -212,8 +239,15 @@ const login = rateLimit.sliding({ requests: 5, window: '15m', store, name: 'logi
 const otp = rateLimit.sliding({ requests: 5, window: '15m', store, name: 'otp' });
 ```
 
-`withBan` scopes its ban keys to the limiter it wraps; pass `name` to override. Upgrading from a version without
-namespaces resets stored counters once, because the key names change.
+The derived namespace names the algorithm too (`f5-900000`, `s5-900000`, `tb5-1`, `lb5-1`), so a `fixed` and a
+`sliding` limiter with equal settings never share keys. `multi()` takes the namespaces of its layers joined with `+`, or
+the `name` you give it.
+
+`withBan` scopes its ban keys to the limiter it wraps; pass `name` to override. A wrapped limiter without a namespace (a
+custom `{ check }`, a limiter with `name: false`, a `multi()` over one) needs `name`, or `name: false` to share the
+unprefixed ban keys on purpose: without it, `withBan` throws.
+
+Upgrading resets stored counters and bans once, because the key names change.
 
 ## Stores
 
@@ -237,8 +271,8 @@ rateLimit.stores.memory({ maxKeys?, sweepMs? }): RateLimitStore
 ```
 
 In-process. When `maxKeys` is reached, expired keys are dropped first, then the least-recently-_used_ key that is
-**not protected**. A key is protected while it is holding a caller back: an active `withBan` ban, a counter past its
-limit, or a bucket with no token left. If every key is protected, only the new key is refused with a `StoreFullError`
+**not protected**. A key is protected while it is holding a caller back: an active `withBan` ban or its violation
+count, a counter that has reached its limit, a `slowDown` counter past `delayAfter`, or a bucket with no token left. If every key is protected, only the new key is refused with a `StoreFullError`
 (`code: 'STORE_FULL'`); keys already stored keep working, and the Express and Fastify middleware answer `429` for the
 refused client. So a flood of new keys (junk usernames, a rotated IPv6 /48) cannot reset the counter or lift the ban
 that is throttling someone else. Lazy TTL removal + periodic sweep (setInterval, `.unref()`d).
@@ -254,10 +288,11 @@ deployments.
 ### `redis`
 
 ```ts
-rateLimit.stores.redis(client, { prefix? }): RateLimitStore
+rateLimit.stores.redis(client, { prefix?, dialect? }): RateLimitStore
 ```
 
-Takes an **`ioredis`** (5, 6) or **`node-redis`** (4.6, 5, 6) client on Redis 6.2 or later; any other client is refused at construction.
+Takes an **`ioredis`** (5, 6) or **`node-redis`** (4.6, 5, 6) client on Redis 6.2 or later; any other client is refused at construction. A wrapper that hides the driver (metrics, tracing, a
+circuit breaker) needs `dialect: 'ioredis' | 'node-redis'`.
 
 - `incr` runs one Lua script (`INCR` + `PEXPIRE`-when-fresh) so atomicity across concurrent callers is guaranteed by
   Redis.

@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { promises as dns } from 'node:dns';
+
 import Fastify from 'fastify';
 
 import { UaError } from '../src/index.js';
@@ -13,6 +15,18 @@ const HOST = 'crawl-66-249-66-1.googlebot.com';
 
 const dnsError = code => Object.assign(new Error(code), { code });
 
+// The PTR name a resolver is asked for (`resolvePtr`), from the address.
+function arpa(ip) {
+  if (!ip.includes(':')) {
+    return `${ip.split('.').reverse().join('.')}.in-addr.arpa`;
+  }
+  const [head, tail = ''] = ip.split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const groups = [...h, ...Array(8 - h.length - t.length).fill('0'), ...t].map(g => g.padStart(4, '0'));
+  return `${groups.join('').split('').reverse().join('.')}.ip6.arpa`;
+}
+
 function fakeResolver({ ptr = {}, a = {}, aaaa = {} } = {}) {
   const calls = [];
   const lookup = (table, kind) => async name => {
@@ -23,7 +37,8 @@ function fakeResolver({ ptr = {}, a = {}, aaaa = {} } = {}) {
     }
     return value;
   };
-  return { calls, reverse: lookup(ptr, 'ptr'), resolve4: lookup(a, 'a'), resolve6: lookup(aaaa, 'aaaa') };
+  const byArpa = Object.fromEntries(Object.entries(ptr).map(([ip, value]) => [arpa(ip), value]));
+  return { calls, resolvePtr: lookup(byArpa, 'ptr'), resolve4: lookup(a, 'a'), resolve6: lookup(aaaa, 'aaaa') };
 }
 
 const google = () => fakeResolver({ ptr: { '66.249.66.1': [HOST] }, a: { [HOST]: ['66.249.66.1'] } });
@@ -96,10 +111,10 @@ describe('botGuard — verify (forward-confirmed reverse DNS)', () => {
 
   it('a failed or slow lookup is unverified: allowed by default, blocked with onError: block', async () => {
     const servfail = fakeResolver({ ptr: { '203.0.113.9': dnsError('ESERVFAIL') } });
-    const hung = { reverse: () => new Promise(() => {}), resolve4: async () => [], resolve6: async () => [] };
+    const hung = { resolvePtr: () => new Promise(() => {}), resolve4: async () => [], resolve6: async () => [] };
     const throwing = {
       ...hung,
-      reverse() {
+      resolvePtr() {
         throw new Error('boom');
       },
     };
@@ -144,8 +159,122 @@ describe('botGuard — verify (forward-confirmed reverse DNS)', () => {
     assert.equal(await request(guard, '203.0.113.9'), 200);
   });
 
+  for (const code of ['ESERVFAIL', 'EREFUSED', 'ECONNREFUSED', 'ETIMEOUT']) {
+    it(`a resolver failure (${code}) is unverified, not spoofed, and is looked up again after 30 s`, async t => {
+      t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+      const resolver = fakeResolver({ ptr: { '66.249.66.1': dnsError(code) } });
+      const seen = [];
+      const guard = botGuard({ verify: { resolver }, onAllowed: bot => seen.push(bot.verification) });
+      assert.equal(await request(guard, '66.249.66.1'), 200);
+      assert.deepEqual(seen, ['unverified']);
+      t.mock.timers.tick(30_001);
+      await request(guard, '66.249.66.1');
+      assert.equal(resolver.calls.filter(c => c.startsWith('ptr')).length, 2);
+    });
+  }
+
+  for (const code of ['ENOTFOUND', 'ENODATA']) {
+    it(`a DNS answer without a PTR record (${code}) is spoofed`, async () => {
+      let blocked;
+      const resolver = fakeResolver({ ptr: { '203.0.113.9': dnsError(code) } });
+      const guard = botGuard({ verify: { resolver }, onBlocked: bot => (blocked = bot) });
+      assert.equal(await request(guard, '203.0.113.9'), 403);
+      assert.equal(blocked.verification, 'spoofed');
+    });
+  }
+
+  it('with a resolver that only has reverse, a PTR error is never a spoof', async () => {
+    const resolver = {
+      reverse: async () => {
+        throw dnsError('ENOTFOUND');
+      },
+      resolve4: async () => [],
+      resolve6: async () => [],
+    };
+    const seen = [];
+    const guard = botGuard({ verify: { resolver }, onAllowed: bot => seen.push(bot.verification) });
+    assert.equal(await request(guard, '203.0.113.9'), 200);
+    assert.deepEqual(seen, ['unverified']);
+    const hosts = { reverse: async () => [HOST], resolve4: async () => ['66.249.66.1'], resolve6: async () => [] };
+    assert.equal(await request(botGuard({ verify: { resolver: hosts } }), '66.249.66.1'), 200);
+  });
+
+  it('keeps a spoofed verdict for 5 minutes, not the whole cacheTtl', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const resolver = fakeResolver();
+    const guard = botGuard({ verify: { resolver } });
+    assert.equal(await request(guard, '203.0.113.9'), 403);
+    t.mock.timers.tick(4 * 60_000);
+    await request(guard, '203.0.113.9');
+    assert.equal(resolver.calls.filter(c => c.startsWith('ptr')).length, 1);
+    t.mock.timers.tick(60_001);
+    await request(guard, '203.0.113.9');
+    assert.equal(resolver.calls.filter(c => c.startsWith('ptr')).length, 2);
+  });
+
+  it('caps lookups in flight, and a negative verdict covers the IPv6 /64', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    let calls = 0;
+    const resolver = {
+      resolvePtr: () => {
+        calls++;
+        peak = Math.max(peak, ++inFlight);
+        return new Promise(resolve => setTimeout(resolve, 20)).then(() => {
+          inFlight--;
+          throw dnsError('ENOTFOUND');
+        });
+      },
+      resolve4: async () => [],
+      resolve6: async () => [],
+    };
+    const guard = botGuard({ verify: { resolver, timeout: 1000 } });
+    const ips = Array.from({ length: 500 }, (_, i) => `2001:db8:1:2::${(i + 1).toString(16)}`);
+    const statuses = await Promise.all(ips.map(ip => request(guard, ip)));
+    assert.ok(peak <= 50, `peak ${peak}`);
+    assert.equal(calls, 50);
+    assert.equal(statuses.filter(s => s === 403).length, 50);
+    // The /64 now has a spoofed verdict: a new address in it is not looked up.
+    assert.equal(await request(guard, '2001:db8:1:2::ffff'), 403);
+    assert.equal(calls, 50);
+    // Another /64 is.
+    await request(guard, '2001:db8:1:3::1');
+    assert.equal(calls, 51);
+  });
+
+  it('builds one default resolver and does not cancel it on a time-out', async t => {
+    let built = 0;
+    let cancelled = 0;
+    class HungResolver {
+      constructor() {
+        built++;
+      }
+      resolvePtr() {
+        return new Promise(() => {});
+      }
+      cancel() {
+        cancelled++;
+      }
+    }
+    t.mock.method(dns, 'Resolver', HungResolver);
+    const guard = botGuard({ verify: { timeout: 10 } });
+    for (const ip of ['66.249.66.1', '66.249.66.2', '66.249.66.3']) {
+      assert.equal(await request(guard, ip), 200);
+    }
+    assert.equal(built, 1);
+    assert.equal(cancelled, 0);
+  });
+
   it('rejects malformed options', () => {
-    for (const verify of ['yes', { onError: 'deny' }, { timeout: 0 }, { cacheMax: -1 }, { getIp: 'x' }]) {
+    for (const verify of [
+      'yes',
+      { onError: 'deny' },
+      { timeout: 0 },
+      { cacheMax: -1 },
+      { getIp: 'x' },
+      { maxLookups: 0 },
+      { resolver: { resolve4() {}, resolve6() {} } },
+    ]) {
       assert.throws(() => botGuard({ verify }), UaError, JSON.stringify(verify));
     }
   });

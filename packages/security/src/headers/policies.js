@@ -90,26 +90,41 @@ export function buildCsp(options) {
   /** @type {CspOptions} */
   const opts = options === true || options === undefined ? {} : options;
   const useDefaults = opts.useDefaults !== false;
-  /** @type {Record<string, string[]>} */
-  const merged = useDefaults ? { ...CSP_DEFAULT_DIRECTIVES } : {};
+  // Keyed by wire name, so `scriptSrc` and `'script-src'` are one directive:
+  // a second spelling used to add a second `script-src`, and browsers obey
+  // the first, the default.
+  /** @type {Map<string, string[]>} */
+  const merged = new Map();
+  if (useDefaults) {
+    for (const [name, value] of Object.entries(CSP_DEFAULT_DIRECTIVES)) {
+      merged.set(kebab(name), value);
+    }
+  }
   if (opts.directives) {
+    /** @type {Map<string, string>} */
+    const given = new Map();
     for (const [name, value] of Object.entries(opts.directives)) {
+      const wire = kebab(name);
+      if (!DIRECTIVE_NAME.test(wire)) {
+        throw invalidArgument(`csp directive name '${wire}' must match ${DIRECTIVE_NAME}`);
+      }
+      const earlier = given.get(wire);
+      if (earlier !== undefined) {
+        throw invalidArgument(`csp directive '${wire}' is given twice, as '${earlier}' and '${name}'`);
+      }
+      given.set(wire, name);
       // `false` explicitly removes a default-provided directive; useful for
       // turning off e.g. upgrade-insecure-requests during local dev.
       if (value === false) {
-        delete merged[name];
+        merged.delete(wire);
         continue;
       }
       assertDirectiveValue(value, name);
-      merged[name] = value;
+      merged.set(wire, value);
     }
   }
   const parts = [];
-  for (const [name, value] of Object.entries(merged)) {
-    const wire = kebab(name);
-    if (!DIRECTIVE_NAME.test(wire)) {
-      throw invalidArgument(`csp directive name '${wire}' must match ${DIRECTIVE_NAME}`);
-    }
+  for (const [wire, value] of merged) {
     parts.push(value.length === 0 ? wire : `${wire} ${value.join(' ')}`);
   }
   return {

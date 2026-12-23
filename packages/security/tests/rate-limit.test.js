@@ -545,7 +545,7 @@ test('withBan: short-circuits base limiter while banned', async () => {
       return { allowed: false, remaining: 0, reset: new Date(Date.now() + 60_000), retryAfter: 60 };
     },
   };
-  const limiter = rateLimit.withBan(base, { store, threshold: 1, banDuration: '5m' });
+  const limiter = rateLimit.withBan(base, { store, threshold: 1, banDuration: '5m', name: 'api' });
 
   await limiter.check({ key: 'ip' }); // one denial → hits threshold, bans
   const callsBefore = baseCalls;
@@ -565,7 +565,7 @@ test('withBan: concurrent denials past threshold all land in the ban window (no 
     // A limiter that denies every call — simulates a bucket already at zero.
     check: async () => ({ allowed: false, remaining: 0, reset: new Date(Date.now() + 60_000), retryAfter: 60 }),
   };
-  const limiter = rateLimit.withBan(base, { store, threshold: 5, banDuration: '10m' });
+  const limiter = rateLimit.withBan(base, { store, threshold: 5, banDuration: '10m', name: 'api' });
 
   const results = await Promise.all(Array.from({ length: 20 }, () => limiter.check({ key: 'ip' })));
   assert.equal(
@@ -653,6 +653,65 @@ test('tokenBucket: still works on stores without compareAndSet (fallback path)',
   assert.equal((await limiter.check({ key: 'u' })).allowed, false);
   base._stop();
 });
+
+for (const algo of ['tokenBucket', 'leakyBucket']) {
+  const make = (capacity, rate, store) =>
+    algo === 'tokenBucket'
+      ? rateLimit.tokenBucket({ capacity, refillRate: rate, store })
+      : rateLimit.leakyBucket({ capacity, leakRate: rate, store });
+
+  test(`${algo}: 500 concurrent checks on one key are all allowed while tokens remain`, async () => {
+    const store = rateLimit.stores.memory();
+    const limiter = make(10_000, 1, store);
+    const results = await Promise.all(Array.from({ length: 500 }, () => limiter.check({ key: 'u' })));
+    assert.equal(results.filter(r => !r.allowed).length, 0);
+    store._stop();
+  });
+
+  test(`${algo}: capacity 5 with 50 concurrent checks admits exactly 5`, async () => {
+    const store = rateLimit.stores.memory();
+    const limiter = make(5, 0.001, store);
+    const results = await Promise.all(Array.from({ length: 50 }, () => limiter.check({ key: 'u' })));
+    assert.equal(results.filter(r => r.allowed).length, 5);
+    store._stop();
+  });
+
+  test(`${algo}: a store with takeToken is called once per check`, async () => {
+    const base = rateLimit.stores.memory();
+    let calls = 0;
+    const store = rateLimit.stores.custom({
+      get: () => assert.fail('get must not be called'),
+      incr: () => assert.fail('incr must not be called'),
+      set: () => assert.fail('set must not be called'),
+      delete: k => base.delete(k),
+      compareAndSet: () => assert.fail('compareAndSet must not be called'),
+      takeToken: (k, params) => {
+        calls++;
+        return base.takeToken(k, params);
+      },
+    });
+    const limiter = make(10_000, 1, store);
+    await Promise.all(Array.from({ length: 100 }, () => limiter.check({ key: 'u' })));
+    assert.equal(calls, 100);
+    base._stop();
+  });
+
+  test(`${algo}: CAS-only stores admit concurrent checks on a networked-like store`, async () => {
+    const base = rateLimit.stores.memory();
+    const tick = () => new Promise(resolve => setImmediate(resolve));
+    const store = rateLimit.stores.custom({
+      get: async k => (await tick(), base.get(k)),
+      incr: (k, t) => base.incr(k, t),
+      set: (k, c, t) => base.set(k, c, t),
+      delete: k => base.delete(k),
+      compareAndSet: async (k, e, v, t, h) => (await tick(), base.compareAndSet(k, e, v, t, h)),
+    });
+    const limiter = make(10_000, 1, store);
+    const results = await Promise.all(Array.from({ length: 100 }, () => limiter.check({ key: 'u' })));
+    assert.equal(results.filter(r => !r.allowed).length, 0);
+    base._stop();
+  });
+}
 
 test('token / leaky bucket: polling every millisecond does not speed up the refill', async () => {
   for (const algo of ['tokenBucket', 'leakyBucket']) {
@@ -878,6 +937,62 @@ test('namespace: withBan bans are scoped to the wrapped limiter', async () => {
   store._stop();
 });
 
+test('namespace: two withBan(multi()) wrappers on one store keep their bans apart', async () => {
+  const store = rateLimit.stores.memory();
+  const wrap = name =>
+    rateLimit.withBan(
+      rateLimit.multi({
+        limiters: [
+          rateLimit.fixed({ requests: 1, window: '1h', store, name: `${name}-min` }),
+          rateLimit.fixed({ requests: 10, window: '1h', store, name: `${name}-hour` }),
+        ],
+      }),
+      { store, threshold: 1, banDuration: '1h' },
+    );
+  const search = wrap('search');
+  const login = wrap('login');
+  await search.check({ key: 'u' });
+  await search.check({ key: 'u' }); // denied: search bans u
+  assert.equal((await search.check({ key: 'u' })).allowed, false);
+  assert.equal((await login.check({ key: 'u' })).allowed, true);
+  assert.equal(
+    rateLimit.multi({ limiters: [rateLimit.fixed({ requests: 1, window: '1h', store, name: 'a' })], name: 'm' })
+      .namespace,
+    'm:',
+  );
+  store._stop();
+});
+
+test('namespace: withBan over fixed and over sliding with equal settings keep their bans apart', async () => {
+  const store = rateLimit.stores.memory();
+  const opts = { store, threshold: 1, banDuration: '1h' };
+  const fixed = rateLimit.withBan(rateLimit.fixed({ requests: 1, window: '1h', store }), opts);
+  const sliding = rateLimit.withBan(rateLimit.sliding({ requests: 1, window: '1h', store }), opts);
+  await fixed.check({ key: 'u' });
+  await fixed.check({ key: 'u' }); // denied: fixed bans u
+  assert.equal((await fixed.check({ key: 'u' })).allowed, false);
+  assert.equal((await sliding.check({ key: 'u' })).allowed, true);
+  store._stop();
+});
+
+test('namespace: withBan over a limiter without a namespace needs a name', () => {
+  const store = rateLimit.stores.memory();
+  const bare = { check: async () => ({ allowed: true, remaining: 1, reset: null, retryAfter: null }) };
+  assert.throws(() => rateLimit.withBan(bare, { store, threshold: 1, banDuration: '1h' }), /name is required/);
+  assert.throws(
+    () =>
+      rateLimit.withBan(rateLimit.fixed({ requests: 1, window: '1h', store, name: false }), {
+        store,
+        threshold: 1,
+        banDuration: '1h',
+      }),
+    /name is required/,
+  );
+  rateLimit.withBan(bare, { store, threshold: 1, banDuration: '1h', name: false });
+  rateLimit.withBan(bare, { store, threshold: 1, banDuration: '1h', name: 'api' });
+  store._stop();
+});
+
 test('namespace: rejects a bad name', () => {
   const store = rateLimit.stores.memory();
   for (const name of ['', 'a:b', 5, null]) {
@@ -979,4 +1094,52 @@ test('presets.login takes overrides and still needs a store', async () => {
   assert.equal((await limiter.check({ key: 'u' })).allowed, false);
   assert.throws(() => rateLimit.presets.login(), SecurityError);
   store._stop();
+});
+
+test('redis store: dialect names the driver behind a wrapper that hides it', async () => {
+  const calls = [];
+  const inner = createFakeRedis({
+    dialect: 'ioredis',
+    eval: ({ keys, args }) => {
+      calls.push({ keys, args });
+      return [1, 1000];
+    },
+  });
+  const wrapper = {
+    eval: (...a) => inner.eval(...a),
+    set: (...a) => inner.set(...a),
+    del: (...a) => inner.del(...a),
+    get: (...a) => inner.get(...a),
+  };
+  const store = rateLimit.stores.redis(wrapper, { dialect: 'ioredis' });
+  await store.incr('k', 1000);
+  assert.deepEqual(calls[0].keys, ['rl:k']);
+  assert.deepEqual(calls[0].args, ['1000']);
+  assert.throws(() => rateLimit.stores.redis(wrapper, { dialect: 'upstash' }), /dialect/);
+});
+
+test('sliding: the current count and the previous window are read in one round trip', async () => {
+  const memory = rateLimit.stores.memory();
+  let inFlight = 0;
+  let peak = 0;
+  const slow =
+    fn =>
+    async (...args) => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise(r => setTimeout(r, 5));
+      inFlight--;
+      return fn(...args);
+    };
+  const store = rateLimit.stores.custom({
+    get: slow(memory.get),
+    incr: slow(memory.incr),
+    set: slow(memory.set),
+    delete: slow(memory.delete),
+    decr: slow(memory.decr),
+  });
+  const limiter = rateLimit.sliding({ requests: 5, window: '1m', store });
+  await limiter.check({ key: 'k' });
+  assert.equal(peak, 2);
+  memory._stop();
 });

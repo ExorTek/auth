@@ -25,8 +25,18 @@ function extractHint(/** @type {RegExp} */ regex) {
     return null;
   }
 
-  // Strip escape sequences before extracting literals
-  const clean = src.replace(/\\[bBdDwWsStnrfv.]/g, '\x00');
+  // Text that a matching UA need not contain cannot be a hint: escapes,
+  // character classes, and every group or atom that may match nothing
+  // (`?`, `*`, `{0,n}`). They are blanked before literals are collected.
+  let clean = src
+    .replace(/\\./g, '\x00')
+    .replace(/\[[^\]]*\]/g, '\x00')
+    .replace(/\(\?(?::|=|<=|<\w+>)/g, '(');
+  for (let prev = ''; prev !== clean;) {
+    prev = clean;
+    clean = clean.replace(/\(\?<?![^()]*\)/g, '\x00').replace(/\([^()]*\)(?:\?|\*|\{0(?:,\d*)?\})/g, '\x00');
+  }
+  clean = clean.replace(/[^()](?:\?|\*|\{0(?:,\d*)?\})/g, '\x00');
   const literals = clean.match(/[a-zA-Z][a-zA-Z0-9 /-]{2,}/g);
   if (!literals) {
     return null;

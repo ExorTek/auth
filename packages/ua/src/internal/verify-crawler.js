@@ -7,7 +7,7 @@
 import { promises as dns } from 'node:dns';
 import { BlockList, isIP } from 'node:net';
 
-import { normalizeIp } from '@exortek/shared/ip';
+import { expandIpv6Groups, normalizeIp } from '@exortek/shared/ip';
 import { isFunction, isInteger, isObject } from '@exortek/shared/predicates';
 
 import { LRUCache } from './cache.js';
@@ -51,6 +51,9 @@ notPublic.addSubnet('fe80::', 10, 'ipv6');
 // DNS answering "there is no such record" is an answer, not a failure.
 const NO_RECORD = new Set(['ENOTFOUND', 'ENODATA']);
 const UNVERIFIED_TTL_MS = 30_000;
+// A wrong "spoofed" blocks a real crawler, so it is kept for less time than
+// a "verified".
+const SPOOFED_TTL_MS = 5 * 60_000;
 const MAX_PTR_NAMES = 5;
 
 /**
@@ -60,9 +63,14 @@ const MAX_PTR_NAMES = 5;
  * @property {number} [timeout=2000] - milliseconds for the whole check
  * @property {number} [cacheTtl=3600000] - milliseconds a verdict is kept
  * @property {number} [cacheMax=1000] - most addresses cached
+ * @property {number} [maxLookups=50] - most lookups in flight; a request past it is `'unverified'` without a lookup
  * @property {(req: any) => string | undefined} [getIp] - client address; default `req.ip`, then the socket peer
- * @property {{ reverse: Function, resolve4: Function, resolve6: Function, cancel?: Function }} [resolver]
- *   — default: a `node:dns` resolver
+ * @property {{ resolvePtr?: Function, reverse?: Function, resolve4: Function, resolve6: Function, cancel?: Function }} [resolver]
+ *   — default: a `node:dns` resolver. The PTR lookup uses `resolvePtr` on the
+ *   `in-addr.arpa` / `ip6.arpa` name, which keeps "no such record" apart
+ *   from a resolver failure. A resolver with only `reverse` is accepted, but
+ *   `reverse` reports a failing resolver as "not found", so with it any PTR
+ *   error counts as `'unverified'`, never as `'spoofed'`.
  */
 
 /** @typedef {'verified' | 'spoofed' | 'unverified'} Verification */
@@ -77,6 +85,21 @@ function domainsFor(botName) {
 }
 
 /**
+ * The reverse-lookup name of an address: `4.3.2.1.in-addr.arpa`, or the
+ * nibbles of an IPv6 address in reverse under `ip6.arpa`.
+ *
+ * @param {string} ip
+ * @param {'ipv4' | 'ipv6'} family
+ * @returns {string}
+ */
+function arpaName(ip, family) {
+  if (family === 'ipv4') {
+    return `${ip.split('.').reverse().join('.')}.in-addr.arpa`;
+  }
+  return `${expandIpv6Groups(ip).join('').toLowerCase().split('').reverse().join('.')}.ip6.arpa`;
+}
+
+/**
  * @param {true | VerifyOptions} options
  */
 export function createCrawlerVerifier(options) {
@@ -88,6 +111,7 @@ export function createCrawlerVerifier(options) {
     timeout = 2000,
     cacheTtl = 3_600_000,
     cacheMax = 1000,
+    maxLookups = 50,
     getIp,
     resolver,
   } = options === true ? {} : options;
@@ -95,7 +119,7 @@ export function createCrawlerVerifier(options) {
   if (onError !== 'allow' && onError !== 'block') {
     throw invalidArgument("botGuard.options.verify.onError must be 'allow' or 'block'");
   }
-  for (const [name, value] of Object.entries({ timeout, cacheTtl, cacheMax })) {
+  for (const [name, value] of Object.entries({ timeout, cacheTtl, cacheMax, maxLookups })) {
     if (!isInteger(value) || value < 1) {
       throw invalidArgument(`botGuard.options.verify.${name} must be a positive integer`);
     }
@@ -105,12 +129,21 @@ export function createCrawlerVerifier(options) {
   }
   if (
     resolver !== undefined &&
-    !(isObject(resolver) && [resolver.reverse, resolver.resolve4, resolver.resolve6].every(isFunction))
+    !(
+      isObject(resolver) &&
+      [resolver.resolve4, resolver.resolve6].every(isFunction) &&
+      (isFunction(resolver.resolvePtr) || isFunction(resolver.reverse))
+    )
   ) {
-    throw invalidArgument('botGuard.options.verify.resolver must have reverse, resolve4 and resolve6 methods');
+    throw invalidArgument(
+      'botGuard.options.verify.resolver must have resolve4, resolve6 and resolvePtr (or reverse) methods',
+    );
   }
 
   const cache = new LRUCache(cacheMax);
+  /** @type {NonNullable<VerifyOptions['resolver']> | undefined} */
+  let defaultResolver;
+  let inFlight = 0;
 
   /**
    * @param {NonNullable<VerifyOptions['resolver']>} dnsResolver
@@ -121,10 +154,20 @@ export function createCrawlerVerifier(options) {
   async function resolve(dnsResolver, ip, domains) {
     const family = isIP(ip) === 6 ? 'ipv6' : 'ipv4';
     let names;
-    try {
-      names = await dnsResolver.reverse(ip);
-    } catch (err) {
-      return NO_RECORD.has(/** @type {NodeJS.ErrnoException} */ (err)?.code ?? '') ? 'spoofed' : 'unverified';
+    if (isFunction(dnsResolver.resolvePtr)) {
+      try {
+        names = await dnsResolver.resolvePtr(arpaName(ip, family));
+      } catch (err) {
+        return NO_RECORD.has(/** @type {NodeJS.ErrnoException} */ (err)?.code ?? '') ? 'spoofed' : 'unverified';
+      }
+    } else {
+      try {
+        names = await /** @type {Function} */ (dnsResolver.reverse)(ip);
+      } catch {
+        // `reverse` falls back to the hosts file when DNS fails and then
+        // reports the miss as ENOTFOUND: no error from it proves anything.
+        return 'unverified';
+      }
     }
     const hosts = /** @type {string[]} */ (names)
       .map(host => host.toLowerCase().replace(/\.$/, ''))
@@ -159,12 +202,13 @@ export function createCrawlerVerifier(options) {
   async function lookup(ip, domains) {
     let timer;
     try {
-      const dnsResolver = resolver ?? new dns.Resolver({ timeout, tries: 1 });
+      // One resolver (one c-ares channel) for every lookup of this verifier.
+      // A time-out only ends the wait: cancelling would abort the other
+      // requests' lookups on the same channel, and c-ares gives up on its own.
+      const dnsResolver = resolver ?? (defaultResolver ??= new dns.Resolver({ timeout, tries: 1 }));
       const expired = new Promise(done => {
-        timer = setTimeout(() => {
-          dnsResolver.cancel?.();
-          done('unverified');
-        }, timeout);
+        timer = setTimeout(() => done('unverified'), timeout);
+        timer.unref?.();
       });
       return await Promise.race([resolve(dnsResolver, ip, domains), expired]);
     } catch {
@@ -190,10 +234,30 @@ export function createCrawlerVerifier(options) {
     if (hit && hit.expires > Date.now()) {
       return hit.verdict;
     }
+    // A negative verdict covers the address's whole IPv6 /64: one client
+    // holds 2^64 addresses there and could otherwise skip the cache at will.
+    const subnetKey =
+      version === 6 ? `${domains[0]} ${expandIpv6Groups(ip).slice(0, 4).join(':').toLowerCase()}/64` : null;
+    const subnetHit = subnetKey === null ? undefined : cache.get(subnetKey);
+    if (subnetHit && subnetHit.expires > Date.now()) {
+      return subnetHit.verdict;
+    }
+    if (inFlight >= maxLookups) {
+      return Promise.resolve('unverified');
+    }
+    inFlight++;
     const entry = { expires: Infinity, verdict: lookup(ip, domains) };
     cache.set(key, entry);
     entry.verdict.then(verdict => {
-      entry.expires = Date.now() + (verdict === 'unverified' ? Math.min(cacheTtl, UNVERIFIED_TTL_MS) : cacheTtl);
+      inFlight--;
+      const ttl =
+        verdict === 'verified'
+          ? cacheTtl
+          : Math.min(cacheTtl, verdict === 'spoofed' ? SPOOFED_TTL_MS : UNVERIFIED_TTL_MS);
+      entry.expires = Date.now() + ttl;
+      if (subnetKey !== null && verdict !== 'verified') {
+        cache.set(subnetKey, { expires: entry.expires, verdict: entry.verdict });
+      }
     });
     return entry.verdict;
   }

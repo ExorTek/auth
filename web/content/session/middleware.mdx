@@ -16,6 +16,14 @@ Two adapters, one shape. Each one:
 3. Populates `req.session` with the projected `Session` object, or
    `null` if unauthenticated.
 
+`req.sessions` is the manager seen through the request: `issue()`, and
+`rotate(req)`, `upgrade(req, …)`, `impersonate(req, …)` and `revoke(req)` for
+this request, also update `req.session`, as does `clearSessionCookie()`.
+Code that runs later in the same request (a CSRF token for the page rendered
+right after login, say) sees the session the response sets. The manager
+itself is `Object.getPrototypeOf(req.sessions)`, or the `manager` the
+adapter returns.
+
 The framework peers (`fastify`, `express`) are optional — each lives on
 its own subpath so importing one adapter never pulls the other.
 

@@ -36,6 +36,9 @@ import { isSameOrigin } from '../redirect/index.js';
  *   Overwrite (or first-write) a response header.
  * @property {(name: string, value: string) => void} setHeaderIfAbsent
  *   Set a response header only if it isn't already present.
+ * @property {(name: string, value: string) => void} setHeaderAtSend
+ *   Set a response header now and again as the response is sent, over
+ *   whatever the handler set meanwhile.
  * @property {(cookieName: string, cookieValue: string, cookieOptions: object) => void} setCookie
  *   Append a `Set-Cookie` header (or use the framework's native cookie
  *   API where available, e.g. Fastify's `reply.setCookie`).

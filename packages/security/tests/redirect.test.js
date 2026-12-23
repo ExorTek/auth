@@ -52,7 +52,7 @@ test('safeRedirect: backslash tricks are rejected as illegal chars', () => {
 test('safeRedirect: javascript: scheme hard-banned even if allowlisted', () => {
   const r = safeRedirect('javascript:alert(1)', {
     allowedSchemes: ['javascript', 'http', 'https'],
-    allowedHosts: ['*'],
+    allowedHosts: ['example.com'],
   });
   assert.equal(r.safe, false);
   assert.equal(r.reason, 'scheme');
@@ -209,6 +209,23 @@ test('safeRedirect: encoded slashes and backslashes in relative paths are reject
   }
 });
 
+test('safeRedirect: encoded slashes in the query string or fragment are accepted', () => {
+  for (const input of [
+    '/login?next=%2Fdashboard',
+    '/search?q=a%2Fb',
+    '/oauth/authorize?redirect_uri=https%3A%2F%2Fapp.example.com%2Fcb&state=1',
+    '/docs#section%2Fone',
+    '/x?path=C:%5Cdir',
+  ]) {
+    const r = safeRedirect(input);
+    assert.equal(r.safe, true, input);
+    assert.equal(r.url, input);
+  }
+  for (const input of ['/a%5c..%5cb', '/x/%2F/evil.com', '/a%2Fb?next=%2Fok']) {
+    assert.equal(safeRedirect(input).reason, 'illegal-chars', input);
+  }
+});
+
 test('safeRedirect: relative paths are returned normalised', () => {
   assert.equal(safeRedirect('/a/./b/../c?x=1#frag').url, '/a/c?x=1#frag');
   assert.equal(safeRedirect('/dashboard?tab=orders&page=2').url, '/dashboard?tab=orders&page=2');
@@ -288,4 +305,30 @@ test('isSameOrigin: opaque origins are never the same origin', () => {
   assert.equal(isSameOrigin('javascript:alert(1)', 'myapp://cb'), false);
   assert.equal(isSameOrigin('data:text/html,x', 'data:text/html,x'), false);
   assert.equal(isSameOrigin('https://a.example/x', 'https://a.example/y'), true);
+});
+
+test('safeRedirect: allowedHosts entries that are not host names throw at construction', async () => {
+  const { createSafeRedirect } = await import('../src/index.js');
+  const invalid = err => err instanceof SecurityError && err.code === 'INVALID_ARGUMENT';
+  for (const entry of ['https://app.example.com', '.example.com', 'app.example.com:8443', '*', '*.com', 'a b', '']) {
+    assert.throws(() => createSafeRedirect({ allowedHosts: [entry] }), invalid, JSON.stringify(entry));
+    assert.throws(() => safeRedirect('https://app.example.com/', { allowedHosts: [entry] }), invalid);
+  }
+  assert.throws(() => createSafeRedirect({ allowedSchemes: 'https' }), invalid);
+  assert.throws(() => createSafeRedirect({ allowedSchemes: [1] }), invalid);
+  assert.throws(() => createSafeRedirect(null), invalid);
+  // Valid entries still work, case-insensitively.
+  const redirect = createSafeRedirect({ allowedHosts: ['App.Example.com', '*.example.org'] });
+  assert.equal(redirect('https://app.example.com/x').safe, true);
+  assert.equal(redirect('https://a.example.org/x').safe, true);
+});
+
+test('safeRedirect: a wildcard over a registry suffix warns', async t => {
+  const { createSafeRedirect } = await import('../src/index.js');
+  const warn = t.mock.method(process, 'emitWarning', () => {});
+  createSafeRedirect({ allowedHosts: ['*.co.uk'] });
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(warn.mock.calls[0].arguments[1].code, 'EXORTEK_SECURITY_PUBLIC_SUFFIX_WILDCARD');
+  createSafeRedirect({ allowedHosts: ['*.example.co.uk'] });
+  assert.equal(warn.mock.callCount(), 1);
 });

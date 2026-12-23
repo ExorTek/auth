@@ -1,5 +1,6 @@
 import { invalidArgument } from '../internal/guards.js';
-import { hostMatches, isValidHostname } from '../internal/hosts.js';
+import { checkHostPattern, hostMatches } from '../internal/hosts.js';
+import { isHttpToken } from '../internal/http-token.js';
 import { compileOriginMatcher } from '../internal/patterns.js';
 import { isArray, isFunction, isNull, isNumber, isString, isUndefined } from '@exortek/shared/predicates';
 
@@ -16,6 +17,8 @@ import { isArray, isFunction, isNull, isNumber, isString, isUndefined } from '@e
  * } [origin=true]
  *   Which origins are allowed to make cross-origin requests.
  *   - `true`  → reflect any origin (echoes back the request's `Origin`).
+ *   - `'*'`   → the same as `true`, as in the `cors` package; refused with
+ *     `credentials: true`.
  *   - `false` → CORS disabled; every cross-origin request is denied.
  *   - string  → exact match against the request's `Origin`.
  *   - RegExp  → pattern match.
@@ -87,6 +90,30 @@ function toList(v) {
 }
 
 /**
+ * A list option whose entries go into a response header: each must be an
+ * HTTP token, checked here rather than refused by Node on every response.
+ *
+ * @param {unknown} value
+ * @param {string} name
+ * @returns {string[] | null}
+ */
+function tokenList(value, name) {
+  const list = toList(value);
+  if (list === null) {
+    if (!isUndefined(value) && !isNull(value)) {
+      throw invalidArgument(`cors.${name} must be an array of names or a comma-separated string`);
+    }
+    return null;
+  }
+  for (const entry of list) {
+    if (!isHttpToken(entry)) {
+      throw invalidArgument(`cors.${name} entries must be HTTP tokens; got ${JSON.stringify(entry) ?? String(entry)}`);
+    }
+  }
+  return list;
+}
+
+/**
  * @param {CorsOptions['origin']} origin
  * @returns {(incoming: string | undefined) => boolean | Promise<boolean>}
  */
@@ -105,6 +132,73 @@ function compileOriginCheck(origin) {
   return incoming => Boolean(incoming) && matches(/** @type {string} */ (incoming));
 }
 
+// An origin no one can configure: a policy that allows it allows every origin.
+const PROBE_ORIGIN = 'https://exortek-cors-probe.invalid';
+
+/**
+ * `'*'` is not a literal origin (no browser sends it): it is how the `cors`
+ * package spells "any origin". Read it that way instead of as an entry that
+ * matches nothing.
+ *
+ * @param {CorsOptions} options
+ * @returns {CorsOptions}
+ */
+function normalizeWildcard(options) {
+  const { origin } = options;
+  const any = origin === '*' || (isArray(origin) && origin.includes('*'));
+  if (!any) {
+    return options;
+  }
+  if (options.credentials === true) {
+    throw invalidArgument(
+      "cors: `origin: '*'` with `credentials: true` would let any site read authenticated responses — list the origins you trust.",
+    );
+  }
+  return { ...options, origin: true };
+}
+
+/**
+ * With credentials, a policy that lets every origin in is reflect-any-origin
+ * with cookies, whatever its spelling. Probe the compiled check with an
+ * origin nobody could configure, and warn about entries that are allowed
+ * but risky.
+ *
+ * @param {CorsOptions} options
+ * @param {(origin: string | undefined) => boolean | Promise<boolean>} isAllowed
+ */
+function assertCredentialedPolicy(options, isAllowed) {
+  if (options.credentials !== true) {
+    return;
+  }
+  let verdict;
+  try {
+    verdict = isAllowed(PROBE_ORIGIN);
+  } catch {
+    verdict = false;
+  }
+  // An async predicate cannot be probed without awaiting at construction.
+  if (verdict && !isFunction(/** @type {any} */ (verdict).then)) {
+    throw invalidArgument(
+      'cors: `credentials: true` with an `origin` that accepts every origin is reflect-any-origin with cookies — allow only origins you trust.',
+    );
+  }
+  const entries = isArray(options.origin) ? options.origin : [options.origin];
+  if (entries.includes('null')) {
+    process.emitWarning(
+      "cors: origin 'null' with credentials: true lets sandboxed frames and data: documents, which any site can create, read authenticated responses",
+      { code: 'EXORTEK_SECURITY_CORS_NULL_ORIGIN' },
+    );
+  }
+  for (const entry of entries) {
+    if (entry instanceof RegExp && !/^\^https(?::|\\:)\\\/\\\//.test(entry.source)) {
+      process.emitWarning(
+        `cors: origin pattern ${entry} with credentials: true does not start with ^https:\\/\\/, so it also matches http:// origins, which anyone on the network can answer for`,
+        { code: 'EXORTEK_SECURITY_CORS_PATTERN_SCHEME' },
+      );
+    }
+  }
+}
+
 /**
  * @param {CorsOptions} options
  */
@@ -113,23 +207,6 @@ function assertOptions(options) {
     if (options.origin === true || (options.origin === undefined && options.originHosts === undefined)) {
       throw invalidArgument(
         'cors: `credentials: true` requires an explicit allowlist for `origin` — you cannot combine credentials with `*` / reflect-any-origin (browsers reject it).',
-      );
-    }
-  }
-  if (options.credentials === true && isFunction(options.origin)) {
-    // A predicate that says yes to an origin nobody could ever configure is a
-    // reflect-any-origin policy in disguise; with credentials that lets any
-    // site read authenticated responses. Sync predicates only: an async one
-    // cannot be probed without awaiting at construction time.
-    let verdict;
-    try {
-      verdict = options.origin('https://exortek-cors-probe.invalid');
-    } catch {
-      verdict = false;
-    }
-    if (verdict && !isFunction(/** @type {any} */ (verdict).then)) {
-      throw invalidArgument(
-        'cors: `credentials: true` with an `origin` function that accepts every origin is reflect-any-origin with cookies — return true only for origins you trust.',
       );
     }
   }
@@ -154,15 +231,9 @@ function assertOptions(options) {
  * @returns {(origin: string | undefined) => boolean}
  */
 function compileHostCheck(originHosts) {
-  const patterns = (isArray(originHosts) ? originHosts : [originHosts]).map(entry => {
-    const pattern = isString(entry) ? entry.toLowerCase() : '';
-    if (!isValidHostname(pattern.startsWith('*.') ? pattern.slice(2) : pattern)) {
-      throw invalidArgument(
-        `cors.originHosts entries must be a hostname or *.hostname; got ${JSON.stringify(entry) ?? String(entry)}`,
-      );
-    }
-    return pattern;
-  });
+  const patterns = (isArray(originHosts) ? originHosts : [originHosts]).map(entry =>
+    checkHostPattern(entry, 'cors.originHosts', invalidArgument),
+  );
   if (patterns.length === 0) {
     throw invalidArgument('cors.originHosts must not be empty');
   }
@@ -215,16 +286,18 @@ function combineChecks(options) {
  * (returns a Promise), `check()` returns `Promise<CorsDecision>`; for sync
  * predicates it stays synchronous so hot paths don't pay a needless await.
  *
- * @param {CorsOptions} [options]
+ * @param {CorsOptions} [input]
  * @returns {(input: CorsInput) => CorsDecision | Promise<CorsDecision>}
  */
-export function cors(options = {}) {
+export function cors(input = {}) {
+  const options = normalizeWildcard(input);
   assertOptions(options);
   const isAllowed = combineChecks(options);
-  const methods = toList(options.methods) ?? DEFAULT_METHODS;
-  const exposedHeaders = toList(options.exposedHeaders);
+  assertCredentialedPolicy(options, isAllowed);
+  const methods = tokenList(options.methods, 'methods') ?? DEFAULT_METHODS;
+  const exposedHeaders = tokenList(options.exposedHeaders, 'exposedHeaders');
   const allowedHeadersOpt = options.allowedHeaders;
-  const staticAllowedHeaders = allowedHeadersOpt === true ? null : toList(allowedHeadersOpt);
+  const staticAllowedHeaders = allowedHeadersOpt === true ? null : tokenList(allowedHeadersOpt, 'allowedHeaders');
   const credentials = options.credentials === true;
   const maxAge = options.maxAge;
   const preflightStatus = options.optionsSuccessStatus ?? 204;

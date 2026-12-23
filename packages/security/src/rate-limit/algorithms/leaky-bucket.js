@@ -19,7 +19,7 @@ import { createBucketLimiter } from './bucket.js';
 export function leakyBucket(config) {
   assertBucketOptions(config, 'leakyBucket');
   const { capacity, leakRate, store } = config;
-  const ns = namespacePrefix(config, 'leakyBucket', `${capacity}-${leakRate}`);
+  const ns = namespacePrefix(config, 'leakyBucket', `lb${capacity}-${leakRate}`);
   return createBucketLimiter({
     kind: 'leakyBucket',
     capacity,

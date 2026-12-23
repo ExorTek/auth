@@ -74,9 +74,50 @@ redis.call('SET', key, value, 'PX', ttl)
 return 1
 `.trim();
 
+// Refill + spend + write for the bucket algorithms in one step. Same state
+// format as `bucket-state.js`: "<amount*1000>|<updatedAt>", the amount being
+// the tokens left, or the fill level when ARGV[5] is '1' (leaky bucket).
+// Returns { allowed, tokens*1000 } with the milli-tokens as a string: a Lua
+// number would be truncated to an integer reply.
+const TAKE_SCRIPT = `
+local key = KEYS[1]
+local capacity = tonumber(ARGV[1]) * 1000
+local rate = tonumber(ARGV[2])
+local now = tonumber(ARGV[3])
+local ttl = tonumber(ARGV[4])
+local leaky = ARGV[5] == '1'
+local tokens = capacity
+local updated = now
+local raw = redis.call('GET', key)
+if raw then
+  local bar = string.find(raw, '|', 1, true)
+  if bar and bar > 1 then
+    local amount = tonumber(string.sub(raw, 1, bar - 1))
+    local at = tonumber(string.sub(raw, bar + 1))
+    if amount and at then
+      if leaky then tokens = capacity - amount else tokens = amount end
+      updated = at
+    end
+  end
+end
+local elapsed = now - updated
+if elapsed < 0 then elapsed = 0 end
+tokens = math.min(capacity, tokens + elapsed * rate)
+if tokens < 1000 then
+  return { 0, string.format('%.3f', tokens) }
+end
+tokens = tokens - 1000
+local stored = tokens
+if leaky then stored = capacity - tokens end
+redis.call('SET', key, string.format('%d|%d', math.floor(stored + 0.5), now), 'PX', ttl)
+return { 1, string.format('%.3f', tokens) }
+`.trim();
+
 /**
  * Redis store. Takes an `ioredis` or `node-redis` (v4+) client, which must
  * expose `eval`, `set` and `del`; any other client is refused.
+ * A wrapper that hides the driver (metrics, tracing, a circuit breaker)
+ * needs `dialect` to say which one it forwards to.
  *
  * Atomicity:
  *   - `incr` runs a single Lua script that INCR's the key and PEXPIRE's it
@@ -84,6 +125,8 @@ return 1
  *     increment in the window — correct for fixed / token-bucket.
  *   - `read` runs a Lua script (GET + PTTL) so the snapshot is consistent
  *     even under contention.
+ *   - `takeToken` refills, spends and writes a bucket in one Lua script, so
+ *     a bucket check is one round trip whatever the contention.
  *
  * Optimization: when the client is `ioredis` (detected via `defineCommand`),
  * the scripts are registered once as named commands. Subsequent calls go
@@ -96,7 +139,7 @@ return 1
  * doesn't collide with your application keys. Configurable via `prefix`.
  *
  * @param {object} client                 ioredis or node-redis client instance.
- * @param {{ prefix?: string }} [options]
+ * @param {{ prefix?: string, dialect?: 'ioredis' | 'node-redis' }} [options]
  * @returns {import('../index.js').RateLimitStore}
  */
 export function redisStore(client, options = {}) {
@@ -107,7 +150,10 @@ export function redisStore(client, options = {}) {
 
   const prefix = options.prefix ?? 'rl:';
   const k = (/** @type {string} */ key) => `${prefix}${key}`;
-  const helpers = createRedisHelpers(client, undefined, wrap);
+  if (options.dialect !== undefined && options.dialect !== 'ioredis' && options.dialect !== 'node-redis') {
+    throw invalidArgument("redisStore.options.dialect must be 'ioredis' or 'node-redis'");
+  }
+  const helpers = createRedisHelpers(client, options.dialect, wrap);
 
   // ioredis exposes `defineCommand` — cache the scripts once so subsequent
   // calls go out as EVALSHA (saves bandwidth + parse cost per request).
@@ -126,6 +172,9 @@ export function redisStore(client, options = {}) {
     }
     if (typeof redis.exortekRlCas !== 'function') {
       redis.defineCommand('exortekRlCas', { numberOfKeys: 1, lua: CAS_SCRIPT });
+    }
+    if (typeof redis.exortekRlTake !== 'function') {
+      redis.defineCommand('exortekRlTake', { numberOfKeys: 1, lua: TAKE_SCRIPT });
     }
   }
 
@@ -159,6 +208,14 @@ export function redisStore(client, options = {}) {
    */
   const runCas = (key, expected, value, ttlMs) =>
     guard('redisStore.compareAndSet: EVAL', () => run('exortekRlCas', CAS_SCRIPT, key, [expected, value, toMs(ttlMs)]));
+  /**
+   * @param {string} key
+   * @param {import('../index.js').TakeTokenParams} params
+   */
+  const runTake = (key, { capacity, ratePerSec, now, ttlMs, leaky }) =>
+    guard('redisStore.takeToken: EVAL', () =>
+      run('exortekRlTake', TAKE_SCRIPT, key, [capacity, ratePerSec, Math.floor(now), toMs(ttlMs), leaky ? 1 : 0]),
+    );
   const del = (/** @type {string} */ key) => guard('redisStore.delete: DEL', () => redis.del(k(key)));
 
   /**
@@ -188,14 +245,20 @@ export function redisStore(client, options = {}) {
       return { count, expiresAt: Date.now() + ttl };
     },
 
-    // `read` is called by fixed / sliding which persist their state as
-    // an integer counter (from INCR). Numeric parsing is correct here.
+    // Like `get`: a counter reads as a number, a bucket's state as its
+    // string. An empty counter reads as absent.
     async read(key) {
-      const { count, ttl } = parsePair(await runRead(k(key)));
-      if (!Number.isFinite(count) || count <= 0 || ttl < 0) {
+      const raw = await runRead(k(key));
+      const [countRaw, ttlRaw] = isArray(raw) ? raw : [raw, -1];
+      const ttl = Number(ttlRaw);
+      if (countRaw === null || countRaw === undefined || countRaw === false || ttl < 0) {
         return null;
       }
-      return { count, expiresAt: Date.now() + ttl };
+      const numeric = /^-?\d+$/.test(String(countRaw));
+      if (numeric && Number(countRaw) <= 0) {
+        return null;
+      }
+      return { count: numeric ? Number(countRaw) : countRaw, expiresAt: Date.now() + ttl };
     },
 
     async incr(key, ttlMs) {
@@ -223,6 +286,12 @@ export function redisStore(client, options = {}) {
     async compareAndSet(key, expected, value, ttlMs) {
       const raw = await runCas(k(key), expected === null ? CAS_ABSENT : String(expected), String(value), ttlMs);
       return Number(raw) === 1;
+    },
+
+    async takeToken(key, params) {
+      const raw = await runTake(k(key), params);
+      const [allowedRaw, milliRaw] = isArray(raw) ? raw : [0, 0];
+      return { allowed: Number(allowedRaw) === 1, tokens: Number(milliRaw) / 1000 };
     },
 
     async delete(key) {

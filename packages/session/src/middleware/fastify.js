@@ -1,7 +1,7 @@
 import { appendSetCookieFastify } from '@exortek/shared/http';
 import { definePlugin } from '@exortek/shared/fastify-adapter';
 
-import { bindCookieHelpers, resolveManager } from './core.js';
+import { bindCookieHelpers, bindRequestManager, resolveManager } from './core.js';
 
 /**
  * Fastify plugin factory. Registers a preHandler hook so that:
@@ -19,35 +19,31 @@ import { bindCookieHelpers, resolveManager } from './core.js';
 export function sessionPlugin(configOrManager) {
   const sessions = resolveManager(configOrManager);
 
-  const plugin = definePlugin(
-    async function sessionPluginFn(/** @type {any} */ fastify) {
-      fastify.decorateRequest('session', null);
-      fastify.decorateRequest('sessions', null);
-      fastify.decorateReply('setSessionCookie', null);
-      fastify.decorateReply('clearSessionCookie', null);
+  const plugin = definePlugin(async function sessionPluginFn(/** @type {any} */ fastify) {
+    fastify.decorateRequest('session', null);
+    fastify.decorateRequest('sessions', null);
+    fastify.decorateReply('setSessionCookie', null);
+    fastify.decorateReply('clearSessionCookie', null);
 
-      fastify.addHook('preHandler', async (/** @type {any} */ request, /** @type {any} */ reply) => {
-        request.sessions = sessions;
-        request.session = await sessions.verify(request);
-        const helpers = bindCookieHelpers(
-          {
-            // Fastify appends `set-cookie` itself, so nothing is read back:
-            // a merged array would repeat the cookies already on the reply.
-            getHeader: () => undefined,
-            setHeader: (/** @type {string} */ value) => appendSetCookieFastify(reply, value),
-          },
-          sessions,
-          request,
-        );
-        reply.setSessionCookie = helpers.setSessionCookie;
-        // Returns the revoke promise so callers can `await reply.clearSessionCookie()`
-        // and see a store failure.
-        reply.clearSessionCookie = helpers.clearSessionCookie;
-      });
-    },
-    '@exortek/session',
-    { fastify: null },
-  );
+    fastify.addHook('preHandler', async (/** @type {any} */ request, /** @type {any} */ reply) => {
+      request.sessions = bindRequestManager(sessions, request);
+      request.session = await sessions.verify(request);
+      const helpers = bindCookieHelpers(
+        {
+          // Fastify appends `set-cookie` itself, so nothing is read back:
+          // a merged array would repeat the cookies already on the reply.
+          getHeader: () => undefined,
+          setHeader: (/** @type {string} */ value) => appendSetCookieFastify(reply, value),
+        },
+        sessions,
+        request,
+      );
+      reply.setSessionCookie = helpers.setSessionCookie;
+      // Returns the revoke promise so callers can `await reply.clearSessionCookie()`
+      // and see a store failure.
+      reply.clearSessionCookie = helpers.clearSessionCookie;
+    });
+  }, '@exortek/session');
 
   return {
     manager: sessions,

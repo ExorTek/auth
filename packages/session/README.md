@@ -125,6 +125,7 @@ createSessionManager({
   impersonationTtl?:     string | number,               // default '30m'
   deviceLabels?:         boolean,                       // auto-generated 'iPhone 14 · Chrome'
   deviceLabel?:          (ua) => string,                // your own labeller, e.g. a full UA parser
+  maxClaimsBytes?:       number,                        // default 16384; claims must be JSON data
   events?: {                                            // audit trail
     onIssue, onVerify, onRotate, onRevoke, onDeny, onSuspicious,
   },
@@ -319,7 +320,8 @@ return values in a Promise, so `impl` can be sync or async.
 ## Framework adapters
 
 Each adapter installs `req.session` (or `c.get('session')`) + a `sessions` handle to the manager for calling
-`rotate`, `impersonate`, etc.
+`rotate`, `impersonate`, etc. `issue()`, and `rotate` / `upgrade` / `impersonate` / `revoke` called for the same
+request, also update `req.session`, so later code in the request sees the session the response sets.
 
 ### Fastify
 

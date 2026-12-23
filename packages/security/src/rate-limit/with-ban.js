@@ -1,3 +1,5 @@
+import { isFunction } from '@exortek/shared/predicates';
+
 import { invalidArgument } from '../internal/guards.js';
 import { parseDuration } from './duration.js';
 import { assertKey, assertLimiter, assertStore, namespacePrefix } from './options.js';
@@ -44,10 +46,32 @@ export function withBan(limiter, options) {
   const banMs = parseDuration(options.banDuration, 'banDuration');
   const trackingMs = parseDuration(options.trackingWindow ?? options.banDuration, 'trackingWindow');
   const store = options.store;
-  const inherited = limiter.namespace ? limiter.namespace.slice(0, -1) : false;
+  // Ban keys live under the wrapped limiter's namespace, so a ban earned on
+  // one route never bans the client on another limiter of the same store.
+  // Without one to inherit, the caller must name it (or opt out with false).
+  const inherited = limiter.namespace ? limiter.namespace.slice(0, -1) : undefined;
+  if (options.name === undefined && inherited === undefined) {
+    throw invalidArgument(
+      'rateLimit.withBan.options.name is required: the wrapped limiter has no namespace, and without one every withBan on this store would share its bans',
+    );
+  }
   const ns = namespacePrefix({ name: options.name ?? inherited }, 'withBan', '');
 
   return {
+    // Reset the wrapped limiter and forget the key's violations and ban.
+    async reset(input) {
+      assertKey(input, 'rateLimit.withBan.reset');
+      await Promise.all([
+        isFunction(limiter.reset) ? limiter.reset(input) : undefined,
+        store.delete?.(`bs:${ns}v:${input.key}`),
+        store.delete?.(`bs:${ns}b:${input.key}`),
+      ]);
+    },
+    async refund(input) {
+      if (isFunction(limiter.refund)) {
+        await limiter.refund(input);
+      }
+    },
     async check(input) {
       assertKey(input, 'rateLimit.withBan.check');
       const banKey = `bs:${ns}b:${input.key}`;
@@ -64,7 +88,9 @@ export function withBan(limiter, options) {
 
       const result = await limiter.check(input);
       if (!result.allowed) {
-        const { count } = await store.incr(`bs:${ns}v:${input.key}`, trackingMs);
+        // Kept by a bounded store: evicting it would wipe the progress
+        // toward a ban of a client that stays just under the threshold.
+        const { count } = await store.incr(`bs:${ns}v:${input.key}`, trackingMs, { limit: 0 });
         if (count >= options.threshold) {
           await store.set(banKey, 1, banMs, { protect: true });
         }

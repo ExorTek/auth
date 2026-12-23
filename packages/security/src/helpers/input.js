@@ -189,6 +189,10 @@ export function safeJoin(base, ...segments) {
  */
 
 const ILLEGAL_FILENAME_CHARS = /[<>:"/\\|?*\x00-\x1f]/g;
+// Invisible characters that change how a name reads: bidi overrides and
+// isolates (`weird<U+202E>gnp.exe` shows as `weirdexe.png`), zero-width
+// marks, the BOM, DEL and C1 controls. Removed, not replaced.
+const INVISIBLE_FILENAME_CHARS = /[\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
 const RESERVED_WINDOWS_NAMES = new Set([
   'CON',
   'PRN',
@@ -217,7 +221,8 @@ const RESERVED_WINDOWS_NAMES = new Set([
 /**
  * Normalize a user-supplied filename into something safe to write to disk
  * on Windows, macOS, and Linux. Strips path separators, control chars,
- * reserved Windows names, and leading/trailing dots.
+ * bidi and zero-width characters, reserved Windows names, leading
+ * whitespace and leading/trailing dots, and normalises to NFC.
  *
  * @param {unknown} input
  * @param {SanitizeFilenameOptions} [options]
@@ -234,7 +239,9 @@ export function sanitizeFilename(input, options = {}) {
   if (lastSep >= 0) {
     name = name.slice(lastSep + 1);
   }
-  name = name.replace(ILLEGAL_FILENAME_CHARS, replacement);
+  name = name.normalize('NFC').replace(INVISIBLE_FILENAME_CHARS, '').replace(ILLEGAL_FILENAME_CHARS, replacement);
+  // Leading whitespace hides in listings; `trimStart` is linear.
+  name = name.trimStart();
   // Strip leading dots (`.hidden`, `..`) and trailing spaces/dots — the
   // latter causes silent name changes on Windows.
   // Leading-dot strip is anchored (`^`) and linear. The trailing strip uses a

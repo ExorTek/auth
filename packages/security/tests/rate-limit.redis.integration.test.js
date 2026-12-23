@@ -181,4 +181,48 @@ forEachRedisDriver('security rate-limit redis store', ({ test, client, ns, raw, 
     const results = await Promise.all(Array.from({ length: 25 }, () => limiter.check({ key: 'u' })));
     assert.equal(results.filter(r => r.allowed).length, 5);
   });
+
+  for (const kind of ['tokenBucket', 'leakyBucket']) {
+    test(`${kind}: 500 concurrent checks on one key are all allowed while tokens remain`, async () => {
+      const store = rateLimit.stores.redis(client(), { prefix: ns(`${kind}-burst`) });
+      const limiter =
+        kind === 'tokenBucket'
+          ? rateLimit.tokenBucket({ capacity: 10_000, refillRate: 1, store })
+          : rateLimit.leakyBucket({ capacity: 10_000, leakRate: 1, store });
+      const results = await Promise.all(Array.from({ length: 500 }, () => limiter.check({ key: 'u' })));
+      assert.equal(results.filter(r => !r.allowed).length, 0);
+      assert.ok(Math.min(...results.map(r => r.remaining)) >= 9_499);
+    });
+
+    test(`${kind}: capacity 5 with 50 concurrent checks admits exactly 5`, async () => {
+      const store = rateLimit.stores.redis(client(), { prefix: ns(`${kind}-cap`) });
+      const limiter =
+        kind === 'tokenBucket'
+          ? rateLimit.tokenBucket({ capacity: 5, refillRate: 0.001, store })
+          : rateLimit.leakyBucket({ capacity: 5, leakRate: 0.001, store });
+      const results = await Promise.all(Array.from({ length: 50 }, () => limiter.check({ key: 'u' })));
+      assert.equal(results.filter(r => r.allowed).length, 5);
+    });
+  }
+
+  test('takeToken keeps the bucket state format readable by get()', async () => {
+    const prefix = ns('take-format');
+    const store = rateLimit.stores.redis(client(), { prefix });
+    const limiter = rateLimit.tokenBucket({ capacity: 10, refillRate: 1, store, name: 'f' });
+    await limiter.check({ key: 'u' });
+    const state = await store.get('tb:f:u');
+    assert.match(String(state.count), /^9000\|\d+$/);
+    assert.ok((await raw.pttl(`${prefix}tb:f:u`)) > 0);
+  });
+
+  test('read and get agree on a bucket key', async () => {
+    const store = rateLimit.stores.redis(client(), { prefix: ns('rd') });
+    const bucket = rateLimit.tokenBucket({ capacity: 5, refillRate: 1, store });
+    await bucket.check({ key: 'k' });
+    const key = `tb:${bucket.namespace}k`;
+    const [got, read] = [await store.get(key), await store.read(key)];
+    assert.ok(got);
+    assert.equal(read.count, got.count);
+    assert.equal(typeof read.count, 'string');
+  });
 });

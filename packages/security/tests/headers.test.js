@@ -294,3 +294,21 @@ test('headers(): header values outside printable ASCII are rejected', () => {
     assertInvalid(() => headers({ contentSecurityPolicy: { directives: { scriptSrc: [`https://${ch}.example`] } } }));
   }
 });
+
+test('headers: a CSP directive given in its wire spelling replaces the default', () => {
+  const csp = headers({
+    contentSecurityPolicy: {
+      directives: { 'script-src': ["'self'", 'https://cdn.example'], 'frame-ancestors': false },
+    },
+  })['Content-Security-Policy'];
+  assert.equal(csp.match(/(^|; )script-src /g).length, 1);
+  assert.match(csp, /script-src 'self' https:\/\/cdn\.example/);
+  assert.doesNotMatch(csp, /frame-ancestors/);
+});
+
+test('headers: a CSP directive given in both spellings throws', () => {
+  assert.throws(
+    () => headers({ contentSecurityPolicy: { directives: { scriptSrc: ["'self'"], 'script-src': ["'none'"] } } }),
+    err => err instanceof SecurityError && err.code === ErrorCode.INVALID_ARGUMENT,
+  );
+});

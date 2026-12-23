@@ -52,6 +52,9 @@
  *                                                          high-risk mode; the tight window
  *                                                          matches AWS / GCP admin console
  *                                                          patterns and cuts audit surface.
+ * @property {number} [maxClaimsBytes=16384]               Largest `claims` object accepted, measured as JSON.
+ *                                                          Claims must be JSON data; a `Date` is stored as its
+ *                                                          ISO string, the same in every store.
  * @property {boolean} [deviceLabels=false]                Auto-generate device labels from UA.
  * @property {(userAgent: string) => string | undefined} [deviceLabel]
  *                                                          Replaces the built-in labeller, e.g. with a

@@ -36,7 +36,7 @@ test('express: populates req.session on valid cookie', async () => {
   const res = mkRes();
   await new Promise((resolve, reject) => middleware(req, res, err => (err ? reject(err) : resolve())));
   assert.equal(req.session?.userId, 'u1');
-  assert.equal(req.sessions, manager);
+  assert.equal(Object.getPrototypeOf(req.sessions), manager);
   manager.store._stop();
 });
 
@@ -147,4 +147,48 @@ test('express: a failing revoke rejects for callers that await it, and crashes n
     process.off('unhandledRejection', onUnhandled);
     manager.store._stop();
   }
+});
+
+test('express: req.session follows issue, rotate and revoke made through req.sessions', async () => {
+  const { manager, middleware } = sessionMiddleware({ secret: SECRET, ttl: '7d', idleTtl: '30m' });
+  const run = async req => {
+    const res = mkRes();
+    await new Promise((resolve, reject) => middleware(req, res, err => (err ? reject(err) : resolve())));
+    return res;
+  };
+
+  // A login: the request had no session; the page rendered next needs the new one.
+  const login = mkReq();
+  await run(login);
+  assert.equal(login.session, null);
+  const issued = await login.sessions.issue({ userId: 'u1' });
+  assert.equal(login.session.id, issued.session.id);
+
+  // A rotation: req.session moves to the successor.
+  const next = mkReq(`__Host-sid=${encodeURIComponent(issued.token)}`);
+  await run(next);
+  assert.equal(next.session.id, issued.session.id);
+  const rotated = await next.sessions.rotate(next);
+  assert.equal(next.session.id, rotated.session.id);
+  assert.notEqual(rotated.session.id, issued.session.id);
+
+  // A logout: req.session is gone.
+  const out = mkReq(`__Host-sid=${encodeURIComponent(rotated.token)}`);
+  await run(out);
+  await out.sessions.revoke(out);
+  assert.equal(out.session, null);
+  const again = mkReq(`__Host-sid=${encodeURIComponent((await manager.issue({ userId: 'u1' })).token)}`);
+  const res = await run(again);
+  assert.ok(again.session);
+  await res.clearSessionCookie();
+  assert.equal(again.session, null);
+
+  // The manager methods still work on the request's copy, and a call for another
+  // request leaves this one's session alone.
+  assert.equal(login.sessions.cookieName, manager.cookieName);
+  const other = mkReq(`__Host-sid=${encodeURIComponent((await manager.issue({ userId: 'u2' })).token)}`);
+  const before = login.session.id;
+  await login.sessions.rotate(other);
+  assert.equal(login.session.id, before);
+  manager.store._stop();
 });

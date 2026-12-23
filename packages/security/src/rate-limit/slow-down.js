@@ -56,7 +56,14 @@ export function slowDown(config) {
 
   const windowMs = parseDuration(config.window, 'slowDown.window');
   const maxDelayMs = config.maxDelayMs ?? 20_000;
+  // A string such as '5s' made every delay NaN, which sleeps for no time.
+  if (!Number.isFinite(maxDelayMs) || maxDelayMs < 0) {
+    throw invalidArgument(`slowDown.config.maxDelayMs must be a non-negative number; got ${config.maxDelayMs}`);
+  }
   const growth = config.growth ?? 'linear';
+  if (growth !== 'linear' && growth !== 'exponential') {
+    throw invalidArgument(`slowDown.config.growth must be 'linear' or 'exponential'; got ${config.growth}`);
+  }
   const derived = `${config.delayAfter}-${windowMs}-${config.delayMs}-${maxDelayMs}-${growth}`;
   const ns = namespacePrefix(config, 'slowDown', derived, 'slowDown');
 
@@ -66,7 +73,9 @@ export function slowDown(config) {
       assertKey(input, 'slowDown.check');
       const bucketId = Math.floor(Date.now() / windowMs);
       const storeKey = `sd:${ns}${input.key}:${bucketId}`;
-      const { count } = await config.store.incr(storeKey, windowMs);
+      // A counter past `delayAfter` is what slows the client; a bounded
+      // store keeps it rather than let junk keys reset the delay.
+      const { count } = await config.store.incr(storeKey, windowMs, { limit: config.delayAfter });
       // The delay resets when the bucket id changes, not when the store
       // entry (first hit + windowMs) expires.
       const endsAt = (bucketId + 1) * windowMs;

@@ -272,6 +272,8 @@ const UPDATE_ATTEMPTS = 5;
  * @property {(record: StoredRecord, parsedTomb: StoredRecord) => StoredRecord} [applyTombstone]
  *   Required when `tombstones: true`. Receives the parsed record and
  *   the parsed tombstone — must mutate and return the record.
+ * @property {'ioredis' | 'node-redis'} [dialect]  How `eval` and `SET` take their arguments. Detected
+ *   from the client when omitted; give it for a wrapped client (metrics, tracing) that hides the driver.
  * @property {import('./asserts.js').WrapFn} [wrap]  Error factory for client validation.
  * @property {import('./store-error.js').WrapRuntimeFn} [wrapRuntime]  Error factory for driver failures.
  */
@@ -358,7 +360,10 @@ export function createRedisRecordStore(client, config) {
    */
   const guard = (name, command) =>
     /** @type {F} */ ((...args) => runStoreOp(`record-store.${name}`, config.wrapRuntime, () => command(...args)));
-  const raw = createRedisHelpers(client, undefined, wrap);
+  if (config.dialect !== undefined && config.dialect !== 'ioredis' && config.dialect !== 'node-redis') {
+    throw wrap("dialect must be 'ioredis' or 'node-redis'");
+  }
+  const raw = createRedisHelpers(client, config.dialect, wrap);
   const helpers = {
     ...raw,
     mget: guard('mget', raw.mget),
@@ -381,7 +386,7 @@ export function createRedisRecordStore(client, config) {
     return reply === 'OK';
   });
   const updateIfUnchanged = guard('update', (/** @type {string} */ key, /** @type {string[]} */ args) =>
-    evalScript(client, UPDATE_IF_UNCHANGED_LUA, [key], args),
+    evalScript(client, UPDATE_IF_UNCHANGED_LUA, [key], args, raw.dialect),
   );
   const runtimeError = (/** @type {string} */ message) =>
     config.wrapRuntime ? config.wrapRuntime(message, { cause: undefined }) : new StoreError(STORE_ERROR, message);

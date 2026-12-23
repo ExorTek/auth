@@ -27,6 +27,12 @@ export const crawlerRules = [
   [/(duckduckbot|duckduckgo-favicons-bot)\/([\w.]+)/i],
   CRAWLER_PROPS,
 
+  [/(msnbot(?:-media)?)\/?([\w.]*)/i],
+  CRAWLER_PROPS,
+
+  [/(yahoo! slurp)(?:\/([\w.]+))?/i],
+  CRAWLER_PROPS,
+
   [/(applebot(?:-extended)?)\/?([\w.]*)/i],
   CRAWLER_PROPS,
 
@@ -61,18 +67,22 @@ export const crawlerRules = [
   [/(ccbot|cohere-training-data-crawler)\/([\w.]+)/i],
   CRAWLER_PROPS,
 
-  [/(bytespider|tiktokspider|facebookbot|meta-(?:externalagent|externalads|webindexer))\/([\w.]+)/i],
+  [/(bytespider|tiktokspider|facebookbot|meta-(?:externalagent|externalads|webindexer))\/?([\w.]*)/i],
   CRAWLER_PROPS,
 
   [/(amazonbot|amzn-searchbot)\/([\w.]+)/i],
   CRAWLER_PROPS,
 
+  // PetalBot sends no version; the bare word "petal" needs one (Petal Search app).
+  [/(petalbot)\/?([\w.]*)/i],
+  CRAWLER_PROPS,
+
   [
-    /(xai-bot|youbot|petal(?:bot)?|huggingface-bot|replicate-bot|runpod-bot|together-bot|timpibot|sbintuitionsbot|kangaroo bot)\/([\w.]+)/i,
+    /(xai-bot|youbot|petal|huggingface-bot|replicate-bot|runpod-bot|together-bot|timpibot|sbintuitionsbot|kangaroo bot)\/([\w.]+)/i,
   ],
   CRAWLER_PROPS,
 
-  [/\b(google-extended|google-notebooklm|google-cloudvertexbot|google-other(?:-image|-video)?|google-safety)/i],
+  [/\b(google-extended|google-notebooklm|google-cloudvertexbot|google-?other(?:-image|-video)?|google-safety)/i],
   [NAME, [TYPE, CRAWLER]],
 
   // SEO crawlers

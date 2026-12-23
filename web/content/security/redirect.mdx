@@ -89,7 +89,11 @@ safeRedirect(input, {
   option itself is validated at parse time so you
   can't accidentally fall back to an attacker-friendly URL.
 - `allowedHosts` supports subdomain wildcards: `*.example.com` matches `sub.example.com` but not the apex `example.com`
-  itself. Include both entries if you need the apex.
+  itself. Include both entries if you need the apex. Entries are host names only and are checked when the options
+  are read: a URL (`https://app.example.com`), a leading dot, a port, a bare `*` or a wildcard over a top-level domain
+  (`*.com`) throws `INVALID_ARGUMENT`, and a wildcard over a registry suffix such as `*.co.uk` warns. Ports are not
+  compared.
+- `allowedSchemes` must be an array of scheme names.
 - `allowedSchemes` defaults to `['https']`, so an allowlisted host is never reached over cleartext. Pass
   `['http', 'https']` to accept both, for example on a local development host.
 - **Hard-banned schemes** (`javascript`, `data`, `vbscript`, `file`, `blob`) are refused even if you list them in
