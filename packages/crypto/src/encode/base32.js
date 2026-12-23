@@ -32,8 +32,8 @@ const BASE32_RE = /^[A-Za-z2-7]*={0,6}$/;
  *                                       is neither a string nor a Buffer/Uint8Array.
  *
  * @example
- * encode('Hello')                       // 'JBSWY3DPEE'
- * encode('Hello', { padding: true })    // 'JBSWY3DPEE======'
+ * encode('Hello')                       // 'JBSWY3DP'
+ * encode('Hi', { padding: true })       // 'JBUQ===='
  * encode(Buffer.from([0xff, 0x00]))     // '74AA'
  */
 export function encode(input, options) {
@@ -56,9 +56,9 @@ export function encode(input, options) {
  *                         characters outside the Base32 alphabet.
  *
  * @example
- * decode('JBSWY3DPEE')       // Buffer('Hello')
- * decode('JBSWY3DPEE======') // Buffer('Hello') — padding tolerated
- * decode('jbswy3dpee')       // Buffer('Hello') — case-insensitive
+ * decode('JBSWY3DP')         // Buffer('Hello')
+ * decode('JBUQ====')         // Buffer('Hi') — padding tolerated
+ * decode('jbswy3dp')         // Buffer('Hello') — case-insensitive
  */
 export function decode(input) {
   assertString(input, 'input');

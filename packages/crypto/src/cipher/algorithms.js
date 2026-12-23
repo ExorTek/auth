@@ -26,10 +26,11 @@ export const SYMMETRIC = Object.freeze(
 
 /**
  * Registry of supported RSA-OAEP variants. `hash` is the OAEP hash function.
- * Modulus length is 2048 bits — 128-bit security level. Larger keys
- * (`generateKeyPair` accepts an override) work identically for
- * `encrypt` / `decrypt` since the algorithm parameters are read from
- * the KeyObject.
+ * `generateKeyPair` always makes a 2048-bit modulus (112-bit security
+ * level); it has no size option. Larger RSA keys created elsewhere (for
+ * example `crypto.generateKeyPair('rsa', { modulusLength: 3072 })`) work
+ * the same for `encrypt` / `decrypt`, since the modulus is read from the
+ * KeyObject.
  */
 export const ASYMMETRIC = Object.freeze(
   /** @type {Record<AsymmetricAlgorithm, { modulusLength: number, hash: string }>} */ ({
