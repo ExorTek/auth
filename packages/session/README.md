@@ -125,6 +125,7 @@ createSessionManager({
   impersonationTtl?:     string | number,               // default '30m'
   deviceLabels?:         boolean,                       // auto-generated 'iPhone 14 · Chrome'
   deviceLabel?:          (ua) => string,                // your own labeller, e.g. a full UA parser
+  maxClaimsBytes?:       number,                        // default 16384; claims must be JSON data
   events?: {                                            // audit trail
     onIssue, onVerify, onRotate, onRevoke, onDeny, onSuspicious,
   },

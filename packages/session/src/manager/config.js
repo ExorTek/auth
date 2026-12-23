@@ -15,6 +15,7 @@ import { parseDuration } from '../internal/duration.js';
 import { serialiseCookie, serialiseDeleteCookie } from '../cookie.js';
 import { memoryStore } from '../stores/memory.js';
 import { deriveDeviceLabel } from '../device-label.js';
+import { DEFAULT_MAX_CLAIMS_BYTES } from '../internal/claims.js';
 
 const SessionManagerConfigSchema = object({
   // `secret` and `store` are structural — normalisation and duck-typing
@@ -35,6 +36,9 @@ const SessionManagerConfigSchema = object({
   impersonation: optional(boolean()),
   impersonationTtl: optional(duration()),
   impersonationAuthorize: optional(any()),
+  maxClaimsBytes: optional(
+    number().refine(v => Number.isInteger(v) && /** @type {number} */ (v) >= 1, 'must be a positive integer'),
+  ),
   deviceLabels: optional(boolean()),
   deviceLabel: optional(any()),
   events: optional(any()),
@@ -124,6 +128,7 @@ export function createContext(config) {
     impersonationEnabled,
     impersonationAuthorize,
     impersonationTtlMs,
+    maxClaimsBytes: config.maxClaimsBytes ?? DEFAULT_MAX_CLAIMS_BYTES,
     labelDevice,
     events,
     suspiciousActivity,

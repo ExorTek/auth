@@ -1,7 +1,5 @@
 /** Session creation: a fresh login, and an admin borrowing an identity. */
 
-import { isObject } from '@exortek/shared/predicates';
-
 import { SessionError, ErrorCode } from '../errors.js';
 import { assertNonEmptyString, invalidArgument } from '../internal/guards.js';
 import { fire } from '../internal/events.js';
@@ -9,6 +7,7 @@ import { parseDuration } from '../internal/duration.js';
 import { generateSessionId } from '../token.js';
 import { readIp, readUserAgent } from '../fingerprint.js';
 import { mintSession } from './mint.js';
+import { normalizeClaims } from '../internal/claims.js';
 
 const REMEMBER_ME_TTL_FACTOR = 2;
 
@@ -86,7 +85,10 @@ export function createIssue(ctx, { verify }) {
     }
     const durationMs = options.rememberMe ? ttlMs * REMEMBER_ME_TTL_FACTOR : ttlMs;
     const expiresAt = now + durationMs;
-    const claims = isObject(options.claims) ? options.claims : {};
+    const claims =
+      options.claims === undefined || options.claims === null
+        ? {}
+        : normalizeClaims(options.claims, 'issue.options.claims', ctx.maxClaimsBytes);
 
     const req = options.req;
     if (bindTo && !req) {
@@ -196,7 +198,10 @@ export function createIssue(ctx, { verify }) {
     const record = {
       sid: generateSessionId(),
       uid: targetUserId,
-      claims: options.claims ?? {},
+      claims:
+        options.claims === undefined || options.claims === null
+          ? {}
+          : normalizeClaims(options.claims, 'impersonate.options.claims', ctx.maxClaimsBytes),
       issuedAt: now,
       authAt: now,
       expiresAt,

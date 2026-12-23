@@ -92,6 +92,7 @@ impersonation?:      boolean,             // enable impersonate() API (needs imp
 impersonationTtl?:   string | number,     // default '30m'
 impersonationAuthorize?: (ctx) => boolean | Promise<boolean>, // required with impersonation: true
 deviceLabels?:       boolean,             // auto 'iPhone 14 · Chrome'
+maxClaimsBytes?:     number,              // default 16384: largest claims object, as JSON
 events?: {
   onIssue, onVerify, onRotate, onRevoke, onDeny, onSuspicious,
 },
@@ -114,6 +115,15 @@ extend it. `impersonationAuthorize({ admin, targetUserId, reason, req })`
 is required and decides every impersonation. Nested
 impersonation is refused — an admin session that is itself
 impersonated cannot start a second layer.
+
+### `maxClaimsBytes` and the shape of `claims`
+
+`claims` passed to `issue`, `rotate`, `impersonate` and `upgrade` must be
+JSON data: plain objects, arrays, strings, finite numbers, booleans and
+`null`. A `Date` is stored as its ISO string, so every store gives back the
+same value. Anything else (a function, a class instance, a `Map`, `NaN`) and
+claims larger than `maxClaimsBytes` (16 KB as JSON by default) throw
+`INVALID_ARGUMENT`. Claims are read on every request: keep them small.
 
 ### `events`
 
