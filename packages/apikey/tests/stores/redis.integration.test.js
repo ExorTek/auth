@@ -91,7 +91,8 @@ forEachRedisDriver('apikey redis store', ({ test, client, ns }) => {
   });
 });
 
-// Delay every SET the wrapped client sends until `release()`; count them.
+// Delay every write (SET, or a script) the wrapped client sends until
+// `release()`.
 function holdingSets(real) {
   let release;
   const gate = new Promise(resolve => (release = resolve));
@@ -100,7 +101,7 @@ function holdingSets(real) {
   const proxy = new Proxy(real, {
     get(target, prop, receiver) {
       const value = Reflect.get(target, prop, receiver);
-      if (prop === 'set') {
+      if (prop === 'set' || prop === 'eval') {
         return async (...args) => {
           reached();
           await gate;
@@ -150,5 +151,27 @@ forEachRedisDriver('apikey lastUsedAt over redis', ({ test, client, ns }) => {
     assert.equal((await store.getById(id)).lastUsedAt, 1_060_000);
     await verifyApiKey(key, { store, updateLastUsed: true, lastUsedThrottleMs: 0, now: 1_060_001 });
     assert.equal((await store.getById(id)).lastUsedAt, 1_060_001);
+  });
+});
+
+forEachRedisDriver('apikey update over redis', ({ test, client, ns }) => {
+  test('two updates that cross both land', async () => {
+    const prefix = ns('upd-cross');
+    const admin = redisStore(client(), { keyPrefix: prefix });
+    await admin.put(newRecord('id1', 'u1', { scopes: ['read', 'admin'], pepperVersion: 1 }));
+
+    const { proxy, arrived, release } = holdingSets(client());
+    const slow = redisStore(proxy, { keyPrefix: prefix });
+    // A rehash that has read the record and is about to write it back.
+    const rehash = slow.update('id1', { hash: 'y'.repeat(43), pepperVersion: 0 });
+    await arrived;
+    await admin.update('id1', { scopes: ['read'] });
+    release();
+    await rehash;
+
+    const after = await admin.getById('id1');
+    assert.deepEqual(after.scopes, ['read']);
+    assert.equal(after.hash, 'y'.repeat(43));
+    assert.equal(after.pepperVersion, 0);
   });
 });

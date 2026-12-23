@@ -66,4 +66,32 @@ forEachRedisDriver('record store over redis', ({ test, client, ns, raw }) => {
     );
     assert.deepEqual((await raw.smembers(`${prefix}u:user-1`)).sort(), ['key-1', 'sess-A']);
   });
+
+  test('update keeps the expiry of a TTL record, or sets the one it is given', async () => {
+    const prefix = ns('upd-ttl');
+    const store = createRedisRecordStore(client(), {
+      kind: 't',
+      idField: 'id',
+      indexField: 'owner',
+      keyPrefix: prefix,
+      ttl: true,
+    });
+    await store.put({ id: 'a', owner: 'u', n: 1 }, 600_000);
+    await store.update('a', { n: 2 });
+    assert.ok(Number(await raw.pttl(`${prefix}a`)) > 500_000);
+    await store.update('a', { n: 3 }, 30_000);
+    const pttl = Number(await raw.pttl(`${prefix}a`));
+    assert.ok(pttl > 0 && pttl <= 30_000, String(pttl));
+    assert.equal((await store.getById('a')).n, 3);
+  });
+
+  test('update of a missing record returns null', async () => {
+    const store = createRedisRecordStore(client(), {
+      kind: 't',
+      idField: 'id',
+      indexField: 'owner',
+      keyPrefix: ns('upd-none'),
+    });
+    assert.equal(await store.update('nope', { n: 1 }), null);
+  });
 });

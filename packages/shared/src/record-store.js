@@ -14,8 +14,8 @@
 import { StoreFullError, STORE_FULL } from './bounded-map.js';
 import { isFunction, isString, isUndefined } from './predicates.js';
 import { assertRedisClient } from './redis-guard.js';
-import { createRedisHelpers } from './redis-helpers.js';
-import { runStoreOp } from './store-error.js';
+import { createRedisHelpers, evalScript } from './redis-helpers.js';
+import { runStoreOp, StoreError, STORE_ERROR } from './store-error.js';
 import { defaultWrap } from './asserts.js';
 
 // Memory
@@ -231,6 +231,22 @@ export function createMemoryRecordStore(config) {
 
 // Redis
 
+// Write a record only if it still holds what the caller read (compare-and-set
+// on the raw JSON). KEYS: record. ARGV: expected raw, new raw, TTL in ms ('' to
+// keep the current expiry). Returns 1 when written, 0 when the record changed.
+const UPDATE_IF_UNCHANGED_LUA = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if ARGV[3] == '' then
+  redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
+else
+  redis.call('SET', KEYS[1], ARGV[2], 'PX', ARGV[3])
+end
+return 1
+`;
+
+// A record that changes under every attempt is contended beyond reason.
+const UPDATE_ATTEMPTS = 5;
+
 /**
  * @typedef {object} RedisRecordStoreConfig
  * @property {string} kind               Store kind (e.g. `'sess'`, `'apikey'`). Namespaces the index
@@ -327,6 +343,11 @@ export function createRedisRecordStore(client, config) {
     setIfAbsent: guard('setIfAbsent', raw.setIfAbsent),
   };
   const get = guard('get', (/** @type {string} */ key) => client.get(key));
+  const updateIfUnchanged = guard('update', (/** @type {string} */ key, /** @type {string[]} */ args) =>
+    evalScript(client, UPDATE_IF_UNCHANGED_LUA, [key], args),
+  );
+  const runtimeError = (/** @type {string} */ message) =>
+    config.wrapRuntime ? config.wrapRuntime(message, { cause: undefined }) : new StoreError(STORE_ERROR, message);
 
   const rk = (/** @type {string} */ id) => `${keyPrefix}${id}`;
   const revk = (/** @type {string} */ id) => `${keyPrefix}${tombstonePrefix}${id}`;
@@ -579,14 +600,43 @@ export function createRedisRecordStore(client, config) {
     async update(id, patch, ttl_, current) {
       // `current` is what the caller just read; revocations live in their own
       // key, so writing over a stale copy cannot undo one.
-      const existing = current !== undefined && current?.[idField] === id ? current : await readRecord(id);
-      if (!existing) {
-        return null;
+      const given = current !== undefined && current?.[idField] === id;
+      let existing;
+      let next;
+      let ttlMs;
+      if (given || !isFunction(client.eval)) {
+        existing = given ? current : await readRecord(id);
+        if (!existing) {
+          return null;
+        }
+        next = { ...existing, ...patch };
+        ttlMs = isFunction(ttl_) ? ttl_(next) : ttl_;
+        await rewriteRecord(next, ttlMs);
+      } else {
+        // Read, merge, and write back only if nobody wrote in between; else
+        // read again. Two updates that cross (a scope change and a rehash)
+        // both land instead of the later one undoing the earlier.
+        let written = false;
+        for (let attempt = 0; attempt < UPDATE_ATTEMPTS && !written; attempt++) {
+          const rows = await helpers.mget(keysOf(id));
+          existing = decodeRows(rows, 0);
+          if (!existing) {
+            return null;
+          }
+          next = { ...existing, ...patch };
+          ttlMs = isFunction(ttl_) ? ttl_(next) : ttl_;
+          const args = [
+            String(rows[0]),
+            JSON.stringify(next),
+            ttl && ttlMs !== undefined ? String(Math.max(1, Math.floor(ttlMs))) : '',
+          ];
+          written = Number(await updateIfUnchanged(rk(id), args)) === 1;
+        }
+        if (!written) {
+          throw runtimeError(`record-store.update: ${id} changed on every one of ${UPDATE_ATTEMPTS} attempts`);
+        }
       }
       const oldIndex = existing[indexField];
-      const next = { ...existing, ...patch };
-      const ttlMs = isFunction(ttl_) ? ttl_(next) : ttl_;
-      await rewriteRecord(next, ttlMs);
       if (!isUndefined(patch[indexField]) && patch[indexField] !== oldIndex) {
         if (isString(oldIndex)) {
           await indexRemove(oldIndex, id);
