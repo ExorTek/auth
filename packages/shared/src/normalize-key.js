@@ -123,6 +123,8 @@ export function jwkFingerprint(jwk) {
  */
 export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
   const imports = createImportCache();
+  /** @type {WeakMap<Uint8Array, { copy: Buffer, key: KeyObject }>} */
+  const secretImports = new WeakMap();
 
   /**
    * @param {KeyAlgDescriptor} meta
@@ -250,6 +252,12 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
       throw new ErrorClass(ErrorCode.INVALID_KEY, `alg ${alg} requires an asymmetric key; raw bytes are HMAC-only`);
     }
     assertHmacLength(key.byteLength, meta, alg);
+    // The same Buffer on every request is the common case; the copy catches
+    // a Buffer whose bytes were changed in place (a reloaded secret).
+    const cached = secretImports.get(key);
+    if (cached && cached.copy.equals(key)) {
+      return cached.key;
+    }
     const bytes = Buffer.isBuffer(key) ? key : Buffer.from(key);
     if (looksLikeAsymmetricKey(bytes)) {
       // The Buffer twin of the PEM-string guard: the classic RS256 -> HS256
@@ -259,7 +267,9 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
         `alg ${alg}: HMAC algorithms take a shared secret, not a PEM or DER key`,
       );
     }
-    return createSecretKey(bytes);
+    const secret = createSecretKey(bytes);
+    secretImports.set(key, { copy: Buffer.from(bytes), key: secret });
+    return secret;
   }
 
   /**
@@ -437,6 +447,33 @@ export function oversizedRsaKey(key) {
 }
 
 /**
+ * True when `bytes` is a single DER SEQUENCE whose length field covers
+ * exactly the whole buffer, the outer shape of every SPKI, PKCS#1, PKCS#8
+ * and SEC1 key. A cheap structural precheck before trying the parsers.
+ *
+ * @param {Uint8Array} bytes
+ * @returns {boolean}
+ */
+export function derSequenceSpansBuffer(bytes) {
+  if (bytes.length < 2 || bytes[0] !== 0x30) {
+    return false;
+  }
+  const first = bytes[1];
+  if (first < 0x80) {
+    return bytes.length === 2 + first;
+  }
+  const lengthBytes = first & 0x7f;
+  if (lengthBytes === 0 || lengthBytes > 4 || bytes.length < 2 + lengthBytes) {
+    return false;
+  }
+  let length = 0;
+  for (let i = 0; i < lengthBytes; i++) {
+    length = length * 256 + bytes[2 + i];
+  }
+  return bytes.length === 2 + lengthBytes + length;
+}
+
+/**
  * True when `bytes` is a PEM block or parses as a DER public / private key
  * (SPKI, PKCS#1, PKCS#8, SEC1). A random secret never parses, so a hit means
  * the caller handed key material to an HMAC algorithm.
@@ -448,8 +485,10 @@ function looksLikeAsymmetricKey(bytes) {
   if (bytes.includes('-----BEGIN ')) {
     return true;
   }
-  // DER keys are a SEQUENCE; skip the parse for anything else
-  if (bytes[0] !== 0x30) {
+  // DER keys are one SEQUENCE spanning the buffer; skip the parse for
+  // anything else. A first byte of 0x30 alone is ASCII "0", the start of
+  // one hex-encoded secret in sixteen.
+  if (!derSequenceSpansBuffer(bytes)) {
     return false;
   }
   const attempts = [

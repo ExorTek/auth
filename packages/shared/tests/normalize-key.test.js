@@ -232,3 +232,48 @@ test('weakRsaModulus: flags RSA keys under 2048 bits only', () => {
   assert.equal(weakRsaModulus(generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey), undefined);
   assert.equal(weakRsaModulus(generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey), undefined);
 });
+
+test('derSequenceSpansBuffer: every real DER key passes, a hex-string secret does not', async () => {
+  const { derSequenceSpansBuffer } = await import('../src/normalize-key.js');
+  const keys = [];
+  for (const [type, opts] of [
+    ['rsa', { modulusLength: 2048 }],
+    ['ec', { namedCurve: 'P-256' }],
+    ['ec', { namedCurve: 'P-521' }],
+    ['ed25519', {}],
+    ['x25519', {}],
+  ]) {
+    const kp = generateKeyPairSync(type, opts);
+    keys.push(kp.publicKey.export({ format: 'der', type: 'spki' }));
+    keys.push(kp.privateKey.export({ format: 'der', type: 'pkcs8' }));
+    if (type === 'rsa') {
+      keys.push(kp.publicKey.export({ format: 'der', type: 'pkcs1' }));
+      keys.push(kp.privateKey.export({ format: 'der', type: 'pkcs1' }));
+    }
+    if (type === 'ec') {
+      keys.push(kp.privateKey.export({ format: 'der', type: 'sec1' }));
+    }
+  }
+  for (const der of keys) {
+    assert.equal(derSequenceSpansBuffer(der), true);
+  }
+  assert.equal(derSequenceSpansBuffer(Buffer.from(`0${'a'.repeat(63)}`)), false);
+  assert.equal(derSequenceSpansBuffer(Buffer.from([0x30, 0x05, 1, 2])), false);
+});
+
+test('HMAC Buffer secret: one import per Buffer, re-imported when its bytes change, DER keys still refused', async () => {
+  const secret = Buffer.from(`0${'f'.repeat(63)}`); // starts with 0x30, as hex secrets often do
+  const a = await N.normalizeKey(secret, 'HS256', 'verify');
+  const b = await N.normalizeKey(secret, 'HS256', 'verify');
+  assert.equal(a, b);
+  secret[1] = 0x65;
+  const c = await N.normalizeKey(secret, 'HS256', 'verify');
+  assert.notEqual(c, a);
+  assert.equal(c.export().equals(secret), true);
+  const der = generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'der', type: 'spki' });
+  const padded = Buffer.concat([der, Buffer.alloc(Math.max(0, 32 - der.length))]);
+  await assert.rejects(
+    () => N.normalizeKey(der.length >= 32 ? der : padded, 'HS256', 'verify'),
+    /not a PEM or DER key/,
+  );
+});
