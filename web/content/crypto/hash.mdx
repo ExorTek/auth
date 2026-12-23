@@ -155,7 +155,9 @@ if (compare(givenToken, expectedToken)) {
 }
 ```
 
-Accepts strings and byte buffers; the two arguments can be different types (e.g. `compare(bufferMac, hexString)`).
+Accepts strings and byte buffers, and the two arguments can be different types. A string is compared as its UTF-8
+bytes, not decoded: a raw MAC `Buffer` never equals its hex text. To check an encoded MAC, use
+[`verifyHmac`](#verifyhmac), which decodes `expected` per `options.encoding`.
 
 <Callout type="error">
   **Do not use `===` to compare an HMAC, a token, or any secret.** Character-by-character comparison leaks how many
@@ -179,20 +181,29 @@ GitHub, Slack, Twilio, Vercel, Shopify — every webhook-shipping SaaS — use.
 
 **Real-world — Stripe webhook handler (Express):**
 
+Stripe signs `` `${t}.${rawBody}` ``, where `t` is the Unix timestamp from the same header, and expects you to reject
+old timestamps so a captured event cannot be replayed.
+
 ```js
 import express from 'express';
 import { verifyHmac } from '@exortek/crypto';
+
+const TOLERANCE_SECONDS = 300;
 
 app.post(
   '/webhooks/stripe',
   express.raw({ type: '*/*' }), // raw body is critical — Stripe signs raw bytes
   (req, res) => {
-    const sig = req.headers['stripe-signature']
-      ?.split(',')
-      .find(p => p.startsWith('v1='))
-      ?.slice(3); // parse Stripe's timestamp,v1=... shape
+    // Header shape: 't=1700000000,v1=<hex>[,v1=<hex>…]'
+    const parts = (req.headers['stripe-signature'] ?? '').split(',');
+    const t = parts.find(p => p.startsWith('t='))?.slice(2);
+    const sigs = parts.filter(p => p.startsWith('v1=')).map(p => p.slice(3));
 
-    if (!sig || !verifyHmac(req.body, sig, process.env.STRIPE_WHSEC)) {
+    const age = Math.abs(Math.floor(Date.now() / 1000) - Number(t));
+    if (!t || !(age <= TOLERANCE_SECONDS)) return res.status(401).end();
+
+    const signedPayload = Buffer.concat([Buffer.from(`${t}.`), req.body]);
+    if (!sigs.some(sig => verifyHmac(signedPayload, sig, process.env.STRIPE_WHSEC))) {
       return res.status(401).end();
     }
 
@@ -278,6 +289,9 @@ const macKey = hkdf(masterSecret, { info: 'authentication', length: 32 });
 **Real-world — session token with per-user derived key:**
 
 ```js
+import crypto from 'node:crypto';
+import { cipher, hkdf } from '@exortek/crypto';
+
 // Derive a per-user encryption key from a global master
 const userKey = hkdf(MASTER_SECRET, {
   salt: userId, // stable per-user salt
@@ -307,17 +321,18 @@ pbkdf2(password: string | Buffer | Uint8Array,
        options:  Pbkdf2Options): Promise<string | Buffer>
 
 interface Pbkdf2Options {
-  salt:         string | Buffer | Uint8Array  // REQUIRED, ≥ 16 bytes
-  iterations?:  number                        // OWASP 2023 default per digest
+  salt:         string | Buffer | Uint8Array  // REQUIRED; 16+ random bytes recommended (length not enforced)
+  iterations?:  number                        // default per hash, see the table below
   keyLength?:   number                        // default 32, at most 255 × digest length
   hash?:      'sha256' | 'sha384' | 'sha512'  // default 'sha512'
   encoding?:    'hex' | 'base64' | 'base64url' | 'buffer'   // default 'buffer'
 }
 ```
 
-PBKDF2 (RFC 8018) — derives a fixed-size key from a passphrase. Deliberately slow. Defaults are **OWASP 2023 minimums**:
+PBKDF2 (RFC 8018) — derives a fixed-size key from a passphrase. Deliberately slow. The SHA-256 and SHA-512 defaults are
+the **OWASP 2023 minimums**; OWASP gives no SHA-384 figure, so SHA-384 takes the higher SHA-256 value:
 
-| `digest` | Default `iterations` |
+| `hash`   | Default `iterations` |
 | -------- | -------------------- |
 | `sha256` | 600,000              |
 | `sha384` | 600,000              |
@@ -339,7 +354,7 @@ const key = await pbkdf2('secret', {
 ```
 
 <Callout type="warning">
-  **`iterations`, `keyLength`, `digest` are part of the recipe.** To recover the same key later you need the exact same
+  **`iterations`, `keyLength`, `hash` are part of the recipe.** To recover the same key later you need the exact same
   values — treat all four (including salt) as part of the ciphertext framing. That is why
   [`cipher.encryptWithPassphrase`](/crypto/cipher#encryptwithpassphrase--decryptwithpassphrase) packs the salt into the
   token: so decrypt time only needs the token + the passphrase.
@@ -350,7 +365,7 @@ const key = await pbkdf2('secret', {
 - `INVALID_ARGUMENT` — `password` / `options` type; `options.salt` missing (error message includes a `random.bytes(16)`
   example); `keyLength` above `255 × digest length` (8160 bytes for `sha256`, 16320 for `sha512`). Each extra
   digest-sized block costs another full run of the iterations; derive one key and expand it with [`hkdf`](#hkdf).
-- `UNSUPPORTED_ALGORITHM` — unknown `digest`.
+- `UNSUPPORTED_ALGORITHM` — unknown `hash`.
 
 ---
 
@@ -375,13 +390,17 @@ scrypt (RFC 7914) — a **memory-hard** KDF. Unlike PBKDF2, scrypt makes GPU / A
 derivation needs a large chunk of RAM.
 
 ```js
+import { random, scrypt } from '@exortek/crypto';
+
 const key = await scrypt('user passphrase', {
   salt: random.bytes(16),
 });
-// 32-byte key, ~64 MB peak RAM, ~100 ms on a modern laptop
+// 32-byte key, 32 MiB working memory (128 · N · r), ~100 ms on a modern laptop
 ```
 
-`N` must be a power of two; the defaults (`N=32768, r=8, p=1`) match the scrypt paper's "interactive login" tuning.
+`N` must be a power of two. The defaults (`N=32768, r=8, p=1`) are one step above the scrypt paper's interactive-login
+tuning (`N=2^14`). OWASP's password-storage figure is `N=2^17` with `r=8, p=1`; raise `N` when the derivation is rare
+and the secret long-lived.
 
 **Errors:**
 
@@ -398,7 +417,7 @@ signValue(value:  string,
           secret: string | Buffer | Uint8Array,
           options?: { hash?: 'sha256' | 'sha384' | 'sha512', allowShortSecret?: boolean }): string
 
-unsignValue(signed: string,
+unsignValue(signed: unknown,                            // a non-string gives null
             secret: string | Buffer | Uint8Array,
             options?: { hash?: 'sha256' | 'sha384' | 'sha512', allowShortSecret?: boolean }): string | null
 ```
@@ -476,15 +495,17 @@ Keep the explicit loop above, or compare with `== null`.
 - `value` must be a string.
 - `value` must not contain `.` (the separator). If you need arbitrary bytes, base64url-encode the value first:
   `signValue(base64url.encode(v), secret)`.
-- `unsignValue` returns `null` on any failure — malformed input, tampered MAC, wrong secret, unsupported algorithm. This
-  is the boundary-check convention used by cookie-signature and Django; **do not try/catch**, match on `null`.
+- `unsignValue` returns `null` for a missing, non-string or unverifiable value: `undefined` (no cookie, no query
+  parameter), an array (`?t=a&t=b`), malformed input, a tampered MAC, the wrong secret, or an unsupported `hash`. This is
+  the boundary-check convention used by cookie-signature and Django; **do not try/catch**, match on `null`.
 
 **Errors:**
 
-- `INVALID_ARGUMENT` — `value` is not a string or contains `.`; `secret` is shorter than 16 bytes (without
-  `allowShortSecret`) or empty. `unsignValue` throws for a bad secret too: that is a configuration error, not a bad
-  value.
-- `UNSUPPORTED_ALGORITHM` — `options.hash` not in sha256/384/512.
+- `INVALID_ARGUMENT` — `value` is not a string or contains `.`; `secret` is not a string or bytes, is shorter than 16
+  bytes (without `allowShortSecret`), or is empty; `options` is not an object; `options.hash` and the deprecated
+  `options.algo` name different digests. `unsignValue` throws for a bad secret or bad options too: those are
+  configuration errors, not a bad value.
+- `UNSUPPORTED_ALGORITHM` — `signValue` only: `options.hash` not in sha256/384/512 (`unsignValue` returns `null`).
 
 ---
 
