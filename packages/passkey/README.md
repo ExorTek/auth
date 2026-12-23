@@ -159,7 +159,7 @@ All seven WebAuthn L3 formats verified out of the box:
 
 `attestation.verified` is `true` only when a certificate chain verified to one of your `trustAnchors`; `none`, packed self and unanchored attestation report `false`. `attestation.trustPath` keeps the detail (`'trust-anchor'`, `'no-anchor'`, `'self'`).
 
-The client picks the `fmt` it sends, so `registration.finish` only runs verifiers you opted into: `none`, plus any format you configured through `trustAnchors` or `attestationOptions`. Pass `allowedAttestationFormats: ['packed']` (or any list) to accept others, for example packed self attestation. It also bounds untrusted input: `maxAttestationObjectBytes` (64 KiB), `maxX5c` (5 certificates) and `maxX5cCertBytes` (4 KiB per certificate).
+The client picks the `fmt` it sends, so `registration.finish` only runs verifiers you opted into: `none`, packed self attestation (`packed` without `x5c`, which a client may send even under `attestation: 'none'`), plus any format you configured through `trustAnchors` or `attestationOptions`. Pass `allowedAttestationFormats` (an explicit list replaces the default) to accept others, for example `['none', 'packed']` for packed with a certificate chain. It also bounds untrusted input: `maxAttestationObjectBytes` (64 KiB), `maxX5c` (5 certificates) and `maxX5cCertBytes` (4 KiB per certificate).
 
 Trust-anchor chain verification carries the GHSA-6hxq-p678-4hr2 fix — a self-signed cert inside `x5c` cannot bypass RP-supplied anchors. Bundled default root CAs are not shipped (vendor rotation makes pinning risky); pass `trustAnchors` per format if you want the chain check to enforce.
 

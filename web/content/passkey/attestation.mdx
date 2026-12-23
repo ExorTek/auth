@@ -56,10 +56,14 @@ If no anchor is supplied for a format, chain verification is skipped
 This lets you start permissively and tighten later.
 
 The client chooses the `fmt` it sends, so `registration.finish` only runs
-verifiers you opted into: `none`, plus every format you configured through
-`trustAnchors` or `attestationOptions`. Any other format throws
-`UNSUPPORTED_ATTESTATION_FORMAT`. Pass `allowedAttestationFormats` (for
-example `['packed']` for self attestation) to accept more. Untrusted input is
+verifiers you opted into: `none`, `packed` self attestation (no `x5c`: a
+client may pass it through even when you asked for `attestation: 'none'`,
+and it carries no certificate to parse), plus every format you configured
+through `trustAnchors` or `attestationOptions`. Any other format, a `packed`
+statement with `x5c` included, throws `UNSUPPORTED_ATTESTATION_FORMAT`. Pass
+`allowedAttestationFormats` to accept more; an explicit list replaces the
+default entirely. Self attestation reports `trustPath: 'self'` and
+`verified: false`. Untrusted input is
 bounded before parsing: `maxAttestationObjectBytes` (default 64 KiB),
 `maxX5c` (default 5 certificates) and `maxX5cCertBytes` (default 4 KiB each).
 

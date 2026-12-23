@@ -128,10 +128,12 @@ function assertRegistrationConfig(options) {
  *   case (`attestation: 'none'`).
  * @param {string[]} [params.allowedAttestationFormats]
  *   Attestation formats `fmt` may name. The client picks `fmt`, so it is
- *   gated: the default is `['none']` plus every format the caller
- *   configured through `trustAnchors` or `attestationOptions`. Pass an
- *   explicit list to accept others (for example `['packed']` for self
- *   attestation). Anything else fails with `UNSUPPORTED_ATTESTATION_FORMAT`.
+ *   gated: the default is `'none'`, packed self attestation (`packed`
+ *   without `x5c`, which a client may send even under `attestation: 'none'`),
+ *   and every format the caller configured through `trustAnchors` or
+ *   `attestationOptions`. Pass an explicit list to accept others; it
+ *   replaces the default entirely. Anything else fails with
+ *   `UNSUPPORTED_ATTESTATION_FORMAT`.
  * @param {number} [params.maxAttestationObjectBytes=65536]
  *   Largest decoded `attestationObject` accepted (the CBOR decoder
  *   itself never reads more than 64 KiB).

@@ -138,10 +138,17 @@ function assertX5cBounds(x5c, maxCount, maxCertBytes) {
 export function assertAttestationAllowed(params) {
   const { fmt, attStmt, allowedAttestationFormats, trustAnchors, attestationOptions, maxX5c, maxX5cCertBytes } = params;
   const allowedFormats = resolveAllowedFormats(allowedAttestationFormats, trustAnchors, attestationOptions);
-  if (!allowedFormats.has(fmt)) {
+  // Packed self attestation carries no certificate: one signature check with
+  // the credential key, and it reports `trustPath: 'self'`. A client may pass
+  // it through unchanged even when the RP asked for `attestation: 'none'`
+  // (WebAuthn L3 §5.1.3), so the default gate lets it in. With an explicit
+  // list the caller decides.
+  const selfAttestation = !isArray(allowedAttestationFormats) && fmt === 'packed' && attStmt.get('x5c') === undefined;
+  if (!allowedFormats.has(fmt) && !selfAttestation) {
     throw new PasskeyError(
       ErrorCode.UNSUPPORTED_ATTESTATION_FORMAT,
-      `registration.finish: attestation format "${fmt}" is not allowed (allowed: ${[...allowedFormats].join(', ')}); ` +
+      `registration.finish: attestation format "${fmt}" is not allowed (allowed: ${[...allowedFormats].join(', ')}` +
+        `${allowedFormats.has('packed') || isArray(allowedAttestationFormats) ? '' : ', packed without x5c'}); ` +
         'pass allowedAttestationFormats to accept it',
     );
   }
