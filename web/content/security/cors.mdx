@@ -104,9 +104,14 @@ cors({
 
 - **`credentials: true` + `origin: true`** → **throws at boot** with a `SecurityError`. Browsers reject that combo;
   better to fail at config time than at first request.
-- **`credentials: true` + a sync `origin` function that accepts every origin** → **throws at boot** too. The check calls
-  the function once with a made-up origin; a function that says yes to that is reflect-any-origin with cookies. Async
-  functions are not probed.
+- **`credentials: true` + any policy that accepts every origin** → **throws at boot** too. The check asks the whole
+  compiled policy (strings, regexes such as `/.*/` or `/^https:\/\//`, `originHosts`, a sync function) about a made-up
+  origin; a policy that says yes to that is reflect-any-origin with cookies. Async functions are not probed.
+- **`origin: '*'`** means any origin, as in the `cors` package, and throws with `credentials: true`.
+- **`originHosts` wildcards need two labels.** `*.com` throws; a registry suffix such as `*.co.uk` warns.
+- **With credentials, `'null'` and patterns that do not start with `^https:\/\/` warn.** Any site can create a
+  sandboxed frame or `data:` document whose origin is `null`, and an `http://` origin can be answered for by anyone on
+  the network.
 - **Regex allowlists are linted.** A one-time process warning fires for a pattern with no `$`, no `^` (unless it starts
   with a literal `\.` for a deliberate subdomain match), or an unescaped `.` in a host name:
   `/example\.com$/` also matches `https://evilexample.com`, and `/^https:\/\/app.example\.com$/` matches
