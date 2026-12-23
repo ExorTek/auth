@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { test, before, after } from 'node:test';
 
 import { createRemoteJWKS } from '@exortek/jwks';
+import { sign as jwsSign } from '@exortek/jws';
 import { encode as base64urlEncode } from '@exortek/shared/base64url';
 
 import { ErrorCode } from '../src/index.js';
@@ -181,9 +182,17 @@ test('an id_token typed as something other than JWT → ID_TOKEN_INVALID', async
 });
 
 test('an id_token typed JWT in any case, or not typed at all, is accepted', async () => {
-  for (const header of [{ typ: 'JWT' }, { typ: 'jwt' }, { typ: undefined }]) {
+  for (const header of [{ typ: 'JWT' }, { typ: 'jwt' }]) {
     const idToken = await signer.mint(base(), { expiresIn: '5m', header });
     const { sub } = await verifyIdToken(idToken, { jwks, issuer: as.issuer, clientId: CLIENT_ID, nonce: 'nonce-1' });
     assert.equal(sub, 'user-1');
   }
+  // jwt.sign always writes a typ; jws signs the same claims without one
+  const now = Math.floor(Date.now() / 1000);
+  const untyped = await jwsSign({ ...base(), iat: now, exp: now + 300 }, signer.privateJwk, {
+    alg: signer.alg,
+    kid: signer.kid,
+  });
+  const { sub } = await verifyIdToken(untyped, { jwks, issuer: as.issuer, clientId: CLIENT_ID, nonce: 'nonce-1' });
+  assert.equal(sub, 'user-1');
 });

@@ -66,6 +66,9 @@ export async function verifyIdTokenHint(idTokenHint, { issuer, keys, alg, maxAge
       alg: [alg],
       issuer,
       clockTolerance: maxAge,
+      // a hint is evidence of a past login, not a credential; `exp` is checked
+      // when present, as before
+      requireExp: false,
     });
     // Access tokens, JARM responses and other JWTs signed with the same key
     // verify too; only something shaped like an id_token names whose session
