@@ -2,7 +2,7 @@ import { isFunction } from '@exortek/shared/predicates';
 
 import { parseDuration } from '../duration.js';
 import { assertLimiterOptions, assertKey, namespacePrefix } from '../options.js';
-import { refundHit } from './counter.js';
+import { refundCurrentWindow } from './counter.js';
 
 /**
  * Interpolated sliding-window rate limiter.
@@ -40,10 +40,7 @@ export function sliding(config) {
       await Promise.all([store.delete(keyOf(input.key, bucketId)), store.delete(keyOf(input.key, bucketId - 1))]);
     },
     // Give back one hit, for a request that should not have counted.
-    async refund(input) {
-      assertKey(input, 'limiter.refund');
-      await refundHit(store, keyOf(input.key, Math.floor(Date.now() / windowMs)));
-    },
+    refund: refundCurrentWindow(store, keyOf, windowMs),
     async check(input) {
       assertKey(input);
       const { key } = input;

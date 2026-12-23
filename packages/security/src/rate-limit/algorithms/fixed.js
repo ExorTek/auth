@@ -1,6 +1,6 @@
 import { parseDuration } from '../duration.js';
 import { assertLimiterOptions, assertKey, namespacePrefix } from '../options.js';
-import { refundHit } from './counter.js';
+import { refundCurrentWindow } from './counter.js';
 
 /**
  * Fixed-window rate limiter.
@@ -33,10 +33,7 @@ export function fixed(config) {
       await store.delete(keyOf(input.key, Math.floor(Date.now() / windowMs)));
     },
     // Give back one hit, for a request that should not have counted.
-    async refund(input) {
-      assertKey(input, 'limiter.refund');
-      await refundHit(store, keyOf(input.key, Math.floor(Date.now() / windowMs)));
-    },
+    refund: refundCurrentWindow(store, keyOf, windowMs),
     async check(input) {
       assertKey(input);
       const { key } = input;
