@@ -28,7 +28,7 @@ createChallenge({
   ipBinding?:  boolean,          // requires `ip`
   ip?:         string,
 
-  prefix?:     string,           // default 'chall_v1'; /^[A-Za-z0-9_-]{1,32}$/
+  prefix?:     string,           // default 'chall_v2'; /^[A-Za-z0-9_-]{1,32}$/
 
   now?:        number,           // override Date.now() (tests)
 }): Promise<string>
@@ -36,7 +36,9 @@ createChallenge({
 
 Returns the compact token string:
 `<prefix>.<base64url(payload)>.<base64url(hmac)>` — the prefix defaults
-to `chall_v1`.
+to `chall_v2`. The HMAC is keyed with
+`HMAC-SHA256(secret, 'exortek/challenge/v2/sig')`, a sub-key derived from
+your secret, never with the secret itself.
 
 ## Basic usage
 
@@ -100,7 +102,7 @@ store is required at create time to fail fast on misconfiguration.
 const token = await createChallenge({
   secret: SECRET,
   expiresIn: '5m',
-  prefix: 'server_challenge', // instead of the default 'chall_v1'
+  prefix: 'server_challenge', // instead of the default 'chall_v2'
 });
 // token → 'server_challenge.<payload>.<hmac>'
 ```
@@ -110,9 +112,11 @@ Use to brand the token family for your service. The value must match
 prefix must be passed to `verifyChallenge` — otherwise verification
 returns `reason: 'malformed'`.
 
-The default `chall_v1` doubles as a wire-format version marker; a
-future envelope change would ship as `chall_v2` and both prefixes can
-coexist during migration.
+The default `chall_v2` doubles as a wire-format version marker.
+`chall_v1` tokens from earlier versions, signed with the raw secret, still
+verify until they expire, with the default prefix and with a custom one;
+`prefix: 'chall_v1'` is treated as the default and mints `chall_v2`. The
+raw-secret path is removed in the next major release.
 
 ## IP binding
 

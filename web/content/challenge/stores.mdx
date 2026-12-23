@@ -68,7 +68,10 @@ interface IncrStore {
 
 First call for a fresh key returns `{ count: 1 }` and arms a TTL of
 `ttlMs`; subsequent calls before expiry return the incremented count.
-`verifyChallenge` treats any `count > 1` as "already consumed".
+`verifyChallenge` treats any `count` other than 1 as "already consumed".
+A reply that is not `{ count: <positive integer> }` (a bare number, a
+`[count, ttl]` pair, a raw Redis client's answer) fails the verify with
+`reason: 'store_unavailable'`.
 
 <Callout type="info">
   **Reuse your rate-limit store.** If your app already uses

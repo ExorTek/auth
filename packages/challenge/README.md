@@ -65,13 +65,17 @@ if (!res.valid) {
 }
 ```
 
+Always pass `expectedStep` (and `expectedMethod`) when you verify. A verifier that omits it accepts a token minted for any step of the flow, so a token from an earlier step could be presented to a later one.
+
 ## Token format
 
 ```
 <prefix>.<base64url(JSON payload)>.<base64url(HMAC-SHA256 tag)>
 ```
 
-The default prefix is `chall_v1`. It's deliberately **not** a JWT: the versioned prefix lets a caller cheaply refuse a non-challenge token (or a future `chall_v2`) before ever running the HMAC. HMAC covers `<prefix>.<b64u payload>` — any change to prefix or payload invalidates the signature.
+The default prefix is `chall_v2`. It's deliberately **not** a JWT: the versioned prefix lets a caller cheaply refuse a non-challenge token before ever running the HMAC. HMAC covers `<prefix>.<b64u payload>` — any change to prefix or payload invalidates the signature.
+
+The tag is keyed with a sub-key derived from your secret, `HMAC-SHA256(secret, 'exortek/challenge/v2/sig')`, never with the secret itself, so a secret shared with another token family cannot make that family's tokens verify as challenges. Tokens in the older `chall_v1` format, signed with the raw secret, still verify until they expire (also with a custom `prefix`); they are never issued anymore. That raw-secret path is removed in the next major release.
 
 The payload is **signed, not encrypted**: anyone holding the token can base64url-decode it and read `userId`, `ip`, `ua` and `metadata`. Keep the token server-side or in an encrypted cookie, and do not put anything in `metadata` that the holder should not see.
 
@@ -103,7 +107,7 @@ createChallenge({
   ip?:         string,
 
   // Wire format
-  prefix?:     string,                          // default 'chall_v1'; /^[A-Za-z0-9_-]{1,32}$/
+  prefix?:     string,                          // default 'chall_v2'; /^[A-Za-z0-9_-]{1,32}$/
 
   // Testing
   now?:        number,                          // override Date.now()
@@ -117,16 +121,17 @@ Returns the compact token string. Throws `ChallengeError` with `ErrorCode.INVALI
 ```ts
 verifyChallenge(token, {
   secret:            string | Buffer | Uint8Array | Array, // any listed secret verifies
-  consume?:          boolean,                    // requires `store`
+  consume?:          boolean,                    // this verify spends the token; requires `store`
   store?:            IncrStore,
 
   expectedUserId?:   string,
   expectedMethod?:   string,
   expectedStep?:     string,
   expectedNextStep?: string,
+  expectedUa?:       string,                     // the token's `ua` must equal it
   ip?:               string,                     // required if token was IP-bound
 
-  prefix?:           string,                     // must match the value passed to createChallenge; default 'chall_v1'
+  prefix?:           string,                     // must match the value passed to createChallenge; default 'chall_v2'
 
   now?:              number,
 }): Promise<
@@ -134,7 +139,7 @@ verifyChallenge(token, {
   | { valid: false, reason:
       'malformed' | 'bad_signature' | 'expired' | 'not_yet_valid'
       | 'user_mismatch' | 'method_mismatch' | 'step_mismatch'
-      | 'next_step_mismatch' | 'ip_mismatch' | 'ip_missing'
+      | 'next_step_mismatch' | 'ua_mismatch' | 'ip_mismatch' | 'ip_missing'
       | 'replay' | 'consume_required' | 'store_full' | 'store_unavailable'
     }
 >
@@ -167,7 +172,7 @@ Every entry must be at least 32 bytes, and an empty list is refused. Single-use 
 
 ## Single-use enforcement
 
-By default, a valid token can be replayed inside its expiry window. Pass `singleUse: true` at create time and `consume: true` at verify time — with the *same* store on both sides — and the second verify fails with `reason: 'replay'`:
+By default, a valid token can be replayed inside its expiry window. `consume: true` at verify time means "this verify spends the token": the token's `jti` is marked in the store, and every later verify with `consume: true` fails with `reason: 'replay'`. That holds for every token, so the verifying side enforces single use on its own. Pass `singleUse: true` at create time as well — with the *same* store on both sides — to make `consume` mandatory for that token:
 
 ```js
 import { memoryStore } from '@exortek/challenge/stores';
@@ -191,7 +196,7 @@ const second = await verifyChallenge(token, {
 
 A single-use token verified **without** `consume: true` fails with `reason: 'consume_required'` — its single-use guarantee lives in the store, so verifying it any other way would let it replay.
 
-The store is any object exposing `incr(key, ttlMs) → Promise<{ count }>`. `@exortek/security`'s rate-limit stores fit exactly — reuse yours if you already have one.
+The store is any object exposing `incr(key, ttlMs) → Promise<{ count }>`, where `count` is a positive integer: 1 on the first call for a key, then 2, 3, …. `@exortek/security`'s rate-limit stores fit exactly — reuse yours if you already have one. A reply in any other shape (a bare number, a `[count, ttl]` pair, `{ count: 0 }`) fails the verify with `reason: 'store_unavailable'`; do not pass a raw Redis client as the store.
 
 ## IP binding
 
@@ -210,6 +215,8 @@ const res = await verifyChallenge(token, {
   ip: req.ip,
 }); // rejects with reason: 'ip_mismatch' from any other IP
 ```
+
+Both addresses are compared in canonical form: `::1` equals `0:0:0:0:0:0:0:1`, hex case does not matter, a zone id is dropped, and `::ffff:192.0.2.7` from a dual-stack listener equals `192.0.2.7`. A value that is not an IP address is compared as given.
 
 Consider the trust boundary: mobile users on cellular networks change IPs frequently. Use for high-value flows (admin escalation, payment confirmation), not routine login.
 
@@ -263,8 +270,8 @@ Branch on `err.code`, never on the message. Expected verify failures return a `r
 ## Highlights
 
 - Stateless by default — HMAC-signed envelope, no server-side session record required.
-- Versioned wire prefix (`chall_v1`) lets callers cheaply reject the wrong token shape before running the HMAC.
-- Opt-in single-use enforcement (`singleUse` + `consume`) and opt-in IP binding.
+- Versioned wire prefix (`chall_v2`) lets callers cheaply reject the wrong token shape before running the HMAC; the tag is keyed with a sub-key of the secret.
+- Opt-in single-use enforcement (`consume`, made mandatory per token with `singleUse`), IP binding and user-agent binding (`expectedUa`).
 - Secret rotation with a newest-first `secret` list.
 - Memory + Redis stores for replay tracking, zero non-`@exortek/*` runtime dependencies.
 
