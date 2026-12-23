@@ -15,7 +15,7 @@
 import { isString } from '@exortek/shared/predicates';
 
 import { splitToken, parseMaybeJson } from './internal/token.js';
-import { assertTokenSize, DEFAULT_MAX_TOKEN_SIZE } from './internal/size.js';
+import { assertTokenSize } from './internal/size.js';
 import { PasetoError, ErrorCode } from './internal/errors.js';
 
 /**
@@ -40,7 +40,7 @@ export function decode(token, options = {}) {
   if (!isString(token) || token.length === 0) {
     throw new PasetoError(ErrorCode.INVALID_TOKEN, 'decode: expected a non-empty string token');
   }
-  assertTokenSize(token, options.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE);
+  assertTokenSize(token, options.maxTokenSize, 'decode');
 
   const { version, purpose, footer: bytes } = splitToken(token, 'decode: not a compact PASETO token');
   if (version !== 'v4' || (purpose !== 'local' && purpose !== 'public')) {

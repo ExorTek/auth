@@ -21,7 +21,7 @@ import {
 
 test('expired token is rejected with TOKEN_EXPIRED', () => {
   const key = generateKey();
-  const token = encrypt({ a: 1 }, key, { expiresIn: '-1s' });
+  const token = encrypt({ exp: new Date(Date.now() - 1000).toISOString() }, key);
   assert.throws(
     () => decrypt(token, key),
     err => err instanceof PasetoError && err.code === ErrorCode.TOKEN_EXPIRED,
@@ -30,7 +30,7 @@ test('expired token is rejected with TOKEN_EXPIRED', () => {
 
 test('clockTolerance lets a just-expired token through', () => {
   const key = generateKey();
-  const token = encrypt({ a: 1 }, key, { expiresIn: '-2s' });
+  const token = encrypt({ a: 1, exp: new Date(Date.now() - 2000).toISOString() }, key);
   assert.equal(decrypt(token, key, { clockTolerance: '10s' }).a, 1);
 });
 
@@ -193,7 +193,7 @@ test('small bare-number durations are refused as ambiguous', () => {
 
 test('options override claims already present on the payload', () => {
   const key = generateKey();
-  const token = encrypt({ iss: 'evil', aud: 'evil', sub: 'evil', exp: '2099-01-01T00:00:00.000Z' }, key, {
+  const token = encrypt({ iss: 'evil', aud: 'evil', sub: 'evil' }, key, {
     issuer: 'api',
     audience: 'web',
     subject: 'u1',
@@ -285,4 +285,51 @@ test('requireExp and maxAge refuse a payload that is not a claims object', () =>
       }
     }
   }
+});
+
+test('maxTokenSize must be a non-negative safe integer', () => {
+  const key = generateKey();
+  const { secretKey, publicKey } = generateKeyPair();
+  const local = encrypt({ a: 1 }, key, { expiresIn: '1h' });
+  const pub = sign({ a: 1 }, secretKey, { expiresIn: '1h' });
+  for (const maxTokenSize of ['8kb', '8192', NaN, -1, 1.5, Infinity, null]) {
+    for (const run of [
+      () => decrypt(local, key, { maxTokenSize }),
+      () => verify(pub, publicKey, { maxTokenSize }),
+      () => decode(local, { maxTokenSize }),
+    ]) {
+      assert.throws(
+        run,
+        err => err instanceof PasetoError && err.code === ErrorCode.INVALID_ARGUMENT,
+        String(maxTokenSize),
+      );
+    }
+  }
+  assert.equal(decrypt(local, key, { maxTokenSize: 4096 }).a, 1);
+});
+
+test('a non-positive expiresIn is refused', () => {
+  const key = generateKey();
+  const { secretKey } = generateKeyPair();
+  for (const expiresIn of ['-1h', '0s', '-1s', 0]) {
+    assert.throws(
+      () => encrypt({ a: 1 }, key, { expiresIn }),
+      err => err instanceof PasetoError && err.code === ErrorCode.INVALID_ARGUMENT,
+      String(expiresIn),
+    );
+    assert.throws(
+      () => sign({ a: 1 }, secretKey, { expiresIn }),
+      err => err instanceof PasetoError && err.code === ErrorCode.INVALID_ARGUMENT,
+      String(expiresIn),
+    );
+  }
+});
+
+test('payload.exp together with expiresIn is refused', () => {
+  const key = generateKey();
+  assert.throws(
+    () => encrypt({ exp: '2099-01-01T00:00:00Z' }, key, { expiresIn: '1h' }),
+    err => err instanceof PasetoError && err.code === ErrorCode.INVALID_ARGUMENT,
+  );
+  assert.equal(decrypt(encrypt({ exp: '2099-01-01T00:00:00Z' }, key), key).exp, '2099-01-01T00:00:00Z');
 });

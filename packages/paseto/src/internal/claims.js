@@ -36,12 +36,13 @@ const asMs = (value, name) => {
  * Return a copy of `payload` with the registered claims applied. A claim
  * option is authoritative: when both the option and the payload carry the
  * claim, the option wins (same as `@exortek/jwt`), so caller-controlled
- * input cannot pick its own `exp` / `iss` / `aud` / `sub`. Claims without
- * a matching option are kept as given.
+ * input cannot pick its own `iss` / `aud` / `sub`. `payload.exp` together
+ * with `expiresIn` is refused as ambiguous, and `expiresIn` must be
+ * positive. Claims without a matching option are kept as given.
  *
  * @param {Record<string, unknown>} payload
  * @param {object} [options]
- * @param {string | number} [options.expiresIn]   duration → `exp`
+ * @param {string | number} [options.expiresIn]   positive duration → `exp`
  * @param {string | number} [options.notBefore]   duration → `nbf`
  * @param {boolean} [options.iat=true]            stamp `iat` = now
  * @param {string} [options.issuer]               sets `iss`
@@ -59,7 +60,14 @@ export function applyClaims(payload, options = {}, now = new Date()) {
     out.iat = new Date(nowMs).toISOString();
   }
   if (options.expiresIn !== undefined) {
-    out.exp = new Date(nowMs + asMs(options.expiresIn, 'expiresIn')).toISOString();
+    if (Object.hasOwn(payload, 'exp')) {
+      throw invalidArgument('payload.exp and options.expiresIn are both set; pass only one');
+    }
+    const ttl = asMs(options.expiresIn, 'expiresIn');
+    if (!(ttl > 0)) {
+      throw invalidArgument('expiresIn must be a positive duration');
+    }
+    out.exp = new Date(nowMs + ttl).toISOString();
   }
   if (options.notBefore !== undefined) {
     out.nbf = new Date(nowMs + asMs(options.notBefore, 'notBefore')).toISOString();

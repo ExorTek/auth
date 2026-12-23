@@ -11,7 +11,7 @@
 import { encryptRaw, decryptRaw } from './internal/v4local.js';
 import { serializePayload, serializeFooter, finalize, toBuffer } from './internal/message.js';
 import { assertNonEmptyString } from './internal/guards.js';
-import { assertTokenSize, DEFAULT_MAX_TOKEN_SIZE } from './internal/size.js';
+import { assertTokenSize } from './internal/size.js';
 import { resolveKey } from './key.js';
 
 /**
@@ -69,7 +69,7 @@ export function encrypt(payload, key, options = {}) {
 export function decrypt(token, key, options = {}) {
   const k = /** @type {Buffer} */ (resolveKey(key, 'local', 'decrypt'));
   assertNonEmptyString(token, 'decrypt.token');
-  assertTokenSize(token, options.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE);
+  assertTokenSize(token, options.maxTokenSize, 'decrypt');
   const { message, footer } = decryptRaw({
     token,
     key: k,
