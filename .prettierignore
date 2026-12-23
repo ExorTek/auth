@@ -23,7 +23,6 @@ yarn.lock
 
 # Changesets machinery — the CLI writes and formats these itself
 .changeset/*.md
-!.changeset/README.md
 !.changeset/config.json
 
 # Personal / local

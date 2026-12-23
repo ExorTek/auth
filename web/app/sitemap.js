@@ -29,11 +29,9 @@ const priorityFor = route => {
 export default async function sitemap() {
   const pageMap = await getPageMap();
   const routes = [...collectRoutes(pageMap)].sort();
-  const lastModified = new Date();
 
   return routes.map(route => ({
     url: route === '/' ? SITE_URL : `${SITE_URL}${route}`,
-    lastModified,
     changeFrequency: 'weekly',
     priority: priorityFor(route),
   }));

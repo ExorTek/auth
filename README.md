@@ -5,7 +5,7 @@ hashing, OTP, sessions, passkeys, API keys, OAuth 2.1, and the full RFC-complian
 packages under one scope. Every package is built on `node:crypto`, ships secure-by-default, and installs on its own.
 
 [![node](https://img.shields.io/badge/node-%3E%3D22-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
-[![types](https://img.shields.io/badge/types-included-3178c6?style=flat-square&logo=typescript&logoColor=white)](#)
+[![types](https://img.shields.io/badge/types-included-3178c6?style=flat-square&logo=typescript&logoColor=white)](#install)
 [![deps](https://img.shields.io/badge/deps-node%3Acrypto-8957e5?style=flat-square)](#why)
 [![license](https://img.shields.io/github/license/ExorTek/auth?style=flat-square&color=blue)](./LICENSE)
 [![docs](https://img.shields.io/badge/docs-auth.memet.dev-cb3837?style=flat-square&logo=readthedocs&logoColor=white)](https://auth.memet.dev)
