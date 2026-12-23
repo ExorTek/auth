@@ -99,6 +99,8 @@ export {
  * @property {string} [acr]                        authentication context class reference (id_token `acr`)
  * @property {string[]} [amr]                      authentication methods references (id_token `amr`)
  * @property {string} [sid]                        session identifier (id_token `sid`)
+ * @property {string[]} [scope]                   the scope the user granted, a subset of `ctx.scope` (omit = all of it)
+ * @property {Array<Record<string, unknown>>} [authorizationDetails]  the RFC 9396 entries the user granted, of requested types only (omit = all of them)
  *
  * @typedef {Object} InteractionResult
  * @property {import('./response.js').ServerResponse} response  send the user to log in / consent; the request is kept for the return trip

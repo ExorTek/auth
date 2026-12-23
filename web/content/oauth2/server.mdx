@@ -56,7 +56,10 @@ hook that returns `{ response }` (a login or consent page) is answered with
 `interaction_required` instead, since no page may be shown. The second argument
 says what is being asked for: `clientId`, `redirectUri`,
 `scope`, `resource` (an array, empty when none) and `authorizationDetails` (the
-parsed RFC 9396 array, when the request has one).
+parsed RFC 9396 array, when the request has one). To grant less than was asked for (a
+scope the user unticked), return `scope` (a subset of the requested scope) and
+`authorizationDetails` (entries of requested types only); a result that widens the
+grant fails the request with `server_error`.
 
 ```js
 authenticateUser: async (req, { clientId, scope, resource, authorizationDetails, skipConsent }) => {

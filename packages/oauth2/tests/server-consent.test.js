@@ -5,8 +5,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { verify as jwtVerify } from '@exortek/jwt';
+
 import { createClientRegistry } from '../src/server/index.js';
-import { buildServer, getAuthorizationCode, post, body } from './helpers/server.js';
+import { buildServer, getAuthorizationCode, post, body, ISSUER } from './helpers/server.js';
 
 const API = 'https://api.example.com';
 const CB = 'https://app.example.com/cb';
@@ -197,4 +199,60 @@ test('prompt=none with a signed-in user and no consent redirects consent_require
   }
   const consented = build(hook({ subject: 'u', consent: true }));
   assert.ok((await getAuthorizationCode(consented.server, { scope: 'openid', extra: { prompt: 'none' } })).code);
+});
+
+test('the hook may grant a narrower scope and fewer authorization_details than requested', async () => {
+  const { server, asKp } = buildServer({
+    authorizationDetailsTypes: ['payment', 'account'],
+    authenticateUser: () => ({
+      subject: 'user-1',
+      consent: true,
+      scope: ['read'],
+      authorizationDetails: [{ type: 'payment', amount: 5 }],
+    }),
+  });
+  const requested = [
+    { type: 'payment', amount: 5 },
+    { type: 'account', id: 'a1' },
+  ];
+  const { code, pkce, redirectUri } = await getAuthorizationCode(server, {
+    scope: 'read write',
+    extra: { authorization_details: JSON.stringify(requested) },
+  });
+  const tok = body(
+    await server.token(
+      post({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: redirectUri,
+        client_id: 'app',
+        client_secret: 's3cret-value-strong',
+        code_verifier: pkce.codeVerifier,
+      }),
+    ),
+  );
+  assert.equal(tok.scope, 'read');
+  const { payload } = await jwtVerify(tok.access_token, asKp.publicKey, { alg: ['ES256'], issuer: ISSUER });
+  assert.deepEqual(payload.authorization_details, [{ type: 'payment', amount: 5 }]);
+});
+
+test('a hook result that widens the grant is a host error', async () => {
+  for (const extra of [
+    { scope: ['read', 'write'] },
+    { scope: 'read' },
+    { authorizationDetails: [{ type: 'account', id: 'a1' }] },
+    { authorizationDetails: 'x' },
+  ]) {
+    const { server } = buildServer({
+      authorizationDetailsTypes: ['payment', 'account'],
+      authenticateUser: () => ({ subject: 'user-1', consent: true, ...extra }),
+    });
+    const { res, code } = await getAuthorizationCode(server, {
+      scope: 'read',
+      extra: { authorization_details: JSON.stringify([{ type: 'payment', amount: 5 }]) },
+    });
+    assert.equal(code ?? null, null, JSON.stringify(extra));
+    assert.equal(res.status, 500);
+    assert.equal(body(res).error, 'server_error');
+  }
 });

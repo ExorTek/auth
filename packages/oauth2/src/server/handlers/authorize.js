@@ -170,6 +170,10 @@ export function createAuthorizeHandler(config) {
         });
       }
 
+      // The user may grant less than was asked for (a scope unticked on the
+      // consent screen); never more.
+      const granted = grantedByUser(authn, scope, authorizationDetails, config);
+
       const code = randomToken();
       await config.stores.authCode.save(
         code,
@@ -177,7 +181,7 @@ export function createAuthorizeHandler(config) {
           clientId: client.clientId,
           redirectUri,
           codeChallenge: challenge.codeChallenge,
-          scope,
+          scope: granted.scope,
           nonce: isNonEmptyString(params.nonce) ? params.nonce : undefined,
           subject: authn.subject,
           authTime: authn.authTime,
@@ -185,7 +189,7 @@ export function createAuthorizeHandler(config) {
           amr: isArray(authn.amr) ? authn.amr : undefined,
           sid: isNonEmptyString(authn.sid) ? authn.sid : undefined,
           resource: packResources(resources),
-          authorizationDetails,
+          authorizationDetails: granted.authorizationDetails,
           dpopJkt: isNonEmptyString(params.dpop_jkt) ? params.dpop_jkt : undefined,
           // Minted now so a replay of the code can revoke what it produced.
           familyId: randomToken(),
@@ -294,6 +298,49 @@ function parseClaimsParam(raw, fail) {
     throw fail('claims must be a JSON object');
   }
   return /** @type {Record<string, unknown>} */ (parsed);
+}
+
+/**
+ * What the user granted: the hook may return `scope` (a subset of the
+ * requested scope) and `authorizationDetails` (entries whose `type` was
+ * requested) to grant less than was asked for. A result that widens the
+ * grant, or is not of that shape, is a host bug: a non-redirectable
+ * `server_error`, so `onError` sees it and no code is issued.
+ *
+ * @param {Record<string, any>} authn
+ * @param {string[]} scope
+ * @param {unknown[] | undefined} authorizationDetails
+ * @param {import('../config.js').ResolvedServerConfig} config
+ * @returns {{ scope: string[], authorizationDetails: unknown[] | undefined }}
+ */
+function grantedByUser(authn, scope, authorizationDetails, config) {
+  const hostError = (/** @type {string} */ message) =>
+    new ServerError(ProtocolError.SERVER_ERROR, `authenticateUser: ${message}`, { status: 500 });
+  let grantedScope = scope;
+  if (authn.scope !== undefined) {
+    if (!isArray(authn.scope) || !authn.scope.every(s => isString(s) && scope.includes(s))) {
+      throw hostError('scope must be an array holding only requested scopes');
+    }
+    grantedScope = [...new Set(/** @type {string[]} */ (authn.scope))];
+  }
+  let grantedDetails = authorizationDetails;
+  if (authn.authorizationDetails !== undefined) {
+    const typeOf = (/** @type {any} */ entry) => entry.type;
+    const requestedTypes = new Set((authorizationDetails ?? []).map(typeOf));
+    let details;
+    try {
+      details = validateAuthorizationDetails(authn.authorizationDetails, {
+        allowedTypes: config.authorizationDetailsTypes,
+      });
+    } catch (cause) {
+      throw hostError(`authorizationDetails are invalid: ${cause instanceof Error ? cause.message : String(cause)}`);
+    }
+    if (!details || !details.every(entry => requestedTypes.has(typeOf(entry)))) {
+      throw hostError('authorizationDetails may only hold types that were requested');
+    }
+    grantedDetails = structuredClone(details);
+  }
+  return { scope: grantedScope, authorizationDetails: grantedDetails };
 }
 
 // Clock skew allowed between the host's clock and this server's.
