@@ -2,8 +2,8 @@ import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
 import { assertBytesOrString, assertEncoding, assertObject } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
-import { assertKeyMatchesSpec, keyInput as toKeyInput, resolveSpec } from './algorithms.js';
-import { assertKeyObject } from '../internal/key-object.js';
+import { keyInput as toKeyInput, resolveSpec } from './algorithms.js';
+import { assertKeyMatchesSpec, assertKeyObject } from '../internal/key-object.js';
 import { encodeOutput } from '../internal/output.js';
 
 /**

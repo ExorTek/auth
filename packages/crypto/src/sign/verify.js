@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import { assertBytesOrString, assertEncoding, assertObject } from '../internal/guards.js';
-import { assertKeyObject } from '../internal/key-object.js';
+import { assertKeyMatchesSpec, assertKeyObject } from '../internal/key-object.js';
 import { toBuffer } from '../internal/bytes.js';
 import { decodeStrict } from '../internal/strict-decode.js';
-import { resolveSpec, keyInput as toKeyInput, assertKeyMatchesSpec } from './algorithms.js';
+import { resolveSpec, keyInput as toKeyInput } from './algorithms.js';
 import { isString } from '@exortek/shared/predicates';
 
 /**
