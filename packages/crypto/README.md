@@ -167,10 +167,10 @@ Codes currently emitted:
 | ----------------------- | -------------------------------------------------------------------------- |
 | `INVALID_ARGUMENT`      | Type / range / shape validation on a function argument.                    |
 | `UNSUPPORTED_ALGORITHM` | Algorithm name not in the module's whitelist.                              |
-| `INVALID_KEY`           | `KeyObject` missing, wrong type, or unusable with the algorithm.           |
+| `INVALID_KEY`           | `KeyObject` missing, wrong type, or unusable with the algorithm (RSA < 2048 bits included). |
 | `INVALID_CIPHERTEXT`    | Ciphertext blob is malformed (truncated, bad framing).                     |
 | `DECRYPT_FAILED`        | Authenticated decryption failed (wrong key, tag mismatch, tampered bytes). |
-| `INVALID_ENCODING`      | Encoded input has characters outside the target alphabet.                  |
+| `INVALID_ENCODING`      | Encoded input has characters outside the target alphabet, or (without `{ loose: true }`) is not the canonical spelling. |
 | `TOKEN_MALFORMED`       | Sealed token's structure/framing is unparseable.                           |
 | `TOKEN_TAMPERED`        | Sealed token failed authenticated decryption.                              |
 | `TOKEN_EXPIRED`         | Sealed token's TTL has passed.                                             |
@@ -184,9 +184,10 @@ A few primitives that are hard to find elsewhere done well:
 - **`fingerprint(any)`** — canonical (RFC 8785) hash of any JSON-shaped value. Same content, different key order →
   same fingerprint. Use as a cache key, ETag, dedup key, idempotency key.
 - **`signValue(value, secret) / unsignValue`** — the Express `cookie-signature` / Django `signing` primitive.
-  `<value>.<mac>`, timing-safe.
+  `<value>.<mac>`, timing-safe. Refuses a secret under 16 bytes, so an unset `COOKIE_SECRET` fails loudly.
 - **`cipher.seal(payload, secret, { ttl })`** — encrypted, authenticated, auto-expiring token. Payload is private
-  (unlike a JWT), expiry is unforgeable. Password reset, email verification, magic-link tokens.
+  (unlike a JWT), expiry is unforgeable. Password reset, email verification, magic-link tokens. Derived keys are
+  cached (LRU, never the raw secret); `clearSealKeyCache()` drops them after a secret is retired.
 - **`thumbprint(key)`** — SPKI fingerprint of any keypair. Not RFC 7638; for JOSE `kid` interop use `@exortek/jwk`
   `thumbprint`.
 - **`random.pin(n)`, `random.code(n)`, `random.token(size, { prefix })`** — rejection-sampled uniform IDs. `pin(6)`

@@ -47,6 +47,16 @@ using the sections below it.
 | `fingerprint` nesting | Deep input overflowed the stack | `INVALID_ARGUMENT` past 64 levels | Nothing for normal input |
 | Option tables | `token(32, { encoding: 'constructor' })` returned a Number object | Coded `CryptoError` | Nothing for valid input |
 | `KeyObject` types | Typed `any` | Typed as `node:crypto` `KeyObject` | Fix any type errors the compiler now reports |
+| RSA-OAEP and hybrid keys | Any public / private key. 512- and 1024-bit RSA encrypted. EC keys and long plaintexts leaked raw OpenSSL errors | RSA only, 2048 bits or more, else `INVALID_KEY`. A plaintext too long for the key is `INVALID_ARGUMENT` naming the maximum | Use a 2048-bit or larger RSA key. Use `encryptHybrid` for long payloads |
+| Polymorphic `encrypt` / `decrypt` with `aad` and an RSA key | `aad` silently ignored | `INVALID_ARGUMENT` | Drop `aad`, or use a symmetric key |
+| `signValue` / `unsignValue` secret | Any length, `''` included | At least 16 bytes, else `INVALID_ARGUMENT`. `allowShortSecret: true` accepts a short non-empty secret | Use a 32-byte random secret. See below |
+| `hmac` / `verifyHmac` with an empty key | Computed a MAC anyone can compute | `INVALID_ARGUMENT` | Check the secret is loaded |
+| `verify` / `verifyHmac` string spellings | Upper-case hex, base64 without or with surplus `=`, padded base64url verified | Only lower-case hex, padded base64, unpadded base64url. Others return `false` | Pass the MAC as produced, or decode with `{ loose: true }` and pass bytes |
+| `encode.hex.decode`, `encode.base64.decode`, `encode.base64url.decode` | Lenient: any hex case, optional base64 padding and stray bits, base64url padding | Canonical only, else `INVALID_ENCODING`. `{ loose: true }` restores the old reading | Add `{ loose: true }` where input comes from a third party |
+| `decryptWithPassphrase` with `encoding: 'hex'` | Upper-case token accepted | Lower case only, else `INVALID_CIPHERTEXT` | Store the token as produced |
+| `encryptWithPassphrase` input | `''` passphrase accepted. `{ kdf: 5 }` threw a raw `TypeError` | Empty passphrase is `INVALID_ARGUMENT`. Unknown `hash` is `UNSUPPORTED_ALGORITHM` | Use a real passphrase and a SHA-2 name |
+| `pbkdf2` `keyLength` | Any positive integer; huge values threw a raw `RangeError` | At most `255 × digest length` (8160 bytes for `sha256`), else `INVALID_ARGUMENT` | Derive one key and expand it with `hkdf` |
+| `seal` / `unseal` key cache | 8 entries, first in first out, string secrets held as map keys | 64 entries, least recently used, keyed by a SHA-256 of the secret. New `clearSealKeyCache()` | Nothing. Call `clearSealKeyCache()` after retiring a secret if you want the keys gone at once |
 
 ## Code changes
 
@@ -132,5 +142,25 @@ with a context. Tokens sealed without a context open on both versions.
 
 A key that does not match `algo` now throws `INVALID_KEY`. Before, the call signed with the key's own algorithm, and
 other libraries could not verify the result.
+
+### Short `signValue` secrets
+
+```diff
+- const cookie = signValue(sessionId, 'changeme');
++ const cookie = signValue(sessionId, process.env.COOKIE_SECRET); // 32 random bytes, e.g. random.base64url(32)
+```
+
+To keep reading cookies signed under an old short secret while you rotate, pass `allowShortSecret: true` for that
+secret only, and drop it once those cookies have expired.
+
+### Third-party encoded input
+
+```diff
+- const sig = encode.hex.decode(req.headers['x-signature']);
++ const sig = encode.hex.decode(req.headers['x-signature'], { loose: true });
+```
+
+`{ loose: true }` accepts the spellings 3.0.0 now refuses by default. Do not key a cache or deny list on a string you
+decoded loosely.
 
 The full list of changes is in the [CHANGELOG](https://github.com/ExorTek/auth/blob/master/packages/crypto/CHANGELOG.md).
