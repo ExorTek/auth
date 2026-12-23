@@ -7,7 +7,7 @@
 import { promises as dns } from 'node:dns';
 import { BlockList, isIP } from 'node:net';
 
-import { normalizeIp } from '@exortek/shared/ip';
+import { expandIpv6Groups, normalizeIp } from '@exortek/shared/ip';
 import { isFunction, isInteger, isObject } from '@exortek/shared/predicates';
 
 import { LRUCache } from './cache.js';
@@ -51,6 +51,9 @@ notPublic.addSubnet('fe80::', 10, 'ipv6');
 // DNS answering "there is no such record" is an answer, not a failure.
 const NO_RECORD = new Set(['ENOTFOUND', 'ENODATA']);
 const UNVERIFIED_TTL_MS = 30_000;
+// A wrong "spoofed" blocks a real crawler, so it is kept for less time than
+// a "verified".
+const SPOOFED_TTL_MS = 5 * 60_000;
 const MAX_PTR_NAMES = 5;
 
 /**
@@ -61,8 +64,12 @@ const MAX_PTR_NAMES = 5;
  * @property {number} [cacheTtl=3600000] - milliseconds a verdict is kept
  * @property {number} [cacheMax=1000] - most addresses cached
  * @property {(req: any) => string | undefined} [getIp] - client address; default `req.ip`, then the socket peer
- * @property {{ reverse: Function, resolve4: Function, resolve6: Function, cancel?: Function }} [resolver]
- *   — default: a `node:dns` resolver
+ * @property {{ resolvePtr?: Function, reverse?: Function, resolve4: Function, resolve6: Function, cancel?: Function }} [resolver]
+ *   — default: a `node:dns` resolver. The PTR lookup uses `resolvePtr` on the
+ *   `in-addr.arpa` / `ip6.arpa` name, which keeps "no such record" apart
+ *   from a resolver failure. A resolver with only `reverse` is accepted, but
+ *   `reverse` reports a failing resolver as "not found", so with it any PTR
+ *   error counts as `'unverified'`, never as `'spoofed'`.
  */
 
 /** @typedef {'verified' | 'spoofed' | 'unverified'} Verification */
@@ -74,6 +81,21 @@ const MAX_PTR_NAMES = 5;
 function domainsFor(botName) {
   const name = botName.toLowerCase();
   return name.startsWith('yandex') ? YANDEX : CRAWLER_DOMAINS.get(name);
+}
+
+/**
+ * The reverse-lookup name of an address: `4.3.2.1.in-addr.arpa`, or the
+ * nibbles of an IPv6 address in reverse under `ip6.arpa`.
+ *
+ * @param {string} ip
+ * @param {'ipv4' | 'ipv6'} family
+ * @returns {string}
+ */
+function arpaName(ip, family) {
+  if (family === 'ipv4') {
+    return `${ip.split('.').reverse().join('.')}.in-addr.arpa`;
+  }
+  return `${expandIpv6Groups(ip).join('').toLowerCase().split('').reverse().join('.')}.ip6.arpa`;
 }
 
 /**
@@ -105,9 +127,15 @@ export function createCrawlerVerifier(options) {
   }
   if (
     resolver !== undefined &&
-    !(isObject(resolver) && [resolver.reverse, resolver.resolve4, resolver.resolve6].every(isFunction))
+    !(
+      isObject(resolver) &&
+      [resolver.resolve4, resolver.resolve6].every(isFunction) &&
+      (isFunction(resolver.resolvePtr) || isFunction(resolver.reverse))
+    )
   ) {
-    throw invalidArgument('botGuard.options.verify.resolver must have reverse, resolve4 and resolve6 methods');
+    throw invalidArgument(
+      'botGuard.options.verify.resolver must have resolve4, resolve6 and resolvePtr (or reverse) methods',
+    );
   }
 
   const cache = new LRUCache(cacheMax);
@@ -121,10 +149,20 @@ export function createCrawlerVerifier(options) {
   async function resolve(dnsResolver, ip, domains) {
     const family = isIP(ip) === 6 ? 'ipv6' : 'ipv4';
     let names;
-    try {
-      names = await dnsResolver.reverse(ip);
-    } catch (err) {
-      return NO_RECORD.has(/** @type {NodeJS.ErrnoException} */ (err)?.code ?? '') ? 'spoofed' : 'unverified';
+    if (isFunction(dnsResolver.resolvePtr)) {
+      try {
+        names = await dnsResolver.resolvePtr(arpaName(ip, family));
+      } catch (err) {
+        return NO_RECORD.has(/** @type {NodeJS.ErrnoException} */ (err)?.code ?? '') ? 'spoofed' : 'unverified';
+      }
+    } else {
+      try {
+        names = await /** @type {Function} */ (dnsResolver.reverse)(ip);
+      } catch {
+        // `reverse` falls back to the hosts file when DNS fails and then
+        // reports the miss as ENOTFOUND: no error from it proves anything.
+        return 'unverified';
+      }
     }
     const hosts = /** @type {string[]} */ (names)
       .map(host => host.toLowerCase().replace(/\.$/, ''))
@@ -193,7 +231,11 @@ export function createCrawlerVerifier(options) {
     const entry = { expires: Infinity, verdict: lookup(ip, domains) };
     cache.set(key, entry);
     entry.verdict.then(verdict => {
-      entry.expires = Date.now() + (verdict === 'unverified' ? Math.min(cacheTtl, UNVERIFIED_TTL_MS) : cacheTtl);
+      const ttl =
+        verdict === 'verified'
+          ? cacheTtl
+          : Math.min(cacheTtl, verdict === 'spoofed' ? SPOOFED_TTL_MS : UNVERIFIED_TTL_MS);
+      entry.expires = Date.now() + ttl;
     });
     return entry.verdict;
   }
