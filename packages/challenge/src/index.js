@@ -26,7 +26,7 @@ import {
   parseDuration,
 } from './internal/guards.js';
 import { ChallengeError, ErrorCode } from './errors.js';
-import { DEFAULT_PREFIX, assertPrefix, decode, newJti, sign } from './token.js';
+import { DEFAULT_PREFIX, assertPrefix, decodeVersioned, newJti, signVersioned } from './token.js';
 
 export { ChallengeError, ErrorCode } from './errors.js';
 export { DEFAULT_PREFIX } from './token.js';
@@ -68,7 +68,8 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
 /**
  * @typedef {object} CreateChallengeOptions
  * @property {string | Buffer | Uint8Array | (string | Buffer | Uint8Array)[]} secret
- *   HMAC-SHA256 secret. **Must be at least 32 raw bytes.** A string is
+ *   HMAC-SHA256 secret. **Must be at least 32 raw bytes.** Tokens are signed
+ *   with a sub-key derived from it, never with the secret itself. A string is
  *   interpreted as UTF-8 — for a hex or base64 secret, decode to
  *   Buffer first. May be a list `[newest, …older]` for rotation: the
  *   first entry signs.
@@ -91,12 +92,13 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
  * @property {boolean} [ipBinding=false]
  *   When true, the caller-supplied `ip` is stamped into the payload and
  *   `verifyChallenge` will reject a request whose `ip` differs.
- * @property {string} [prefix='chall_v1']
- *   Wire-format prefix. Defaults to `'chall_v1'` — the value shipped
- *   with this package. Callers can override to brand the token
- *   family (e.g. `'server_challenge'`, `'myapp_v1'`); must match
- *   `/^[A-Za-z0-9_-]{1,32}$/`. The same prefix must be passed at
- *   verify time or verification returns `reason: 'malformed'`.
+ * @property {string} [prefix='chall_v2']
+ *   Wire-format prefix. Defaults to `'chall_v2'` — the value shipped
+ *   with this package; `'chall_v1'` is treated as the default. Callers can
+ *   override to brand the token family (e.g. `'server_challenge'`,
+ *   `'myapp_v1'`); must match `/^[A-Za-z0-9_-]{1,32}$/`. The same prefix
+ *   must be passed at verify time or verification returns
+ *   `reason: 'malformed'`.
  * @property {number} [now]                     Override `Date.now()` for testing.
  */
 
@@ -120,10 +122,11 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
  * @property {string} [ip]
  *   The current request's IP. Required to verify a token that was
  *   created with `ipBinding: true`; ignored otherwise.
- * @property {string} [prefix='chall_v1']
+ * @property {string} [prefix='chall_v2']
  *   Wire-format prefix. Must match the value passed to
  *   `createChallenge` — a token minted with a different prefix will
- *   fail with `reason: 'malformed'`.
+ *   fail with `reason: 'malformed'`. With the default, both `chall_v2`
+ *   tokens and `chall_v1` tokens issued by earlier versions verify.
  * @property {number} [now]                     Override `Date.now()` for testing.
  */
 
@@ -222,7 +225,7 @@ export async function createChallenge(options) {
     payload.su = 1;
   }
 
-  return sign(payload, secret, prefix);
+  return signVersioned(payload, secret, prefix);
 }
 
 /**
@@ -264,7 +267,7 @@ export async function verifyChallenge(token, options) {
   assertOptionalNonEmptyString(options.expectedStep, 'verifyChallenge.options.expectedStep');
   assertOptionalNonEmptyString(options.expectedNextStep, 'verifyChallenge.options.expectedNextStep');
 
-  const parsed = decode(token, secrets, prefix);
+  const parsed = decodeVersioned(token, secrets, prefix);
   if ('reason' in parsed) {
     return { valid: false, reason: parsed.reason };
   }

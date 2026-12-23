@@ -16,7 +16,7 @@ test('newJti: returns 22-char base64url string of 16 random bytes', () => {
   assert.notEqual(a, b);
 });
 
-test('sign: produces `chall_v1.<b64u payload>.<b64u tag>` shape', () => {
+test('sign: produces `chall_v2.<b64u payload>.<b64u tag>` shape', () => {
   const token = sign({ jti: 'abc', iat: 1, exp: 999 }, SECRET);
   const parts = token.split('.');
   assert.equal(parts.length, 3);
@@ -81,5 +81,5 @@ test('decode: token minted with prefix A cannot be verified under prefix B', () 
 });
 
 test('DEFAULT_PREFIX is exported like in magic-link', () => {
-  assert.equal(publicApi.DEFAULT_PREFIX, 'chall_v1');
+  assert.equal(publicApi.DEFAULT_PREFIX, 'chall_v2');
 });
