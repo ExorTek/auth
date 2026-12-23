@@ -6,7 +6,7 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 
 ### Major Changes
 
-- 6e3f539: Released as a major version. Changes filed as minor since 2.0.0 break existing callers: empty-string `userId`, `method`, `step` or `next` now throw, a full memory store reports `store_full` instead of `store_unavailable`, and a bad `prefix` throws `INVALID_PREFIX` instead of `INVALID_ARGUMENT`. Upgrade notes: https://auth.memet.dev/challenge/upgrading
+- 6e3f539: Released as a major version. Changes filed as minor since 2.0.0 break existing callers: empty-string `userId`, `method`, `step` or `nextStep` now throw, a full memory store reports `store_full` instead of `store_unavailable`, and a bad `prefix` throws `INVALID_PREFIX` instead of `INVALID_ARGUMENT`. Upgrade notes: https://auth.memet.dev/challenge/upgrading
 - af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
   
   The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
