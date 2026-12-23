@@ -7,12 +7,12 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 ### Major Changes
 
 - af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
-  
+
   The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - ac162c7: **Breaking for some deployments: refresh-token rotation is now one atomic store step, `revoke` of an already-rotated token revokes its family, and rotation on Redis Cluster is refused.**
-  
+
   Token-pair fixes:
-  
+
   - **A failed rotation no longer signs the user out.** Rotation used to mark the presented refresh token used, then mint and store its successor. A failure in between (a signer error, a Redis timeout, a full memory store) spent the token without a successor, and the client's retry was treated as reuse, which revoked the whole family. The new pair is now minted first, and the built-in stores then mark the old token used and store the successor in one atomic step: a Lua script on Redis (one `GET` and one `EVAL` per rotation, down from six round trips), a synchronous update in memory. A failure leaves the old token usable. Custom stores can implement the new optional `rotate(key, nowSec, child, guard)` method. Without it they keep the `markUsed` / mutex path, which now puts the old token back to unused when no successor was stored.
   - **"Log out everywhere" now also stops a rotation in flight.** `revokeAll(familyId)` and `revoke(token)` used to delete records without marking the family revoked, so a rotation that had read its token could store a successor after the delete. `revokeAll` now writes the family tombstone before deleting, as reuse detection does.
   - **Breaking: `revoke(token)` on a token that was already rotated now revokes the whole family.** It used to delete only the spent record and leave the successor valid. Revoking an unused token still deletes only that token.
@@ -24,31 +24,73 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 - a02998e: `sign` (and `signDetached` / `signJson` in jws) now lets the top-level `kid`
   (and `typ` in jwt) win over the same member of `options.header`, as
   `@exortek/jwe` already did. Before, `options.header` silently overrode them.
-  
+
   Migration: only calls that pass both with different values change. Remove the
   top-level option to keep the value from `options.header`.
 - 74edc61: Security: close the Buffer form of HS*/RS* algorithm confusion. The guard that refused a PEM *string* as an HMAC secret did not cover the same key as a `Buffer` (`fs.readFileSync('pub.pem')`) or as SPKI / PKCS#1 / PKCS#8 / SEC1 DER bytes, so with an HS* algorithm in the allowlist an attacker who knows the public key could forge tokens. Buffers and `Uint8Array`s that are PEM or parse as a DER key are now refused with `INVALID_KEY` for HS256/384/512. **Behaviour change:** a shared secret that happens to be a valid DER key is refused; use random bytes.
 - fc890f0: Security: `verify` closes five claim-validation gaps that needed a validly signed token. `exp`, `nbf` and `iat` must be finite numbers (`{"exp":1e400}` parsed to `Infinity` and never expired). An `iat` in the future no longer satisfies `maxAge`; it is refused with `INVALID_PAYLOAD` unless it is within `clockTolerance`. A negative `clockTolerance` throws `INVALID_ARGUMENT`. `requiredClaims` ignores inherited names such as `toString`. A non-string `iss` is refused with `INVALID_ISSUER` instead of being coerced by a RegExp matcher, and `g` / `y` RegExp matchers no longer alternate between accept and reject. New opt-in `requireExp: true` refuses tokens with no `exp` claim. **Behaviour change:** tokens that relied on any of the rejected shapes now fail verification.
 - 74edc61: Security: refuse ambiguous bare-number durations. A bare number is milliseconds in `@exortek/jwe` and `@exortek/paseto` but seconds in `@exortek/jwt`, so `expiresIn: 900` minted a 0.9 s token. In jwe (`expiresIn`) and paseto (`expiresIn`, `notBefore`, `clockTolerance`) a bare number from 1 to 999, or a unit-less numeric string, now throws `INVALID_ARGUMENT`; `0`, values from 1000 up and anything with a unit (`'1h'`, `'30s'`) behave as before. **Behaviour change:** pass a unit. The READMEs of all three packages document the difference. `@exortek/jwt`: `reuseWindow` is documented as seconds in the typings (it always was).
+- c7599f3: Redis and memory stores for refresh tokens and revocation: supported clients, Redis Cluster, strict delete filters and copied records.
+
+  **Breaking changes**
+
+  - **Breaking:** the Redis store refuses a client that is neither ioredis (`Redis` or `Cluster`) nor node-redis (`createClient` or `createCluster`) when it is created. Other clients, such as `@upstash/redis`, were driven with node-redis option shapes they ignore: TTLs were dropped and `SET NX` claims could be won twice. They are no longer described as supported.
+  - **Breaking:** on a Redis Cluster client, adding a token that belongs to a family fails with `STORE_ERROR` when the client has no `sadd` / `sAdd`. The family index used to be skipped silently, so revoking the family missed the token.
+  - **Breaking:** `deleteAll({})` and a filter with an `undefined` value throw `STORE_ERROR` in the memory and the Redis store. They used to match every record, so a filter built from an unset variable deleted all revocations.
+  - **Behaviour change:** the memory store with `gc: { strategy: 'lru' }` and no `maxSize` is capped at 1,000,000 records instead of growing without bound.
+  - **Breaking:** the memory store copies metadata in and out, so a returned record is no longer the live object. Metadata that cannot be copied with `structuredClone` is refused with `STORE_ERROR`.
+  - **Breaking:** a duration option whose value lies outside the range of a JavaScript `Date` (more than 8.64e15 ms, for example `'99999999999999999999y'` or a string of 400 digits) is refused with `INVALID_ARGUMENT`. It used to give an expiry of `Infinity` or a meaningless timestamp.
+
+  **Fixes**
+
+  - Redis Cluster works with ioredis `Cluster` and node-redis `createCluster` without a change of key names: multi-key reads and deletes run key by key and a scan covers every master. Before, ioredis `Cluster` failed with `CROSSSLOT` on reads, listing and revocation. Refresh rotation still runs one script over several keys and is not supported on a cluster.
+  - A `markUsed` or `rotate` that ioredis sends again after a dropped connection no longer reads as reuse of the refresh token, which used to revoke the whole family.
+  - Adding a family member to Redis is one script instead of three round trips. Stale index members are removed with one `SREM` per batch.
+  - `deleteAll` by metadata finds the keys of an ioredis client created with a `keyPrefix`.
+  - The published `dist` no longer carries the per-file declaration files that no export points to; some of them imported the unpublished `@exortek/shared`. The declaration entry points are unchanged apart from removed duplicates.
+- 97e21ac: Require `exp` by default, tighten the time checks, and read options and headers strictly.
+
+  - **Breaking:** `verify` requires `exp` by default (`MISSING_CLAIM`); pass `requireExp: false` to accept a token without one.
+  - **Breaking:** a token is expired from its `exp` second on (`now >= exp + clockTolerance`, RFC 7519 §4.1.4), and an `iat` later than `now + clockTolerance` is refused (`INVALID_PAYLOAD`) whether or not `maxAge` is set.
+  - **Breaking:** a `currentDate` that is not a valid `Date` throws `INVALID_ARGUMENT`. An Invalid Date switched every time check off; a number or string was ignored.
+  - **Breaking:** `requiredClaims` / `requiredScopes` must be arrays of strings, `typ` a string or array of strings, `knownCriticalHeaders` an iterable of strings that is not a string, `maxTokenSize` a non-negative integer (`INVALID_ARGUMENT`). `requiredClaims: 'sub'` used to check the claims `s`, `u` and `b`.
+  - **Breaking:** a protected header whose `kid` is not a string is refused before the resolver runs, and `crit` may not list a spec-defined parameter (`INVALID_HEADER`).
+  - **Breaking:** `sign` refuses `alg`, `crit` and `b64` in `options.header` (`alg` was dropped silently, `crit` / `b64` emitted a header `verify` then refused), an own `__proto__` member and non-string `typ` / `kid` / `cty` (`INVALID_HEADER`), and a non-object `options.header` (`INVALID_ARGUMENT`). `header: { typ: undefined }` no longer drops `typ`; sign with `@exortek/jws` for an untyped token. New `options.crit` sets `crit`.
+  - **Breaking:** RSA keys with a modulus above 8192 bits or an exponent above 32 bits, and small-order Ed25519 public JWKs, are refused with `INVALID_KEY`.
+  - **Behaviour change:** `typ` is compared as a media type (case-insensitive, a leading `application/` ignored), so `typ: 'at+jwt'` accepts `application/at+jwt`.
+  - **Behaviour change:** `verifyAccess` pins a top-level `options.typ` when `options.access.typ` is unset; it used to drop it.
+  - **Behaviour change:** `sign` throws `INVALID_KEY` (with `cause`) when node:crypto cannot sign with the key, `INVALID_PAYLOAD` / `INVALID_HEADER` for values JSON cannot serialise; `decode` throws `INVALID_HEADER` for a header that is not an object; `jwtId.size` must be a positive integer (`INVALID_ARGUMENT`). `jwtId.encoding` also accepts `base64` and `crockford`.
+  - Public JWKs are imported once per set of key members and HMAC `Buffer` secrets once per Buffer.
+- 5a85f55: Peer dependencies have bounded ranges.
+
+  **Breaking changes**
+
+  - **Breaking:** every peer dependency now has one range with an upper bound, limited to the majors the package is tested on: `express` `^4.21.0 || ^5.0.0`, `fastify` `^4.28.0 || ^5.0.0`, `@fastify/cookie` `^9.0.0 || ^10.0.0 || ^11.0.0`, `ioredis` `^5.0.0 || ^6.0.0`, `redis` `^4.6.0 || ^5.0.0 || ^6.0.0`, `argon2` `>=0.44.0 <1`, `bcryptjs` `^3.0.3`. The ranges were open-ended (`>=4`, `>=4.0.0`, `>=5.0.0`, `>=9.0.0`, `>=0.44.0`), so any future major installed without a warning. A peer below the new lower bound or on a newer major now gives a peer warning, or `ERESOLVE` with npm.
+  - **Breaking:** the Fastify plugins of `@exortek/security`, `@exortek/session`, `@exortek/ua`, `@exortek/apikey`, `@exortek/oauth2` and `@exortek/oidc` declare the Fastify range `^4.28.0 || ^5.0.0` in their plugin metadata instead of `>=4`, so Fastify refuses to register them on another major.
+
+  **Fixes**
+
+  - `@exortek/auth` declares every optional peer of the packages it forwards (`argon2`, `bcryptjs`, `ioredis`, `redis`, `@fastify/cookie`, `@types/node`, besides `express` and `fastify`). Under Yarn Plug'n'Play with the fallback off, `@exortek/password` reached through the umbrella reported an installed `argon2` as missing.
+  - The store documentation names the supported client majors and Redis 6.2 or later as the server floor.
 
 ### Minor Changes
 
 - c96051d: The memory store never forgets a live revocation to make room. A full blacklist now rejects new entries with `STORE_ERROR` instead of silently dropping old ones.
-  
+
   With `gc: { strategy: 'lru' }`, only refresh records that were never rotated are evicted at `maxSize`. Blacklist entries, family tombstones and used refresh records stay until they expire. If only those remain, `add` throws `STORE_ERROR`. Raise `maxSize` or use the Redis store if you hit this.
-  
+
   A `maxSize` that is not a positive integer is now rejected when the store is created.
 - 92f0698: Export `./package.json` so tooling can read the package manifest, matching `@exortek/jwks`.
 - 595f607: `decode`, `decodeProtectedHeader`, `verify` and `peek` now report a header segment that isn't base64url JSON as `INVALID_HEADER` and a payload segment that isn't as `INVALID_PAYLOAD`, with the decode failure as `cause`. Before, both were `INVALID_TOKEN`. `INVALID_TOKEN` stays for a wrong segment count and a bad signature segment. If you branch on `err.code` for malformed tokens, handle the two new codes too.
-  
+
   `sign` now checks `crit` before signing: it must be a non-empty array of unique names, must not list `crit`, and every name must be a header member. A bad `crit` throws `INVALID_HEADER` instead of producing a token that no verifier would accept.
 - 4ff4d2d: Security: refresh-family revocation is now sticky, and access tokens always expire.
-  
+
   - `tokenPair.rotate()` writes a `fam-revoked:<familyId>` tombstone before revoking a family on reuse, and checks it before and after minting the child token. Previously a concurrent replay revoked the family but the rotation that was still in flight added its new refresh token afterwards, so a token in a "revoked" family kept rotating. Memory stores count the tombstone in `size()`; do not run the registry on an `lru`/`maxSize` store that can evict it.
   - `tokenPair.create()` and `rotate()` now throw `INVALID_ARGUMENT` when `access.expiresIn` is missing. Previously the access token was signed without `exp` (never expiring) while `accessExpiresAt` reported the current time. There is no opt-out. `accessExpiresAt` now comes from the signed token's `exp`.
 - ccbf6a9: `@exortek/jwt/stores` now exports `createMemoryStore` and `createRedisStore` directly, matching `@exortek/paseto/stores`. The `RedisConfig` type also lists the `dialect` option (`'ioredis' | 'node-redis'`) that the Redis store already accepted.
 - 35cf990: Harden `tokenPair`. `rotate` and `revoke` reject a non-string or empty refresh token with `INVALID_ARGUMENT` instead of leaking a `node:crypto` `TypeError`. `reuseWindow` above 60 seconds is refused, and `refresh.tokenSize` must be an integer of at least 16 bytes; both used to be accepted without limit. A replay inside the grace window now returns the same successor refresh token (recorded on the parent record, sealed under a key derived from the spent token) with a fresh access token, instead of minting a parallel refresh lineage that never tripped reuse detection. The "access and refresh must not share a key" guard now compares key material across every shape (string, Buffer, `KeyObject`, JWK in any member order), not just identical shapes. New `tokenPair.verifyAccess()` verifies an access token and refuses a signed refresh token (`typ: 'refresh+jwt'`).
-  
+
   Behaviour change: callers that passed `reuseWindow` over 60 seconds or `tokenSize` under 16 now get `INVALID_ARGUMENT`, and a grace-window replay no longer returns a different refresh token than the first rotation.
 - 96602d5: Revoking a refresh-token family (`deleteAll({ familyId })`, used by reuse detection and logout-everywhere) no longer scans every record. The memory store keeps a family index, and the Redis store keeps a `<prefix>~fam~<familyId>` set with a TTL; before, one replay walked the whole store (a full keyspace `SCAN` + `MGET` on Redis), which any logged-in user could trigger repeatedly. Families written before this release have no Redis index, so their first revoke still falls back to one scan. Behaviour change: the memory store's default `maxSize` is now `1_000_000` and a full store rejects new records with `STORE_ERROR` instead of growing without bound (expired records are swept first). `gc.strategy: 'lru'` keeps its evict-oldest behaviour and stays unbounded unless you set `maxSize`.
 - d486aeb: A verify key array may now hold `{ kid, key }` entries, and a lone key without its own `kid` is used even when the token carries one. Before, an array of `KeyObject`s could never match a token with a `kid`, since a `KeyObject` has no metadata to match on.
@@ -69,6 +111,23 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 - 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
 - d486aeb: ES256 no longer accepts a P-384 or secp256k1 `KeyObject` / PEM key (and ES384, ES512, ES256K likewise): the curve is checked the way the JWK path already did, so a key on the wrong curve can no longer sign a token no verifier accepts, or let ES256 and ES256K cross over. An `EdDSA` token whose `kid` selects an X25519 JWK now fails with `INVALID_KEY` / `INVALID_SIGNATURE` instead of a raw OpenSSL error that mapped to a 500. A JWK mutated in place (a hot-reloaded secret) is re-imported instead of trusted stale.
 - 3c663f7: Refresh-token rotation, reuse detection and the grace-window replay now run on one shared implementation instead of two copies. Behaviour, error codes and stored records are unchanged.
+- 1429acb: README corrections, no code change:
+
+  - jws: resolver samples throw `KEY_NOT_FOUND` on a miss (a resolver that returns `undefined` fails with `INVALID_KEY`), `{ kid, key }` key-array entries are shown, and ECDSA's raw R‖S format cites RFC 7518 §3.4.
+  - jwe: the durations note no longer sits inside the quick-start code fence, the error list includes `INVALID_ARGUMENT`, and the Node.js floor reads 22.10.
+  - paseto: the token-pair samples reuse one access key for `create` and `rotate`, the `complete: true` footer sample says the footer is a string, the error list includes `INVALID_KEY_PURPOSE`, and the API is described as synchronous (only `tokenPair` returns promises).
+  - jwt: the module table lists `verifyAccess` and the store factories, and the resolver-error sample imports and builds what it uses.
+  - jwks: every `staleWhileError` sample sets `maxStale`, and the `cache` option is documented.
+  - jwk: the quick start states the `generate('oct')` result shape; the post-quantum section no longer predicts Node.js versions.
+- 1429acb: Declarations: export the type names the documentation uses from each package root, and stop typing `jwtId: false` as valid.
+
+  - `@exortek/jwt` exports `SignResultMeta`. `SignOptions.jwtId` is `true | { size, encoding } | () => string`: `false` type-checked but threw `INVALID_PAYLOAD` at runtime; leave the option out for no `jti`.
+  - `@exortek/jwk` exports `GeneratedSecretKey`, the result of `generate('oct')`.
+  - `@exortek/jwks` exports `KeySpec`, `LocalKeySet`, `LocalKeySetOptions`, `KeyEntry`, `RotateOptions`, `HandlerOptions`, `RemoteJWKSOptions` and the new `RemoteResolver` from the package root. The remote resolver's header is typed `{ kid?, alg? }`, since a token without `kid` resolves by `alg`.
+- b497978: Type the `require` side of every subpath for CommonJS TypeScript projects. One ESM-flavoured `.d.ts` was served to both `import` and `require`; since the packages are `"type": "module"`, TypeScript read it as an ES module, so a CommonJS project compiled with `module: node16` or `node18` (or `nodenext` before TypeScript 5.8) got TS1471 / TS1479 on every import, although `require()` works at runtime. Each entry now ships a `.d.cts` next to its `.d.ts`, and every `exports` entry nests its types under the condition they belong to: `import: { types: …d.ts, default: …mjs }`, `require: { types: …d.cts, default: …cjs }`. The files that load at runtime are unchanged; the top-level `types` field stays for older tooling.
+- b497978: The type declarations now pull in the Node.js types they use. They name the global `Buffer` (and `node:crypto` types) but did not reference `@types/node`, and TypeScript 6 no longer includes installed `@types/*` packages by default: a project with `@types/node` installed but not listed in `compilerOptions.types` got a `Cannot find name 'Buffer'` error at each use, or, with `skipLibCheck`, `any` in place of `Buffer` in every signature that returns bytes. Each declaration file that uses a Node.js type now starts with `/// <reference types="node" />`.
+
+  `@types/node` is declared as an optional peer dependency (`>=22.7.4 <27`: 22.7.4 is the first release whose `Buffer` type is generic, which the declarations use, and 26 the newest Node major the packages support). The declarations also need TypeScript 5.7 or later.
 
 ## 2.0.0
 

@@ -7,35 +7,35 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 ### Major Changes
 
 - af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
-  
+
   The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - 49caa94: The digest is now selected by `options.hash` in every function. Before, it was
   `algo` (`hash`, `hmac`, `verifyHmac`, `signValue`, `unsignValue`,
   `fingerprint`), `digest` (`pbkdf2`) or `kdf` (`encryptWithPassphrase`,
   `decryptWithPassphrase`).
-  
+
   Migration: rename the option to `hash`.
-  
+
   ```js
   hmac(data, secret, { hash: 'sha512' }); // was { algo: 'sha512' }
   await pbkdf2(password, { salt, hash: 'sha256' }); // was { digest: 'sha256' }
   await encryptWithPassphrase(data, pass, { hash: 'sha256' }); // was { kdf: 'sha256' }
   ```
-  
+
   The old names still work as deprecated aliases for this major. Passing `hash`
   together with an old name that says something else now throws
   `INVALID_ARGUMENT`. Error messages name `options.hash`. `options.algo` on
   `sign`, `verify` and the ciphers is unchanged.
 - 578922d: PBKDF2 and scrypt parameters now come from one table shared with
   `@exortek/password`.
-  
+
   `pbkdf2(pw, { salt, digest: 'sha384' })` without explicit `iterations` now runs
   600,000 iterations instead of 250,000 and derives a different key. Keys derived
   before used 250,000; pass `iterations: 250_000` to reproduce them. Other
   digests, and `encryptWithPassphrase` / `decryptWithPassphrase`, are unchanged.
-  
+
   `scrypt`:
-  
+
   - A non-power-of-two `N` now fails with an error that says so.
   - `maxmem` defaults to `128 * N * r` + 16 MiB instead of Node's 32 MiB, so
     larger `N` values work without it. Set `maxmem` if you need to cap memory.
@@ -44,28 +44,28 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 - 49caa94: The package root no longer exports `hex`, `base64`, `base64url`, `crockford`
   or `base58` as flat names. They were the random generators, while
   `@exortek/crypto/encode` uses the same five names for the codecs.
-  
+
   Migration:
-  
+
   ```js
   // before
   import { base64url } from '@exortek/crypto';
   base64url(32);
-  
+
   // after
   import { random } from '@exortek/crypto';
   random.base64url(32);
   // or: import { base64url } from '@exortek/crypto/random';
   ```
-  
+
   `@exortek/crypto/random` is unchanged. In `@exortek/auth`, `crypto.hex` and
   the other four become `crypto.random.hex`.
 - a7cf5cf: `seal()` no longer takes a bare number as `ttl`. It meant seconds here and
   milliseconds in every other duration option, so `{ ttl: 60000 }` silently made
   a 16-hour token.
-  
+
   Migration:
-  
+
   - `seal(x, secret, { ttl: 900 })` → `seal(x, secret, { ttlSeconds: 900 })`
     (or `{ ttl: '15m' }`)
   - `ttlMs` is available for millisecond values.
@@ -73,16 +73,16 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
   - `ttl` strings now accept the same units as the rest of the stack
     (`'15 minutes'`, `'2 hours'`, `'1y'`). A unit is required, and fractional or
     negative values are refused.
-  
+
   Tokens already issued still open: the token format did not change.
 - a02998e: A missing key now reports `KEY_NOT_FOUND`, the code `@exortek/jws`, `jwt` and
   `jwe` already use, instead of `KID_NOT_FOUND`.
-  
+
   Migration: code that compares against `ErrorCode.KID_NOT_FOUND` keeps working
   (it is now a deprecated alias). Code that compares against the string
   `'KID_NOT_FOUND'` must use `'KEY_NOT_FOUND'`.
 - a02998e: Error codes now use the names `@exortek/jwt` uses.
-  
+
   | Before | After |
   | --- | --- |
   | `SIGNATURE_INVALID` | `INVALID_SIGNATURE` |
@@ -90,7 +90,7 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
   | `CLAIM_MISMATCH` (issuer) | `INVALID_ISSUER` |
   | `CLAIM_MISMATCH` (subject) | `INVALID_SUBJECT` |
   | `CLAIM_MISMATCH` (audience) | `INVALID_AUDIENCE` |
-  
+
   Migration: `ErrorCode.SIGNATURE_INVALID` and `ErrorCode.NOT_YET_VALID` keep
   working as deprecated aliases, but comparisons against the old strings must use
   the new ones. Branches on `CLAIM_MISMATCH` for `iss` / `sub` / `aud` must move
@@ -99,28 +99,46 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 - a02998e: `sign` (and `signDetached` / `signJson` in jws) now lets the top-level `kid`
   (and `typ` in jwt) win over the same member of `options.header`, as
   `@exortek/jwe` already did. Before, `options.header` silently overrode them.
-  
+
   Migration: only calls that pass both with different values change. Remove the
   top-level option to keep the value from `options.header`.
 - 0a09e6e: **Breaking:** in `mode: 'api'` the Express login adapter now answers a failed start or callback with JSON `{ error, error_description }` and the error's status, as the Fastify adapter does, instead of calling `next(err)`. Web mode is unchanged.
-  
+
   To keep the previous behaviour, pass `onError: ({ req, error }) => req.next(error)`.
 - ddaea18: **Breaking:** `@exortek/oidc/provider/fastify` no longer exports `adapt`; it was an internal helper of the plugin.
-  
+
   Register `oidcProviderPlugin` (with `basePath` if needed) instead of adapting handlers yourself. For a single custom route, call the handler directly: `const out = await provider.userinfoHandler()({ method: request.method, url: request.url, headers: request.headers, query: request.query, body: request.body })`, then `reply.status(out.status).headers(out.headers).send(out.body)`.
 - d9cdb54: Internal helpers are no longer exported from public subpaths. They were never
   documented as API.
-  
+
   - `@exortek/otp/hotp` no longer exports `_hotpFromKey` or `_verifyHotpForward`.
     The subpath exports `hotp`, `verifyHotp` and `resynchronize`.
   - `@exortek/password/bcrypt` no longer exports `preparePasswordForBcrypt`.
 - 03a66ab: `@exortek/auth` re-exports `@exortek/oauth2` and `@exortek/security`, and both have breaking changes in this release, so the umbrella does too. See the `@exortek/oauth2` 3.0.0 notes (allowlisted resource indicators, enforced consent) and the `@exortek/security` 3.0.0 notes (header defaults, HTTPS-only redirects, `SecurityError` for every bad argument).
+- 5a85f55: Peer dependencies have bounded ranges.
+
+  **Breaking changes**
+
+  - **Breaking:** every peer dependency now has one range with an upper bound, limited to the majors the package is tested on: `express` `^4.21.0 || ^5.0.0`, `fastify` `^4.28.0 || ^5.0.0`, `@fastify/cookie` `^9.0.0 || ^10.0.0 || ^11.0.0`, `ioredis` `^5.0.0 || ^6.0.0`, `redis` `^4.6.0 || ^5.0.0 || ^6.0.0`, `argon2` `>=0.44.0 <1`, `bcryptjs` `^3.0.3`. The ranges were open-ended (`>=4`, `>=4.0.0`, `>=5.0.0`, `>=9.0.0`, `>=0.44.0`), so any future major installed without a warning. A peer below the new lower bound or on a newer major now gives a peer warning, or `ERESOLVE` with npm.
+  - **Breaking:** the Fastify plugins of `@exortek/security`, `@exortek/session`, `@exortek/ua`, `@exortek/apikey`, `@exortek/oauth2` and `@exortek/oidc` declare the Fastify range `^4.28.0 || ^5.0.0` in their plugin metadata instead of `>=4`, so Fastify refuses to register them on another major.
+
+  **Fixes**
+
+  - `@exortek/auth` declares every optional peer of the packages it forwards (`argon2`, `bcryptjs`, `ioredis`, `redis`, `@fastify/cookie`, `@types/node`, besides `express` and `fastify`). Under Yarn Plug'n'Play with the fallback off, `@exortek/password` reached through the umbrella reported an installed `argon2` as missing.
+  - The store documentation names the supported client majors and Redis 6.2 or later as the server floor.
 
 ### Minor Changes
 
 - 0cd2aaf: The UA middleware accepts `attach` for the request property, as the other adapters do; `property` still works. The
   Express bot guard is also exported as `./middleware/bot-guard/express` (`./middleware/bot-guard` stays), and both
   Fastify plugins declare `fastify: '>=4'`.
+- b497978: Forward every leaf subpath, default exports included.
+
+  - New subpaths `@exortek/auth/apikey/express`, `@exortek/auth/apikey/fastify` and `@exortek/auth/session/stores`, which the leaf packages publish but the umbrella did not forward (`ERR_PACKAGE_PATH_NOT_EXPORTED`).
+  - `security/fastify`, `security/express`, `session/fastify`, `session/express`, `ua/middleware/fastify` and `ua/middleware/bot-guard/fastify` now forward the leaf's default export. `export *` never re-exports `default`, so `import plugin from '@exortek/auth/session/fastify'` failed at link time while the same line on `@exortek/session/fastify` worked.
+- c7599f3: `@exortek/ua` exports its Express and Fastify adapters as `@exortek/ua/express` and `@exortek/ua/fastify`, next to the existing `./middleware/express` and `./middleware/fastify` paths, as `@exortek/apikey` does. The umbrella forwards them as `@exortek/auth/ua/express` and `@exortek/auth/ua/fastify`.
+
+  The published `dist` no longer carries the per-file declaration files that no export points to; some of them imported the unpublished `@exortek/shared`. The declaration entry points are unchanged apart from removed duplicates.
 
 ### Patch Changes
 
@@ -128,6 +146,7 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 - 6f03bc7: `./package.json` is now listed in `exports`, so
   `require('@exortek/<name>/package.json')` no longer throws
   `ERR_PACKAGE_PATH_NOT_EXPORTED`. Every published package now does this.
+- b497978: Type the `require` side of every subpath for CommonJS TypeScript projects. One ESM-flavoured `.d.ts` was served to both `import` and `require`; since the packages are `"type": "module"`, TypeScript read it as an ES module, so a CommonJS project compiled with `module: node16` or `node18` (or `nodenext` before TypeScript 5.8) got TS1471 / TS1479 on every import, although `require()` works at runtime. Each entry now ships a `.d.cts` next to its `.d.ts`, and every `exports` entry nests its types under the condition they belong to: `import: { types: …d.ts, default: …mjs }`, `require: { types: …d.cts, default: …cjs }`. The files that load at runtime are unchanged; the top-level `types` field stays for older tooling.
 - Updated dependencies
   - @exortek/apikey@2.0.0
   - @exortek/challenge@3.0.0

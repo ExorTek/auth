@@ -7,15 +7,26 @@ First release of the 2.x line. It collects every change since 1.1.0; upgrade not
 ### Major Changes
 
 - af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
-  
+
   The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - a02998e: `sign` (and `signDetached` / `signJson` in jws) now lets the top-level `kid`
   (and `typ` in jwt) win over the same member of `options.header`, as
   `@exortek/jwe` already did. Before, `options.header` silently overrode them.
-  
+
   Migration: only calls that pass both with different values change. Remove the
   top-level option to keep the value from `options.header`.
 - 74edc61: Security: close the Buffer form of HS*/RS* algorithm confusion. The guard that refused a PEM *string* as an HMAC secret did not cover the same key as a `Buffer` (`fs.readFileSync('pub.pem')`) or as SPKI / PKCS#1 / PKCS#8 / SEC1 DER bytes, so with an HS* algorithm in the allowlist an attacker who knows the public key could forge tokens. Buffers and `Uint8Array`s that are PEM or parse as a DER key are now refused with `INVALID_KEY` for HS256/384/512. **Behaviour change:** a shared secret that happens to be a valid DER key is refused; use random bytes.
+- 97e21ac: Refuse malformed headers and keys earlier, keep every failure typed, and let `verifyJson` work with the JWKS resolvers.
+
+  - **Breaking:** a protected header whose `kid` is not a string is refused with `INVALID_HEADER` before the key resolver runs (it reached the resolver unchanged, so a `{ "$ne": null }` lookup value came from the token). `sign` refuses a non-string `kid` option.
+  - **Breaking:** `crit` may not list a parameter RFC 7515 §4.1 defines (`alg`, `kid`, `typ`, …), on sign and on verify, and a listed name must be an own member of the header.
+  - **Breaking:** `options.header` must be an object (`INVALID_ARGUMENT`); an own `__proto__` member and a non-string `typ`, `kid` or `cty` are refused (`INVALID_HEADER`).
+  - **Breaking:** `maxTokenSize` and `maxSignatures` must be positive integers and `knownCriticalHeaders` an iterable of strings that is not a string (`INVALID_ARGUMENT`). A string limit used to switch the cap off.
+  - **Breaking:** RSA keys with a modulus above 8192 bits or a public exponent above 32 bits, and small-order Ed25519 public JWKs, are refused with `INVALID_KEY`.
+  - **Behaviour change:** `decode` throws `INVALID_HEADER` for a header that is not an object; `sign` throws `INVALID_KEY` (with `cause`) when node:crypto cannot sign with the key for the alg, and `INVALID_PAYLOAD` for a payload JSON cannot serialise. These were raw `TypeError` / OpenSSL errors.
+  - **Behaviour change:** `verifyJson` moves on to the next signature when the resolver throws an error with code `KEY_NOT_FOUND` (what `@exortek/jwks` throws for an unknown `kid`); any other resolver error still aborts.
+  - **Behaviour change:** the `verifyJson` size guard counts the payload and each signature's `protected` and `signature` members instead of the whole serialised object.
+  - A public JWK is imported once per set of key members, so a resolver that returns a fresh object per call no longer re-imports it; `alg` / `use` / `key_ops` of a JWK are checked on every call. An HMAC `Buffer` secret is imported once per Buffer and no longer probed for a DER key on every call.
 
 ### Minor Changes
 
@@ -33,6 +44,19 @@ First release of the 2.x line. It collects every change since 1.1.0; upgrade not
 - 0bd103b: `signJson` now throws `INVALID_ARGUMENT` when a signer asks for `b64: false`. RFC 7797 unencoded payloads are compact-only here, and `verifyJson` already refuses them, but `signJson` used to ignore the flag and emit an ordinary base64url JWS.
 - 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
 - d486aeb: ES256 no longer accepts a P-384 or secp256k1 `KeyObject` / PEM key (and ES384, ES512, ES256K likewise): the curve is checked the way the JWK path already did, so a key on the wrong curve can no longer sign a token no verifier accepts, or let ES256 and ES256K cross over. An `EdDSA` token whose `kid` selects an X25519 JWK now fails with `INVALID_KEY` / `INVALID_SIGNATURE` instead of a raw OpenSSL error that mapped to a 500. A JWK mutated in place (a hot-reloaded secret) is re-imported instead of trusted stale.
+- c7599f3: The published `dist` no longer carries the per-file declaration files that no export points to; some of them imported the unpublished `@exortek/shared`. The declaration entry points are unchanged apart from removed duplicates.
+- 1429acb: README corrections, no code change:
+
+  - jws: resolver samples throw `KEY_NOT_FOUND` on a miss (a resolver that returns `undefined` fails with `INVALID_KEY`), `{ kid, key }` key-array entries are shown, and ECDSA's raw R‖S format cites RFC 7518 §3.4.
+  - jwe: the durations note no longer sits inside the quick-start code fence, the error list includes `INVALID_ARGUMENT`, and the Node.js floor reads 22.10.
+  - paseto: the token-pair samples reuse one access key for `create` and `rotate`, the `complete: true` footer sample says the footer is a string, the error list includes `INVALID_KEY_PURPOSE`, and the API is described as synchronous (only `tokenPair` returns promises).
+  - jwt: the module table lists `verifyAccess` and the store factories, and the resolver-error sample imports and builds what it uses.
+  - jwks: every `staleWhileError` sample sets `maxStale`, and the `cache` option is documented.
+  - jwk: the quick start states the `generate('oct')` result shape; the post-quantum section no longer predicts Node.js versions.
+- b497978: Type the `require` side of every subpath for CommonJS TypeScript projects. One ESM-flavoured `.d.ts` was served to both `import` and `require`; since the packages are `"type": "module"`, TypeScript read it as an ES module, so a CommonJS project compiled with `module: node16` or `node18` (or `nodenext` before TypeScript 5.8) got TS1471 / TS1479 on every import, although `require()` works at runtime. Each entry now ships a `.d.cts` next to its `.d.ts`, and every `exports` entry nests its types under the condition they belong to: `import: { types: …d.ts, default: …mjs }`, `require: { types: …d.cts, default: …cjs }`. The files that load at runtime are unchanged; the top-level `types` field stays for older tooling.
+- b497978: The type declarations now pull in the Node.js types they use. They name the global `Buffer` (and `node:crypto` types) but did not reference `@types/node`, and TypeScript 6 no longer includes installed `@types/*` packages by default: a project with `@types/node` installed but not listed in `compilerOptions.types` got a `Cannot find name 'Buffer'` error at each use, or, with `skipLibCheck`, `any` in place of `Buffer` in every signature that returns bytes. Each declaration file that uses a Node.js type now starts with `/// <reference types="node" />`.
+
+  `@types/node` is declared as an optional peer dependency (`>=22.7.4 <27`: 22.7.4 is the first release whose `Buffer` type is generic, which the declarations use, and 26 the newest Node major the packages support). The declarations also need TypeScript 5.7 or later.
 
 ## 1.1.0
 

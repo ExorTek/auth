@@ -8,10 +8,10 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 
 - 6e3f539: Released as a major version. Changes filed as minor since 2.0.0 break existing callers: `expiresIn` values from 1 to 999 throw, JWKs whose `use`, `alg` or `key_ops` do not fit are refused, RSA-OAEP keys under 2048 bits are refused on decrypt, and every `DECRYPTION_FAILED` message changed. Upgrade notes: https://auth.memet.dev/jwe/upgrading
 - af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
-  
+
   The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - 6d8c3bb: Harden JWE key and header handling. Behaviour changes (fail-closed):
-  
+
   - RSA-OAEP decrypt enforces the same 2048-bit modulus minimum as encrypt.
   - JWK keys are checked before use: `use` must be `enc`, `alg` must match the JWE `alg`, and `key_ops` must permit the operation (`INVALID_KEY`).
   - Bare `ECDH-ES` rejects a non-empty Encrypted Key segment, like `dir`.
@@ -20,6 +20,26 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
   - Every `DECRYPTION_FAILED` now carries the same message (`decryption failed`); the specific reason moved to `cause`.
   - `alg` / `enc` lookups use own-property checks, so `constructor`, `toString` and `__proto__` give `UNSUPPORTED_ALGORITHM` / `UNSUPPORTED_ENCRYPTION`.
 - 74edc61: Security: refuse ambiguous bare-number durations. A bare number is milliseconds in `@exortek/jwe` and `@exortek/paseto` but seconds in `@exortek/jwt`, so `expiresIn: 900` minted a 0.9 s token. In jwe (`expiresIn`) and paseto (`expiresIn`, `notBefore`, `clockTolerance`) a bare number from 1 to 999, or a unit-less numeric string, now throws `INVALID_ARGUMENT`; `0`, values from 1000 up and anything with a unit (`'1h'`, `'30s'`) behave as before. **Behaviour change:** pass a unit. The READMEs of all three packages document the difference. `@exortek/jwt`: `reuseWindow` is documented as seconds in the typings (it always was).
+- 97e21ac: Authenticate the JSON `aad` member exactly, enforce `nbf`, and read headers and options strictly.
+
+  - **Breaking:** `decryptJson` refuses an `aad` member that is not a canonical base64url string (`INVALID_TOKEN`). Non-ASCII characters were folded to one byte before authentication, so a modified `aad` still decrypted while the application decoded a different value. The authenticated AAD is returned as `result.aad`; use it, never `jwe.aad`.
+  - **Breaking:** a payload is expired from its `exp` second on, and a future `nbf` is refused with the new code `TOKEN_NOT_YET_VALID` (a non-numeric `nbf` is `INVALID_PAYLOAD`).
+  - **Breaking:** a non-string `kid` in any header is `INVALID_HEADER` before the resolver runs; `encrypt` / `encryptJson` refuse a non-string `kid` option.
+  - **Breaking:** `options.header` refuses `alg`, `enc`, `zip`, `epk`, `apu`, `apv`, an own `__proto__` and non-string `typ` / `kid` / `cty` (`INVALID_HEADER`), and a non-object bag (`INVALID_ARGUMENT`); a recipient `header` also refuses `crit`. These members were emitted without being applied.
+  - **Breaking:** `maxTokenSize` and `maxRecipients` must be non-negative integers and `knownCriticalHeaders` an iterable of strings that is not a string (`INVALID_ARGUMENT`). The default `maxRecipients` drops from 8 to 4.
+  - **Breaking:** ECDH-ES decryption with a key outside P-256 / P-384 / P-521 / X25519 / X448 (secp256k1) is `INVALID_KEY`; `encrypt` now also produces X448 tokens.
+  - **Behaviour change:** `decryptJson` moves on to the next recipient when the resolver throws an error with code `KEY_NOT_FOUND`, and skips a recipient whose `kid` differs from a single supplied JWK's `kid`. When nothing matches it throws the last recipient's `JweError`; a resolver miss is `KEY_NOT_FOUND` with the resolver's error as `cause`.
+  - JWK and PEM keys are imported once and cached; the JSON size guard no longer re-serialises the input.
+- 9c7aee9: **Behaviour change:** refuse an EC or OKP private JWK whose `d` does not decode to the curve's full length with `INVALID_KEY`. Node 22 (OpenSSL 3.0) imported such a key, for example `d: "AAAA"`, while newer Node versions refused it, so the same key was accepted or refused depending on the runtime. The check now runs before the import on every supported Node version.
+- c7599f3: Durations outside the Date range are refused.
+
+  **Breaking changes**
+
+  - **Breaking:** a duration option whose value lies outside the range of a JavaScript `Date` (more than 8.64e15 ms, for example `'99999999999999999999y'` or a string of 400 digits) is refused with an error (`INVALID_ARGUMENT` where the option is validated up front; a plain `Error` from the remaining call sites). It used to give an expiry of `Infinity` or a meaningless timestamp.
+
+  **Fixes**
+
+  - The published `dist` no longer carries the per-file declaration files that no export points to; some of them imported the unpublished `@exortek/shared`. The declaration entry points are unchanged apart from removed duplicates.
 
 ### Minor Changes
 
@@ -27,7 +47,7 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
   `{ header, payload, kid }` shape of `jws` / `jwt` `verify`. `protectedHeader` stays.
 - 92f0698: Export `./package.json` so tooling can read the package manifest, matching `@exortek/jwks`.
 - 4ff4d2d: Security: `decrypt()` and `decryptJson()` no longer skip expiry checks on malformed input.
-  
+
   - `clockTolerance` accepts the same values as `@exortek/jwt` (seconds, or a duration string such as `'30s'`) and throws `INVALID_ARGUMENT` for anything else. Previously a string made the comparison `NaN`, so expired tokens were accepted.
   - An `exp` claim that is present but not a finite number is rejected with the new `INVALID_PAYLOAD` error code instead of being ignored.
 - 7d68ab3: `decrypt` and `decryptJson` accept the same polymorphic key input as jws and jwt: an array of JWKs (matched on the token's `kid`), an array of `{ kid, key }` entries, or a `(header) => key` function, sync or async. The key is selected only after the `alg` / `enc` allowlists pass; a key that cannot be selected raises `KEY_NOT_FOUND`. A single key behaves exactly as before.
@@ -46,6 +66,18 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 - d7d1e02: `crit` validation now runs through the same shared checks as jws and jwt instead of a local copy. Behaviour is unchanged for valid input; an empty-string name in `crit` is now refused with `INVALID_HEADER`.
 - 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
 - 17e257c: Internal: the JWK curve parameter tables now have one definition site instead of being repeated across packages. No behaviour change.
+- 1429acb: README corrections, no code change:
+
+  - jws: resolver samples throw `KEY_NOT_FOUND` on a miss (a resolver that returns `undefined` fails with `INVALID_KEY`), `{ kid, key }` key-array entries are shown, and ECDSA's raw R‖S format cites RFC 7518 §3.4.
+  - jwe: the durations note no longer sits inside the quick-start code fence, the error list includes `INVALID_ARGUMENT`, and the Node.js floor reads 22.10.
+  - paseto: the token-pair samples reuse one access key for `create` and `rotate`, the `complete: true` footer sample says the footer is a string, the error list includes `INVALID_KEY_PURPOSE`, and the API is described as synchronous (only `tokenPair` returns promises).
+  - jwt: the module table lists `verifyAccess` and the store factories, and the resolver-error sample imports and builds what it uses.
+  - jwks: every `staleWhileError` sample sets `maxStale`, and the `cache` option is documented.
+  - jwk: the quick start states the `generate('oct')` result shape; the post-quantum section no longer predicts Node.js versions.
+- b497978: Type the `require` side of every subpath for CommonJS TypeScript projects. One ESM-flavoured `.d.ts` was served to both `import` and `require`; since the packages are `"type": "module"`, TypeScript read it as an ES module, so a CommonJS project compiled with `module: node16` or `node18` (or `nodenext` before TypeScript 5.8) got TS1471 / TS1479 on every import, although `require()` works at runtime. Each entry now ships a `.d.cts` next to its `.d.ts`, and every `exports` entry nests its types under the condition they belong to: `import: { types: …d.ts, default: …mjs }`, `require: { types: …d.cts, default: …cjs }`. The files that load at runtime are unchanged; the top-level `types` field stays for older tooling.
+- b497978: The type declarations now pull in the Node.js types they use. They name the global `Buffer` (and `node:crypto` types) but did not reference `@types/node`, and TypeScript 6 no longer includes installed `@types/*` packages by default: a project with `@types/node` installed but not listed in `compilerOptions.types` got a `Cannot find name 'Buffer'` error at each use, or, with `skipLibCheck`, `any` in place of `Buffer` in every signature that returns bytes. Each declaration file that uses a Node.js type now starts with `/// <reference types="node" />`.
+
+  `@types/node` is declared as an optional peer dependency (`>=22.7.4 <27`: 22.7.4 is the first release whose `Buffer` type is generic, which the declarations use, and 26 the newest Node major the packages support). The declarations also need TypeScript 5.7 or later.
 
 ## 2.0.0
 

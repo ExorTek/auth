@@ -7,14 +7,20 @@ First release of the 2.x line. It collects every change since 1.1.5; upgrade not
 ### Major Changes
 
 - af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
-  
+
   The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - d9cdb54: Internal helpers are no longer exported from public subpaths. They were never
   documented as API.
-  
+
   - `@exortek/otp/hotp` no longer exports `_hotpFromKey` or `_verifyHotpForward`.
     The subpath exports `hotp`, `verifyHotp` and `resynchronize`.
   - `@exortek/password/bcrypt` no longer exports `preparePasswordForBcrypt`.
+- 3cb5602: Refuse a replay store that does not keep the `{ count }` contract, validate the `timestamp` override, and name the right option when `enroll` gets a secret encoding it cannot use.
+
+  - **Breaking:** `verifyTotp` / `verifyTotpDetailed` with `replay` throw `OtpError` `INVALID_ARGUMENT` when `replay.store.incr` resolves to anything other than `{ count: <positive integer> }`. A store that answered with a bare number, `{ value }`, a `[count, ttl]` pair, or a raw Redis client passed as the store used to leave `count` undefined, and every replay of a code was accepted without an error. A count other than 1 is a replay.
+  - **Breaking:** `totp`, `verifyTotp`, `verifyTotpDetailed` and `remainingSeconds` throw `INVALID_ARGUMENT` for a `timestamp` that is not a finite number of ms in `[0, 2^53 - 1]`. A numeric string used to be coerced and accepted, `1e300` failed with a raw `RangeError`, and `remainingSeconds` returned `NaN`. `verifyTotp` also refuses a `t0` that pushes the time step past 2^53 - 1.
+  - `enroll` with `secretOptions.encoding` `'hex'` or `'raw'` throws `INVALID_ARGUMENT` naming `enroll.options.secretOptions.encoding`, instead of failing inside `provisioningUri` with a message about its `secret`. Authenticator apps read base32 only; `'base32'` and `'base32padded'` work as before.
+  - With `replay`, the secret is decoded once per verify instead of twice. Replay marker keys are unchanged.
 
 ### Minor Changes
 
@@ -24,13 +30,13 @@ First release of the 2.x line. It collects every change since 1.1.5; upgrade not
   `period` or `counter` that is not a plain non-negative integer. It used to
   return such values as they were (`algorithm: 'MD5'`, `digits: 99`).
 - 452df30: Add hashed, single-use backup codes: `hashBackupCode`, `hashBackupCodes`, `verifyHashedBackupCode` and `consumeBackupCode`, plus `enroll({ backupCodeSecret })` returning `backupCodeHashes`.
-  
+
   Security: `verifyBackupCode` only compares plaintext, so a list stored hashed (as the README advised) never matched and the easy path was to store 2FA bypass codes in clear. There was also no way to spend a code atomically; a read, verify, write sequence accepted all 20 of 20 concurrent uses of one code. `consumeBackupCode` resolves true for exactly one caller through an atomic `store.remove`. The `short`, `numeric` and `hex` presets are documented as requiring rate limiting. `verifyBackupCode` is unchanged.
 - 452df30: `provisioningUri` (and `enroll`, which calls it) now throws `INVALID_ARGUMENT` for input that produced a QR code that enrols but never verifies or that spoofs an issuer: a `:` in `label` or `issuer`, a `secret` that is not base32 (so `enroll` with a non-base32 `secretOptions.encoding` now throws), `digits` outside 6-10, `period` outside 1-3600 and a negative `counter`. The `issuer` query parameter now encodes spaces as `%20` instead of `+`, which some authenticator apps displayed literally.
 - 452df30: `hotp`, `verifyHotp`, `totp`, `verifyTotp` and `resynchronize` accept `encoding: 'base32' | 'hex'`. A hex secret made only of `[a-f2-7]` is also valid base32, so auto-detect derived a different key and the authenticator never matched. `generateSecret({ encoding: 'raw' })` now returns a `Buffer` (the old latin1 string was rejected by every verifier). The hex fallback of auto-detect emits a one-time process warning.
 - 452df30: `decodeSecret`, and with it `hotp`, `totp`, `verifyHotp`, `verifyTotp` and `resynchronize`, now throws `INVALID_SECRET` for a key shorter than 10 bytes. Before, `'A'`, `'AA'` and an empty `Buffer` were accepted and every account with such a secret produced the same predictable code, so a truncated database column silently turned the second factor into a constant. 10 bytes keeps 80-bit legacy Google Authenticator secrets working; pass `minSecretBytes` (or `minBytes` to `decodeSecret`) to raise the floor, 16 or more is recommended for new secrets. Base32 secrets must also be canonical now: lengths that cannot come from whole bytes and non-zero trailing bits are refused, so one key no longer has several string forms.
 - 452df30: Add `verifyTotpDetailed`, which returns `{ valid, counter, delta }`, and `options.afterCounter` on `verifyTotp` / `verifyTotpDetailed`. Persist the matched `counter` and pass it back as `afterCounter` to reject a reused code with no shared store (RFC 6238 §5.2). `verifyTotp` still returns a boolean.
-  
+
   Security: replay protection stays opt-in, and the docs now say so. The replay guard hashed the secret's string spelling, so a lowercase or spaced form of the same secret got a different marker and bypassed it; it now hashes the decoded key bytes. A missing `replay.key` used to produce the literal key `otp:used:undefined:…` and is now an `INVALID_ARGUMENT` error, as is a `replay.store` without `incr`.
 - d364506: New backup codes no longer contain `0` or `1`, so none of `0 O 1 I L U` is printed; existing codes still verify.
   The default and the `crockford`, `long` and `short` presets now draw from 30 characters instead of 32 (10 characters:
@@ -39,9 +45,9 @@ First release of the 2.x line. It collects every change since 1.1.5; upgrade not
 ### Patch Changes
 
 - a9280c8: `consumeBackupCode` accepts the reply of the atomic deletes its docs recommend.
-  
+
   It used to resolve `true` only when `store.remove(key, hash)` resolved exactly `true`. Redis `SREM` resolves `1` and a SQL `DELETE` reports a row count, so a store built as the docs describe deleted the hash and `consumeBackupCode` still answered `false`: the user's valid recovery code was burnt and the login refused.
-  
+
   `store.remove` may now resolve `true` / `false` or the number of deleted entries (`> 0` means the code was spent). Any other reply (`undefined`, `'OK'`, a result object) throws `INVALID_ARGUMENT`, so a store with the wrong contract fails loudly instead of spending codes silently. The backup-code docs show a complete Redis store and a SQL store, and note that `key` must be a string.
 - 6f03bc7: `./package.json` is now listed in `exports`, so
   `require('@exortek/<name>/package.json')` no longer throws
@@ -50,6 +56,12 @@ First release of the 2.x line. It collects every change since 1.1.5; upgrade not
 - 452df30: Fix `verifyTotp` with `options.replay` rejecting a valid code with `INVALID_SECRET` when `minSecretBytes` was lowered below the default or a non-default `encoding` was set. The replay key derivation decoded the secret without those options; it now receives the same `encoding` and `minSecretBytes` as the verify itself.
 - 452df30: `password.generate` refuses an alphabet that repeats a character (the draw was skewed) and samples whole code points instead of splitting astral characters into lone surrogates. `backupCodes` refuses alphabets containing whitespace, `-` or lower-case letters, which normalisation rewrites, so such codes could never be redeemed.
 - 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
+- c7599f3: The published `dist` no longer carries the per-file declaration files that no export points to; some of them imported the unpublished `@exortek/shared`. The declaration entry points are unchanged apart from removed duplicates.
+- 52c3a1d: README and JSDoc: the rate-limit sample gives `verifyTotp` its own replay store (it passed `throttle.store`, which does not exist, so every verify threw); `decodeSecret`, `encoding`, `minSecretBytes` and the `Buffer` returned by `generateSecret({ encoding: 'raw' })` are documented; `verifyBackupCode` is described as comparing plaintext codes, with `hashBackupCodes` / `consumeBackupCode` for hashed storage.
+- b497978: Type the `require` side of every subpath for CommonJS TypeScript projects. One ESM-flavoured `.d.ts` was served to both `import` and `require`; since the packages are `"type": "module"`, TypeScript read it as an ES module, so a CommonJS project compiled with `module: node16` or `node18` (or `nodenext` before TypeScript 5.8) got TS1471 / TS1479 on every import, although `require()` works at runtime. Each entry now ships a `.d.cts` next to its `.d.ts`, and every `exports` entry nests its types under the condition they belong to: `import: { types: …d.ts, default: …mjs }`, `require: { types: …d.cts, default: …cjs }`. The files that load at runtime are unchanged; the top-level `types` field stays for older tooling.
+- b497978: The type declarations now pull in the Node.js types they use. They name the global `Buffer` (and `node:crypto` types) but did not reference `@types/node`, and TypeScript 6 no longer includes installed `@types/*` packages by default: a project with `@types/node` installed but not listed in `compilerOptions.types` got a `Cannot find name 'Buffer'` error at each use, or, with `skipLibCheck`, `any` in place of `Buffer` in every signature that returns bytes. Each declaration file that uses a Node.js type now starts with `/// <reference types="node" />`.
+
+  `@types/node` is declared as an optional peer dependency (`>=22.7.4 <27`: 22.7.4 is the first release whose `Buffer` type is generic, which the declarations use, and 26 the newest Node major the packages support). The declarations also need TypeScript 5.7 or later.
 
 ## 1.1.5
 

@@ -7,78 +7,78 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 ### Major Changes
 
 - af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
-  
+
   The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - dfd63d1: **Breaking for callers that relied on the old fail-open behaviour: a login the provider did not actually confirm is now refused.**
-  
+
   - A token response that carries an `error` member, or has no non-empty `access_token`, is refused with `TOKEN_EXCHANGE_FAILED`, whatever its HTTP status. GitHub answers a bad, expired or replayed code with `200` and an `error`; that answer used to complete the login. The error code is quoted in the message only when it is a plain RFC 6749 code, and no token is copied into `details`.
   - A provider answer without a usable user id is refused with the new `ErrorCode.INVALID_SUBJECT` (status `502`). The github, discord, facebook, reddit and twitter presets used to turn a missing, null, object or boolean id into the subject `"undefined"`, `"null"`, `"[object Object]"` or `"false"` and log the visitor in; all such visitors shared one subject. A numeric id (GitHub) still becomes its decimal string. The check runs for every provider, custom ones included: a `mapUser` must return `sub` as a non-empty string. A missing subject used to be reported as `SUB_MISMATCH`; that code now only means the UserInfo subject differs from the id_token subject.
   - Store mode (web mode without a cookie secret): the browser binding is checked before the callback's provider `error` is read and before the stored flow is consumed. A callback link carrying someone else's `state` is refused with `SESSION_MISMATCH`, cannot put its own text into the error, and no longer burns the flow it names.
   - A callback refused with `STATE_MISMATCH`, `SESSION_MISMATCH` or `CONTEXT_MISMATCH`, or one without `state`, no longer expires the flow or binding cookie, so such a link cannot cancel the login the browser has in progress.
   - Express login handlers await an async `onSuccess`: its rejection now reaches `onError` (as on Fastify) instead of the app's error handler on Express 5 or an unhandled rejection that ended the process on Express 4. An error that still escapes, such as one thrown by an async `onError`, goes to `next(err)`.
 - 0965358: **Breaking for servers that relied on unbounded pushed authorization requests: PAR now limits what it stores and how much one client may push.**
-  
+
   The PAR endpoint used to keep every form field of a push for the PAR lifetime (90 s by default). A public client authenticates with its `client_id` alone and the route is mounted on every server, so any caller could run a default server out of memory within seconds, or fill the shared store so that every other client got a 503.
-  
+
   - Only the authorization request parameters that `/authorize` reads are stored; other fields are dropped.
   - `security.par.maxRequestBytes` (default `16384`, counted as UTF-8) caps the stored parameters of one push; a larger push is refused with `invalid_request`.
   - `security.par.maxPerClient` (default `100`) caps the pushes of one client within one PAR lifetime; further pushes answer `429 temporarily_unavailable` with `Retry-After`. The count lives in `stores.attempts` (`par:<clientId>`), so a multi-node deployment should share that store.
-  
+
   A push larger than 16 kB, or a client that pushes more than 100 requests within the PAR lifetime, is now refused unless the option is raised. On a bare `node:http` mount, limit the request body yourself.
 - 0a09e6e: **Breaking:** in `mode: 'api'` the Express login adapter now answers a failed start or callback with JSON `{ error, error_description }` and the error's status, as the Fastify adapter does, instead of calling `next(err)`. Web mode is unchanged.
-  
+
   To keep the previous behaviour, pass `onError: ({ req, error }) => req.next(error)`.
 - 984e14f: **Two BREAKING changes to the authorization server. Read both before upgrading.**
-  
+
   **1. Consent is enforced.** For a client without `skipConsent: true` (the default, and every `/register` client), the `authenticateUser` result must carry `consent: true`. A result with a `subject` but no consent now answers `access_denied`, or `consent_required` when an `openid` request carries `prompt=none`. `prompt=consent` requires it from every client. The device flow is unchanged.
-  
+
   **Action required:** return `consent: true` from your hook once the user has approved, or set `skipConsent: true` on trusted first-party clients.
-  
+
   **2. The server only issues tokens for allowlisted resources (RFC 8707).** Until now `createServer` accepted any absolute URI as `resource`, so a client chose the audience of its own tokens.
-  
+
   **Action required if your clients send `resource`:** list the URIs in the new `createServer({ resources: [...] })` option. Without it, every request carrying `resource` now fails with `invalid_target`. Requests without `resource` work as before.
-  
+
   - A client record may declare `resources` to narrow the server list. It cannot add to it.
   - Token and refresh requests may ask for a subset of the resources bound to the grant. Anything outside it is `invalid_target`, including a `resource` on a grant that bound none.
   - **Existing grants are re-checked.** An authorization code or refresh token already bound to a resource that is not on the lists stops working, even when the request sends no `resource`. List those URIs too, or those users must authorize again.
   - A token exchange `resource` must be in `resources` as well as in `tokenExchange.audiences`.
   - A repeated `resource` parameter is now read in full instead of the last value winning, and the token `aud` is then an array.
 - 2fadbbf: **Behaviour changes.**
-  
+
   - `security.dpop.algs` is now enforced. Before, it was only advertised in the discovery document, and the token and PAR endpoints accepted any asymmetric proof alg. When you set it, a DPoP proof signed with an alg outside the list is rejected with `invalid_dpop_proof`. When it is not set, nothing changes. `verifyDpopForResource` takes the same optional `algs` narrowing.
   - `createServer` throws `INVALID_ARGUMENT` for a `grants` entry it does not know (for example a typo such as `client_credential`), and for a `grants` value that is not an array. Before, unknown names were silently ignored and a non-array fell back to the defaults.
-  
+
   Fix: the `client_assertion` replay cache is keyed by client and `jti`, so two clients that pick the same `jti` no longer reject each other.
 - 91114b4: **Behaviour change.** The device grant now honours `resource` (RFC 8707): it is validated at the device endpoint (`invalid_target` on a bad value), stored with the request, and bound to the access token `aud` and the refresh family. An `openid`-scoped device grant on an OpenID Provider also returns an `id_token`. Before, `resource` was silently ignored and no `id_token` was issued.
-  
+
   A redeemed `device_code` record is now deleted (built-in stores, optional `delete(deviceCode)` on custom ones), so a replay answers `expired_token` instead of `invalid_grant`. `server.device.getByUserCode/approve/deny` accept the code in any case and with or without the hyphen. The device endpoint retries `user_code` generation when a live request already uses the candidate, instead of overwriting its reverse index.
 - d486aeb: `oidc.idToken.alg` must now be an asymmetric JWS algorithm. `createIdTokenSigner` (and so `createServer`) throws `INVALID_ARGUMENT` at construction for `HS256` / `HS384` / `HS512`, as the JSDoc always promised, instead of signing an id_token that no relying party can verify without the shared secret. Switch to an RS / PS / ES / EdDSA key before upgrading if you configured an HMAC id_token.
 - 5c9c185: Security: the web login flow is now bound to the browser that started it.
-  
+
   Without `cookie.secret`, the login middleware kept the flow in the server store and looked it up by `state` alone, so an attacker could hand a victim their own callback URL and sign the victim in as the attacker. The middleware now sets a random HttpOnly `__Host-oauth_bind` cookie per flow and requires it on the callback.
-  
+
   **Behaviour change:** `createOAuth().callback()` refuses a stored flow that was not started with a `sessionBinding` (`SESSION_MISMATCH`). Pass `sessionBinding` to both `authorize()` and `callback()`, or set `security.allowUnboundStore: true` to keep the old behaviour. Cookie mode (`cookie.secret`) and `api` mode are unchanged.
 - 6d7689e: Fix: discovery documents are derived from the configuration instead of restating it.
-  
+
   `@exortek/oauth2` server metadata: `token_endpoint_auth_methods_supported` lists the methods the registered clients use (plus the dynamic-registration allowlist when registration is on; a custom registry still advertises every method), `device_authorization_endpoint` appears only when the device grant is enabled, and the document now carries `request_parameter_supported`, `claims_parameter_supported: false`, `introspection_` / `revocation_endpoint_auth_methods_supported` and `authorization_details_types_supported` (when an allowlist is configured). `server.metadataDocument()` returns the document as a plain object. **Behaviour change:** `createServer` throws `INVALID_ARGUMENT` for an OpenID Provider (`oidc.idToken`) without `jwksUri`, which OIDC Discovery makes REQUIRED; add `jwksUri`.
-  
+
   `@exortek/oidc`: `createProvider({ server })` extends `server.metadataDocument()` (grant types, auth methods, response modes and endpoints come from the server; `endpoints.authorization` / `token` become optional) and refuses a server with a different issuer. Without `server`, `response_modes_supported` is `['query']` (it used to advertise `fragment`, which the authorization server rejects).
 - 36b8f22: Security: the authorization server refuses `authorization_details` unless `authorizationDetailsTypes` is configured, and caps it at 8 KB.
-  
+
   Without an allowlist every `type` used to pass and the client-supplied objects were copied into the signed access token, so a client could self-assert any grant (for example a `payment_initiation`). **Behaviour change:** servers that accepted RAR without an allowlist now answer `invalid_authorization_details`. List the types you support, or set `authorizationDetailsTypes: '*'` to keep the old accept-all behaviour.
 - 2fd87a4: **Behaviour change.** Relying-party callback hardening:
-  
+
   - A provider `error` on the callback is interpreted only after the flow `state` has been validated, and its free-text `error_description` now lives in `details`, not in the error `message`. Before, a forged cross-site link could plant attacker text in the victim's error.
   - OIDC `id_token` checks: `azp`, when present, must equal the client id (also for a single audience); an OIDC callback whose session carries no `nonce` is refused with `NONCE_MISMATCH`. New provider options `requireAtHash` (refuse a token without `at_hash` when an access token was issued) and `idTokenMaxAge` (refuse an old `iat`), both off by default.
   - `clientAuth: 'basic'` now form-urlencodes the client id and secret before base64 (RFC 6749 §2.3.1), so a secret containing `:`, `+`, `%` or non-ASCII characters authenticates correctly.
 - 6885779: Access tokens are now revocable and secrets are no longer stored in clear text.
-  
+
   - **Revocation.** `/revoke` on an access token used to answer 200 and change nothing, and a code replay or refresh-token reuse only burned the refresh family: access tokens already issued stayed `active` at `/introspect` for their lifetime. There is now an optional `stores.revocation` deny-list (`revoke(key, ttlMs)` / `isRevoked(key)`; in-memory default, `createRedisRevocationStore` for a cluster). Access tokens carry the family id as a `fid` claim; `/revoke` deny-lists an access token's `jti`, and replay, reuse and family revocation deny-list the `fid`. `/introspect` and token exchange treat a revoked token as inactive. A resource server that validates JWTs locally still sees revocation only through introspection or expiry.
   - **Atomic code redemption.** New optional `authCode.redeem(code)` (built into the memory and Redis stores) claims a code and keeps its record, so a replay that races the first redemption, or follows one that failed on the PKCE verifier, still finds and revokes the family. The family id is minted at the authorize step.
   - **Digests at rest.** Authorization codes, refresh tokens and device codes are stored under `base64url(sha256(secret))`, for built-in, Redis and custom stores alike. **Upgrade note:** records written by an earlier version are no longer found, so refresh tokens and pending codes issued before the upgrade stop working and users sign in again.
   - **Login round-trips.** `authenticateUser` may return `{ response }` (for example a redirect to a login page) without deciding. A pushed `request_uri` or a request object's `jti` is now spent by the final allow or deny instead of on first sight, so the return trip to the same `/authorize` URL no longer fails. Stores without `peek` still consume the `request_uri` up front.
 - ca168d3: Security: harden the RP flow cookie, custom registries, in-memory stores, Redis redemption and email linking.
-  
+
   - The login middleware's flow cookie defaults to `__Host-oauth_flow` when `cookie.secure` is on and `cookie.path` is `/` (plain `oauth_flow` otherwise), so a sibling subdomain cannot plant one. It is now expired when a callback fails, not only when it succeeds. `sealFlowSession` / `openFlowSession` are exported for adapters that carry their own cookie. **Behaviour change:** a deployment that reads the cookie by its old name must pass `cookie.name: 'oauth_flow'`.
   - Records returned by a custom client registry go through `defineClient`: invalid redirect URIs or missing secrets are `invalid_client`, and `isPublic` is derived from `tokenEndpointAuthMethod`.
   - The default auth-code, PAR and device stores and the replay cache are capped (`maxKeys`, default 100000). A full store refuses the new key and the endpoint answers `503 temporarily_unavailable`; live grants are never evicted. Rate limiting is still the host's job.
@@ -89,18 +89,122 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
   `typ: 'oauth-authz-req+jwt'` (RFC 9101 §10.8), at `/authorize` and `/par`. Update clients that sign
   request objects to set it. If a client library cannot, `security: { allowUntypedRequestObject: true }`
   also accepts a missing `typ` or `JWT` (not recommended).
-  
+
   Client authentication (`private_key_jwt` / `client_secret_jwt`) now refuses a JWT typed as a request
   object, or carrying `response_type`, `redirect_uri` or `code_challenge`. Before this, a request object
   with `iss` and `sub` set to the client id, which travels through the browser, could be replayed as a
   client assertion.
+- 4f36c60: Harden the relying-party flow and the login adapters: id_token, UserInfo, token and discovery answers are checked where they used to be taken on trust, adapter options that could never work are refused when the adapter is built, and login responses stay out of caches.
+
+  **Breaking changes**
+
+  - **Breaking:** an id_token without `exp` or `iat`, or with a `typ` other than `JWT`, is refused with `ID_TOKEN_INVALID` (OIDC Core §2).
+  - **Breaking:** when the login has an id_token, a UserInfo response whose `sub` is missing or differs from the id_token `sub` is refused with `SUB_MISMATCH` (OIDC Core §5.3.2). A response without `sub` used to be merged into the profile.
+  - **Breaking:** a token response (callback or `refresh`) with a `token_type` other than `Bearer` is refused with `TOKEN_EXCHANGE_FAILED`. A response without `token_type` is still taken as bearer, with a new `TOKEN_TYPE_MISSING` warning at the callback. `refresh` and `revoke` refuse a `200` answer that carries an `error` member, and a JSON array is not a token response.
+  - **Breaking:** `refresh` verifies an id_token in the answer as at login (signature, `iss`, `aud`, `exp` / `iat`, `at_hash`), without a nonce, and takes `{ sub }` to refuse one for another user with `SUB_MISMATCH`.
+  - **Breaking:** `discover` and a discovered provider accept an https issuer only (http only on a loopback host) and require every endpoint in the document to be https when the issuer is. `discover` takes an `allowHost(hostname)` gate that is checked before the first fetch and on every endpoint. The returned document is a copy.
+  - **Breaking:** a flow session without a numeric `createdAt` is expired. A session from a custom store that dropped the field used to be accepted forever.
+  - **Breaking:** fields from the callback request (Apple's first-login `user`) can fill only `name` and `picture`, never `sub`, `email` or `emailVerified`.
+  - **Breaking:** an Entra `tenant` must be a GUID (any case) or one of `common`, `organizations`, `consumers`; a domain name is refused at construction.
+  - **Breaking:** the login adapters refuse `cookie.sameSite: 'strict'`, with which the provider's redirect back never carries the flow cookie, and `cookie.secure: false` when a provider uses `form_post`, at construction instead of at the first login.
+  - **Breaking:** a `form_post` callback body over 16 KiB is refused from its `content-length` or as soon as it passes the limit, and the connection is closed. One POST callback path cannot be mounted by two login adapters.
+  - **Breaking:** an `api`-mode callback must be `application/json`; a form or text body is refused with `INVALID_ARGUMENT`.
+  - **Breaking:** a `Map` is refused as flow `store` (its entries never expire). The login adapters no longer write the flow session into a store when the cookie or the client carries it, and web mode refuses a top-level `secret` (it belongs in `cookie.secret`).
+  - **Breaking:** web mode without `onSuccess` throws `INVALID_ARGUMENT` when the adapter is built, on Express unless `attach` is set explicitly. The default success body no longer includes `user.raw`.
+  - **Behaviour change:** every login response sets `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+  - **Behaviour change:** a refused unverified email answers `403` instead of `500`.
+  - **Behaviour change:** a JWKS that cannot be loaded is reported as `NETWORK_ERROR` (502), not as an invalid id_token.
+  - **Behaviour change:** a discovered provider follows the discovery cache, so a moved `jwks_uri` or endpoint is picked up once the cached document expires, without a restart.
+
+  **Fixes**
+
+  - A refused secondary email call (GitHub, Bitbucket without the email scope) no longer fails the login; it adds an `EMAIL_UNAVAILABLE` warning, and the call runs alongside UserInfo.
+  - `mapStandardClaims` reads `email_verified: "true"` as verified.
+  - A granted scope sent comma-separated or as an array is read as a list.
+  - An authorization endpoint that already has a query keeps it.
+  - The flow cookie is cleared with the attributes it was set with.
+  - Provider error messages name the URL without its query.
+- ce47c0c: Refuse a JARM configuration that cannot sign, and name the missing body parser.
+
+  - **Breaking:** `createServer({ jarm })` with a `jarm` value that is not an object carrying `signingKey` throws `INVALID_ARGUMENT`. It used to be dropped silently, so a server configured with `jarm: { alg: 'ES256' }` neither advertised nor signed JARM responses. Pass `jarm: { signingKey, alg }`.
+  - When an adapter hands the token or registration endpoint no body at all, the error description now says so: `missing grant_type (the request has no parsed body: mount a body parser, …)` instead of only `missing grant_type`. The usual cause is an Express app without `express.urlencoded()` (or `express.json()` for `/register`). The error code and status are unchanged.
+- bfbf2a0: Harden the authorization server: revocation reaches every token of a family, configuration and protocol inputs that used to be accepted silently are refused, and the in-memory limits hold against one busy caller.
+
+  **Breaking changes**
+
+  - **Breaking:** `stores.authCode` or `stores.refresh` without `stores.revocation` throws `INVALID_ARGUMENT`. A per-process deny-list refused a revoked access token or family only on the node that handled the revocation. `createRedisAttemptStore(redis)` is new, for the user_code and PAR counters across nodes.
+  - **Breaking:** `defineClient` type-checks `scope`, `grantTypes` and `responseTypes` (string lists; `responseTypes` only `code`), `jwksUri`, `jwks` (`{ keys: object[] }`) and the flags `skipConsent`, `requirePushedAuthorizationRequests` and `dpopBoundAccessTokens` (booleans). A database record in RFC 7591 shape (`"scope": "read write"`, `"skipConsent": "false"`) used to fail open.
+  - **Breaking:** `security.fapi`, `security.par.required`, `security.dpop.required` and `security.dpop.nonce` must be booleans, `security.dpop.algs` a non-empty list of asymmetric algorithms, `device.interval` an integer of at least 0. Truthy strings left the switch off.
+  - **Breaking:** a `security.rateLimit` verdict that is neither a boolean nor `{ allowed: boolean }` throws `INVALID_ARGUMENT` instead of letting the request through.
+  - **Breaking:** an `authTime` from `authenticateUser` that is not integer unix seconds at most 60 s in the future answers `500 server_error`. A millisecond value used to satisfy every `max_age`.
+  - **Behaviour change:** `prompt=none` with a hook that returns `{ response }` answers `interaction_required` instead of showing the page.
+  - **Breaking:** `/authorize` answers `405` to methods other than GET and POST. `HEAD`, which both frameworks route to GET handlers, ran the hook and minted a code.
+  - **Breaking:** every request object needs a `jti`, also outside PAR and FAPI. One object used to be redeemable until its `exp`.
+  - **Behaviour change:** with `response_mode=jwt`, error responses are signed JARM responses too, and the metadata advertises `authorization_signing_alg_values_supported`.
+  - **Breaking:** PAR validates the request at push time as `/authorize` does (registered `redirect_uri`, PKCE, `response_type`, scope ceiling, resources, `authorization_details`), and a `dpop_jkt` that differs from the DPoP proof's key is `invalid_request`.
+  - **Breaking:** a client assertion must name the issuer as its only audience, its `iat` may be at most 60 s in the future, a `client_id` in the body must match it, and a second credential (Basic header or `client_secret`) next to it is refused.
+  - **Breaking:** token exchange refuses a `requested_token_type` other than the access-token type, and any `actor_token`, with `invalid_request`.
+  - **Breaking:** `/device_authorization` is mounted and answers only when the device grant is enabled; otherwise `unauthorized_client`.
+  - **Breaking:** while `device.attemptLimit` is on (the default), `server.device.getByUserCode`, `approve` and `deny` throw `INVALID_ARGUMENT` without `{ key }`. Without a key, guesses were not counted.
+  - **Breaking:** for an issuer with a path, the metadata documents move to `/.well-known/oauth-authorization-server/<path>` (RFC 8414 §3.1) and `/<path>/.well-known/openid-configuration` (OIDC Discovery §4). An optional endpoint set to `''` is no longer mounted; `authorization` and `token` cannot be switched off.
+  - **Breaking:** dynamic registration gives a registrant that sends no `scope` the `registration.defaults.scope` or no scope at all (it used to get every server scope); a requested `scope` on a server without `scopes` is refused and `registration.open` without `scopes` throws; `jwks` with `jwks_uri` is refused; `jwks_uri` must be https and pass the host gate at registration, which now also refuses single-label and `*.svc` names, `64:ff9b:1::/48` and `::ffff:0:0:0/96`; `createClientRegistry` holds at most `maxDynamicClients` (default 10 000) registered clients and answers `503` past that.
+  - **Breaking:** a DPoP proof whose RSA key has a modulus above 4096 bits or an exponent above 4 bytes is refused.
+  - **Behaviour change:** the in-memory jti replay cache holds at most 10 000 ids per client (`security.replay.maxPerClient`) under the 100 000 total (`security.replay.maxEntries`); a client past its share gets `503`.
+  - **Behaviour change:** the in-memory refresh store holds at most `maxKeys` records (default 100 000) and answers `503` past that.
+  - **Behaviour change:** the metadata lists `token_endpoint_auth_signing_alg_values_supported`, `request_uri_parameter_supported: false`, `require_request_uri_registration: false`, every DPoP algorithm actually accepted, and `none` for revocation when public clients exist.
+
+  **Fixes**
+
+  - Access tokens from the device grant and from token exchange carry the token family, so revoking the refresh token or the subject token's family revokes them.
+  - `authorization_details` survive a refresh.
+  - The refresh grant refuses an expired record itself, and checks the owning client before reuse detection, so another client cannot burn a family.
+  - An OpenID Provider whose `scopes` list omits `openid` accepts `openid` requests.
+  - `const { approve } = server.device` works.
+  - A custom registry's `register` is called on the registry, so a class with `#private` fields works; a client's inline JWKS is imported once.
+  - A DPoP proof's `htm`, `htu`, `iat` and `jti` are checked before its signature.
+  - On a Fastify app without a form parser, the server plugin parses form bodies for its own POST routes.
+
+  **Features**
+
+  - `authenticateUser` may return a narrower `scope` and fewer `authorizationDetails` than were asked for.
+  - `oidc.idToken` accepts a ready `{ alg, sign }` signer, such as an `@exortek/oidc` provider's `idTokenSigner`.
+  - The server's openid-configuration route answers with the document of an `@exortek/oidc` provider built on it, whichever was mounted first; `oauth2Handlers()` gains `openidConfiguration`.
+- c7599f3: Authorization server stores and remote fetches: supported Redis clients (code, PAR, refresh, device and revocation stores), Redis Cluster, device code expiry and validated fetch limits.
+
+  **Breaking changes**
+
+  - **Breaking:** the Redis store refuses a client that is neither ioredis (`Redis` or `Cluster`) nor node-redis (`createClient` or `createCluster`) when it is created. Other clients, such as `@upstash/redis`, were driven with node-redis option shapes they ignore: TTLs were dropped and `SET NX` claims could be won twice. They are no longer described as supported.
+  - **Breaking:** the Redis store refuses, with `INVALID_ARGUMENT` naming the command, a client that lacks the set commands it needs (`sadd`, `srem`, `smembers`, or their camelCase forms). Such a client used to be accepted and kept no per-user index, so listing and "revoke all" silently did nothing.
+  - **Behaviour change:** the Redis device store treats a device code past its `expiresAt` as absent, so it cannot be redeemed, and an approve that races the expiry no longer stores the code again without an expiry.
+  - **Breaking:** the counter store behind replay and attempt limits refuses a TTL that is not a positive finite number of milliseconds (`NaN`, `undefined`, a string, `0`), and a Redis reply that is not `[count >= 1, ttl]`, with `STORE_ERROR`. The memory store used to keep such an entry forever.
+  - **Breaking:** remote fetches refuse a URL whose scheme is not `http:` or `https:` (for example `data:` or `blob:`) before any request. A `304` response is handed to the caller instead of being reported as a redirect, and a JSON body that starts with a UTF-8 byte order mark now parses.
+  - **Behaviour change:** client secret and other string comparisons return `false` for a value that is not a string, and compare UTF-16 code units, so two different lone surrogates no longer compare equal.
+  - **Breaking:** a duration option whose value lies outside the range of a JavaScript `Date` (more than 8.64e15 ms, for example `'99999999999999999999y'` or a string of 400 digits) is refused with an error (`INVALID_ARGUMENT` where the option is validated up front; a plain `Error` from the remaining call sites). It used to give an expiry of `Infinity` or a meaningless timestamp.
+
+  **Fixes**
+
+  - `discover(issuer, { timeout })` refuses a `timeout` that is not an integer between 1 and 2147483647 ms with `INVALID_ARGUMENT` before any request; `NaN`, a string or `0` used to fail as a raw `TypeError`.
+  - Redis Cluster works with ioredis `Cluster` and node-redis `createCluster` without a change of key names: multi-key reads and deletes run key by key and a scan covers every master. Before, ioredis `Cluster` failed with `CROSSSLOT` on reads, listing and revocation.
+  - Code redemption, refresh rotation and device redemption keep their win when ioredis resends the claim after a dropped connection.
+  - The published `dist` no longer carries the per-file declaration files that no export points to; some of them imported the unpublished `@exortek/shared`. The declaration entry points are unchanged apart from removed duplicates.
+- 5a85f55: Peer dependencies have bounded ranges.
+
+  **Breaking changes**
+
+  - **Breaking:** every peer dependency now has one range with an upper bound, limited to the majors the package is tested on: `express` `^4.21.0 || ^5.0.0`, `fastify` `^4.28.0 || ^5.0.0`, `@fastify/cookie` `^9.0.0 || ^10.0.0 || ^11.0.0`, `ioredis` `^5.0.0 || ^6.0.0`, `redis` `^4.6.0 || ^5.0.0 || ^6.0.0`, `argon2` `>=0.44.0 <1`, `bcryptjs` `^3.0.3`. The ranges were open-ended (`>=4`, `>=4.0.0`, `>=5.0.0`, `>=9.0.0`, `>=0.44.0`), so any future major installed without a warning. A peer below the new lower bound or on a newer major now gives a peer warning, or `ERESOLVE` with npm.
+  - **Breaking:** the Fastify plugins of `@exortek/security`, `@exortek/session`, `@exortek/ua`, `@exortek/apikey`, `@exortek/oauth2` and `@exortek/oidc` declare the Fastify range `^4.28.0 || ^5.0.0` in their plugin metadata instead of `>=4`, so Fastify refuses to register them on another major.
+
+  **Fixes**
+
+  - `@exortek/auth` declares every optional peer of the packages it forwards (`argon2`, `bcryptjs`, `ioredis`, `redis`, `@fastify/cookie`, `@types/node`, besides `express` and `fastify`). Under Yarn Plug'n'Play with the fallback off, `@exortek/password` reached through the umbrella reported an installed `argon2` as missing.
+  - The store documentation names the supported client majors and Redis 6.2 or later as the server floor.
 
 ### Minor Changes
 
 - 92f57c3: Add `close()` to the authorization server returned by `createServer`. It stops the sweep timers of the in-memory stores the server built itself, so a server that is shut down or rebuilt no longer leaves timers running. Stores passed in `stores` are not touched. It is safe to call more than once.
 - a298010: `defineProvider` also accepts a function `(appOptions) => definition` for presets whose endpoints depend on a per-app value such as a tenant or API version, and an `oidc` definition may now omit `mapUser` to get the standard-claims mapping.
 - bda8a84: `@exortek/oauth2` exports `discover(issuer, { ttl, timeout, fetchImpl })`. Its cache now holds at most 100 issuers.
-  
+
   `@exortek/oidc/client` uses it for `endSessionUrl` instead of fetching the discovery document a second time. The
   document must now also carry `authorization_endpoint` and `token_endpoint`, as the login flow already requires.
 - 0d384b5: `@exortek/oauth2` exports `mapStandardClaims`, the `mapUser` for providers that return the registered OIDC claims.
@@ -108,27 +212,27 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 - 124a0b3: The adapters now mount `/authorize` and `/end_session` for a form-encoded `POST` as well as `GET` (RFC 6749 §3.1, OIDC
   Core §3.1.2.1, RP-Initiated Logout §2). `POST` needs a form body parser: `express.urlencoded()` on Express,
   `@fastify/formbody` on Fastify.
-  
+
   If your app registers its own `POST` route on either path next to `mountOAuth2Server`, `oauth2ServerPlugin`,
   `mountOidcProvider` or `oidcProviderPlugin`, the two now collide: move yours to another path.
 - aad8d70: `@exortek/oidc/client`: `handleCallback` now returns the UserInfo response itself as `userinfo`. It used to return the
   `id_token` claims with UserInfo merged over them, so `userinfo` also carried `iss`, `aud`, `exp` and `nonce`. The merged
   set is still on `user.raw`, and the `id_token` payload on `claims`. `userinfo` is `undefined` when the provider has no
   UserInfo endpoint.
-  
+
   `@exortek/oauth2`: the callback result also carries `idTokenClaims` and `userinfo`.
 - 6e6177f: Sign in with Apple now works through the Express and Fastify login middleware.
-  
+
   - Apple delivers its callback as a cross-site POST (`response_mode=form_post`). `mountOAuthLogin` and `oauthLoginPlugin` register that POST route and read the urlencoded body themselves (16 KiB cap, other content types refused). If you mount the handlers on your own routes, register `post` next to `get` for the callback path.
   - The flow / binding cookie of a `form_post` provider is `SameSite=None; Secure`, and `cookie.secure: false` is refused for it. Other providers keep `SameSite=Lax`.
   - `apple({ clientId, teamId, keyId, privateKey })` mints, caches and renews the ES256 client secret. A static `clientSecret` still works.
   - The name Apple sends on first authorization appears as `user.name` on that callback.
   - The Apple preset declares its revocation endpoint, so `oauth.revoke('apple', …)` works (account deletion).
   - `createOAuth` gains `callbackMethod(name)`.
-  
+
   Not yet tried against the real Apple service: the form_post callback, client secret and revocation are covered by tests against a local stand-in only. Please report any difference you see with a live Apple account.
 - 93c1544: Authorization endpoint and issuer hardening.
-  
+
   - `authenticateUser(req, ctx)` now receives `{ clientId, scope, prompt, maxAge, acrValues, loginHint, idTokenHint }`. For `openid` requests the server enforces `prompt=none` (redirects `login_required` when no user is signed in; combining it with another value is `invalid_request`) and `max_age` (the hook must return `authTime`; a missing or older one redirects `login_required`). The hook may also return `acr`, `amr` and `sid`, which land in the id_token.
   - Loopback redirect URIs (`http://127.0.0.1`, `http://[::1]`) match on any port, per RFC 8252 §7.3. `localhost` and every other host still match exactly.
   - `jwtIssuer` now rejects an unsupported algorithm, a too-short HMAC secret, or a key of the wrong type when it is constructed, instead of failing on the first token request.
@@ -139,7 +243,7 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 - 9095d1b: The Express and Fastify server adapters no longer register `/.well-known/openid-configuration` when an `@exortek/oidc` provider built with `createProvider({ server })` owns it, so a single document is served. A new `openidConfiguration` option (`mountOAuth2Server(app, server, { openidConfiguration })`, and the Fastify plugin option) forces the route on or off.
 - f04ac7e: New `ErrorCode.STORE_ERROR` (500). Redis refresh and replay stores: EVAL failures and other failing Redis commands are now `OAuth2Error` `STORE_ERROR` (500, driver error on `cause`) instead of the raw driver error. A missing or incomplete client now throws `INVALID_ARGUMENT` instead of a `TypeError`.
 - 81a9290: Authorization server: signed request objects can now be required (RFC 9101 §10.5).
-  
+
   - `security.requireSignedRequestObject` (server-wide) and `requireSignedRequestObject` (per client), both default `false`. A client cannot relax a server-wide `true`.
   - When required, `/authorize` accepts only a signed `request`, or a `request_uri` for a request pushed to `/par` as a signed request object, and `/par` requires `request`. Anything else is `invalid_request`.
   - Metadata includes `require_signed_request_object: true` when the server-wide setting is on.
@@ -153,15 +257,15 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 - a9280c8: Docs: the README no longer presents `security.fapi` as the FAPI 2.0 profile. The switch requires PAR, DPoP and a `jti` on request objects; FAPI 2.0 also needs confidential clients with `private_key_jwt` or mTLS and PS256 / ES256 / EdDSA, which are configured per client.
 - a9280c8: Docs: the README's OpenID Provider sample passes `jwksUri`, which `createServer` requires with `oidc.idToken` (it threw `an OpenID Provider (oidc.idToken) requires jwksUri`). The README also says the server does not serve that document and points to `createProvider({ jwks })` from `@exortek/oidc/provider` to publish the key.
 - 0965358: A refresh token written while its family was being revoked is now refused. Burning a family (reuse detection, a replayed code, `/revoke`) used to list the family's refresh tokens, flag each, and deny-list the family id last, while the refresh grant and `/introspect` looked only at the presented token's own flags. A successor written by an overlapping rotation, or the first refresh token of an overlapping code redemption, stayed valid, so a thief refreshing in a loop survived reuse detection and `/revoke` on the Redis stores.
-  
+
   The family id is now deny-listed first and checked by the refresh grant and `/introspect`. `createRedisRefreshStore` also writes a family marker before it flags the members, and `get` reads every token of a marked family as revoked, so the guarantee holds when only the refresh store is shared across nodes. `RefreshStore.revokeFamily` takes the remaining family lifetime as an optional second argument (`ttlMs`); custom stores may ignore it. The Redis refresh store's `get` costs one more `GET`.
 - 50001e9: Fastify: the authorization server routes (`oauth2ServerPlugin`, `oauth2Handlers`) and the OpenID Provider routes (`oidcProviderPlugin`) now return the reply they send. Without it, an `onSend` hook that awaits I/O made Fastify send each response a second time: the client got the first one, but every request logged a 500 "Cannot write headers after they are sent" and a "Reply was already sent" warning, and the `onSend` and `onError` hooks ran twice.
 - a63b116: Redis stores: two stores that share a `keyPrefix` no longer share, and empty, each other's per-user index.
-  
+
   The session, API-key, magic-link and OAuth refresh-token stores keep an index set per owner at `<keyPrefix><indexPrefix><value>`. The session and API-key stores both use `u:`. An application that gave both the same `keyPrefix` got one set holding session ids and API-key ids, and every read of it removed the other store's ids as stale. After that, `revokeAllForUser` of either store revoked nothing, `listByUser` was empty and `countActive` reported 0, without any error.
-  
+
   The index set is now named per store kind: `<keyPrefix>u:sess:<uid>`, `<keyPrefix>u:apikey:<userId>`, `<keyPrefix>e:mlink:<email>`, and `u:refresh:<familyId>` under the OAuth refresh-token prefix. For this release the set under the old name is still read (never written), so index entries written before the upgrade stay reachable; an entry whose record belongs to another store is skipped instead of removed. Each index read now sends one extra `SMEMBERS` / `SCARD` for the old set, in parallel.
-  
+
   Redis record updates that do not start from a record the caller just read (API-key `update`, OAuth refresh-token updates) now write through a compare-and-set script and retry when the record changed in between, so two updates that cross both land.
 - cd31f27: `createServer` no longer leaves sweep timers running when it throws. The default in-memory stores are built before the rest of the configuration is checked; their timers are now stopped if a later check fails, and the original error is rethrown unchanged.
 - 92f57c3: The published type declarations are now type-checked against the source. Several public types that used to resolve to `any` are now concrete: `ResolvedProvider`, the `jwksOptions` provider option (which pointed at a type `@exortek/jwks` does not export from its root) and the `stores` of `createServer`. `OAuthConfig.baseUrl` and `callback` are now optional, as they already were at runtime when every provider sets `redirectUri`. TypeScript code that relied on the loose types may need adjusting; runtime behaviour is unchanged.
@@ -180,7 +284,7 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 - 9e107ff: Error messages for a failed JWKS fetch name only the origin and path of the endpoint. Credentials (`user:pass@`) and the query string, where tokens tend to live, no longer end up in logs. The same redaction now applies to the other packages that fetch through the shared capped fetch (OAuth 2.0 / OIDC discovery, the Have I Been Pwned lookup).
 - 2e630f1: The authorization endpoint now answers a malformed request (invalid JSON body, non-object descriptor) with a rendered `400 invalid_request`, like the other endpoints, instead of throwing.
 - be36ca8: `/token`, `/par`, `/introspect`, `/revoke` and `/device_authorization` no longer reveal which client ids exist or how they are registered. An unknown `client_id`, a wrong secret, a wrong authentication method, a bad assertion or certificate, and a public client calling `/introspect` now all return the same `invalid_client` / `invalid client credentials` response. A request object naming an unknown client now returns `invalid_request` / `request object signature is invalid`, the same as a bad signature.
-  
+
   `error_description` texts change: the method-specific messages (`client must authenticate with …`, `public client must not present a client_secret`, `client keys could not be resolved` and similar) are no longer sent. The precise reason is kept on `ServerError.detail`, which is never written to a response. Failures after a client assertion's signature has verified (`exp`, `jti`) keep their specific messages.
 - 9e1216d: Discovery documents are now checked before use. oauth2 rejects a discovered authorization, token, userinfo, jwks or revocation endpoint that is not https (http stays allowed for loopback hosts). oidc applies the same check to the endpoints in the OP metadata and expires its per-issuer cache after 24 hours (`ttl` option). Registered private-use redirect schemes must now be a reverse domain name such as `com.example.app`, and script-style roots (`javascript`, `data`, `vbscript`, `file`, `blob`, `about`) are refused.
 - 1938f66: The Express login adapter now appends its flow cookies instead of replacing the `Set-Cookie` header, so cookies set earlier in the middleware chain are no longer dropped.
@@ -194,20 +298,37 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 - 2e630f1: Dynamic client registration reads the initial access token like the other packages read a Bearer header: extra spaces after `Bearer` are accepted, and a header with anything after the token is refused instead of truncated.
 - 979b7f9: Authorization server: a numeric `max_age` in a signed request object (direct or pushed) is no longer refused. OIDC Core §6.1 makes request object claims JSON values, so it arrives as a number.
 - 373cb75: Request object replay and claim checks (RFC 9101 §10.8).
-  
+
   - A request object `jti` is now single-use per client instead of server-wide, so one client can no longer use up another's. It shares the client assertion namespace: a `jti` spent by one cannot be spent by the other. A client that reuses one `jti` for both JWTs of a PAR request is now refused.
   - A request object whose `sub` is the `client_id` is refused.
   - A request object pushed to `/par`, or any request object under `security.fapi`, must carry `jti`.
 - 36b8f22: Security: another client can no longer burn an authorization code or a PAR `request_uri` it cannot redeem.
-  
+
   The code grant deleted the code before checking which client presented it, and the authorize endpoint consumed a `request_uri` before comparing `client_id`. Anyone who saw either value (a `request_uri` travels in the browser URL) could invalidate the victim's flow. Stores may now implement an optional `peek(key)`; the built-in memory and Redis stores do. The client and `redirect_uri` are checked on the peeked record, then the artifact is consumed atomically. A wrong `code_verifier` from the right client still burns the code. Custom stores without `peek` keep the old consume-first behaviour.
 - 6d7689e: Fix: unauthenticated callers can no longer provoke `500 server_error`. A malformed percent-escape in a Basic `Authorization` header is treated as an unparseable credential (`invalid_client`), and a client `jwks_uri` that is down or unreachable answers `invalid_client` for `private_key_jwt` assertions and `invalid_request` for JAR request objects.
-  
+
   Security: the default `jwks_uri` host gate under dynamic registration could be bypassed with `[::ffff:7f00:1]` (the form URL parsing produces for IPv4-mapped addresses), trailing-dot names such as `localhost.`, NAT64 (`64:ff9b::/96`), 6to4 (`2002::/16`) and IPv4-compatible addresses. Addresses are now judged from their 16 bytes with embedded IPv4 re-checked, one trailing dot and any zone id are stripped, and `192.0.0.0/24`, `198.18.0.0/15`, Teredo and documentation ranges are refused. A literal check still cannot stop a public name that resolves to a private address; keep `security.allowJwksHost` or an egress proxy for that.
 - 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
 - ca3e7e9: Cookie name prefixes `__Host-` and `__Secure-` are now matched case-insensitively, as browsers match them (RFC 6265bis). A name such as `__host-sid` with `secure: false`, a `domain` or a `path` other than `/` now throws when the cookie is serialised. Before, it was emitted and the browser silently dropped it.
 - 1f6fbbb: The in-memory counter store now throws a typed error (`code: 'STORE_FULL'`) instead of a bare `Error` when every slot holds a live key. Live keys are still never evicted.
 - 3bd8662: Rebuilt with an updated internal counter store. No behaviour change: single-use markers are still never evicted.
+- 97e21ac: Follow the hardened JOSE packages.
+
+  oauth2 and oidc now require `@exortek/jwt`, `@exortek/jws`, `@exortek/jwe`, `@exortek/jwk`, `@exortek/jwks` and `@exortek/paseto` at their new majors; an application that imports an older major of one of them directly ends up with two copies, and `instanceof` checks fail across them. Behaviour is kept where these packages had their own rule: client assertions and request objects still answer "must set exp" for a missing `exp`, and a logout `id_token_hint` without `exp` is still accepted.
+
+  oauth2 and password: a failed network request (JWKS, discovery, the HIBP range API) no longer appends the underlying error text to the message, since Node includes the full request URL there; the original error is available as `cause`. oauth2's `allowJwksHost` gate is now awaited before every JWKS fetch, so an async gate works and only `true` passes.
+- b497978: Fix the published TypeScript declarations, which named types they never declared.
+
+  - Every provider preset (`google`, `github`, `okta`, …) was declared as `(appOptions: ProviderAppOptions & Record<string, any>) => ResolvedProvider` with neither type in the file. With `skipLibCheck: false` a project failed to compile inside `node_modules`; with `skipLibCheck: true` both names became `any`, so a wrong or misspelt option and any member access on the result went unchecked. The presets are now typed as `ProviderFactory`: `clientId` must be a string, unknown options are refused, `okta` requires `issuer`, `facebook` takes `version`, and the result is a `ResolvedProvider`.
+  - `createOAuth().callback()` declared its `user` and `warnings` with undeclared names (`NormalizedUser`, `Warning`), and the server's `idTokenSigner` an undeclared `IdTokenInput`. They now resolve. `NormalizedUser` also lists `unverifiedEmail` (set when `security.unverifiedEmail` is `'omit'`) and `tenantId` (Entra presets).
+  - `onSuccess` / `onError` of the Express and Fastify login adapters were typed `(ctx: object) => unknown`, so `onSuccess: ({ res, user }) => …` did not compile under `strict`. They now receive the callback result plus the native request / response.
+  - The root entry exports the types `NormalizedUser`, `NormalizedUserFields`, `Warning`, `CallbackResult`, `ProviderAppOptions`, `ProviderDefinition`, `ProviderFactory` and `ResolvedProvider`. `defineProvider` takes the options type of a custom preset as a type parameter.
+
+  No runtime change. TypeScript code that passed options a preset does not accept now gets a compile error.
+- b497978: Type the `require` side of every subpath for CommonJS TypeScript projects. One ESM-flavoured `.d.ts` was served to both `import` and `require`; since the packages are `"type": "module"`, TypeScript read it as an ES module, so a CommonJS project compiled with `module: node16` or `node18` (or `nodenext` before TypeScript 5.8) got TS1471 / TS1479 on every import, although `require()` works at runtime. Each entry now ships a `.d.cts` next to its `.d.ts`, and every `exports` entry nests its types under the condition they belong to: `import: { types: …d.ts, default: …mjs }`, `require: { types: …d.cts, default: …cjs }`. The files that load at runtime are unchanged; the top-level `types` field stays for older tooling.
+- b497978: The type declarations now pull in the Node.js types they use. They name the global `Buffer` (and `node:crypto` types) but did not reference `@types/node`, and TypeScript 6 no longer includes installed `@types/*` packages by default: a project with `@types/node` installed but not listed in `compilerOptions.types` got a `Cannot find name 'Buffer'` error at each use, or, with `skipLibCheck`, `any` in place of `Buffer` in every signature that returns bytes. Each declaration file that uses a Node.js type now starts with `/// <reference types="node" />`.
+
+  `@types/node` is declared as an optional peer dependency (`>=22.7.4 <27`: 22.7.4 is the first release whose `Buffer` type is generic, which the declarations use, and 26 the newest Node major the packages support). The declarations also need TypeScript 5.7 or later.
 - Updated dependencies
   - @exortek/jwe@3.0.0
   - @exortek/jwk@2.0.0
