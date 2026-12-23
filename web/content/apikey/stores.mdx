@@ -38,7 +38,9 @@ const store = memoryStore();
 
 In-process Map keyed by `id` with a reverse-index Map keyed by
 `userId`. Not cluster-safe: every worker has its own state. Fine for
-dev, single-node prod, and tests.
+dev, single-node prod, and tests. Records are deep-copied on `put`,
+on `update` (the patch too) and on every read, so the caller never
+shares an array or object with the stored record.
 
 ## `redisStore(client, options?)`
 
@@ -65,6 +67,11 @@ are still read for this release. Even so, give each store its own `keyPrefix`.
 
 `update()` writes the record back only if it still holds what was read (a compare-and-set script) and
 otherwise reads and merges again, so two updates that cross both land.
+
+`revoke()` claims the tombstone with `SET NX` before it touches the record, so of any number of
+concurrent revocations, across processes, exactly one returns `true`. `revokeAllForUser()` counts only
+the keys whose tombstone it claimed. A custom store should keep the same contract: `revoke` returns
+`true` only to the caller that actually revoked the key.
 
 Cluster-safe. Works with any client exposing `get / set / del / sadd /
 srem / smembers / mget` — verified against `ioredis`,

@@ -86,7 +86,7 @@ createApiKey({
   store:        ApiKeyStore,
   prefix:       string,              // Stripe-style — see /^[a-z][a-z0-9]{0,15}(_[a-z0-9]{1,15}){0,3}$/
   userId:       string,
-  scopes:       string[],
+  scopes:       string[],            // 1-64 scopes, each /^[A-Za-z0-9_.*:-]{1,128}$/
 
   name?:        string,              // Human label — 'Production Backend'
   environment?: string,              // 'live' / 'test' / caller-defined
@@ -97,6 +97,8 @@ createApiKey({
   now?:         number,              // Override Date.now() for testing
 }): Promise<{ key: string, id: string, record: ApiKeyRecord }>
 ```
+
+A malformed scope (empty, spaces, `/`, control characters, over 128 characters) or more than 64 scopes throws `INVALID_ARGUMENT`.
 
 The wire `key` is returned once. Show it to the end user immediately (a dashboard modal, an email attachment) and never persist the raw value — only `record.hash` is safe to keep.
 
@@ -144,11 +146,12 @@ Revoke every non-revoked key belonging to `userId` in one call — password rese
 
 ```ts
 listApiKeys(userId: string, {
-  store: ApiKeyStore,
-}): Promise<ApiKeyRecord[]>  // most-recently-used first
+  store:        ApiKeyStore,
+  includeHash?: boolean,     // default false
+}): Promise<ApiKeyListEntry[]>  // most-recently-used first
 ```
 
-For a "manage API keys" UI. Hide `record.hash` before rendering — only the plaintext `id` is safe to display.
+For a "manage API keys" UI. Rows leave out the storage `hash` unless `includeHash: true` (a migration or export job); only the plaintext `id` is safe to display.
 
 ### Scopes: `covers` / `hasAll` / `hasAny`
 
@@ -178,6 +181,8 @@ if (res.valid && res.needsRehash) {
 ```
 
 Rotate a pepper by prepending the new one and keeping the old until every key has drifted to the new hash (either via `rehashApiKey` on natural verifies or via a batch job on a maintenance window). Then drop the old pepper.
+
+Turning peppers on for keys minted without one works the same way. A record with no `pepperVersion` is also checked against its unpeppered hash; a match verifies with `needsRehash: true`, and `rehashApiKey` moves it to the newest pepper.
 
 ### `mask(key)` / `parseApiKey(key)`
 
@@ -247,7 +252,7 @@ app.get('/v1/whoami', async req => req.apiKey);
 | `exposeReason`      | `false`             | Put the verify failure reason in the response body (off: it is an existence oracle). |
 | `onFailure`         | none                | `(ctx, verifyResult) => void` — called per rejected request with the real reason. |
 
-Invalid keys respond with 401 `{ error: 'invalid_api_key' }` and `WWW-Authenticate: Bearer error="invalid_token"` (the reason is added only with `exposeReason: true`); missing scope responds 403 `{ error: 'insufficient_scope' }`; store failure responds 503.
+Invalid keys respond with 401 `{ error: 'invalid_api_key' }` and `WWW-Authenticate: Bearer error="invalid_token"` (the reason is added only with `exposeReason: true`); missing scope responds 403 `{ error: 'insufficient_scope' }`; store failure responds 503 `{ error: 'service_unavailable', reason: 'store_unavailable' }` with no `WWW-Authenticate` header.
 
 ## Rate limiting
 
@@ -277,8 +282,8 @@ See `@exortek/apikey/examples/express-server.js` and `fastify-server.js` for a r
 
 `@exortek/apikey/stores` ships two implementations. Any object matching the `ApiKeyStore` interface works — bring your own if you already have a keys table in your DB.
 
-- **`memoryStore()`** — in-process Map with a reverse index by `userId`. Not cluster-safe. Fine for dev / single-node prod / tests.
-- **`redisStore(client, { keyPrefix? })`** — layout: `<keyPrefix><id>` (JSON blob) + `<keyPrefix>u:<userId>` (SADD-set of ids). Cluster-safe. Works with `ioredis`, `node-redis@4+`, `@upstash/redis`.
+- **`memoryStore()`** — in-process Map with a reverse index by `userId`. Records are deep-copied in (`put`, and the patch of `update`) and out. Not cluster-safe. Fine for dev / single-node prod / tests.
+- **`redisStore(client, { keyPrefix? })`** — layout: `<keyPrefix><id>` (JSON blob) + `<keyPrefix>u:<userId>` (SADD-set of ids). `revoke` claims the tombstone with `SET NX`, so exactly one concurrent caller gets `true`. Cluster-safe. Works with `ioredis`, `node-redis@4+`, `@upstash/redis`.
 - **`customStore(impl)`** — wrap your own DB-backed implementation. Validates the required methods exist at construction time (not on the first `createApiKey` call) and wraps sync return values in a Promise, so `impl` can be sync or async.
 
 ### The interface
