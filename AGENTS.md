@@ -247,8 +247,9 @@ straight to `master`.**
 1. `yarn changeset:ver` → commit `chore: version packages` → PR → merge (bumps
    versions + writes CHANGELOGs).
 2. Trigger `.github/workflows/release.yml` (`workflow_dispatch`): Actions →
-   Release → Run (the `dry_run` input builds without publishing). It builds,
-   publishes to npm, pushes tags, and cuts GitHub Releases.
+   Release → Run (the `dry_run` input builds without publishing). It builds
+   and publishes to npm. Then run `scripts/releases.sh --apply` locally: it
+   creates the tags and GitHub Releases, which the workflow does not.
 3. **Auth is npm Trusted Publishing over GitHub OIDC — no stored token.** Each
    `@exortek/*` package needs a trusted publisher on npmjs.com (repo
    `ExorTek/auth`, workflow `release.yml`, action `npm publish`) plus the
