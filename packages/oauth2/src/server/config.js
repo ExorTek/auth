@@ -30,8 +30,10 @@ import { createReplayGuard, isReplayStore } from './security/replay.js';
 const DEFAULT_GRANTS = ['authorization_code', 'refresh_token', 'client_credentials'];
 const DEFAULT_AUTH_CODE_TTL = '1m';
 const DEFAULT_PAR_TTL = '90s';
-// A pushed request is held for the whole PAR lifetime, so its size is bounded.
+// A pushed request is held for the PAR lifetime, so both its size and the
+// number one client may push in that time are bounded.
 const DEFAULT_PAR_MAX_REQUEST_BYTES = 16 * 1024;
+const DEFAULT_PAR_MAX_PER_CLIENT = 100;
 const DEFAULT_REFRESH_TTL = '30d';
 
 /**
@@ -68,6 +70,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {number} authorizationCodeTtlMs
  * @property {number} parTtlMs
  * @property {number} parMaxRequestBytes
+ * @property {number} parMaxPerClient
  * @property {number} refreshTokenTtlMs
  * @property {string[] | '*'} [authorizationDetailsTypes]
  * @property {NonNullable<ServerConfig['introspection']>} introspection
@@ -217,6 +220,11 @@ export function resolveServerConfig(config, sweepers) {
     parMaxRequestBytes: requireIntegerAtLeast(
       security.par?.maxRequestBytes ?? DEFAULT_PAR_MAX_REQUEST_BYTES,
       'security.par.maxRequestBytes',
+      1,
+    ),
+    parMaxPerClient: requireIntegerAtLeast(
+      security.par?.maxPerClient ?? DEFAULT_PAR_MAX_PER_CLIENT,
+      'security.par.maxPerClient',
       1,
     ),
     refreshTokenTtlMs: parseDuration(security.refreshTokenTtl ?? DEFAULT_REFRESH_TTL),

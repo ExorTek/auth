@@ -5,6 +5,7 @@ import { createParStore } from '../src/server/stores.js';
 import { buildServer, post, body } from './helpers/server.js';
 
 const APP = { client_id: 'app', client_secret: 's3cret-value-strong' };
+const SPA = { client_id: 'spa' };
 
 const CLIENTS = [
   {
@@ -106,12 +107,39 @@ test('PAR byte budget can be raised', async () => {
   assert.equal(res.status, 201);
 });
 
+test('PAR caps the requests one client can push within the PAR lifetime', async () => {
+  const { server } = buildServer({ clients: CLIENTS });
+
+  for (let i = 0; i < 100; i++) {
+    const ok = await server.par(post({ ...SPA, ...authorizeParams('https://spa.example.com/cb') }));
+    assert.equal(ok.status, 201, `push ${i + 1} must be accepted`);
+  }
+  const refused = await server.par(post({ ...SPA, ...authorizeParams('https://spa.example.com/cb') }));
+  assert.equal(refused.status, 429);
+  assert.equal(body(refused).error, 'temporarily_unavailable');
+
+  // Another client is not affected by the first one's pushes.
+  const other = await server.par(post({ ...APP, ...authorizeParams('https://app.example.com/cb') }));
+  assert.equal(other.status, 201);
+});
+
+test('PAR per-client cap can be changed', async () => {
+  const { server } = buildServer({ clients: CLIENTS, security: { par: { maxPerClient: 2 } } });
+
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await server.par(post({ ...SPA, ...authorizeParams('https://spa.example.com/cb') }))).status, 201);
+  }
+  assert.equal((await server.par(post({ ...SPA, ...authorizeParams('https://spa.example.com/cb') }))).status, 429);
+});
+
 test('PAR limits must be positive integers', () => {
   for (const par of [
     { maxRequestBytes: 0 },
     { maxRequestBytes: '16kb' },
     { maxRequestBytes: 1.5 },
-    { maxRequestBytes: Number.POSITIVE_INFINITY },
+    { maxPerClient: 0 },
+    { maxPerClient: -1 },
+    { maxPerClient: Number.POSITIVE_INFINITY },
   ]) {
     assert.throws(() => buildServer({ clients: CLIENTS, security: { par } }), /security\.par\./, JSON.stringify(par));
   }
