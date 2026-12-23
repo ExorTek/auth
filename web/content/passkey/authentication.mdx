@@ -65,7 +65,10 @@ authentication.finish({
     counter: number,           // stored signCount, an integer 0 … 2^32 - 1
     backupEligible?: boolean,  // stored BE; an assertion whose BE flag differs is AUTH_DATA_INVALID
   },
+  resolveCredential?: (credentialId, userHandle?) => row | null | Promise<row | null>, // in place of credential; userHandle is base64url
   expectedUserId?: string,     // the user this ceremony is for — the credential must belong to them
+  onCounterRollback?: 'throw' | 'report', // default 'throw'; see Counter policy
+  returnUnverifiedUserHandle?: boolean,   // default false
   requireUserVerification?: boolean,   // default true
   requireBackedUp?: boolean,
   allowCrossOriginCeremony?: boolean,
@@ -73,6 +76,8 @@ authentication.finish({
   allowAnyTopOrigin?: boolean,
 }): Promise<{
   verified: true,
+  cloneWarning: boolean,       // true only with onCounterRollback: 'report' and a counter that did not increase
+  credential?: row,            // the row resolveCredential returned (only with resolveCredential)
   newCounter: number,          // persist this — overwrite credential.counter
   credentialId: string,        // credential.id, the stored id
   userHandle: Uint8Array | null,  // only when it matches credential.userHandle

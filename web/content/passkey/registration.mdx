@@ -76,7 +76,12 @@ registration.finish({
   userPresent: boolean, userVerified: boolean,      // the UP / UV flags
   authenticatorAttachment?: 'platform' | 'cross-platform', // as the client reported it
   residentKey?: boolean,      // credProps.rk; undefined when the client does not know
-  attestation: { format, trustPath, aaguidExtensionOk?, certChain? },
+  attestation: {
+    format, trustPath,
+    verified: boolean,          // true only when the chain reached a trust anchor
+    aaguidExtensionOk?, metadata?, certChain?,
+    tpm?: { manufacturer?, model?, firmwareVersion? },
+  },
   extensionResults: { client, authenticator },
   clientData: { origin, crossOrigin, topOrigin? },
   rpId: string,

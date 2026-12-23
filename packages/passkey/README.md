@@ -167,7 +167,7 @@ Trust-anchor chain verification carries the GHSA-6hxq-p678-4hr2 fix — a self-s
 ## Subpaths
 
 - `@exortek/passkey/mds` — FIDO MDS3 blob verifier + AAGUID index builder.
-- `@exortek/passkey/aaguid` — Offline AAGUID → device name lookup, ~15 well-known entries baseline.
+- `@exortek/passkey/aaguid` — Offline AAGUID → device name lookup, a baseline of about 20 well-known entries.
 
 ## Extensions supported
 

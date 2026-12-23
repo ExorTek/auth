@@ -11,7 +11,7 @@ Two optional entrypoints for authenticator metadata.
 
 ## `@exortek/passkey/aaguid`
 
-Offline `AAGUID → { name }` lookup. Ships a ~15-entry baseline
+Offline `AAGUID → { name }` lookup. Ships a baseline of about 20 entries
 covering iCloud Keychain, Google Password Manager, Windows Hello,
 common YubiKeys, 1Password, and Bitwarden. Zero network.
 
@@ -25,7 +25,7 @@ lookup('unknown-aaguid');
 // → null
 
 Object.keys(table).length;
-// → 15 (baseline)
+// → about 20 (the baseline grows between releases)
 ```
 
 The baseline is hand-curated. For the full, current list verify the
