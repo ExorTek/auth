@@ -41,6 +41,7 @@ export function memoryStore(options = {}) {
   const map = createBoundedMap(
     {
       maxKeys: maxEntries,
+      capacityOption: 'maxEntries',
       name: 'opaque memoryStore',
       isExpired: (entry, now) => entry.expiresAt !== null && entry.expiresAt <= now,
     },

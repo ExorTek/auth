@@ -63,6 +63,21 @@ describe('memoryStore — bounded', () => {
     assert.ok(await store.get('a'));
     store.stop();
   });
+
+  // The errors name the option this store takes, not the shared map's own.
+  test('the STORE_FULL and validation messages name maxEntries', async () => {
+    const store = memoryStore({ maxEntries: 1 });
+    await store.set('a', {});
+    await assert.rejects(
+      store.set('b', {}),
+      err => /raise maxEntries/.test(err.message) && !/maxKeys/.test(err.message),
+    );
+    store.stop();
+    assert.throws(
+      () => memoryStore({ maxEntries: 0 }),
+      err => /maxEntries/.test(err.message) && !/maxKeys/.test(err.message),
+    );
+  });
 });
 
 describe('memoryStore — options', () => {
