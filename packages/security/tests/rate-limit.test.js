@@ -1117,3 +1117,29 @@ test('redis store: dialect names the driver behind a wrapper that hides it', asy
   assert.deepEqual(calls[0].args, ['1000']);
   assert.throws(() => rateLimit.stores.redis(wrapper, { dialect: 'upstash' }), /dialect/);
 });
+
+test('sliding: the current count and the previous window are read in one round trip', async () => {
+  const memory = rateLimit.stores.memory();
+  let inFlight = 0;
+  let peak = 0;
+  const slow =
+    fn =>
+    async (...args) => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise(r => setTimeout(r, 5));
+      inFlight--;
+      return fn(...args);
+    };
+  const store = rateLimit.stores.custom({
+    get: slow(memory.get),
+    incr: slow(memory.incr),
+    set: slow(memory.set),
+    delete: slow(memory.delete),
+    decr: slow(memory.decr),
+  });
+  const limiter = rateLimit.sliding({ requests: 5, window: '1m', store });
+  await limiter.check({ key: 'k' });
+  assert.equal(peak, 2);
+  memory._stop();
+});

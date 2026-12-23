@@ -58,8 +58,12 @@ export function sliding(config) {
       // Tentatively count the new request in the current bucket. If it
       // exceeds the interpolated limit, roll back so the counter doesn't
       // drift on rejection-heavy traffic.
-      const current = await store.incr(currentKey, windowMs * 2, { limit });
-      const previous = await store.get(previousKey);
+      // Sent together: one round trip to a networked store instead of two.
+      // Not one script, which would need both keys in one Redis Cluster slot.
+      const [current, previous] = await Promise.all([
+        store.incr(currentKey, windowMs * 2, { limit }),
+        store.get(previousKey),
+      ]);
       // `store.get` preserves the raw wire type — sliding stores its
       // count via `incr` (integer), but the Redis adapter returns it
       // as a string on the wire. Coerce explicitly for the arithmetic
