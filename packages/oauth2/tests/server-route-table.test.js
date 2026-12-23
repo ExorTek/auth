@@ -105,7 +105,9 @@ const CASES = [
 async function expressRoutes(server, options) {
   const app = express();
   mountOAuth2Server(app, server, options);
-  const registered = app.router.stack
+  // Express 5 exposes the router as `app.router`; Express 4 keeps it in
+  // `app._router` and throws on `app.router`.
+  const registered = (app._router ?? app.router).stack
     .filter(layer => layer.route)
     .map(layer => ({ method: layer.route.stack[0].method.toUpperCase(), path: layer.route.path }));
 
