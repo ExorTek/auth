@@ -105,12 +105,30 @@ await registration.finish({
 
 When `metadata` is given:
 
+- every attestation format is allowed (unless you pass an explicit
+  `allowedAttestationFormats`), so attested registrations reach the
+  model's roots;
 - a model with **any** status report in `rejectStatuses` is refused with
   `MDS_STATUS_REJECTED`;
-- the model's `attestationRootCertificates` are added to the trust anchors
-  for the attestation format, next to any you configured in
-  `trustAnchors`;
+- when the model's statement lists `attestationRootCertificates`, the
+  chain is verified against those roots **only**; the anchors you
+  configured in `trustAnchors` apply to models without roots and to
+  AAGUIDs the index does not list;
 - an AAGUID missing from the index is accepted, unless `requireMetadata`
-  is set (`MDS_METADATA_MISSING`).
+  is set (`MDS_METADATA_MISSING`);
+- `requireMetadata` also requires a chain verified to a trust anchor
+  (`ATTESTATION_TRUST_ANCHOR_MISSING` otherwise), so `fmt: 'none'` with
+  an AAGUID copied from a listed model is refused;
+- the result carries `attestation.metadata: { name, status }` for a
+  listed model (`status` is its current status report).
+
+Index keys are lower-case AAGUIDs; `buildAaguidIndex` lower-cases them.
+
+<Callout type="warning">
+  The AAGUID is what the authenticator claims. Without a verified chain
+  (`fmt: 'none'`, or no anchor) a client can send a zero AAGUID to skip
+  `rejectStatuses`, or copy a listed one. `rejectStatuses` without
+  `requireTrustAnchor` (or `requireMetadata`) only stops honest clients.
+</Callout>
 
 Without `metadata` nothing changes.

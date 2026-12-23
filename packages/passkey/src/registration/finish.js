@@ -130,8 +130,9 @@ function assertRegistrationConfig(options) {
  *   Attestation formats `fmt` may name. The client picks `fmt`, so it is
  *   gated: the default is `'none'`, packed self attestation (`packed`
  *   without `x5c`, which a client may send even under `attestation: 'none'`),
- *   and every format the caller configured through `trustAnchors` or
- *   `attestationOptions`. Pass an explicit list to accept others; it
+ *   every format the caller configured through `trustAnchors` or
+ *   `attestationOptions`, and every chain-bearing format when `metadata` is
+ *   given. Pass an explicit list to accept others; it
  *   replaces the default entirely. Anything else fails with
  *   `UNSUPPORTED_ATTESTATION_FORMAT`.
  * @param {number} [params.maxAttestationObjectBytes=65536]
@@ -142,11 +143,14 @@ function assertRegistrationConfig(options) {
  * @param {Record<string, object>} [params.metadata]
  *   `buildAaguidIndex()` result. When given, the authenticator model is
  *   looked up by AAGUID: a model with any `rejectStatuses` report is
- *   refused (`MDS_STATUS_REJECTED`), and the statement's
- *   `attestationRootCertificates` are added to the trust anchors for the
- *   attestation format.
+ *   refused (`MDS_STATUS_REJECTED`), and when the statement lists
+ *   `attestationRootCertificates` the chain is verified against those
+ *   only. The result gains `attestation.metadata: { name, status }`.
  * @param {string[]} [params.rejectStatuses]  Defaults to `COMPROMISED_STATUSES`.
- * @param {boolean} [params.requireMetadata=false]  Refuse an AAGUID the metadata does not list.
+ *   The AAGUID is the client's claim until a chain proves it: without
+ *   `requireTrustAnchor` (or `requireMetadata`) this only stops honest clients.
+ * @param {boolean} [params.requireMetadata=false]  Refuse an AAGUID the metadata does not list,
+ *   and any registration not verified to a trust anchor (`ATTESTATION_TRUST_ANCHOR_MISSING`).
  * @param {string[]} [params.allowCriticalExtensions]
  *   Extra critical-extension OIDs an attestation certificate may carry. A
  *   critical extension that is neither well known nor listed here is refused.
@@ -275,6 +279,7 @@ export async function finish(params) {
     allowedAttestationFormats,
     trustAnchors,
     attestationOptions,
+    metadata,
     maxX5c,
     maxX5cCertBytes,
   });

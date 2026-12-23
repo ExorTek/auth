@@ -155,7 +155,8 @@ function currentStatus(reports) {
 }
 
 /**
- * Build a `{ aaguid: entry }` index from an MDS3 payload.
+ * Build a `{ aaguid: entry }` index from an MDS3 payload. Keys are the
+ * lower-case AAGUID.
  *
  * Each entry keeps the FIDO `statusReports`, the current `status` (latest
  * `effectiveDate`) and `compromised`: true when ANY report is a
@@ -182,7 +183,9 @@ export function buildAaguidIndex(mdsPayload) {
     }
     const name = statement.description ?? aaguid;
     const statusReports = isArray(entry.statusReports) ? entry.statusReports : [];
-    out[aaguid] = {
+    // Look-ups use the lower-case hyphenated form authData yields; a blob
+    // entry in another case would otherwise be a silent miss.
+    out[aaguid.toLowerCase()] = {
       name,
       statement,
       statusReports,

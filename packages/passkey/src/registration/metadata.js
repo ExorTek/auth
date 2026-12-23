@@ -12,6 +12,17 @@ import { invalidArgument } from '../internal/guards.js';
  * suspect even if a later report is a plain certification. An AAGUID the
  * metadata does not list is accepted unless `requireMetadata` is set.
  *
+ * The AAGUID is what the authenticator claims. Only a chain verified to the
+ * model's roots proves it: with `fmt: 'none'` (or no anchor) a client can send
+ * a zero AAGUID to skip `rejectStatuses`, or copy a listed one. So
+ * `rejectStatuses` without `requireTrustAnchor` (or `requireMetadata`, which
+ * also demands a verified chain) only stops honest clients.
+ *
+ * When the statement lists `attestationRootCertificates`, those are the only
+ * anchors for the model: a chain to one of the caller's generic anchors does
+ * not vouch for an AAGUID whose own roots it does not reach. The caller's
+ * anchors apply to models without roots and to unlisted AAGUIDs.
+ *
  * @param {object} params
  * @param {Record<string, any>} params.metadata
  * @param {string} params.aaguid  hyphenated AAGUID of the attested credential
@@ -21,7 +32,9 @@ import { invalidArgument } from '../internal/guards.js';
  * @returns {{ anchors: Array<unknown> | undefined, entry: object | undefined }}
  */
 export function applyMetadata({ metadata, aaguid, trustAnchors, rejectStatuses, requireMetadata }) {
-  const entry = metadata[aaguid];
+  // buildAaguidIndex keys are lower-case; so is authData's AAGUID string,
+  // but do not depend on it.
+  const entry = metadata[aaguid.toLowerCase()];
   if (!entry) {
     if (requireMetadata) {
       throw new PasskeyError(
@@ -52,7 +65,7 @@ export function applyMetadata({ metadata, aaguid, trustAnchors, rejectStatuses, 
     );
   }
   const fromMetadata = roots.map(r => new Uint8Array(Buffer.from(r, 'base64')));
-  return { anchors: [...(trustAnchors ?? []), ...fromMetadata], entry };
+  return { anchors: fromMetadata, entry };
 }
 
 /**

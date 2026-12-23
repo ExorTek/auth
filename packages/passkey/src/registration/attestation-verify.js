@@ -8,6 +8,7 @@ import { PasskeyError, ErrorCode } from '../errors.js';
 import { attestationInvalid } from '../internal/guards.js';
 import { applyMetadata } from './metadata.js';
 import { COMPROMISED_STATUSES } from '../mds.js';
+import { isString } from '@exortek/shared/predicates';
 
 /**
  * Resolve the per-format options blob a caller supplied via
@@ -30,8 +31,8 @@ export function resolveAttestationOptions(fmt, attestationOptions) {
 }
 
 /**
- * The anchors for `fmt`: the caller's, plus the metadata roots of the model.
- * Refuses a model the metadata rejects.
+ * The anchors for `fmt`: the metadata roots of the model when its statement
+ * lists any, the caller's otherwise. Refuses a model the metadata rejects.
  *
  * @param {object} params
  * @param {string} params.fmt
@@ -40,12 +41,12 @@ export function resolveAttestationOptions(fmt, attestationOptions) {
  * @param {Record<string, object> | undefined} params.metadata
  * @param {string[] | undefined} params.rejectStatuses
  * @param {boolean | undefined} params.requireMetadata
- * @returns {Array<unknown> | undefined}
+ * @returns {{ anchors: Array<unknown> | undefined, entry: Record<string, any> | undefined }}
  */
 function resolveAnchors({ fmt, aaguid, trustAnchors, metadata, rejectStatuses, requireMetadata }) {
   const configured = trustAnchors[fmt] ?? trustAnchors[normaliseFmtKey(fmt)];
   if (metadata === undefined) {
-    return configured;
+    return { anchors: configured, entry: undefined };
   }
   return applyMetadata({
     metadata,
@@ -53,7 +54,7 @@ function resolveAnchors({ fmt, aaguid, trustAnchors, metadata, rejectStatuses, r
     trustAnchors: configured,
     rejectStatuses: rejectStatuses ?? COMPROMISED_STATUSES,
     requireMetadata: requireMetadata === true,
-  }).anchors;
+  });
 }
 
 /**
@@ -64,11 +65,23 @@ function resolveAnchors({ fmt, aaguid, trustAnchors, metadata, rejectStatuses, r
  * `requireTrustAnchor` therefore accepts only `'trust-anchor'`; without it,
  * unanchored attestation is accepted.
  *
+ * `requireMetadata` implies the same: the AAGUID a metadata lookup uses is
+ * only the authenticator's claim until a chain to the model's roots proves
+ * it, so `fmt: 'none'` with a copied AAGUID must not pass.
+ *
  * @param {string} fmt
  * @param {{ trustPath: string }} report
  * @param {boolean} requireTrustAnchor
+ * @param {boolean} requireMetadata
  */
-function assertTrustPolicy(fmt, report, requireTrustAnchor) {
+function assertTrustPolicy(fmt, report, requireTrustAnchor, requireMetadata) {
+  if (requireMetadata && report.trustPath !== 'trust-anchor') {
+    throw new PasskeyError(
+      ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING,
+      `registration.finish: requireMetadata is set, but attestation format "${fmt}" was not verified against ` +
+        'a trust anchor, so the AAGUID is unproven',
+    );
+  }
   if (requireTrustAnchor && report.trustPath !== 'trust-anchor') {
     throw new PasskeyError(
       ErrorCode.ATTESTATION_TRUST_ANCHOR_MISSING,
@@ -101,7 +114,7 @@ export function verifyAttestation(params) {
 
   const verifier = getVerifier(fmt);
   const aaguid = attestedCredentialData.aaguidString;
-  const anchorsForFormat = resolveAnchors({
+  const { anchors: anchorsForFormat, entry } = resolveAnchors({
     fmt,
     aaguid,
     trustAnchors,
@@ -135,6 +148,13 @@ export function verifyAttestation(params) {
     );
   }
 
-  assertTrustPolicy(fmt, report, requireTrustAnchor);
-  return report;
+  assertTrustPolicy(fmt, report, requireTrustAnchor, requireMetadata === true);
+  if (entry === undefined) {
+    return report;
+  }
+  // The model as the metadata names it, and its current status report.
+  return {
+    ...report,
+    metadata: { name: entry.name, status: isString(entry.status) ? entry.status : undefined },
+  };
 }
