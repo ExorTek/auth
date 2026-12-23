@@ -250,6 +250,21 @@ export function createRemoteJWKS(uri, options = {}) {
     return staleWhileError && jwksCache !== null && Date.now() - cachedAt <= cacheTtl + maxStale;
   }
 
+  /**
+   * Refetch; a failure is swallowed only when stale keys may be served.
+   *
+   * @returns {Promise<void>}
+   */
+  async function refetch() {
+    try {
+      await fetchJWKS();
+    } catch (err) {
+      if (!mayServeStale()) {
+        throw err;
+      }
+    }
+  }
+
   /** @type {Map<Record<string, unknown>, import('node:crypto').KeyObject>} */
   const keyObjectCache = new Map();
 
@@ -354,13 +369,7 @@ export function createRemoteJWKS(uri, options = {}) {
   async function resolver(header) {
     if (isCacheStale()) {
       if (canRefetch()) {
-        try {
-          await fetchJWKS();
-        } catch (err) {
-          if (!mayServeStale()) {
-            throw err;
-          }
-        }
+        await refetch();
       } else if (!jwksCache) {
         throw new JwksError(
           ErrorCode.FETCH_FAILED,
@@ -380,13 +389,7 @@ export function createRemoteJWKS(uri, options = {}) {
 
     // miss refetch — provider may have rotated keys
     if (canRefetch()) {
-      try {
-        await fetchJWKS();
-      } catch (err) {
-        if (!mayServeStale()) {
-          throw err;
-        }
-      }
+      await refetch();
       jwk = selectJwk(header);
       if (jwk) {
         return getKeyObject(jwk);
