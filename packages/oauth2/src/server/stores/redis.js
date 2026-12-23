@@ -152,6 +152,7 @@ export function createRedisParStore(client, options = {}) {
  */
 export function createRedisRefreshStore(client, options = {}) {
   const store = createRedisRecordStore(client, {
+    kind: 'refresh',
     idField: 'token',
     indexField: 'familyId',
     keyPrefix: `${options.keyPrefix ?? DEFAULT_PREFIX}refresh:`,

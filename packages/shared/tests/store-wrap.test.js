@@ -6,7 +6,7 @@ import { createRedisRecordStore } from '../src/record-store.js';
 
 // `wrap` returns the error; the shared module throws it.
 const wrap = message => new RangeError(`CUSTOM: ${message}`);
-const config = { idField: 'id', indexField: 'userId' };
+const config = { kind: 't', idField: 'id', indexField: 'userId' };
 
 describe('returning wrap', () => {
   test('assertRedisClient throws what wrap returns', () => {

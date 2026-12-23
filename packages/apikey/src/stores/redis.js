@@ -5,7 +5,7 @@
  *
  *   <keyPrefix><id>            — JSON blob of the record (primary lookup)
  *   <keyPrefix>rev:<id>        — revocation tombstone (see below)
- *   <keyPrefix>u:<userId>      — SADD-set of the user's key ids
+ *   <keyPrefix>u:apikey:<userId> — SADD-set of the user's key ids
  *
  * Cluster-safe: state lives in Redis, so a key put on one worker is
  * immediately visible to every other. Works with any client exposing
@@ -47,6 +47,7 @@ export function redisStore(client, options = {}) {
   const keyPrefix = options.keyPrefix ?? 'apikey:';
 
   const store = createRedisRecordStore(client, {
+    kind: 'apikey',
     idField: 'id',
     indexField: 'userId',
     keyPrefix,

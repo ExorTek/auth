@@ -233,6 +233,8 @@ export function createMemoryRecordStore(config) {
 
 /**
  * @typedef {object} RedisRecordStoreConfig
+ * @property {string} kind               Store kind (e.g. `'sess'`, `'apikey'`). Namespaces the index
+ *   sets, so two stores that share a `keyPrefix` never share an index.
  * @property {string} idField            Primary key field name.
  * @property {string} indexField         Secondary index field name.
  * @property {string} [keyPrefix='']
@@ -277,6 +279,7 @@ export function createRedisRecordStore(client, config) {
   assertRedisClient(client, ['get', 'set', 'del'], wrap);
 
   const {
+    kind,
     idField,
     indexField,
     keyPrefix = '',
@@ -315,7 +318,17 @@ export function createRedisRecordStore(client, config) {
 
   const rk = (/** @type {string} */ id) => `${keyPrefix}${id}`;
   const revk = (/** @type {string} */ id) => `${keyPrefix}${tombstonePrefix}${id}`;
-  const ik = (/** @type {string} */ indexValue) => `${keyPrefix}${indexPrefix}${indexValue}`;
+  if (!isString(kind) || kind === '' || kind.includes(':')) {
+    throw wrap('record-store: config.kind must be a non-empty string without ":"');
+  }
+  // `<prefix><indexPrefix><kind>:<value>`. Two stores given the same prefix
+  // (session and API-key stores under one app prefix) used to share one
+  // `<prefix><indexPrefix><value>` set and pruned each other's entries.
+  const ik = (/** @type {string} */ indexValue) => `${keyPrefix}${indexPrefix}${kind}:${indexValue}`;
+  // The set of an earlier version, still read (never written) so that index
+  // entries written before the upgrade stay reachable. Drop with the next
+  // major once those records have expired.
+  const legacyIk = (/** @type {string} */ indexValue) => `${keyPrefix}${indexPrefix}${indexValue}`;
 
   /**
    * @param {StoredRecord | null} record
@@ -430,13 +443,17 @@ export function createRedisRecordStore(client, config) {
    * @param {string} id
    */
   async function indexRemove(indexValue, id) {
-    await helpers.srem(ik(indexValue), id);
+    await Promise.all([helpers.srem(ik(indexValue), id), helpers.srem(legacyIk(indexValue), id)]);
   }
 
   /** @param {string} indexValue */
   async function fetchIndexRecords(indexValue) {
-    const ids = await helpers.smembers(ik(indexValue));
-    if (!ids || ids.length === 0) {
+    const [current, legacy] = await Promise.all([
+      helpers.smembers(ik(indexValue)),
+      helpers.smembers(legacyIk(indexValue)),
+    ]);
+    const ids = [...new Set([...(current ?? []), ...(legacy ?? [])])];
+    if (ids.length === 0) {
       return [];
     }
     const keys = [];
@@ -454,6 +471,12 @@ export function createRedisRecordStore(client, config) {
       const raw = rows[i * stride];
       const rawTomb = tombstones ? rows[i * stride + 1] : null;
       const record = helpers.parseRecord(raw);
+      // A record that is not one of this store's (another store sharing the
+      // prefix wrote it into the old shared set) is skipped, never pruned.
+      if (record && record[idField] !== ids[i]) {
+        pairs.push([ids[i], null]);
+        continue;
+      }
       // Gone, or re-put under another owner (`put` does not read the old
       // record, so it cannot unlink the old index entry itself) — prune the
       // stale entry and never hand the record to this owner.
@@ -470,7 +493,8 @@ export function createRedisRecordStore(client, config) {
   /** Size of an index set, stale entries included; `null` if the client has no SCARD. */
   /** @param {string} indexValue */
   async function indexSize(indexValue) {
-    return helpers.scard(ik(indexValue));
+    const [current, legacy] = await Promise.all([helpers.scard(ik(indexValue)), helpers.scard(legacyIk(indexValue))]);
+    return current === null || legacy === null ? null : current + legacy;
   }
 
   return {

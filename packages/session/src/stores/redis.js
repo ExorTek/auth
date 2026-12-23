@@ -20,7 +20,7 @@ const remainingMs = (/** @type {Record<string, any>} */ record) => Math.max(1, r
  * @typedef {object} RedisStoreOptions
  * @property {string} [keyPrefix='sess:']
  *   Prefix for session keys — final key is `<prefix><sid>`. Reverse
- *   user index lives under `<prefix>u:<uid>`; revocation tombstones
+ *   user index lives under `<prefix>u:sess:<uid>`; revocation tombstones
  *   under `<prefix>rev:<sid>`.
  * @property {boolean} [publishRevocations=false]
  *   When true, revocations are published to the `<prefix>events`
@@ -45,7 +45,7 @@ const remainingMs = (/** @type {Record<string, any>} */ record) => Math.max(1, r
  * Layout:
  *   `<prefix><sid>`          — JSON blob of the session record
  *   `<prefix>rev:<sid>`      — revocation tombstone (see below)
- *   `<prefix>u:<uid>`        — SADD-set of sids belonging to the user
+ *   `<prefix>u:sess:<uid>`   — SADD-set of sids belonging to the user
  *   `<prefix>events`         — PUB/SUB channel for revocation events (optional)
  *
  * Every write sets an EXPIRE to the record's absolute TTL so revoked /
@@ -70,6 +70,7 @@ export function redisStore(client, options = {}) {
   const channel = options.channel ?? `${keyPrefix}events`;
 
   const records = createRedisRecordStore(client, {
+    kind: 'sess',
     idField: 'sid',
     indexField: 'uid',
     keyPrefix,

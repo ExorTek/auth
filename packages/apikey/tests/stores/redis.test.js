@@ -58,8 +58,8 @@ test('update: userId change reshuffles the reverse index', async () => {
   const store = redisStore(client);
   await store.put(newRecord('id1', 'u1'));
   await store.update('id1', { userId: 'u2' });
-  assert.deepEqual([...(client.sets.get('apikey:u:u1') ?? new Set())], []);
-  assert.deepEqual([...(client.sets.get('apikey:u:u2') ?? new Set())], ['id1']);
+  assert.deepEqual([...(client.sets.get('apikey:u:apikey:u1') ?? new Set())], []);
+  assert.deepEqual([...(client.sets.get('apikey:u:apikey:u2') ?? new Set())], ['id1']);
 });
 
 test('revoke: flips revokedAt; second call is a no-op', async () => {
@@ -95,12 +95,12 @@ test('listByUser: prunes dead-index references', async () => {
   const store = redisStore(client);
   await store.put(newRecord('alive', 'u'));
   // Force a dead reference: the set has "ghost" but no record blob.
-  await client.sadd('apikey:u:u', 'ghost');
+  await client.sadd('apikey:u:apikey:u', 'ghost');
   const rows = await store.listByUser('u');
   const ids = rows.map(r => r.id).sort();
   assert.deepEqual(ids, ['alive']);
   // Dead reference should be pruned from the set now.
-  const set = [...(client.sets.get('apikey:u:u') ?? [])].sort();
+  const set = [...(client.sets.get('apikey:u:apikey:u') ?? [])].sort();
   assert.deepEqual(set, ['alive']);
 });
 
@@ -118,7 +118,7 @@ test('keyPrefix override: prepended everywhere', async () => {
   const store = redisStore(client, { keyPrefix: 'myapp:apikey:' });
   await store.put(newRecord('id1', 'u1'));
   assert.ok(client.kv.has('myapp:apikey:id1'));
-  assert.ok(client.sets.has('myapp:apikey:u:u1'));
+  assert.ok(client.sets.has('myapp:apikey:u:apikey:u1'));
 });
 
 test('revoke: unknown id → false, without touching the store', async () => {
