@@ -30,7 +30,7 @@ juggling nineteen entries in `package.json` — each with its own version to kee
   packages expose, byte-for-byte. No copies, no wrappers, no behavioural drift. Your bundler still tree-shakes each
   subpath independently.
 - **Namespace _or_ subpath.** `import { jwt } from '@exortek/auth'` for the ergonomic path;
-  `import { fastify } from '@exortek/auth/jwt/token-pair'` when you care about the graph. Both resolve to the identical
+  `import { tokenPair } from '@exortek/auth/jwt/token-pair'` when you care about the graph. Both resolve to the identical
   code.
 - **Types included.** Pure JavaScript source, `.d.ts` emitted at build. Every namespace and every subpath is typed.
 
@@ -50,29 +50,42 @@ adapter subpath.
 ## Quick start
 
 ```js
-import { password, jwt } from '@exortek/auth';
+import { password } from '@exortek/auth';
+import { tokenPair } from '@exortek/auth/jwt/token-pair';
+import { createMemoryStore } from '@exortek/auth/jwt/stores';
 
 // Register
-const hash = await password.hash(plaintext);
+const hash = await password.scrypt.hash(plaintext); // or password.argon2.hash (needs the `argon2` peer)
 
 // Login → issue a refresh/access pair with reuse detection
 const ok = await password.verify(plaintext, hash);
 if (!ok) throw new Error('Invalid credentials');
 
-const { accessToken, refreshToken } = await jwt.tokenPair.create(
+const store = createMemoryStore(); // one process only; createRedisStore(client) in production
+const { accessToken, refreshToken } = await tokenPair.create(
   { userId: user.id },
-  { secret, access: { expiresIn: '15m' }, refresh: { expiresIn: '7d', opaque: true, store } },
+  {
+    secret: { access: process.env.ACCESS_SECRET, refresh: process.env.REFRESH_SECRET }, // >= 32 bytes each
+    access: { alg: 'HS256', expiresIn: '15m' },
+    refresh: { expiresIn: '7d', store },
+  },
 );
 ```
 
-Every namespace is the leaf package's full surface:
+Every namespace is the leaf package's root module. Members that live on a subpath of the leaf package (such as
+`tokenPair` or `isBot`) are imported from the matching `@exortek/auth/<pkg>/<subpath>`:
 
 ```js
-import { otp, challenge, session, oauth2, oidc, security, passkey, ua } from '@exortek/auth';
+import { otp, security } from '@exortek/auth';
+import { isBot } from '@exortek/auth/ua/bots';
 
-const code = otp.totp.generate(secret);
-const guard = security.rateLimit({ window: '1m', max: 60 });
-const bot = ua.isBot(req.headers['user-agent']);
+const code = otp.totp(secret);
+const limiter = security.rateLimit.fixed({
+  window: '1m',
+  requests: 60,
+  store: security.rateLimit.stores.memory(),
+});
+const bot = isBot(req.headers['user-agent']);
 ```
 
 ### Subpath imports
@@ -83,7 +96,7 @@ form:
 ```js
 import { tokenPair } from '@exortek/auth/jwt/token-pair';
 import { google } from '@exortek/auth/oauth2/providers/google';
-import { fastify } from '@exortek/auth/security/fastify';
+import { securityPlugin } from '@exortek/auth/security/fastify';
 import { hash } from '@exortek/auth/crypto/hash';
 ```
 
