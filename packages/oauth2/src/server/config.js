@@ -227,7 +227,12 @@ export function resolveServerConfig(config, sweepers) {
     endpoints,
     jwksUri: config.jwksUri,
     grantTypes,
-    scopes: config.scopes,
+    // An OpenID Provider always accepts `openid`, as its metadata advertises,
+    // even when the operator's list leaves it out.
+    scopes:
+      idTokenSigner !== undefined && isArray(config.scopes) && !config.scopes.includes('openid')
+        ? ['openid', ...config.scopes]
+        : config.scopes,
     resources: config.resources,
     authMethods: collectAuthMethods(config.clients, registrationEnabled, config.registration),
     dpopAlgs: security.dpop?.algs ?? ['ES256', 'RS256', 'EdDSA'],

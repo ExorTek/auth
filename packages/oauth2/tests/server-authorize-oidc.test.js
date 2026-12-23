@@ -186,3 +186,35 @@ test('acr, amr and sid from the hook land in the id_token', async () => {
   assert.deepEqual(payload.amr, ['pwd', 'otp']);
   assert.equal(payload.sid, 'sess-1');
 });
+
+test('an OpenID Provider whose scopes list omits openid still accepts openid requests', async () => {
+  const idKp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const { server } = buildServer({
+    scopes: ['read'],
+    clients: [
+      {
+        clientId: 'app',
+        clientSecret: 's3cret-value-strong',
+        tokenEndpointAuthMethod: 'client_secret_post',
+        redirectUris: ['https://app.example.com/cb'],
+      },
+    ],
+    jwksUri: `${ISSUER}/jwks`,
+    oidc: { idToken: { signingKey: idKp.privateKey, alg: 'ES256' } },
+  });
+  const { code, pkce, redirectUri } = await getAuthorizationCode(server, { scope: 'openid read' });
+  assert.ok(code);
+  const tokens = body(
+    await server.token(
+      post({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: redirectUri,
+        client_id: 'app',
+        client_secret: 's3cret-value-strong',
+        code_verifier: pkce.codeVerifier,
+      }),
+    ),
+  );
+  assert.ok(tokens.id_token);
+});
