@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { generate } from '../src/generate.js';
+import { ErrorCode } from '../src/index.js';
 
 test('generate rejects an invalid use, key_ops or kid before generating', async () => {
   for (const bad of [{ use: 'signing' }, { key_ops: 'sign' }, { key_ops: [1] }, { kid: 42 }, { alg: 7 }]) {
@@ -25,4 +26,26 @@ test('generate still accepts valid common options next to kty-specific ones', as
   });
   assert.equal(publicJwk.crv, 'P-384');
   assert.deepEqual(publicJwk.key_ops, ['verify']);
+});
+
+test('generate: inherited names are not curves, and a bad exponent is a JwkError', async () => {
+  const { JwkError } = await import('../src/index.js');
+  for (const [kty, curve] of [
+    ['EC', 'constructor'],
+    ['EC', '__proto__'],
+    ['OKP', 'toString'],
+  ]) {
+    await assert.rejects(
+      () => generate(kty, { curve }),
+      err => err instanceof JwkError && err.code === ErrorCode.UNSUPPORTED_CURVE,
+      `${kty}/${curve}`,
+    );
+  }
+  for (const publicExponent of [1, 2, 65536, 1.5, '65537', 2 ** 33 + 1]) {
+    await assert.rejects(
+      () => generate('RSA', { publicExponent }),
+      err => err instanceof JwkError && err.code === ErrorCode.INVALID_ARGUMENT,
+      `publicExponent=${publicExponent}`,
+    );
+  }
 });

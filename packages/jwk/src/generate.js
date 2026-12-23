@@ -12,6 +12,7 @@ import { generateKeyPair as _generateKeyPair, randomBytes as _randomBytes } from
 import { promisify } from 'node:util';
 
 import { JwkError, ErrorCode } from './internal/errors.js';
+import { lookupOwn } from '@exortek/shared/lookup-own';
 import { EC_CURVES, OKP_CURVES } from './internal/curves.js';
 import { encode as b64uEncode } from './internal/base64url.js';
 import { applyMetadata, parseMetadata } from './internal/metadata.js';
@@ -111,7 +112,7 @@ export async function generate(kty, options) {
 /** @param {GenerateOptionsEC} opts */
 async function _generateEC(opts) {
   const curve = opts.curve || 'P-256';
-  const namedCurve = EC_CURVES[curve];
+  const namedCurve = lookupOwn(EC_CURVES, curve);
   if (!namedCurve) {
     throw new JwkError(
       ErrorCode.UNSUPPORTED_CURVE,
@@ -132,6 +133,19 @@ async function _generateRSA(opts) {
     );
   }
   const publicExponent = opts.publicExponent ?? 0x10001;
+  // An odd value of at least 3 that fits 32 bits: what node:crypto accepts
+  // and what jwk.validate accepts back.
+  if (
+    !Number.isSafeInteger(publicExponent) ||
+    publicExponent < 3 ||
+    publicExponent > 0xffffffff ||
+    publicExponent % 2 === 0
+  ) {
+    throw new JwkError(
+      ErrorCode.INVALID_ARGUMENT,
+      `generate(RSA): publicExponent must be an odd integer from 3 to 2^32 - 1, got ${String(publicExponent)}`,
+    );
+  }
   const { publicKey, privateKey } = await generateKeyPair('rsa', {
     modulusLength,
     publicExponent,
@@ -142,7 +156,7 @@ async function _generateRSA(opts) {
 /** @param {GenerateOptionsOKP} opts */
 async function _generateOKP(opts) {
   const curve = opts.curve || 'Ed25519';
-  const nodeType = OKP_CURVES[curve];
+  const nodeType = lookupOwn(OKP_CURVES, curve);
   if (!nodeType) {
     throw new JwkError(
       ErrorCode.UNSUPPORTED_CURVE,
