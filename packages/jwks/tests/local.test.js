@@ -88,6 +88,31 @@ describe('rotate', () => {
     const rotated = await ks.rotate({ alg: 'ES256', kid: 'new-kid' });
     assert.equal(rotated.kid, 'new-kid');
   });
+
+  test('the old key keeps signing while the replacement is generated', async () => {
+    const ks = await createLocalKeySet([{ alg: 'RS256', kid: 'old' }]);
+    const pending = ks.rotate({ alg: 'RS256' });
+    assert.equal(ks.getSigningKey('RS256')?.kid, 'old');
+    const rotated = await pending;
+    assert.equal(ks.getSigningKey('RS256')?.kid, rotated.kid);
+  });
+
+  test('rotate refuses a kid that is already in the set', async () => {
+    const ks = await createLocalKeySet([{ alg: 'ES256', kid: 'fixed' }]);
+    await assert.rejects(
+      () => ks.rotate({ alg: 'ES256', kid: 'fixed' }),
+      err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+    assert.deepEqual(ks.kids, ['fixed']);
+    assert.equal(ks.getSigningKey('ES256')?.kid, 'fixed');
+  });
+
+  test('a rotate that fails leaves the old key signing', async () => {
+    const ks = await createLocalKeySet([{ alg: 'ES256', kid: 'old' }]);
+    await assert.rejects(() => ks.rotate({ alg: 'ES256', curve: 'P-999' }), /unsupported curve/);
+    assert.equal(ks.getSigningKey('ES256')?.kid, 'old');
+    assert.deepEqual(ks.kids, ['old']);
+  });
 });
 
 describe('addKey', () => {
