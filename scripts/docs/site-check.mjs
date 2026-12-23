@@ -104,17 +104,37 @@ const serverChecks = [
   // A path that is no docs page gets the static 404: no render, no new
   // entry in the incremental cache, nothing marked cacheable for a year.
   async url => {
-    // The first request of a fresh server writes its own files; warm it up.
-    await (await fetch(url)).arrayBuffer();
-    const before = listFiles(join(root, 'web/.next/server')).length;
-    const res = await fetch(`${url}/no-such-page-${Date.now()}`);
+    const slug = `no-such-page-${Date.now()}`;
+    const res = await fetch(`${url}/${slug}`);
     await res.arrayBuffer();
     if (res.status !== 404) problems.push(`unknown path answered ${res.status}, expected 404`);
     if (/s-maxage/.test(res.headers.get('cache-control') ?? '')) {
       problems.push(`unknown path is cacheable: ${res.headers.get('cache-control')}`);
     }
-    const after = listFiles(join(root, 'web/.next/server')).length;
-    if (after !== before) problems.push(`unknown path wrote ${after - before} file(s) into .next/server`);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    const cached = listFiles(join(root, 'web/.next')).filter(path => path.includes(slug));
+    if (cached.length) problems.push(`unknown path was cached: ${cached.join(', ')}`);
+  },
+  // The share image is drawn only for a docs page, from that page's own title
+  // and description; caller-supplied text is never drawn under the logo.
+  async url => {
+    const free = await fetch(`${url}/og?title=Anything&desc=at+all`);
+    await free.arrayBuffer();
+    if (free.status !== 404) problems.push(`/og with free text answered ${free.status}, expected 404`);
+    const unknown = await fetch(`${url}/og?path=/no-such-page`);
+    await unknown.arrayBuffer();
+    if (unknown.status !== 404) problems.push(`/og for an unknown path answered ${unknown.status}, expected 404`);
+    const page = await fetch(`${url}/og?path=/jwt/sign`);
+    await page.arrayBuffer();
+    if (page.status !== 200 || page.headers.get('content-type') !== 'image/png') {
+      problems.push(`/og?path=/jwt/sign answered ${page.status} ${page.headers.get('content-type')}`);
+    }
+    if (!/immutable/.test(page.headers.get('cache-control') ?? '')) {
+      problems.push(`/og image is not cacheable: ${page.headers.get('cache-control')}`);
+    }
+    const html = readFileSync(join(app, 'jwt/sign.html'), 'utf8');
+    if (!html.includes('/og?path=%2Fjwt%2Fsign'))
+      problems.push('/jwt/sign does not point its share image at /og?path=');
   },
 ];
 

@@ -18,12 +18,9 @@ export async function generateMetadata(props) {
   // duplicates. Resolve it to this page's own path instead.
   const pathname = Array.isArray(params.mdxPath) && params.mdxPath.length ? `/${params.mdxPath.join('/')}` : '/';
 
-  // Point the page's OG/Twitter card at the dynamic /og endpoint, seeded with
-  // this page's own title and description so every share card is specific.
-  const title = typeof metadata?.title === 'string' ? metadata.title : '@exortek/auth';
-  const heading = title.replace(/\s+[—-]\s+Overview$/i, '').trim();
-  const desc = typeof metadata?.description === 'string' ? metadata.description : '';
-  const ogUrl = `/og?title=${encodeURIComponent(heading)}${desc ? `&desc=${encodeURIComponent(desc)}` : ''}`;
+  // Point the page's OG/Twitter card at the /og endpoint, which draws this
+  // page's own title and description, so every share card is specific.
+  const ogUrl = `/og?path=${encodeURIComponent(pathname)}`;
 
   return {
     ...metadata,
