@@ -93,6 +93,11 @@ app.post('/passkey/register/finish', async (req, res) => {
 });
 ```
 
+The two register routes change the signed-in account: protect them like any state-changing route, with the
+[CSRF middleware](/security/csrf) or a `SameSite` session cookie. `expectedUserId` already refuses a challenge minted
+for another account, but only CSRF protection stops another site from driving the victim's browser through both
+steps.
+
 </Steps>
 
 ## Login — authenticate with a passkey

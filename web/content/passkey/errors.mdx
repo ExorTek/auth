@@ -45,10 +45,11 @@ try {
 | `COUNTER_ROLLBACK`                  | 400  | `newCounter <= storedCounter` — possible cloned authenticator                     |
 | `PUBLIC_KEY_UNSUPPORTED`            | 400  | COSE key parses but Node can't import it                                          |
 | `UNSUPPORTED_ALGORITHM`             | 400  | COSE algorithm outside `supportedAlgorithms`                                      |
-| `ATTESTATION_INVALID`               | 400  | Format-specific attestation check failed (nonce, cert extension, etc.)            |
-| `ATTESTATION_TRUST_ANCHOR_MISSING`  | 400  | Cert chain did not terminate at an RP-supplied trust anchor                       |
-| `UNSUPPORTED_ATTESTATION_FORMAT`    | 400  | `fmt` outside the seven WebAuthn L3 formats                                       |
+| `ATTESTATION_INVALID`               | 400  | Format-specific attestation check failed (nonce, cert extension, etc.), **or the certificate chain does not validate against the trust anchors you supplied** |
+| `ATTESTATION_TRUST_ANCHOR_MISSING`  | 400  | `requireTrustAnchor` (or `requireMetadata`) is set and the attestation was not verified against any anchor: none supplied for the format, or `none` / packed self attestation |
+| `UNSUPPORTED_ATTESTATION_FORMAT`    | 400  | `fmt` is not a WebAuthn format, or not an allowed one: by default `none` and packed self attestation, plus the formats named in `trustAnchors` or `attestationOptions`; every format with `metadata`; exactly `allowedAttestationFormats` when given |
 | `EXTENSION_INVALID`                 | 400  | Extension input/output malformed                                                  |
+| `DECODE_ERROR`                      | 400  | CBOR or DER in the response is malformed (truncated, non-canonical, invalid UTF-8, unsupported key type) |
 | `MDS_BLOB_INVALID`                  | 400  | MDS3 blob malformed / signature bad / header wrong                                |
 | `MDS_BLOB_STALE`                    | 400  | MDS3 blob past `nextUpdate` (`requireFresh`) or older than `minNo`                |
 | `MDS_STATUS_REJECTED`               | 400  | FIDO metadata reports the authenticator model revoked / compromised               |
