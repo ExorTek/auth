@@ -103,6 +103,17 @@ forEachRedisDriver('registry store over redis', ({ test, client, ns, raw }) => {
     assert.equal(result.record.metadata.usedAt, 7);
   });
 
+  test('deleteAll refuses an empty filter or an undefined filter value', async () => {
+    const store = mkStore('filter');
+    await store.add('a', future(), { familyId: 'f', userId: 'u' });
+    await store.add('b', future(), { familyId: 'g' });
+    for (const filter of [{}, { userId: undefined }]) {
+      await assert.rejects(() => store.deleteAll(filter), { code: 'STORE_ERROR' });
+    }
+    assert.equal(await store.has('a'), true);
+    assert.equal(await store.has('b'), true);
+  });
+
   test('markUsed on a missing key returns null', async () => {
     assert.equal(await mkStore('missing').markUsed('nope', 1), null);
   });

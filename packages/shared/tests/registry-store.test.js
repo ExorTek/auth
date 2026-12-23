@@ -350,3 +350,21 @@ test('redis: markUsed and rotate tag each call with a fresh attempt id', async (
     assert.match(id, /^[A-Za-z0-9_-]{22}$/);
   }
 });
+
+test('deleteAll refuses an empty filter or an undefined filter value (memory and Redis)', async () => {
+  const stores = [
+    createMemoryRegistryStore(binding, { gc: { strategy: 'lazy' } }),
+    createRedisRegistryStore(redisBinding, { client: fakeNodeRedis(), dialect: 'node-redis' }),
+  ];
+  for (const store of stores) {
+    await store.add('a', future(), { familyId: 'f' });
+    for (const filter of [{}, { userId: undefined }, { familyId: 'f', userId: undefined }]) {
+      await assert.rejects(
+        () => store.deleteAll(filter),
+        err => err instanceof StoreError && err.code === CODE,
+        JSON.stringify(filter),
+      );
+    }
+    assert.equal(await store.has('a'), true);
+  }
+});

@@ -111,6 +111,31 @@ function metadataMatches(meta, filter) {
 }
 
 /**
+ * Refuse a `deleteAll` filter that would match more than the caller meant:
+ * an empty filter matches every record with metadata, and an `undefined`
+ * value (a filter built from an unset variable) matches every record that
+ * lacks the key. Either one would delete revocations wholesale.
+ *
+ * @param {(msg: string) => Error} fail
+ * @param {string} name
+ * @param {unknown} filter
+ * @returns {asserts filter is Record<string, unknown>}
+ */
+function assertFilter(fail, name, filter) {
+  if (!isObject(filter)) {
+    throw fail(`${name}.deleteAll: filter must be an object of metadata key/value pairs`);
+  }
+  const entries = Object.entries(filter);
+  if (entries.length === 0) {
+    throw fail(`${name}.deleteAll: filter must name at least one metadata key`);
+  }
+  const unset = entries.find(([, v]) => v === undefined);
+  if (unset) {
+    throw fail(`${name}.deleteAll: filter.${unset[0]} is undefined`);
+  }
+}
+
+/**
  * A refresh record that was never rotated, as `token-pair.js` writes it.
  * Forgetting one only signs that session out. Everything else (blacklist
  * entries, family tombstones, used refresh records) keeps a token refused,
@@ -270,9 +295,7 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       records.delete(key);
     },
     async deleteAll(filter) {
-      if (!isObject(filter)) {
-        throw fail('memory-store.deleteAll: filter must be an object of metadata key/value pairs');
-      }
+      assertFilter(fail, 'memory-store', filter);
       let count = 0;
       const fam = filter.familyId;
       if (isNonEmptyString(fam)) {
@@ -639,9 +662,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
       }
     },
     async deleteAll(filter) {
-      if (!isObject(filter)) {
-        throw fail('redis-store.deleteAll: filter must be an object of metadata key/value pairs');
-      }
+      assertFilter(fail, 'redis-store', filter);
       try {
         const fam = filter.familyId;
         if (isNonEmptyString(fam)) {
