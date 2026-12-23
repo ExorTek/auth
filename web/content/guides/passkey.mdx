@@ -26,9 +26,9 @@ then your server verifies the response (`finish`).
 
 ```js
 import { registration } from '@exortek/passkey';
-import { memoryIncrStore } from '@exortek/challenge/stores';
+import { memoryStore } from '@exortek/challenge/stores';
 
-const challengeStore = memoryIncrStore();
+const challengeStore = memoryStore(); // one process only; use redisStore(client) behind a load balancer
 const CHALLENGE_SECRET = process.env.PASSKEY_CHALLENGE_SECRET;
 const RP = { id: 'example.com', name: 'Example' };
 

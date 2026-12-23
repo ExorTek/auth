@@ -31,10 +31,11 @@ Node.js 22.10 or newer.
 
 ```js
 import { registration, authentication } from '@exortek/passkey';
-import { createChallenge } from '@exortek/challenge'; // used by the store contract
-import { memoryIncrStore } from '@exortek/challenge/stores'; // or your Redis store
+import { memoryStore } from '@exortek/challenge/stores';
 
-const challengeStore = memoryIncrStore();
+// Any @exortek/challenge store works: memoryStore() for one process,
+// redisStore(client) behind a load balancer, customStore(...) for your own.
+const challengeStore = memoryStore();
 const CHALLENGE_SECRET = process.env.PASSKEY_CHALLENGE_SECRET;
 const RP = { id: 'example.com', name: 'Example' };
 const ORIGIN = 'https://example.com';
