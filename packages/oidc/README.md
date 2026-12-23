@@ -118,7 +118,8 @@ const provider = createProvider({
     userinfo: ['email', 'name', 'picture'],
   },
   userinfo: {
-    // turn a Bearer access token into { sub, scope, claims }
+    // turn an access token into { sub, scope, claims, cnf }; return the
+    // token's `cnf` so a DPoP-bound token is accepted only with a DPoP proof
     resolve: accessToken => introspect(accessToken),
   },
   logout: { postLogoutRedirectUris: ['https://myapp.com/'] },
@@ -129,6 +130,12 @@ mountOidcProvider(app, provider);
 // → /.well-known/openid-configuration, /.well-known/jwks.json,
 //   /userinfo, /end_session, /check_session
 ```
+
+`/userinfo` accepts the `Bearer` and `DPoP` schemes. A DPoP-bound access
+token (`cnf.jkt` from the resolver, or in the token when it is a JWT) is
+answered only with the `DPoP` scheme and a valid proof for the UserInfo URL;
+presented as `Bearer` it gets a 401 (RFC 9449 §7.2). The resolver receives
+`{ scheme, req }` as its second argument.
 
 `/userinfo` and `/end_session` answer `GET` and `POST`; a form-encoded `POST`
 to `/end_session` needs `express.urlencoded()` or `@fastify/formbody`.
