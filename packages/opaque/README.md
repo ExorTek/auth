@@ -143,7 +143,7 @@ mask('3f9ab2c1d4e5f6a7b8c9d0e1f2a3b4c5');
 
 ## RFC 7662 / RFC 7009 HTTP handlers
 
-Framework-agnostic — works with raw Node, Express, and Fastify (unwraps `reply.raw` automatically, same as `@exortek/jwks`'s handler). Assumes the request body is already parsed (Express `json()` middleware, Fastify's built-in JSON parsing).
+Framework-agnostic — works with raw Node, Express, Fastify or any other framework. Both handlers read `req.body`, so the body must already be parsed (Express `express.json()` / `express.urlencoded()`, Fastify's built-in JSON parsing).
 
 Handlers are framework-neutral. They return `{ status, body, headers }` — you write the response yourself, so you can add CORS, wrap the body in an envelope, log status codes, anything.
 
@@ -172,17 +172,25 @@ app.post('/oauth/revoke', async (req, res) => {
 
 Every returned `headers` includes the RFC-recommended defaults (`Content-Type: application/json` on introspection, `Cache-Control: no-store`, `Pragma: no-cache`) — merge and add anything else you want.
 
-> **Security — both endpoints MUST be authenticated.** RFC 7662 §2.1 and RFC 7009 §2.1 require the caller to authenticate (resource-server credential, mTLS, HMAC, basic auth, …). `introspectionHandler` therefore requires an `authorize(req)` hook and answers `401 invalid_client` unless it returns `true`; `revocationHandler` accepts the same hook optionally.
+> **Security — both endpoints MUST be authenticated.** RFC 7662 §2.1 and RFC 7009 §2.1 require the caller to authenticate (resource-server credential, mTLS, HMAC, basic auth, …). `introspectionHandler` therefore requires an `authorize(req)` hook and answers `401 invalid_client` unless it returns `true` (it throws `INVALID_ARGUMENT` when built without one); `revocationHandler` accepts the same hook optionally.
 >
 > Whatever you pass to `create({ metadata })` is what introspection echoes back — do **not** stash PII, secrets, or internal identifiers there. Prefer the RFC 7662 §2.2 claim names (`sub`, `scope`, `client_id`, `exp`, `token_type`, `iss`, …).
 
 ```js
 // Minimal Express gate — replace with your real auth.
+import express from 'express';
 import basicAuth from 'express-basic-auth';
+
+const introspect = introspectionHandler({ store, authorize: () => true }); // basicAuth already authenticated the caller
+
 app.post(
   '/oauth/introspect',
   basicAuth({ users: { 'resource-server': process.env.INTROSPECT_SECRET } }),
-  introspectionHandler({ store, authorize: () => true }), // basicAuth already authenticated the caller
+  express.urlencoded({ extended: false }),
+  async (req, res) => {
+    const { status, body, headers } = await introspect(req);
+    res.set(headers).status(status).json(body);
+  },
 );
 ```
 
@@ -196,7 +204,7 @@ app.post(
 
 Metadata is echoed verbatim by introspection. The response's `active` field is always ours, and so are `exp` and `iat` (seconds since epoch) when the record has an expiry / issue time — metadata keys of the same name get shadowed. Records written before `iat` was stored report `exp` only.
 
-See `@exortek/opaque/examples/express-server.js` and `fastify-server.js` for a runnable version.
+See [`examples/express-server.js`](https://github.com/ExorTek/auth/tree/master/packages/opaque/examples/express-server.js) and [`examples/fastify-server.js`](https://github.com/ExorTek/auth/tree/master/packages/opaque/examples/fastify-server.js) in the repository for a runnable version (they are not in the npm package).
 
 ## Stores
 
