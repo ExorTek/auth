@@ -10,6 +10,7 @@ import { validate } from '@exortek/jwk/validate';
 import { fetchJsonCapped, redactUrl } from '@exortek/shared/fetch-capped';
 import { isString, isFunction, isObject } from '@exortek/shared/predicates';
 import { JwksError, ErrorCode } from './errors.js';
+import { isVerificationKey } from './internal/key-use.js';
 import {
   assertNonEmptyString,
   assertNonNegativeInt,
@@ -481,23 +482,6 @@ export function createRemoteJWKS(uri, options = {}) {
   };
 
   return resolver;
-}
-
-/**
- * RFC 7517 §4.2 / §4.3: `use` must be `sig` and `key_ops` must include
- * `verify` when present.
- *
- * @param {Record<string, unknown>} jwk
- * @returns {boolean}
- */
-function isVerificationKey(jwk) {
-  if (jwk.use !== undefined && jwk.use !== 'sig') {
-    return false;
-  }
-  if (jwk.key_ops !== undefined && !(Array.isArray(jwk.key_ops) && jwk.key_ops.includes('verify'))) {
-    return false;
-  }
-  return true;
 }
 
 /**

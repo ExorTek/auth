@@ -14,6 +14,7 @@ import { toPublic } from '@exortek/jwk/export';
 import { lookupOwn } from '@exortek/shared/lookup-own';
 import { isString } from '@exortek/shared/predicates';
 import { JwksError, ErrorCode } from './errors.js';
+import { ALG_KEYS, isVerificationKey } from './internal/key-use.js';
 import { assertNonEmptyString, assertObject, invalidArgument, parseNonNegativeDuration } from './internal/guards.js';
 
 /** @type {WeakMap<object, Promise<import('node:crypto').KeyObject>>} */
@@ -68,30 +69,6 @@ const importedKeys = new WeakMap();
  * @property {(header: { kid: string, alg?: string }) => Promise<import('node:crypto').KeyObject>} resolve
  */
 
-/** @type {Record<string, string>} */
-const ALG_TO_KTY = {
-  ES256: 'EC',
-  ES256K: 'EC',
-  ES384: 'EC',
-  ES512: 'EC',
-  RS256: 'RSA',
-  RS384: 'RSA',
-  RS512: 'RSA',
-  PS256: 'RSA',
-  PS384: 'RSA',
-  PS512: 'RSA',
-  EdDSA: 'OKP',
-};
-
-/** @type {Record<string, string>} */
-const ALG_TO_CURVE = {
-  ES256: 'P-256',
-  ES256K: 'secp256k1',
-  ES384: 'P-384',
-  ES512: 'P-521',
-  EdDSA: 'Ed25519',
-};
-
 /**
  * Generate a key; when `kid` is not given it is the RFC 7638 thumbprint, so two
  * instances can never mint the same kid for different keys.
@@ -111,19 +88,36 @@ async function generateWithKid(kty, genOptions) {
 }
 
 /**
- * Generate the key for `alg`, picking the kty-specific options in one place so
- * creation and rotation cannot drift apart.
+ * The key type and curves of a supported signing alg, or `undefined`.
  *
- * @param {string} kty
+ * @param {string} alg
+ * @returns {import('./internal/key-use.js').AlgKeySpec | undefined}
+ */
+const algKeys = alg => lookupOwn(ALG_KEYS, alg);
+
+/**
+ * Generate the key for `alg`, picking the kty-specific options in one place so
+ * creation and rotation cannot drift apart. A curve the alg does not sign
+ * with (ES256 on P-384) is refused here, not at the first sign.
+ *
+ * @param {import('./internal/key-use.js').AlgKeySpec} spec
  * @param {string} alg
  * @param {string} use
  * @param {{ kid?: string, curve?: string, modulusLength?: number }} options
+ * @param {string} fnName
  */
-function generateForAlg(kty, alg, use, options) {
+function generateForAlg(spec, alg, use, options, fnName) {
+  const { kty, curves } = spec;
   /** @type {Record<string, unknown>} */
   const genOptions = { kid: options.kid, alg, use };
-  if (kty === 'EC' || kty === 'OKP') {
-    genOptions.curve = options.curve ?? ALG_TO_CURVE[alg];
+  if (curves) {
+    const curve = options.curve ?? curves[0];
+    if (!curves.includes(curve)) {
+      throw invalidArgument(
+        `${fnName}: unsupported curve ${JSON.stringify(curve)} for ${alg} (allowed: ${curves.join(', ')})`,
+      );
+    }
+    genOptions.curve = curve;
   }
   if (kty === 'RSA') {
     genOptions.modulusLength = options.modulusLength ?? 2048;
@@ -151,12 +145,14 @@ function assertSigningKey(jwk, alg) {
   if (jwk.use !== undefined && jwk.use !== 'sig') {
     throw invalidArgument('addKey: a signing key set only accepts keys with use "sig"');
   }
-  const kty = lookupOwn(ALG_TO_KTY, alg);
-  if (!kty || kty !== jwk.kty) {
+  const spec = algKeys(alg);
+  if (!spec || spec.kty !== jwk.kty) {
     throw invalidArgument(`addKey: alg ${JSON.stringify(alg)} does not fit a ${JSON.stringify(jwk.kty)} key`);
   }
-  if ((kty === 'EC' || kty === 'OKP') && jwk.crv !== ALG_TO_CURVE[alg]) {
-    throw invalidArgument(`addKey: alg ${JSON.stringify(alg)} requires curve ${ALG_TO_CURVE[alg]}, key has ${jwk.crv}`);
+  if (spec.curves && !spec.curves.includes(/** @type {string} */ (jwk.crv))) {
+    throw invalidArgument(
+      `addKey: alg ${JSON.stringify(alg)} requires curve ${spec.curves.join(' or ')}, key has ${jwk.crv}`,
+    );
   }
 }
 
@@ -182,14 +178,14 @@ export async function createLocalKeySet(specs, options = {}) {
     assertNonEmptyString(spec.alg, 'createLocalKeySet.specs[].alg');
 
     const alg = spec.alg;
-    const kty = lookupOwn(ALG_TO_KTY, alg);
-    if (!kty) {
+    const keySpec = algKeys(alg);
+    if (!keySpec) {
       throw invalidArgument(`createLocalKeySet: unsupported algorithm ${JSON.stringify(alg)}`);
     }
 
     const use = spec.use ?? 'sig';
 
-    const { kid, publicJwk, privateJwk } = await generateForAlg(kty, alg, use, spec);
+    const { kid, publicJwk, privateJwk } = await generateForAlg(keySpec, alg, use, spec, 'createLocalKeySet');
 
     keys.push({ kid, alg, privateJwk, publicJwk, createdAt: Date.now() });
   }
@@ -268,8 +264,8 @@ export async function createLocalKeySet(specs, options = {}) {
       assertNonEmptyString(rotateOptions.alg, 'rotate.options.alg');
 
       const alg = rotateOptions.alg;
-      const kty = lookupOwn(ALG_TO_KTY, alg);
-      if (!kty) {
+      const keySpec = algKeys(alg);
+      if (!keySpec) {
         throw invalidArgument(`rotate: unsupported algorithm ${JSON.stringify(alg)}`);
       }
 
@@ -290,7 +286,7 @@ export async function createLocalKeySet(specs, options = {}) {
 
       // Generate before retiring anything: the current key keeps signing while
       // the replacement is made, and stays active if generation fails.
-      const { kid, publicJwk, privateJwk } = await generateForAlg(kty, alg, use, rotateOptions);
+      const { kid, publicJwk, privateJwk } = await generateForAlg(keySpec, alg, use, rotateOptions, 'rotate');
       // A concurrent rotate() or addKey() may have taken the kid meanwhile.
       assertNewKid(kid);
       const now = Date.now();
@@ -373,6 +369,13 @@ export async function createLocalKeySet(specs, options = {}) {
       const entry = keys.find(k => k.kid === kid);
       if (!entry) {
         throw new JwksError(ErrorCode.KEY_NOT_FOUND, `no key with kid=${JSON.stringify(kid)} in local key set`);
+      }
+      // an encryption-only key must never verify a signature
+      if (!isVerificationKey(entry.publicJwk)) {
+        throw new JwksError(
+          ErrorCode.KEY_NOT_FOUND,
+          `key for kid=${JSON.stringify(kid)} is not a signature verification key ("use" / "key_ops")`,
+        );
       }
       if (isString(header.alg) && entry.alg && entry.alg !== header.alg) {
         throw new JwksError(
