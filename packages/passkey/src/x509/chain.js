@@ -370,12 +370,34 @@ function locateSigner(chain, i, anchors, now) {
   assertIssuerIsCa(anchor, i);
   // An anchor located by issuer lookup is not in x5c, so the loop never
   // sees it: its own validity window has to be checked here.
-  if (now < anchor.validFromDate || now > anchor.validToDate) {
+  assertWithinValidity(anchor, now, 'trust anchor');
+  return anchor;
+}
+
+/**
+ * Refuse a certificate outside its validity window. `validFromDate` /
+ * `validToDate` exist only from Node 22.10; before that they read
+ * `undefined` and a plain comparison with them is always false, so the
+ * window would silently go unchecked. Fall back to parsing the
+ * `validFrom` / `validTo` strings, and refuse a window neither can read.
+ *
+ * @param {X509Certificate} cert
+ * @param {Date} now
+ * @param {string} label  e.g. `certificate 0`, `trust anchor`
+ */
+function assertWithinValidity(cert, now, label) {
+  const notBefore = cert.validFromDate ?? new Date(cert.validFrom);
+  const notAfter = cert.validToDate ?? new Date(cert.validTo);
+  if (Number.isNaN(notBefore.getTime()) || Number.isNaN(notAfter.getTime())) {
     throw attestationInvalid(
-      `x509.verifyChain: trust anchor outside validity window at ${now.toISOString()} (${anchor.validFrom} – ${anchor.validTo})`,
+      `x509.verifyChain: ${label} has an unreadable validity window (${cert.validFrom} – ${cert.validTo})`,
     );
   }
-  return anchor;
+  if (now < notBefore || now > notAfter) {
+    throw attestationInvalid(
+      `x509.verifyChain: ${label} outside validity window at ${now.toISOString()} (${cert.validFrom} – ${cert.validTo})`,
+    );
+  }
 }
 
 /**
@@ -429,14 +451,7 @@ export function verifyChain({
   for (let i = 0; i < chain.length; i += 1) {
     const current = chain[i];
 
-    // `validFromDate` / `validToDate` are Node ≥ 21 getters that
-    // parse the certificate's ASN.1 GeneralizedTime / UTCTime for
-    // us. We target Node 22+, so they're always available.
-    if (now < current.validFromDate || now > current.validToDate) {
-      throw attestationInvalid(
-        `x509.verifyChain: certificate ${i} outside validity window at ${now.toISOString()} (${current.validFrom} – ${current.validTo})`,
-      );
-    }
+    assertWithinValidity(current, now, `certificate ${i}`);
 
     // Chain terminates as soon as we reach a certificate the RP
     // trusts. Everything below has already been signature-verified.

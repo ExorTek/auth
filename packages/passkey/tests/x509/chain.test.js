@@ -195,3 +195,58 @@ describe('x509 — parseCert takes exactly one DER certificate', () => {
     });
   }
 });
+
+// Node 22.0 – 22.9 have no validFromDate / validToDate getters; there the
+// window must still be enforced from the validFrom / validTo strings.
+describe('x509 — validity window without the Date getters', () => {
+  /** Run `fn` with the named X509Certificate getters replaced. */
+  function withGetters(overrides, fn) {
+    const proto = X509Certificate.prototype;
+    const saved = Object.keys(overrides).map(name => [name, Object.getOwnPropertyDescriptor(proto, name)]);
+    try {
+      for (const [name, get] of Object.entries(overrides)) {
+        Object.defineProperty(proto, name, { configurable: true, get });
+      }
+      return fn();
+    } finally {
+      for (const [name, descriptor] of saved) {
+        if (descriptor === undefined) {
+          delete proto[name];
+        } else {
+          Object.defineProperty(proto, name, descriptor);
+        }
+      }
+    }
+  }
+  const noDateGetters = { validFromDate: () => undefined, validToDate: () => undefined };
+
+  test('a certificate outside its window is still refused', () => {
+    withGetters(noDateGetters, () => {
+      assert.throws(
+        () =>
+          verifyChain({
+            x5c: [LEAF_PEM, INT_PEM],
+            trustAnchors: [ROOT_PEM],
+            now: new Date('1970-01-01T00:00:00Z'),
+          }),
+        /outside validity window/,
+      );
+    });
+  });
+
+  test('a certificate inside its window still verifies', () => {
+    withGetters(noDateGetters, () => {
+      verifyChain({ x5c: [LEAF_PEM, INT_PEM], trustAnchors: [ROOT_PEM], now: new Date('2027-01-01T00:00:00Z') });
+    });
+  });
+
+  test('an unreadable validity window is refused', () => {
+    withGetters({ ...noDateGetters, validFrom: () => 'not a date' }, () => {
+      assert.throws(
+        () =>
+          verifyChain({ x5c: [LEAF_PEM, INT_PEM], trustAnchors: [ROOT_PEM], now: new Date('2027-01-01T00:00:00Z') }),
+        err => err.code === ErrorCode.ATTESTATION_INVALID && /validity/.test(err.message),
+      );
+    });
+  });
+});
