@@ -40,7 +40,7 @@ test('device grant: revoking the refresh token deactivates the first access toke
     introspection: { allowCrossClient: true },
   });
   const da = body(await server.deviceAuthorization(post({ client_id: 'tv', scope: 'read' })));
-  await server.device.approve(da.user_code, { subject: 'user-1' });
+  await server.device.approve(da.user_code, { subject: 'user-1' }, { key: 'test' });
   const tokens = body(await server.token(post({ grant_type: DEVICE, device_code: da.device_code, client_id: 'tv' })));
   assert.equal((await introspect(server, tokens.access_token)).active, true);
 

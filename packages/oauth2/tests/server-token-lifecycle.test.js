@@ -223,7 +223,7 @@ test('device_code reaches the store only as a digest, and the flow still complet
   assert.equal(log.join('\n').includes(started.device_code), false);
   assert.ok(log.join('\n').includes(digest(started.device_code)));
 
-  await server.device.approve(started.user_code, { subject: 'user-1' });
+  await server.device.approve(started.user_code, { subject: 'user-1' }, { key: 'test' });
   const grant = () =>
     server.token(
       post({

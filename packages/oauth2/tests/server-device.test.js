@@ -38,9 +38,9 @@ test('device: user_code lookup ignores case, hyphen and whitespace', async () =>
   const { server, start, poll } = deviceServer();
   const da = await start({ scope: 'read' });
   const sloppy = ` ${da.user_code.toLowerCase().replace('-', ' ')} `;
-  assert.equal((await server.device.getByUserCode(sloppy))?.clientId, 'tv');
-  assert.equal(await server.device.getByUserCode('nope'), undefined);
-  await server.device.approve(sloppy, { subject: 'user-1' });
+  assert.equal((await server.device.getByUserCode(sloppy, { key: 'test' }))?.clientId, 'tv');
+  assert.equal(await server.device.getByUserCode('nope', { key: 'test' }), undefined);
+  await server.device.approve(sloppy, { subject: 'user-1' }, { key: 'test' });
   assert.ok(body(await poll(da.device_code)).access_token);
 });
 
@@ -69,7 +69,7 @@ test('device: resource is validated and bound to the access token audience', asy
   assert.equal(body(bad).error, 'invalid_target');
 
   const da = await start({ scope: 'read', resource: 'https://api.example.com/v1' });
-  await server.device.approve(da.user_code, { subject: 'user-1' });
+  await server.device.approve(da.user_code, { subject: 'user-1' }, { key: 'test' });
   const tok = body(await poll(da.device_code));
   assert.equal(payload(tok.access_token).aud, 'https://api.example.com/v1');
 });
@@ -81,7 +81,7 @@ test('device: an openid-scoped grant returns an id_token on an OpenID Provider',
     oidc: { idToken: { signingKey: idKp.privateKey, alg: 'ES256' } },
   });
   const da = await start({ scope: 'openid read' });
-  await server.device.approve(da.user_code, { subject: 'user-1' });
+  await server.device.approve(da.user_code, { subject: 'user-1' }, { key: 'test' });
   const tok = body(await poll(da.device_code));
   const claims = payload(tok.id_token);
   assert.equal(claims.sub, 'user-1');
@@ -92,9 +92,9 @@ test('device: an openid-scoped grant returns an id_token on an OpenID Provider',
 test('device: a redeemed device_code is deleted, so a replay is expired_token', async () => {
   const { server, start, poll } = deviceServer();
   const da = await start({ scope: 'read' });
-  await server.device.approve(da.user_code, { subject: 'user-1' });
+  await server.device.approve(da.user_code, { subject: 'user-1' }, { key: 'test' });
   assert.ok(body(await poll(da.device_code)).access_token);
-  assert.equal(await server.device.getByUserCode(da.user_code), undefined);
+  assert.equal(await server.device.getByUserCode(da.user_code, { key: 'test' }), undefined);
   assert.equal(body(await poll(da.device_code)).error, 'expired_token');
 });
 
@@ -130,10 +130,14 @@ test('device: a successful lookup does not reset the failure count', async () =>
   await assert.rejects(() => server.device.getByUserCode(da.user_code, { key: 'k' }), /rate|many|attempt/i);
 });
 
-test('device: calls without a key and attemptLimit:false are not limited', async () => {
+test('device: a call without a key throws while the limiter is on; attemptLimit:false needs none', async () => {
   const a = deviceServer({ device: { interval: 0, attemptLimit: { max: 1, window: '1h' } } });
-  for (let i = 0; i < 5; i += 1) {
-    assert.equal(await a.server.device.getByUserCode('BCDF-GHJK'), undefined);
+  for (const call of [
+    () => a.server.device.getByUserCode('BCDF-GHJK'),
+    () => a.server.device.approve('BCDF-GHJK', { subject: 'user-1' }),
+    () => a.server.device.deny('BCDF-GHJK', {}),
+  ]) {
+    await assert.rejects(call, err => err.code === 'INVALID_ARGUMENT' && /key/.test(err.message));
   }
   const b = deviceServer({ device: { interval: 0, attemptLimit: false } });
   for (let i = 0; i < 20; i += 1) {

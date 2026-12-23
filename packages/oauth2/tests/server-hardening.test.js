@@ -382,7 +382,7 @@ test('refresh and device grants keep mTLS certificate binding', async () => {
   const cnfOf = tok => JSON.parse(Buffer.from(tok.split('.')[1], 'base64url').toString()).cnf;
 
   const da = body(await call(server.deviceAuthorization, { scope: 'read' }));
-  await server.device.approve(da.user_code, { subject: 'user-1' });
+  await server.device.approve(da.user_code, { subject: 'user-1' }, { key: 'test' });
   const tok = body(await call(server.token, { grant_type: DEVICE, device_code: da.device_code }));
   assert.equal(cnfOf(tok.access_token)['x5t#S256'], thumb);
 
@@ -418,13 +418,13 @@ test('device: polling never extends the device code past its lifetime', async ()
   assert.equal(body(await poll(da.device_code)).error, 'authorization_pending');
   await new Promise(r => setTimeout(r, 60));
   assert.equal(body(await poll(da.device_code)).error, 'expired_token');
-  assert.equal(await server.device.getByUserCode(da.user_code), undefined);
+  assert.equal(await server.device.getByUserCode(da.user_code, { key: 'test' }), undefined);
 });
 
 test('device: two concurrent polls of an approved code redeem it once', async () => {
   const { server, poll } = deviceServer({ interval: 0 });
   const da = body(await server.deviceAuthorization(post({ client_id: 'tv' })));
-  await server.device.approve(da.user_code, { subject: 'user-1' });
+  await server.device.approve(da.user_code, { subject: 'user-1' }, { key: 'test' });
   const results = (await Promise.all([poll(da.device_code), poll(da.device_code)])).map(body);
   assert.equal(results.filter(r => r.access_token).length, 1);
   assert.equal(results.find(r => !r.access_token).error, 'invalid_grant');

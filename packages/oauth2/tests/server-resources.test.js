@@ -272,7 +272,7 @@ test('refresh: a resource removed from the allowlist is no longer issued', async
 test('device: the token request may not widen the bound resource, and a refusal keeps the code', async () => {
   const { server, asKp } = build({ device: { interval: 0 } });
   const da = body(await server.deviceAuthorization(post({ ...CREDS, resource: API })));
-  await server.device.approve(da.user_code, { subject: 'u' });
+  await server.device.approve(da.user_code, { subject: 'u' }, { key: 'test' });
   const poll = extra =>
     server.token(
       post({

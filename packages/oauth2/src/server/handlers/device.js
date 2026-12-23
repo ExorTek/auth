@@ -102,8 +102,21 @@ export function createDeviceApproval(config) {
   // per caller. An unknown code has no record to count against. A success
   // never resets the count: otherwise an attacker alternates guesses with
   // lookups of their own valid code.
+  //
+  // While the limit is on, `key` is required: without one the guesses could
+  // not be counted, and a forgotten key would leave guessing unlimited.
   /** @param {{ key?: string }} [options] */
-  const enabled = options => limit !== undefined && isNonEmptyString(options?.key);
+  const enabled = options => {
+    if (limit === undefined) {
+      return false;
+    }
+    if (!isNonEmptyString(options?.key)) {
+      throw invalidArgument(
+        'device user_code calls need { key } (the caller IP or session) while device.attemptLimit is on',
+      );
+    }
+    return true;
+  };
   const assertNotLocked = async (/** @type {{ key?: string } | undefined} */ options) => {
     if (
       enabled(options) &&
