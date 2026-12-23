@@ -4,7 +4,7 @@
  * control here is on by default with no off-switch.
  */
 import { timingSafeEqualString } from '@exortek/shared/timing-safe';
-import { isArray, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
+import { isArray, isFunction, isNonEmptyString, isObject, isString } from '@exortek/shared/predicates';
 import { createRemoteJWKS } from '@exortek/jwks';
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
@@ -158,7 +158,7 @@ function validateResponse(provider, ep, query) {
  * @param {CallbackOptions} opts
  * @returns {Promise<Record<string, unknown>>} the token response
  */
-function exchangeCode(provider, ep, { query, session, redirectUri }) {
+async function exchangeCode(provider, ep, { query, session, redirectUri }) {
   // token exchange replays the exact redirect_uri.
   /** @type {Record<string, string>} */
   const params = {
@@ -169,7 +169,35 @@ function exchangeCode(provider, ep, { query, session, redirectUri }) {
   if (session.codeVerifier) {
     params.code_verifier = session.codeVerifier;
   }
-  return tokenEndpointRequest(provider, ep.tokenEndpoint, params, ErrorCode.TOKEN_EXCHANGE_FAILED);
+  const tokens = await tokenEndpointRequest(provider, ep.tokenEndpoint, params, ErrorCode.TOKEN_EXCHANGE_FAILED);
+  assertTokenResponse(provider, tokens);
+  return tokens;
+}
+
+// An RFC 6749 §5.2 `error` code: printable ASCII without `"` and `\`.
+const ERROR_CODE = /^[\x20\x21\x23-\x5B\x5D-\x7E]{1,64}$/;
+
+/**
+ * A 2xx status does not make a token response usable: some providers
+ * (GitHub) answer a bad, expired or replayed code with `200` and an `error`
+ * member. A response that carries `error`, or no `access_token` (RFC 6749
+ * §5.1 makes it REQUIRED), ends the login here, before any profile or
+ * subject is derived from it.
+ *
+ * @param {ResolvedProvider} provider
+ * @param {Record<string, unknown>} tokens
+ */
+function assertTokenResponse(provider, tokens) {
+  if (tokens.error !== undefined) {
+    const { error, error_description } = tokens;
+    const quoted = isString(error) && ERROR_CODE.test(error) ? `: ${error}` : '';
+    throw new OAuth2Error(ErrorCode.TOKEN_EXCHANGE_FAILED, `${provider.id} token endpoint returned an error${quoted}`, {
+      details: { error, error_description },
+    });
+  }
+  if (!isNonEmptyString(tokens.access_token)) {
+    throw new OAuth2Error(ErrorCode.TOKEN_EXCHANGE_FAILED, `${provider.id} token endpoint returned no access_token`);
+  }
 }
 
 /**
