@@ -204,7 +204,8 @@ export async function createApiKey(options) {
  * On success, callers get the stored `userId` / `scopes` / `metadata`
  * and can pass them straight to their app's auth context.
  * `needsRehash: true` in the success result signals the secret matched
- * an older pepper — call `rehashApiKey(id, options)` to silently
+ * an older pepper, or the unpeppered hash of a key minted before peppers
+ * were turned on — call `rehashApiKey(rawKey, options)` to silently
  * migrate storage to the newest pepper on the next natural chance.
  *
  * @param {string} rawKey
@@ -255,17 +256,8 @@ export async function verifyApiKey(rawKey, options) {
   // The secret is checked before lifecycle state: the id is not secret (it
   // is in every masked key), so answering 'revoked' / 'expired' first
   // would tell anyone holding an id the key's status without its secret.
-  const { candidateHashes } = candidateHashesFor(parsed.secret, peppers);
-  let matched = false;
-  let matchedIndex = -1;
-  for (let i = 0; i < candidateHashes.length; i++) {
-    if (hashesMatch(candidateHashes[i], record.hash)) {
-      matched = true;
-      matchedIndex = i;
-      break;
-    }
-  }
-  if (!matched) {
+  const match = _matchSecret(parsed.secret, record, peppers);
+  if (!match.matched) {
     return { valid: false, reason: 'bad_secret' };
   }
   const now = _now(options.now);
@@ -309,9 +301,7 @@ export async function verifyApiKey(rawKey, options) {
   if (record.metadata) {
     result.metadata = record.metadata;
   }
-  // Peppers rotate newest-first; non-zero index means the secret
-  // matched an older pepper — the storage hash should migrate.
-  if (peppers && matchedIndex > 0) {
+  if (match.needsRehash) {
     result.needsRehash = true;
   }
   return result;
@@ -411,8 +401,7 @@ export async function rehashApiKey(rawKey, options) {
   if (!record) {
     return false;
   }
-  const { candidateHashes: existing } = candidateHashesFor(parsed.secret, peppers);
-  if (!existing.some(candidate => hashesMatch(candidate, record.hash))) {
+  if (!_matchSecret(parsed.secret, record, peppers).matched) {
     return false;
   }
   const { candidateHashes } = candidateHashesFor(parsed.secret, [peppers[0]]);
@@ -425,6 +414,34 @@ export async function rehashApiKey(rawKey, options) {
 
 // ---------------------------------------------------------------------
 // internals
+
+/**
+ * Compare a secret against a record's storage hash. Peppers are tried
+ * newest-first; a match on an older one means the hash should migrate. A
+ * record with no `pepperVersion` was minted before peppers were turned on,
+ * so its unpeppered hash is tried too — otherwise adding a pepper would lock
+ * out every existing key — and a match there also asks for a rehash.
+ *
+ * @param {string} secret
+ * @param {ApiKeyRecord} record
+ * @param {Buffer[] | null} peppers
+ * @returns {{ matched: boolean, needsRehash: boolean }}
+ */
+function _matchSecret(secret, record, peppers) {
+  const { candidateHashes } = candidateHashesFor(secret, peppers);
+  const index = candidateHashes.findIndex(candidate => hashesMatch(candidate, record.hash));
+  if (index !== -1) {
+    // Peppers rotate newest-first; a non-zero index is an older pepper.
+    return { matched: true, needsRehash: peppers !== null && index > 0 };
+  }
+  if (peppers !== null && isUndefined(record.pepperVersion)) {
+    const [plain] = candidateHashesFor(secret, null).candidateHashes;
+    if (plain !== undefined && hashesMatch(plain, record.hash)) {
+      return { matched: true, needsRehash: true };
+    }
+  }
+  return { matched: false, needsRehash: false };
+}
 
 function _now(/** @type {number | undefined} */ override) {
   return isNumber(override) ? override : Date.now();
