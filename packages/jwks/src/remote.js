@@ -145,6 +145,30 @@ export function createRemoteJWKS(uri, options = {}) {
 
   /** @type {Record<string, unknown>[] | null} */
   let jwksCache = null;
+  /** @type {Map<string, Record<string, unknown>[]>} the cached keys by kid, rebuilt with the set */
+  let keysByKid = new Map();
+
+  /**
+   * Replace the cached key set and its kid index together.
+   *
+   * @param {Record<string, unknown>[]} list
+   */
+  function setKeys(list) {
+    /** @type {Map<string, Record<string, unknown>[]>} */
+    const index = new Map();
+    for (const jwk of list) {
+      if (isString(jwk.kid)) {
+        const bucket = index.get(jwk.kid);
+        if (bucket) {
+          bucket.push(jwk);
+        } else {
+          index.set(jwk.kid, [jwk]);
+        }
+      }
+    }
+    jwksCache = list;
+    keysByKid = index;
+  }
   /** @type {number} */
   let cachedAt = 0;
   /** @type {number} */
@@ -213,7 +237,7 @@ export function createRemoteJWKS(uri, options = {}) {
         }
       }
 
-      jwksCache = keyList;
+      setKeys(keyList);
       keyObjectCache.clear();
       cachedAt = Date.now();
       lastFetchError = null;
@@ -295,7 +319,7 @@ export function createRemoteJWKS(uri, options = {}) {
       keyObject = await importJWK(jwk);
     } catch (cause) {
       if (jwksCache) {
-        jwksCache = jwksCache.filter(k => k !== jwk);
+        setKeys(jwksCache.filter(k => k !== jwk));
       }
       throw selectionError(
         header,
@@ -349,7 +373,7 @@ export function createRemoteJWKS(uri, options = {}) {
       throw selectionError(header, 'token has no "kid" or "alg" header — cannot resolve key from remote JWKS');
     }
 
-    const pool = (jwksCache ?? []).filter(k => (kid === undefined ? true : k.kid === kid));
+    const pool = kid === undefined ? (jwksCache ?? []) : (keysByKid.get(kid) ?? []);
     if (pool.length === 0) {
       return null;
     }
