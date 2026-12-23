@@ -125,6 +125,14 @@ export function createAuthorizeHandler(config) {
       // sends them back to this same URL. The pushed request or request object
       // is kept for that return trip; only a final decision spends it.
       if (isInteraction(authn)) {
+        // OIDC Core §3.1.2.1: with prompt=none the OP must not show any UI.
+        if (oidc?.prompt.includes('none')) {
+          await spend();
+          throw new ServerError(ProtocolError.INTERACTION_REQUIRED, 'prompt=none but the user must interact', {
+            redirectable: true,
+            state,
+          });
+        }
         return authn.response;
       }
       await spend();

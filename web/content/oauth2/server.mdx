@@ -51,7 +51,9 @@ the upgrade stop working. See [upgrading](/oauth2/upgrading) for every change an
 The consent screen is yours: the hook is where consent happens. The server issues
 a code only when the result carries `consent: true` (the boolean, nothing else);
 a `subject` without it is redirected back as `access_denied`, or as
-`consent_required` when an `openid` request carries `prompt=none`. The second argument
+`consent_required` when an `openid` request carries `prompt=none`. With `prompt=none` a
+hook that returns `{ response }` (a login or consent page) is answered with
+`interaction_required` instead, since no page may be shown. The second argument
 says what is being asked for: `clientId`, `redirectUri`,
 `scope`, `resource` (an array, empty when none) and `authorizationDetails` (the
 parsed RFC 9396 array, when the request has one).

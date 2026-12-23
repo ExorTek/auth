@@ -242,3 +242,14 @@ test('a fresh-enough authTime passes max_age, an older one is login_required', a
   const { res } = await getAuthorizationCode(stale, { scope: 'openid', extra: { max_age: '5' } });
   assert.equal(errorOf(res), 'login_required');
 });
+
+test('prompt=none with a hook that asks for interaction answers interaction_required', async () => {
+  const { server } = oidcServer(() => ({ response: { status: 302, headers: { location: `${ISSUER}/login` } } }));
+  const { res } = await getAuthorizationCode(server, { scope: 'openid', extra: { prompt: 'none' } });
+  assert.equal(res.status, 302);
+  assert.ok(res.headers.location.startsWith('https://app.example.com/cb'));
+  assert.equal(errorOf(res), 'interaction_required');
+
+  const { res: login } = await getAuthorizationCode(server, { scope: 'openid' });
+  assert.equal(login.headers.location, `${ISSUER}/login`);
+});
