@@ -102,6 +102,14 @@ jobs:
           name: dist
           path: packages
 
+      # The publish trusts this artifact: refuse it when any file a manifest
+      # points at is missing, so no package goes out without its dist/ (a
+      # published version cannot be replaced), and log each tarball's contents.
+      - name: Check the downloaded dist
+        run: |
+          node scripts/check-dist.mjs
+          yarn workspaces foreach --all --no-private --verbose pack --dry-run
+
       # Auth is OIDC Trusted Publishing — no NPM_TOKEN. Configure a trusted
       # publisher for each @exortek/* package on npmjs.com first (repo
       # ExorTek/auth, workflow release.yml). Yarn detects the GitHub OIDC
@@ -112,6 +120,14 @@ jobs:
           YARN_NPM_PUBLISH_PROVENANCE: 'true'
         run: |
           yarn workspaces foreach --all --topological --no-private npm publish --tolerate-republish --access public
+
+      # The publish stops at the first failed package, leaving its dependencies
+      # on npm and its dependants not. Name every version still missing, even
+      # when the publish step failed; run the workflow again to finish
+      # (versions already on npm are skipped).
+      - name: Check every package reached npm
+        if: ${{ !cancelled() }}
+        run: node scripts/check-published.mjs
 
       # NOTE: this workflow only publishes to npm. Git tags and the GitHub
       # Releases page are created afterwards, locally, with
