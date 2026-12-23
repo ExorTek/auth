@@ -17,7 +17,8 @@
     "web"
   ],
   "scripts": {
-    "build": "yarn workspace @exortek/shared run build:types && yarn workspaces foreach --all --topological --exclude web run build",
+    "build": "yarn workspace @exortek/shared run build:types && yarn workspaces foreach --all --topological --exclude web run build && yarn types:check",
+    "types:check": "node --test scripts/tests/dts-consumer.test.js",
     "build:watch": "yarn workspaces foreach --all --parallel --exclude web run build:watch",
     "test": "node --test 'packages/*/tests/**/*.test.js' 'scripts/tests/**/*.test.js'",
     "test:coverage": "node --test --experimental-test-coverage 'packages/*/tests/**/*.test.js'",

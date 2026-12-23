@@ -23,6 +23,13 @@ import { invalidArgument } from '../internal/guards.js';
  * @typedef {import('./endpoints.js').ResolvedEndpoints} ResolvedEndpoints
  * @typedef {import('../internal/session.js').FlowSession} FlowSession
  *
+ * @typedef {Object} CallbackResult
+ * @property {Record<string, unknown>} tokens  the token endpoint response
+ * @property {import('../providers/_base.js').NormalizedUser} user
+ * @property {import('../providers/_base.js').Warning[]} warnings
+ * @property {Record<string, unknown> | undefined} idTokenClaims  the verified id_token payload (OIDC only)
+ * @property {Record<string, unknown> | undefined} userinfo  the userinfo endpoint response as received, when it was called
+ *
  * @typedef {Object} CallbackOptions
  * @property {string} redirectUri
  * @property {Record<string, unknown>} query
@@ -38,14 +45,7 @@ import { invalidArgument } from '../internal/guards.js';
  *
  * @param {ResolvedProvider} provider
  * @param {CallbackOptions} opts
- * @returns {Promise<{
- *   tokens: Record<string, unknown>,
- *   user: NormalizedUser,
- *   warnings: Warning[],
- *   idTokenClaims: Record<string, unknown> | undefined,
- *   userinfo: Record<string, unknown> | undefined,
- * }>}  `idTokenClaims` is the verified id_token payload (OIDC only); `userinfo`
- *   is the userinfo endpoint response as received, when it was called.
+ * @returns {Promise<CallbackResult>}
  */
 export async function handleCallback(provider, opts) {
   const { query, session } = opts;

@@ -11,6 +11,7 @@
  */
 import { defineProvider } from './_base.js';
 
+/** @type {import('./_base.js').ProviderFactory} */
 export const amazon = defineProvider({
   id: 'amazon',
   kind: 'oauth2',

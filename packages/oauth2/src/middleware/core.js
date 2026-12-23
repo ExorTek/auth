@@ -49,6 +49,17 @@ const DEFAULT_MAX_AGE_SEC = 600; // 10 minutes
 /**
  * @typedef {'web' | 'api'} LoginMode
  *
+ * @typedef {import('../flow/callback.js').CallbackResult & { provider: string }} LoginResult
+ *
+ * @typedef {Object} LoginRequestContext  the native request / response: `req` / `res` (Express) or `request` / `reply` (Fastify)
+ * @property {any} [req]
+ * @property {any} [res]
+ * @property {any} [request]
+ * @property {any} [reply]
+ *
+ * @typedef {LoginResult & LoginRequestContext} LoginSuccessContext
+ * @typedef {LoginRequestContext & { error: unknown }} LoginErrorContext
+ *
  * @typedef {Object} LoginConfig
  * @property {ReturnType<import('../oauth.js').createOAuth>} oauth
  * @property {LoginMode} [mode='web']
@@ -58,8 +69,8 @@ const DEFAULT_MAX_AGE_SEC = 600; // 10 minutes
  * @property {string} [secret]                         key to protect the client-held session (api mode)
  * @property {'sign' | 'jwe'} [seal='sign']            'sign' = HMAC (tamper-evident); 'jwe' = encrypt (also confidential)
  * @property {string[]} [scope]
- * @property {(ctx: object) => unknown} [onSuccess]
- * @property {(ctx: object) => unknown} [onError]
+ * @property {(ctx: LoginSuccessContext) => unknown} [onSuccess]
+ * @property {(ctx: LoginErrorContext) => unknown} [onError]
  * @property {string} [attach='oauth']
  */
 
@@ -195,7 +206,7 @@ export async function startLogin(config, provider, options = {}) {
  * @param {Record<string, unknown>} query    the callback params (`code`, `state`, `iss`, …)
  * @param {{ cookieValue?: string, bindingValue?: string, session?: string, method?: string }} [carrier]
  *   `method` is the HTTP method a web-mode callback arrived on; it must be the provider's.
- * @returns {Promise<{ result: object, clearCookie: string | null }>}
+ * @returns {Promise<{ result: LoginResult, clearCookie: string | null }>}
  */
 export async function completeLogin(config, provider, query, carrier = {}) {
   if (carrier.method !== undefined && (carrier.method === 'POST') !== usesFormPost(config, provider)) {
@@ -451,7 +462,7 @@ async function unprotectSession(config, raw) {
  * @property {string[]} setCookies               serialised `Set-Cookie` values to append
  * @property {string} [location]                 `redirect`
  * @property {object} [json]                     `json`: the body; `result`: the default body, without tokens
- * @property {Record<string, any>} [result]      `result`: everything `onSuccess` receives
+ * @property {LoginResult} [result]              `result`: everything `onSuccess` receives
  * @property {any} [error]                       `error`
  */
 
@@ -511,7 +522,7 @@ export function createLoginFlow(config) {
           method,
         });
       }
-      const result = /** @type {Record<string, any>} */ (done.result);
+      const result = done.result;
       // The default body never carries the provider tokens.
       const json = { user: result.user, warnings: result.warnings, provider: result.provider };
       return { type: 'result', result, json, setCookies: done.clearCookie ? [expire(done.clearCookie)] : [] };

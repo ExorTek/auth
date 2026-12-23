@@ -60,7 +60,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {boolean} oidcEnabled
  * @property {boolean} [oidcDiscoveryClaimed]  set by a layer that serves the discovery document itself
  * @property {import('./index.js').OidcConfig} [oidc]
- * @property {ReturnType<typeof createIdTokenSigner>} [idTokenSigner]
+ * @property {import('./issuers/id-token.js').IdTokenSigner} [idTokenSigner]
  * @property {import('./clients.js').ClientRegistry} registry
  * @property {ServerConfig['tokens']} tokens
  * @property {import('./index.js').ServerStores} stores

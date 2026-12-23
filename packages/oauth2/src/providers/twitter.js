@@ -11,6 +11,7 @@
  */
 import { defineProvider, subjectId } from './_base.js';
 
+/** @type {import('./_base.js').ProviderFactory} */
 export const twitter = defineProvider({
   id: 'twitter',
   kind: 'oauth2',

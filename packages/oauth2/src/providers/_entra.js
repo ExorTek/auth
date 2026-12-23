@@ -32,10 +32,12 @@ function tenantConfig(tenant) {
 
 /**
  * @param {string} id
- * @param {{ tenant?: string, allowedTenants?: string[], clientId: string, clientSecret?: string, scope?: string[], redirectUri?: string, id?: string }} options
+ * @param {EntraOptions} options
+ *
+ * @typedef {import('./_base.js').ProviderAppOptions & { tenant?: string, allowedTenants?: string[] }} EntraOptions
  */
-export function createEntraProvider(id, options = /** @type {any} */ ({})) {
-  return defineProvider(appOptions => entraDefinition(id, appOptions))(options);
+export function createEntraProvider(id, options = /** @type {EntraOptions} */ ({})) {
+  return defineProvider(/** @param {EntraOptions} appOptions */ appOptions => entraDefinition(id, appOptions))(options);
 }
 
 /**

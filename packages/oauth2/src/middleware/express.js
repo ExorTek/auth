@@ -123,7 +123,7 @@ async function send(cfg, outcome, req, res, next) {
   try {
     if (isFunction(cfg.onSuccess)) {
       // Awaited, so an async onSuccess that rejects reaches onError too.
-      return await cfg.onSuccess({ req, res, ...outcome.result });
+      return await cfg.onSuccess({ req, res, .../** @type {import('./core.js').LoginResult} */ (outcome.result) });
     }
     // api: the client receives the resolved identity; web: attach and continue.
     if (cfg.mode === 'api') {

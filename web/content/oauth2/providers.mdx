@@ -133,7 +133,8 @@ export const acme = defineProvider({
   issuer: 'https://id.acme.com',
   discover: true, // resolve endpoints from /.well-known/openid-configuration
   defaultScopes: ['openid', 'email'],
-  mapUser: raw => ({ sub: raw.sub, email: raw.email }),
+  // optional for `oidc` (the default reads the standard claims); `raw` values are `unknown`
+  mapUser: raw => ({ sub: /** @type {string} */ (raw.sub), email: /** @type {string | undefined} */ (raw.email) }),
 });
 
 createOAuth({ baseUrl, callback, providers: [acme({ clientId, clientSecret })] });

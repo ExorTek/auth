@@ -107,7 +107,11 @@ async function send(cfg, outcome, request, reply) {
   }
   try {
     if (isFunction(cfg.onSuccess)) {
-      return await cfg.onSuccess({ request, reply, ...outcome.result });
+      return await cfg.onSuccess({
+        request,
+        reply,
+        .../** @type {import('./core.js').LoginResult} */ (outcome.result),
+      });
     }
     return reply.send(outcome.json);
   } catch (error) {
