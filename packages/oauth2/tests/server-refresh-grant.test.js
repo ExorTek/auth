@@ -1,5 +1,6 @@
 /**
- * refresh_token grant: what a rotation carries over.
+ * refresh_token grant: what a rotation carries over, and the checks that run
+ * before reuse detection may burn a family.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -7,6 +8,7 @@ import { test } from 'node:test';
 import { verify as jwtVerify } from '@exortek/jwt';
 
 import { buildServer, getAuthorizationCode, post, body, ISSUER } from './helpers/server.js';
+import { createRefreshStore } from '../src/server/stores.js';
 
 const APP = { client_id: 'app', client_secret: 's3cret-value-strong' };
 
@@ -37,4 +39,50 @@ test('authorization_details stay in the access token across rotations (RFC 9396 
     const { payload } = await jwtVerify(tokens.access_token, asKp.publicKey, { alg: ['ES256'], issuer: ISSUER });
     assert.deepEqual(payload.authorization_details, details);
   }
+});
+
+test('an expired record returned by a custom store is refused', async () => {
+  const inner = createRefreshStore({ sweepIntervalMs: 3_600_000 });
+  const store = {
+    ...inner,
+    // A store that leaves expiry to the caller.
+    async get(token) {
+      const record = await inner.get(token);
+      return record && { ...record, expiresAt: Date.now() - 1000 };
+    },
+  };
+  const { server } = buildServer({ stores: { refresh: store } });
+  const tokens = await codeTokens(server);
+  const res = await refresh(server, tokens.refresh_token);
+  assert.equal(res.status, 400);
+  assert.equal(body(res).error, 'invalid_grant');
+});
+
+test("another client presenting a rotated token does not burn the owner's family", async () => {
+  const { server } = buildServer({
+    clients: [
+      {
+        clientId: 'app',
+        clientSecret: 's3cret-value-strong',
+        tokenEndpointAuthMethod: 'client_secret_post',
+        redirectUris: ['https://app.example.com/cb'],
+        grantTypes: ['authorization_code', 'refresh_token'],
+      },
+      {
+        clientId: 'spa',
+        tokenEndpointAuthMethod: 'none',
+        redirectUris: ['https://spa.example.com/cb'],
+        grantTypes: ['authorization_code', 'refresh_token'],
+      },
+    ],
+  });
+  const first = await codeTokens(server);
+  const second = body(await refresh(server, first.refresh_token));
+
+  const foreign = await refresh(server, first.refresh_token, { client_id: 'spa' });
+  assert.equal(foreign.status, 400);
+  assert.equal(body(foreign).error, 'invalid_grant');
+
+  const own = await refresh(server, second.refresh_token);
+  assert.equal(own.status, 200);
 });

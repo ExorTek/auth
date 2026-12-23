@@ -31,8 +31,16 @@ export async function refreshTokenGrant(req, ctx) {
   }
 
   const record = await config.stores.refresh.get(presented);
-  if (!record) {
+  // Expiry is checked here too: a custom store may hand back a record it
+  // has not expired itself.
+  if (!record || (isNumber(record.expiresAt) && record.expiresAt <= Date.now())) {
     throw new ServerError(ProtocolError.INVALID_GRANT, 'refresh token is invalid or expired');
+  }
+
+  // Before reuse detection: a client that was never issued this token must
+  // not be able to burn another client's family by presenting it.
+  if (record.clientId !== client.clientId) {
+    throw new ServerError(ProtocolError.INVALID_GRANT, 'refresh token was issued to a different client');
   }
 
   // Reuse of a rotated/revoked token — the token has leaked. Burn the
@@ -50,10 +58,6 @@ export async function refreshTokenGrant(req, ctx) {
   // written after the members were walked and carries no flag.
   if (await isFamilyRevoked(config, record.familyId)) {
     throw new ServerError(ProtocolError.INVALID_GRANT, 'refresh token is invalid or expired');
-  }
-
-  if (record.clientId !== client.clientId) {
-    throw new ServerError(ProtocolError.INVALID_GRANT, 'refresh token was issued to a different client');
   }
 
   if (isNonEmptyString(record.dpopJkt) && record.dpopJkt !== ctx.dpopJkt) {
