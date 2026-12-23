@@ -52,10 +52,18 @@ try {
   }
 }
 
-// Explicit revocation:
-await revoke(refreshToken, { store });
-await revokeAll(familyId, { store });
+// Explicit revocation (expiresIn: how long the family tombstone lives;
+// pass refresh.expiresIn, default 30 days):
+await revoke(refreshToken, { store, expiresIn: '7d' });
+await revokeAll(familyId, { store, expiresIn: '7d' });
 ```
+
+`revokeAll` writes a family tombstone before deleting the family's
+records, so a rotation in flight cannot keep a token alive. `revoke`
+deletes one unused token; for a token that was already rotated it revokes
+the whole family, since the successor is still live. The tombstone
+refuses tokens of the family issued before it; a later login that passes
+the same `familyId` to `create` rotates normally.
 
 ## Refresh token shape
 
@@ -71,8 +79,11 @@ tune the opaque form, and a custom `generate()` overrides it entirely.
 ## Stores
 
 The refresh registry is a pluggable [store](/paseto/stores) —
-`memory`, `redis`, or `custom`. Rotation uses the store's atomic
-`markUsed` when available (Redis Lua / in-memory CAS), so cross-process
-reuse detection is safe; custom stores without it fall back to an
+`memory`, `redis`, or `custom`. The built-in stores rotate atomically:
+the new pair is minted first, then one store step (a Lua script on
+Redis) marks the old token used and stores its successor, unless the
+token was used meanwhile or its family revoked. A failure leaves the old
+token usable, so the client's retry is not mistaken for reuse. Custom
+stores without `rotate` use `markUsed` when available, else an
 in-process per-key mutex. See **[stores](/paseto/stores)** for the GC
 strategies, Redis dialects, and the store shape.

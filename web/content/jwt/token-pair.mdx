@@ -63,7 +63,7 @@ const { accessToken, refreshToken, accessExpiresAt, refreshExpiresAt, familyId }
 | `refresh.hashFn`         | `async (pt) => storeKey`                          | Custom hasher — wins over `hashAlgo`.                                                       |
 | `refresh.generate`       | `async () => { plaintext, storeKey }`             | Full custom generator — wins over `hashFn`.                                                 |
 | `refresh.store`          | `Store`                                          | REQUIRED. From `createStore(...)`.                                                          |
-| `familyId`               | `string`                                         | Override the auto-generated family id (e.g. re-use across devices for one session).         |
+| `familyId`               | `string`                                         | Override the auto-generated family id (e.g. re-use across devices for one session). A login that reuses the id of a revoked family starts a new lineage and rotates normally. |
 
 <Callout type="info">
   **Signed-JWT refresh (`opaque: false`) — the signature is decorative.**
@@ -117,16 +117,25 @@ try {
 1. Hash the incoming refresh; look it up in the store.
 2. **Not found** → `REVOKED` (unknown token or already revoked family).
 3. Look at the stored `usedAt` metadata:
-   - `null` → this is the first use. Mark it consumed (`usedAt = now`)
-     and issue a new pair.
+   - `null` → this is the first use. Mint the new pair, then, in one
+     atomic store step (a Lua script on Redis), mark the old token
+     consumed (`usedAt = now`) and store its successor. The step refuses
+     if the token was used meanwhile or its family was revoked. If
+     anything fails before it, the old token is still unused and the
+     client can retry.
    - Already set, **within `reuseWindow`** (at most 60 seconds) → treat as
      an idempotent network-race replay: return the **same** successor
      refresh token (recorded on the parent, sealed under a key derived
      from the spent token) with a fresh access token. No second lineage
      is minted, no revocation.
    - Already set, **outside `reuseWindow`** → **reuse detected**.
-     Revoke the whole family (`store.deleteAll({ familyId })`) and
-     throw `REFRESH_REUSED`.
+     Write the family tombstone, revoke the whole family
+     (`store.deleteAll({ familyId })`) and throw `REFRESH_REUSED`.
+
+The tombstone records when the family was revoked. It refuses every token
+of that family issued before that moment, including a successor that a
+rotation in flight stores afterwards. A later login that passes the same
+`familyId` to `create` is not affected.
 
 The old refresh stays in the store (marked consumed) until its native
 TTL expires so a *third* use will still trip the detector.
@@ -134,13 +143,19 @@ TTL expires so a *third* use will still trip the detector.
 ## `revoke` and `revokeAll`
 
 ```js
-await tokenPair.revoke(refreshToken, { store })
-await tokenPair.revokeAll(familyId,  { store })
+await tokenPair.revoke(refreshToken, { store, expiresIn: '7d' })
+await tokenPair.revokeAll(familyId,  { store, expiresIn: '7d' })
 ```
 
-`revoke` deletes one refresh token by hash. `revokeAll` nukes every
-refresh in a family — call it on password change, MFA reset, "sign out
-everywhere", etc.
+`revokeAll` revokes every refresh in a family — call it on password
+change, MFA reset, "sign out everywhere", etc. It writes the family
+tombstone before deleting, so a rotation of that family that is in
+flight cannot keep a token alive. `revoke` deletes one unused refresh
+token by hash; a token that was already rotated has a live successor, so
+`revoke` revokes its whole family instead.
+
+`expiresIn` is how long the tombstone lives. Pass your `refresh.expiresIn`;
+the default is 30 days.
 
 ## `verifyAccess`
 
