@@ -15,7 +15,7 @@ import { JwkError, ErrorCode } from './internal/errors.js';
 import { lookupOwn } from '@exortek/shared/lookup-own';
 import { EC_CURVES, OKP_CURVES } from './internal/curves.js';
 import { encode as b64uEncode } from './internal/base64url.js';
-import { applyMetadata, parseMetadata } from './internal/metadata.js';
+import { applyMetadata, parseMetadata, publicKeyOps } from './internal/metadata.js';
 
 const generateKeyPair = promisify(_generateKeyPair);
 const randomBytes = promisify(_randomBytes);
@@ -193,6 +193,7 @@ function _keyPairToJwk(publicKey, privateKey, opts) {
   const publicJwk = /** @type {Record<string, unknown>} */ (publicKey.export({ format: 'jwk' }));
   const privateJwk = /** @type {Record<string, unknown>} */ (privateKey.export({ format: 'jwk' }));
   _decorate(publicJwk, opts);
+  publicKeyOps(publicJwk);
   _decorate(privateJwk, opts);
   return { publicJwk, privateJwk };
 }

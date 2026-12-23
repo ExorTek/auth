@@ -46,3 +46,44 @@ export function applyMetadata(jwk, meta) {
     jwk.key_ops = [...meta.key_ops];
   }
 }
+
+/** What a public key may do for each private-key operation (RFC 7517 §4.3). */
+const PUBLIC_OP = Object.freeze({
+  sign: 'verify',
+  verify: 'verify',
+  decrypt: 'encrypt',
+  encrypt: 'encrypt',
+  unwrapKey: 'wrapKey',
+  wrapKey: 'wrapKey',
+});
+
+/**
+ * Rewrite `key_ops` on a public JWK so it names what the public key can
+ * do: `sign` becomes `verify`, `decrypt` `encrypt`, `unwrapKey` `wrapKey`.
+ * `deriveKey` / `deriveBits` need the private key and are dropped; the
+ * member is removed when nothing is left. A public JWK that kept `["sign"]`
+ * was refused as a verification key by every consumer that honours it.
+ *
+ * @param {Record<string, unknown>} jwk  A public JWK, changed in place.
+ */
+export function publicKeyOps(jwk) {
+  if (!Array.isArray(jwk.key_ops)) {
+    return;
+  }
+  const ops = [
+    ...new Set(
+      /** @type {unknown[]} */ (jwk.key_ops)
+        .map(op =>
+          typeof op === 'string' && Object.hasOwn(PUBLIC_OP, op)
+            ? PUBLIC_OP[/** @type {keyof typeof PUBLIC_OP} */ (op)]
+            : undefined,
+        )
+        .filter(op => op !== undefined),
+    ),
+  ];
+  if (ops.length === 0) {
+    delete jwk.key_ops;
+  } else {
+    jwk.key_ops = ops;
+  }
+}

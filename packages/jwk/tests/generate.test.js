@@ -49,3 +49,21 @@ test('generate: inherited names are not curves, and a bad exponent is a JwkError
     );
   }
 });
+
+test('generate / toPublic: the public JWK carries the public counterpart of key_ops', async () => {
+  const { toPublic } = await import('../src/index.js');
+  const signing = await generate('EC', { key_ops: ['sign'] });
+  assert.deepEqual(signing.privateJwk.key_ops, ['sign']);
+  assert.deepEqual(signing.publicJwk.key_ops, ['verify']);
+  assert.deepEqual(toPublic(signing.privateJwk).key_ops, ['verify']);
+
+  const enc = await generate('RSA', { key_ops: ['decrypt', 'unwrapKey'] });
+  assert.deepEqual(enc.publicJwk.key_ops, ['encrypt', 'wrapKey']);
+
+  // derive* have no public counterpart: the member is dropped when nothing is left
+  const ecdh = await generate('EC', { key_ops: ['deriveKey', 'deriveBits'] });
+  assert.equal('key_ops' in ecdh.publicJwk, false);
+
+  const plain = await generate('EC');
+  assert.equal('key_ops' in plain.publicJwk, false);
+});
