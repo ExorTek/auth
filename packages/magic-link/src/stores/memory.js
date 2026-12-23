@@ -92,16 +92,49 @@ export function memoryStore(options = {}) {
         });
       }
     },
-    getById: id => /** @type {Promise<import('../index.js').MagicLinkRecord | null>} */ (store.getById(id)),
-    listByEmail: email => /** @type {Promise<import('../index.js').MagicLinkRecord[]>} */ (store.listByIndex(email)),
-    consume: id => store.mutate(id, record => markConsumed(record, Date.now())),
+    // An expired record reads as absent and cannot be consumed, as on Redis,
+    // where its key is gone; the sweep removes it later. Expiry is judged on
+    // the stored record (a copy carries no 60 s deadline), and `mutate` hands
+    // over the record itself, so the reads copy it there.
+    async getById(id) {
+      /** @type {import('../index.js').MagicLinkRecord | null} */
+      let found = null;
+      await store.mutate(id, record => {
+        if (!isExpired(record, Date.now())) {
+          found = structuredClone(record);
+        }
+        return false;
+      });
+      return found;
+    },
+    async listByEmail(email) {
+      const now = Date.now();
+      /** @type {import('../index.js').MagicLinkRecord[]} */
+      const live = [];
+      await store.mutateByIndex(email, record => {
+        if (!isExpired(record, now)) {
+          live.push(structuredClone(record));
+        }
+        return false;
+      });
+      return live;
+    },
+    consume: id =>
+      store.mutate(id, record => {
+        const now = Date.now();
+        return !isExpired(record, now) && markConsumed(record, now);
+      }),
 
     async getAndConsume(id) {
       /** @type {import('../index.js').MagicLinkRecord | null} */
       let before = null;
       const consumed = await store.mutate(id, record => {
+        const now = Date.now();
+        if (isExpired(record, now)) {
+          return false;
+        }
         before = structuredClone(record);
-        return markConsumed(record, Date.now());
+        return markConsumed(record, now);
       });
       return before && { record: before, consumed };
     },

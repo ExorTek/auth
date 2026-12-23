@@ -223,3 +223,20 @@ test('memory store shares no object with its caller (same as Redis)', async () =
   });
   store._stop();
 });
+
+test('an expired record reads as absent and cannot be consumed, as on Redis', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const store = memoryStore();
+  try {
+    await store.put(record('id1', 'a@x.com', { expiresAt: Date.now() + 1000 }));
+    await store.put(record('id2', 'a@x.com', { expiresAt: undefined }));
+    t.mock.timers.tick(60_001);
+    assert.equal(await store.getById('id1'), null);
+    assert.equal(await store.getById('id2'), null, 'a record without expiresAt lives 60 s');
+    assert.equal(await store.consume('id1'), false);
+    assert.equal(await store.getAndConsume('id1'), null);
+    assert.deepEqual(await store.listByEmail('a@x.com'), []);
+  } finally {
+    store._stop();
+  }
+});
