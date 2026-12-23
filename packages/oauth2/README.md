@@ -70,7 +70,10 @@ verifyChallenge(codeVerifier, codeChallenge); // constant-time S256 check
 ```
 
 `discover(issuer)` returns an issuer's discovery document, cached for 24 hours; `doc.raw` holds every field the
-issuer published.
+issuer published, and each call gets its own copy. The issuer must be https (http only on a loopback host, whose
+document may then name loopback http endpoints). Never pass an issuer taken from user input without `allowHost`:
+`discover(issuer, { allowHost: (hostname) => allowed.has(hostname) })` refuses a host before any request and checks
+the host of every endpoint in the document.
 
 ## Log in with a provider
 
