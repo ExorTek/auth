@@ -62,7 +62,8 @@ authentication.finish({
     publicKeyCose?: Map,
     publicKey?: KeyObject,     // needs `algorithm`
     algorithm?: number,        // required with publicKeyJwk / publicKey; must match the COSE key if given
-    counter: number,           // stored signCount
+    counter: number,           // stored signCount, an integer 0 … 2^32 - 1
+    backupEligible?: boolean,  // stored BE; an assertion whose BE flag differs is AUTH_DATA_INVALID
   },
   expectedUserId?: string,     // the user this ceremony is for — the credential must belong to them
   requireUserVerification?: boolean,   // default true
@@ -73,10 +74,12 @@ authentication.finish({
 }): Promise<{
   verified: true,
   newCounter: number,          // persist this — overwrite credential.counter
-  credentialId: string,
+  credentialId: string,        // credential.id, the stored id
   userHandle: Uint8Array | null,  // only when it matches credential.userHandle
   userHandleVerified: boolean,
   userId: string | undefined,  // expectedUserId, or the userId given to begin
+  userPresent: boolean, userVerified: boolean,  // the UP / UV flags
+  authenticatorAttachment?: 'platform' | 'cross-platform', // as the client reported it
   deviceType, backedUp,
   extensionResults, rpId,
   clientData: { origin, crossOrigin, topOrigin? },
@@ -90,7 +93,17 @@ must equal `expectedUserId` when that is set — or, without it, the
 stored `userHandle` must equal the response's. Any mismatch is `CREDENTIAL_MISMATCH` — this
 is what stops an attacker completing the victim's ceremony with their
 own passkey when "the credential" and "the user" are looked up
-separately.
+separately. The `userHandle` comparison runs only after the signature
+verified, so a wrong guess without the private key fails as
+`SIGNATURE_INVALID` and tells nothing about the handle.
+
+Every option is type-checked before the challenge is consumed: a policy
+flag that is not a boolean (`"false"` from an environment variable,
+`null` from JSON config) is `INVALID_ARGUMENT`, not read by truthiness, and
+a configuration error never spends the challenge. Response fields are
+bounded before they are decoded: `clientDataJSON` 4,096 bytes,
+`authenticatorData` 66,000, `signature` 2,048, `userHandle` 64, and the
+credential id 1,023.
 
 The assertion signature does not cover `userHandle`, so the client can set
 it to anything. It is returned only when it matches the `userHandle` you
@@ -124,33 +137,16 @@ const { credential } = await authentication.finish({
   expectedOrigin,
   challengeSecret,
   challengeStore,
-  resolveCredential: async (credentialId, userHandle) => db.passkeys.findById(credentialId),
-});
-req.session.userId = credential.userId;
-```
-
-Without `expectedUserId`, the assertion must carry a `userHandle` that matches
-the stored one.
-
-## Discoverable (usernameless) login
-
-Let the library do the lookup and the owner binding:
-
-```js
-const { credential } = await authentication.finish({
-  response: req.body,
-  challengeToken,
-  expectedRpId,
-  expectedOrigin,
-  challengeSecret,
-  challengeStore,
   resolveCredential: async credentialId => db.passkeys.findById(credentialId),
 });
 req.session.userId = credential.userId;
 ```
 
 Without `expectedUserId`, the assertion must carry a `userHandle` that matches
-the stored one.
+the stored one. `resolveCredential` is only called once the challenge token's
+signature, expiry and binding have been checked, and with a credential id that
+is base64url of at most 1,023 bytes, so a forged token never reaches your
+database.
 
 ## Keeping the passkey provider in sync
 
