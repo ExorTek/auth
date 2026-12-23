@@ -20,7 +20,7 @@ import { isLoopbackHost } from '@exortek/shared/http';
 import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 
 import { authenticationRequirementsNotMet, ErrorCode, OidcError } from '../internal/errors.js';
-import { assertNonEmptyString, assertObject, invalidArgument } from '../internal/guards.js';
+import { assertNonEmptyString, assertObject, assertOptionalObject, invalidArgument } from '../internal/guards.js';
 import { buildEndSessionUrl } from '../internal/logout.js';
 
 /** Map the camelCase OIDC auth-request options onto their wire names. */
@@ -60,7 +60,32 @@ const AUTH_PARAM_NAMES = {
  * @property {typeof fetch} [fetch]          Override used only for the logout-endpoint metadata fetch (tests / proxies).
  * @property {{ set: Function, get: Function, delete: Function }} [store]  Flow-session store keyed by `state`. To complete a callback from the store (no `session`),
  *   pass the same `sessionBinding` to `authorize` and `handleCallback`.
+ * @property {'post'|'basic'} [clientAuth]  Client authentication at the token endpoint (default `post`); not picked from discovery.
+ * @property {boolean} [requireAtHash]      Refuse an id_token without `at_hash` when an access token was issued (default false).
+ * @property {string|number} [idTokenMaxAge]  Refuse an id_token whose `iat` is older than this (default unbounded).
+ * @property {{ maxAuthAge?: string|number, allowUnboundStore?: boolean, unverifiedEmail?: 'omit'|'warn'|'reject' }} [security]
+ *   Forwarded to the oauth2 hub's `security`; `clockTolerance` stays a top-level option.
  */
+
+const CONFIG_KEYS = new Set([
+  'issuer',
+  'clientId',
+  'clientSecret',
+  'redirectUri',
+  'scope',
+  'idTokenAlgs',
+  'clockTolerance',
+  'maxAge',
+  'acrValues',
+  'jwksOptions',
+  'endSessionEndpoint',
+  'fetch',
+  'store',
+  'clientAuth',
+  'requireAtHash',
+  'idTokenMaxAge',
+  'security',
+]);
 
 /**
  * Create an OpenID Connect relying-party client.
@@ -69,7 +94,14 @@ const AUTH_PARAM_NAMES = {
  */
 export function createClient(config) {
   assertObject(config, 'createClient.config');
+  // A misspelt option would otherwise be dropped, and the control it names
+  // (requireAtHash, idTokenMaxAge, ...) silently left off.
+  const unknown = Object.keys(config).filter(key => !CONFIG_KEYS.has(key));
+  if (unknown.length > 0) {
+    throw invalidArgument(`createClient(config): unknown option ${unknown.map(k => `\`${k}\``).join(', ')}`);
+  }
   const { issuer, clientId, clientSecret, redirectUri } = config;
+  assertOptionalObject(config.security, 'createClient.config.security');
 
   assertNonEmptyString(issuer, 'createClient.config.issuer');
   assertNonEmptyString(clientId, 'createClient.config.clientId');
@@ -93,6 +125,9 @@ export function createClient(config) {
     issuer,
     idTokenAlgs: config.idTokenAlgs,
     jwksOptions: config.jwksOptions,
+    clientAuth: config.clientAuth,
+    requireAtHash: config.requireAtHash,
+    idTokenMaxAge: config.idTokenMaxAge,
     mapUser: mapStandardClaims,
   });
   const provider = providerFactory({
@@ -108,7 +143,10 @@ export function createClient(config) {
     /** @type {Parameters<typeof createOAuth>[0]} */ ({
       providers: [provider],
       store: config.store,
-      security: config.clockTolerance === undefined ? {} : { clockTolerance: config.clockTolerance },
+      security: {
+        ...config.security,
+        ...(config.clockTolerance === undefined ? {} : { clockTolerance: config.clockTolerance }),
+      },
     }),
   );
 

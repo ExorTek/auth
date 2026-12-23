@@ -33,7 +33,7 @@ export async function makeSigner({ kid = 'test-key-1', alg = 'ES256' } = {}) {
  *
  * @param {{
  *   publicJwks: object[],
- *   token?: (body: URLSearchParams) => object,
+ *   token?: (body: URLSearchParams, req: import('node:http').IncomingMessage) => object,
  *   userinfo?: (auth: string | undefined) => object,
  *   extraDiscovery?: object,
  * }} config
@@ -69,7 +69,7 @@ export async function startStubAS(config) {
       req.on('data', c => chunks.push(c));
       req.on('end', () => {
         const body = new URLSearchParams(Buffer.concat(chunks).toString());
-        json(200, token ? token(body) : { access_token: 'at', token_type: 'Bearer' });
+        json(200, token ? token(body, req) : { access_token: 'at', token_type: 'Bearer' });
       });
       return;
     }

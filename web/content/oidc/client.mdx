@@ -44,6 +44,13 @@ const client = createClient({
 | `clockTolerance` | `string \| number?` | Leeway for `exp`/`nbf`/`iat`. |
 | `store` | object? | Flow-session store keyed by `state` (else the session is carried by the caller). |
 | `endSessionEndpoint` | `string?` | Pin the logout endpoint instead of discovering it. |
+| `clientAuth` | `'post' \| 'basic'?` | Client authentication at the token endpoint (default `'post'`). Not picked from the discovery document. |
+| `requireAtHash` | `boolean?` | Refuse an `id_token` without `at_hash` when an access token was issued (default `false`). |
+| `idTokenMaxAge` | `string \| number?` | Refuse an `id_token` whose `iat` is older than this (default unbounded). |
+| `security` | object? | Passed to the oauth2 hub: `maxAuthAge`, `allowUnboundStore`, `unverifiedEmail`. |
+
+An option `createClient` does not know is refused with `INVALID_ARGUMENT`, so a
+misspelt control is never left off without notice.
 
 ## `authorize(options?)`
 
