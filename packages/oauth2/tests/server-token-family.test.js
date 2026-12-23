@@ -87,3 +87,39 @@ test('token exchange: the exchanged token goes inactive with the family it came 
   assert.equal(again.status, 400);
   assert.equal(body(again).error, 'invalid_grant');
 });
+
+test('token exchange refuses a requested_token_type it cannot issue and an actor_token', async () => {
+  const { server } = buildServer({
+    clients: [
+      {
+        clientId: 'app',
+        clientSecret: 's3cret-value-strong',
+        tokenEndpointAuthMethod: 'client_secret_post',
+        redirectUris: ['https://app.example.com/cb'],
+        grantTypes: ['client_credentials', EXCHANGE],
+        scope: ['read'],
+      },
+    ],
+    grants: ['client_credentials', EXCHANGE],
+  });
+  const subject = body(await server.token(post({ ...APP, grant_type: 'client_credentials', scope: 'read' })));
+  const exchange = extra =>
+    server.token(
+      post({
+        ...APP,
+        grant_type: EXCHANGE,
+        subject_token: subject.access_token,
+        subject_token_type: ACCESS_TOKEN_TYPE,
+        ...extra,
+      }),
+    );
+  for (const extra of [
+    { requested_token_type: 'urn:ietf:params:oauth:token-type:refresh_token' },
+    { actor_token: subject.access_token, actor_token_type: ACCESS_TOKEN_TYPE },
+  ]) {
+    const res = await exchange(extra);
+    assert.equal(res.status, 400, JSON.stringify(extra));
+    assert.equal(body(res).error, 'invalid_request');
+  }
+  assert.equal((await exchange({ requested_token_type: ACCESS_TOKEN_TYPE })).status, 200);
+});

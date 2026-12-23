@@ -49,6 +49,17 @@ export async function tokenExchangeGrant(req, ctx) {
     );
   }
 
+  // RFC 8693 §2.1: what this server cannot honour is refused, not ignored.
+  if (isNonEmptyString(req.form.requested_token_type) && req.form.requested_token_type !== ACCESS_TOKEN_TYPE) {
+    throw new ServerError(
+      ProtocolError.INVALID_REQUEST,
+      `unsupported requested_token_type ${JSON.stringify(req.form.requested_token_type)}; only access tokens are issued`,
+    );
+  }
+  if (req.form.actor_token !== undefined || req.form.actor_token_type !== undefined) {
+    throw new ServerError(ProtocolError.INVALID_REQUEST, 'actor_token is not supported');
+  }
+
   const { active, claims } = await config.tokens.introspect(subjectToken, { issuer: config.issuer });
   if (!active || !claims || !isNonEmptyString(claims.sub) || (await isAccessRevoked(config, claims))) {
     throw new ServerError(ProtocolError.INVALID_GRANT, 'subject_token is not valid');
