@@ -60,11 +60,12 @@ export function compareBackupCode(candidate, stored, options) {
  *   if (idx === null) return res.status(401).end()
  *   await db.markBackupCodeUsed(userId, idx)   // single-use
  *
- * Store the codes **hashed** — bcrypt / argon2 / a strong keyed HMAC.
- * This helper hands off the compare to {@link compareBackupCode}, so
- * if your `storedList` is a list of plain strings the raw input is
- * matched against them directly; wire it into your hash routine
- * yourself when you're storing digests.
+ * `storedList` holds **plaintext** codes: the input is compared with
+ * each entry as it is, so a list of hashes never matches. To store the
+ * codes hashed, use `hashBackupCodes` at enrolment and
+ * `verifyHashedBackupCode` / `consumeBackupCode` at redemption;
+ * `consumeBackupCode` also spends a code atomically, which a
+ * read-check-write around this helper does not.
  *
  * @param {string} candidate       User-supplied code (any case / spacing).
  * @param {string[]} storedList    Your saved codes (in the order you
