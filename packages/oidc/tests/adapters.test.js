@@ -557,3 +557,63 @@ describe('provider discovery path', () => {
     assert.equal(tenant.discovery.path, '/t1/.well-known/openid-configuration');
   });
 });
+
+describe('discovery ownership does not depend on mount order', () => {
+  async function serverAndProvider() {
+    const { createServer } = await import('@exortek/oauth2/server');
+    const { generateKeyPairSync } = await import('node:crypto');
+    const kp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const server = createServer({
+      issuer: ISSUER,
+      jwksUri: `${ISSUER}/.well-known/jwks.json`,
+      clients: [
+        {
+          clientId: 'app',
+          clientSecret: 's3cret-value-strong',
+          tokenEndpointAuthMethod: 'client_secret_post',
+          redirectUris: ['https://app.example.com/cb'],
+          grantTypes: ['authorization_code'],
+          scope: ['openid'],
+        },
+      ],
+      grants: ['authorization_code'],
+      tokens: { issue() {}, introspect() {} },
+      authenticateUser: () => null,
+      oidc: { idToken: { signingKey: kp.privateKey, alg: 'ES256' } },
+    });
+    const signer = await makeSigner();
+    const create = () =>
+      createProvider({
+        issuer: ISSUER,
+        server,
+        jwks: [signer.publicJwk],
+        logout: { postLogoutRedirectUris: ['https://app.example.com/out'] },
+      });
+    return { server, create };
+  }
+
+  it('fastify: server mounted before the provider exists', async () => {
+    const { oauth2ServerPlugin } = await import('@exortek/oauth2/server/fastify');
+    const { server, create } = await serverAndProvider();
+    const app = Fastify();
+    cleanups.push(() => app.close());
+    await app.register(oauth2ServerPlugin, { server });
+    await app.register(oidcProviderPlugin, { provider: create() });
+    await app.ready();
+    const res = await app.inject({ method: 'GET', url: '/.well-known/openid-configuration' });
+    assert.equal(JSON.parse(res.body).end_session_endpoint, `${ISSUER}/end_session`);
+  });
+
+  it('express: server mounted before the provider exists', async () => {
+    const { mountOAuth2Server } = await import('@exortek/oauth2/server/express');
+    const { server, create } = await serverAndProvider();
+    const app = express();
+    mountOAuth2Server(app, server);
+    mountOidcProvider(app, create());
+    const listener = app.listen(0, '127.0.0.1');
+    await new Promise(resolve => listener.once('listening', resolve));
+    cleanups.push(() => new Promise(resolve => listener.close(resolve)));
+    const res = await fetch(`http://127.0.0.1:${listener.address().port}/.well-known/openid-configuration`);
+    assert.equal((await res.json()).end_session_endpoint, `${ISSUER}/end_session`);
+  });
+});

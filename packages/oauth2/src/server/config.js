@@ -60,6 +60,8 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {boolean} fapi
  * @property {boolean} oidcEnabled
  * @property {boolean} [oidcDiscoveryClaimed]  set by a layer that serves the discovery document itself
+ * @property {() => Record<string, unknown>} [oidcDiscoveryDocument]  set by that layer: the document the server's own openid-configuration route answers with
+ * @property {boolean} [openidConfigurationMounted]  set by the adapters once they mounted the openid-configuration route
  * @property {import('./index.js').OidcConfig} [oidc]
  * @property {import('./issuers/id-token.js').IdTokenSigner} [idTokenSigner]
  * @property {import('./clients.js').ClientRegistry} registry

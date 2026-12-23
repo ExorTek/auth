@@ -189,11 +189,14 @@ export function createProvider(config) {
     base: serverDoc,
   });
 
-  // One owner for `/.well-known/openid-configuration`: this provider's
-  // document extends the server's, so the server's own adapters stand down.
+  // One document at `/.well-known/openid-configuration`, this provider's:
+  // it extends the server's. A server mounted later stands down; one mounted
+  // already answers on its route with this document, and the provider's
+  // adapters then leave the path to it.
   const server = /** @type {{ _config?: any }} */ (/** @type {unknown} */ (config.server));
   if (server && isObject(server._config)) {
     server._config.oidcDiscoveryClaimed = true;
+    server._config.oidcDiscoveryDocument = () => discoveryDoc;
   }
 
   const publicJwks = normalizeJwks(config.jwks);
@@ -211,6 +214,8 @@ export function createProvider(config) {
   return {
     issuer,
     idTokenSigner,
+    /** @internal whether the server's adapter already serves the discovery route (with this provider's document) */
+    _discoveryServedByServer: () => server?._config?.openidConfigurationMounted === true,
     /** Whether UserInfo answers CORS (adapters then also route the preflight). */
     userinfoCors: isArray(corsOrigins) && corsOrigins.length > 0,
 

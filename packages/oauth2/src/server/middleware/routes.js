@@ -7,7 +7,7 @@ import { pathOf } from '@exortek/shared/http';
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 
 /**
- * @typedef {'metadata' | 'authorize' | 'token' | 'revoke' | 'introspect' | 'par' | 'deviceAuthorization' | 'register'} RouteHandlerName
+ * @typedef {'metadata' | 'openidConfiguration' | 'authorize' | 'token' | 'revoke' | 'introspect' | 'par' | 'deviceAuthorization' | 'register'} RouteHandlerName
  *   the server method (and `oauth2Handlers` key) that answers a route
  */
 
@@ -31,7 +31,7 @@ const ROUTES = [
   {
     method: 'GET',
     path: '{issuerPath}/.well-known/openid-configuration',
-    handler: 'metadata',
+    handler: 'openidConfiguration',
     when: serveOpenidConfiguration,
   },
   // RFC 6749 §3.1 allows POST; OIDC Core §3.1.2.1 requires it of an OpenID Provider.
@@ -105,6 +105,25 @@ export function endpointPaths(server) {
     }
   }
   return out;
+}
+
+/**
+ * Record that this server's adapter mounted `/.well-known/openid-configuration`,
+ * so an `@exortek/oidc` provider created afterwards leaves the path to it:
+ * the route then answers with the provider's document.
+ *
+ * @param {any} server
+ * @param {boolean | undefined} openidConfiguration  the adapter option
+ */
+export function markOpenidConfigurationMounted(server, openidConfiguration) {
+  if (isObjectConfig(server) && serveOpenidConfiguration(server, openidConfiguration)) {
+    server._config.openidConfigurationMounted = true;
+  }
+}
+
+/** @param {any} server @returns {boolean} */
+function isObjectConfig(server) {
+  return typeof server?._config === 'object' && server._config !== null;
 }
 
 /**

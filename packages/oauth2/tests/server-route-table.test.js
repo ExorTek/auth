@@ -9,7 +9,17 @@ import Fastify from 'fastify';
 import { mountOAuth2Server } from '../src/server/middleware/express.js';
 import { oauth2ServerPlugin } from '../src/server/middleware/fastify.js';
 
-const HANDLERS = ['metadata', 'authorize', 'token', 'revoke', 'introspect', 'par', 'deviceAuthorization', 'register'];
+const HANDLERS = [
+  'metadata',
+  'openidConfiguration',
+  'authorize',
+  'token',
+  'revoke',
+  'introspect',
+  'par',
+  'deviceAuthorization',
+  'register',
+];
 
 const ENDPOINT_URLS = {
   authorization: 'https://as.example.com/authz',
@@ -40,7 +50,7 @@ function stubServer(config = {}) {
 }
 
 const AS_METADATA = ['GET /.well-known/oauth-authorization-server metadata'];
-const OPENID = ['GET /.well-known/openid-configuration metadata'];
+const OPENID = ['GET /.well-known/openid-configuration openidConfiguration'];
 const ENDPOINTS = [
   'GET /authz authorize',
   'POST /authz authorize',
@@ -81,7 +91,7 @@ const CASES = [
     config: { issuer: 'https://as.example.com/t1/', oidcEnabled: true },
     expected: [
       'GET /.well-known/oauth-authorization-server/t1 metadata',
-      'GET /t1/.well-known/openid-configuration metadata',
+      'GET /t1/.well-known/openid-configuration openidConfiguration',
       ...ENDPOINTS,
     ],
   },

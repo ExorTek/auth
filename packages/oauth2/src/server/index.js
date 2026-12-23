@@ -187,9 +187,28 @@ function assembleServer(config, sweepers) {
     return onError === undefined ? limited : createObserved(onError, endpoint, limited);
   };
 
+  const metadata = createMetadataHandler(resolved);
   return {
     /** RFC 8414 authorization-server metadata document. */
-    metadata: createMetadataHandler(resolved),
+    metadata,
+
+    /**
+     * `/.well-known/openid-configuration`: the document of the OpenID layer
+     * that extends this server (an `@exortek/oidc` provider) once one exists,
+     * else this server's metadata. Decided per request, so the route works
+     * whichever of the two was mounted first.
+     */
+    openidConfiguration() {
+      const document = resolved.oidcDiscoveryDocument;
+      if (typeof document !== 'function') {
+        return metadata();
+      }
+      return {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' },
+        body: JSON.stringify(document()),
+      };
+    },
 
     /** The metadata document as a plain object (the body of {@link metadata}), for layers that extend it. */
     metadataDocument: () => structuredClone(buildMetadata(resolved)),

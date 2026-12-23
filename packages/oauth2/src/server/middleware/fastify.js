@@ -18,7 +18,7 @@ import { isFunction, isObject } from '@exortek/shared/predicates';
 
 import { errorResponse } from '../response.js';
 import { peerCertificateOf } from './peer-certificate.js';
-import { serverRoutes } from './routes.js';
+import { markOpenidConfigurationMounted, serverRoutes } from './routes.js';
 
 /**
  * @typedef {Object} OAuth2ServerPluginOptions
@@ -40,6 +40,7 @@ async function oauth2ServerPluginFn(fastify, options) {
   for (const { method, path, handler } of serverRoutes(server, options.openidConfiguration)) {
     fastify.route({ method, url: `${base}${path}`, handler: adapt(server[handler]) });
   }
+  markOpenidConfigurationMounted(server, options.openidConfiguration);
 }
 
 /**
@@ -52,11 +53,12 @@ async function oauth2ServerPluginFn(fastify, options) {
  *   app.post('/token', oauth2.token);
  *
  * @param {ReturnType<import('../index.js').createServer>} server
- * @returns {{ metadata: Function, authorize: Function, token: Function, revoke: Function, introspect: Function, par: Function, deviceAuthorization: Function, register: Function }}
+ * @returns {{ metadata: Function, openidConfiguration: Function, authorize: Function, token: Function, revoke: Function, introspect: Function, par: Function, deviceAuthorization: Function, register: Function }}
  */
 export function oauth2Handlers(server) {
   return {
     metadata: adapt(server.metadata),
+    openidConfiguration: adapt(server.openidConfiguration),
     authorize: adapt(server.authorize),
     token: adapt(server.token),
     revoke: adapt(server.revoke),

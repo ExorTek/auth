@@ -14,15 +14,18 @@ import { isNonEmptyString } from '@exortek/shared/predicates';
 export function providerRoutes(provider) {
   const meta = provider.metadata();
   /** @type {ReturnType<typeof providerRoutes>} */
-  const routes = {
-    // OIDC Discovery §4: the well-known segment follows the issuer's path.
-    discovery: {
+  const routes = {};
+  // OIDC Discovery §4: the well-known segment follows the issuer's path.
+  // Left out when the server mounted it first: that route already answers
+  // with this provider's document, and a second route would clash.
+  if (!provider._discoveryServedByServer()) {
+    routes.discovery = {
       method: 'GET',
       path: `${pathOf(meta.issuer).replace(/\/+$/, '')}/.well-known/openid-configuration`,
       handler: provider.discoveryHandler(),
-    },
-    jwks: { method: 'GET', path: pathOf(meta.jwks_uri), handler: provider.jwksHandler() },
-  };
+    };
+  }
+  routes.jwks = { method: 'GET', path: pathOf(meta.jwks_uri), handler: provider.jwksHandler() };
   if (isNonEmptyString(meta.userinfo_endpoint)) {
     // OIDC Core §5.3.1: the OP MUST support both GET and POST on UserInfo.
     const path = pathOf(meta.userinfo_endpoint);
