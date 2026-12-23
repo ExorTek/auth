@@ -105,7 +105,7 @@ headers({
       defaultSrc?: string[] | false,   // false removes a default
       scriptSrc?: string[] | false,
       styleSrc?:  string[] | false,
-      // ... any CSP directive, camelCase
+      // ... any CSP directive, camelCase or 'kebab-case' (one spelling per directive)
     },
     reportOnly?: boolean,    // → Content-Security-Policy-Report-Only
   },
