@@ -33,6 +33,12 @@ endpoint is bounded:
   `redirect_uri`, `scope`, `state`, PKCE, `nonce`, `resource`,
   `authorization_details`, the OIDC request parameters, `dpop_jkt`). Other
   fields are dropped.
+- The request is checked as `/authorize` would check it: a registered
+  `redirect_uri`, `response_type=code`, PKCE S256, scope within the
+  client's ceiling, allowed `resource` and `authorization_details`, a
+  supported `response_mode`. A request that fails is refused with the same
+  error code, as JSON, before it is stored. A `dpop_jkt` that differs from
+  the key of the DPoP proof sent with the push is `invalid_request`.
 - `maxRequestBytes` (default `16384`) caps the stored parameters of one
   request, counted as UTF-8; a larger request is refused with
   `invalid_request`.

@@ -523,7 +523,7 @@ async function requireClient(clientId, config) {
  * @param {import('../clients.js').Client} client
  * @returns {string}
  */
-function requireRegisteredRedirectUri(redirectUri, client) {
+export function requireRegisteredRedirectUri(redirectUri, client) {
   if (!isNonEmptyString(redirectUri)) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, 'missing redirect_uri');
   }
