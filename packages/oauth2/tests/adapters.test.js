@@ -52,7 +52,9 @@ test('express: an unexpected throw is masked as server_error, not leaked', async
 test('express: mountOAuth2Server registers every endpoint', () => {
   const routes = [];
   const app = { get: p => routes.push(['GET', p]), post: p => routes.push(['POST', p]) };
-  const { server } = buildServer();
+  const { server } = buildServer({
+    grants: ['authorization_code', 'refresh_token', 'urn:ietf:params:oauth:grant-type:device_code'],
+  });
   mountOAuth2Server(app, server);
   const paths = routes.map(r => r[1]);
   for (const p of ['/authorize', '/token', '/revoke', '/introspect', '/par', '/device_authorization']) {

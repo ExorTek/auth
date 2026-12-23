@@ -4,6 +4,8 @@
  */
 import { pathOf } from '@exortek/shared/http';
 
+const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
+
 /**
  * @typedef {'metadata' | 'authorize' | 'token' | 'revoke' | 'introspect' | 'par' | 'deviceAuthorization' | 'register'} RouteHandlerName
  *   the server method (and `oauth2Handlers` key) that answers a route
@@ -32,7 +34,13 @@ const ROUTES = [
   { method: 'POST', endpoint: 'revocation', handler: 'revoke' },
   { method: 'POST', endpoint: 'introspection', handler: 'introspect' },
   { method: 'POST', endpoint: 'par', handler: 'par' },
-  { method: 'POST', endpoint: 'deviceAuthorization', handler: 'deviceAuthorization' },
+  // RFC 8628 — only when the server offers the device grant.
+  {
+    method: 'POST',
+    endpoint: 'deviceAuthorization',
+    handler: 'deviceAuthorization',
+    when: server => server?._config?.grantTypes?.includes(DEVICE_GRANT) === true,
+  },
   // Dynamic client registration (RFC 7591) — only when enabled.
   {
     method: 'POST',

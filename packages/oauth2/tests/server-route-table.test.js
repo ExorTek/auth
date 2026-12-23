@@ -24,6 +24,7 @@ function stubServer(config = {}) {
         deviceAuthorization: 'https://as.example.com/device_authorization',
         registration: 'https://as.example.com/register',
       },
+      grantTypes: ['authorization_code', 'urn:ietf:params:oauth:grant-type:device_code'],
       oidcEnabled: false,
       registrationEnabled: false,
       ...config,

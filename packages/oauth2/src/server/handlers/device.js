@@ -42,6 +42,10 @@ export function createDeviceHandler(config) {
   // client (`none`) authenticates by client_id alone; a confidential client must
   // present its credentials here too, not just at the later token-endpoint poll.
   return postEndpoint(config, 'device authorization', async (req, client) => {
+    // A server without the device grant could never redeem the code.
+    if (!config.grantTypes.includes('urn:ietf:params:oauth:grant-type:device_code')) {
+      throw new ServerError(ProtocolError.UNAUTHORIZED_CLIENT, 'this server does not offer the device grant');
+    }
     if (!client.grantTypes.includes('urn:ietf:params:oauth:grant-type:device_code')) {
       throw new ServerError(ProtocolError.UNAUTHORIZED_CLIENT, 'client may not use the device grant');
     }

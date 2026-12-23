@@ -151,3 +151,23 @@ test('device: the failure window expires', async () => {
   await new Promise(r => setTimeout(r, 60));
   assert.equal(await server.device.getByUserCode('BCDF-GHJK', { key: 'k' }), undefined);
 });
+
+test('device: the device authorization endpoint answers only when the device grant is enabled', async () => {
+  const { server } = buildServer({
+    clients: [{ ...TV, grantTypes: [DEVICE] }],
+    grants: ['authorization_code', 'refresh_token'],
+  });
+  const res = await server.deviceAuthorization(post({ client_id: 'tv' }));
+  assert.equal(res.status, 400);
+  assert.equal(body(res).error, 'unauthorized_client');
+
+  const { serverRoutes } = await import('../src/server/middleware/routes.js');
+  assert.equal(
+    serverRoutes(server).some(route => route.handler === 'deviceAuthorization'),
+    false,
+  );
+  assert.equal(
+    serverRoutes(deviceServer().server).some(route => route.handler === 'deviceAuthorization'),
+    true,
+  );
+});
