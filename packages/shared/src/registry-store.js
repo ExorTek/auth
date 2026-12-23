@@ -209,7 +209,7 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
   // forgetting a blacklist entry would un-revoke its token. When no room can be
   // made, and under every other strategy, a full store rejects new records.
   const evicting = strategy === 'lru';
-  const maxSize = gc.maxSize ?? opts.maxSize ?? (evicting ? Infinity : DEFAULT_MEMORY_MAX_SIZE);
+  const maxSize = gc.maxSize ?? opts.maxSize ?? DEFAULT_MEMORY_MAX_SIZE;
   const intervalMs =
     strategy === 'interval' || strategy === 'lru'
       ? Math.max(1000, parseIntervalSeconds(gc.interval ?? '5m') * 1000)

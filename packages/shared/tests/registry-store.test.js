@@ -368,3 +368,9 @@ test('deleteAll refuses an empty filter or an undefined filter value (memory and
     assert.equal(await store.has('a'), true);
   }
 });
+
+test('memory: lru without a cap uses the default cap', () => {
+  const store = createMemoryRegistryStore(binding, { gc: { strategy: 'lru' } });
+  assert.equal(store.maxSize, 1_000_000);
+  store._stop();
+});
