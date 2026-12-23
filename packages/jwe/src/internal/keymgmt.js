@@ -40,12 +40,35 @@ import { JweError, ErrorCode, decryptionFailed } from './errors.js';
 /** @typedef {import('./encryptions.js').ContentEncryptionDescriptor} EncDescriptor */
 /** @typedef {import('./keys.js').KeyInput} KeyInput */
 
-/** JOSE curve name → OpenSSL named curve; secp256k1 is not an ECDH-ES curve here. */
-const EC_CURVES = {
-  'P-256': ALL_EC_CURVES['P-256'],
-  'P-384': ALL_EC_CURVES['P-384'],
-  'P-521': ALL_EC_CURVES['P-521'],
-};
+/**
+ * The key-agreement curves ECDH-ES is registered for: P-256, P-384, P-521
+ * (RFC 7518 §4.6) and X25519, X448 (RFC 8037 §3.2). secp256k1 is not one
+ * of them. Both directions use this one predicate, so the package never
+ * accepts a token it would refuse to produce.
+ */
+/** @type {Set<string>} */
+const ECDH_EC_CURVES = new Set([ALL_EC_CURVES['P-256'], ALL_EC_CURVES['P-384'], ALL_EC_CURVES['P-521']]);
+
+/**
+ * The ECDH-ES curve of `key`, as `generateKeyPairSync` arguments, or throw
+ * INVALID_KEY for any other key type or curve.
+ *
+ * @param {import('node:crypto').KeyObject} key
+ * @returns {{ type: 'ec', options: { namedCurve: string } } | { type: 'x25519' | 'x448', options: {} }}
+ */
+function ecdhCurve(key) {
+  const type = key.asymmetricKeyType;
+  if (type === 'ec') {
+    const namedCurve = /** @type {string | undefined} */ (key.asymmetricKeyDetails?.namedCurve);
+    if (namedCurve !== undefined && ECDH_EC_CURVES.has(namedCurve)) {
+      return { type: 'ec', options: { namedCurve } };
+    }
+  } else if (type === 'x25519' || type === 'x448') {
+    return { type, options: {} };
+  }
+  const detail = type === 'ec' ? `ec/${key.asymmetricKeyDetails?.namedCurve}` : String(type);
+  throw new JweError(ErrorCode.INVALID_KEY, `ECDH-ES needs an EC (P-256/384/521), X25519 or X448 key, got ${detail}.`);
+}
 
 /**
  * The wrap output: the CEK plus the Encrypted Key segment and any
@@ -214,18 +237,13 @@ function assertCekLength(cek, enc) {
  * @returns {{ z: Buffer, epk: Record<string, unknown> }}
  */
 function ecdhAgreeSender(recipient) {
-  const jwk = /** @type {Record<string, string>} */ (recipient.export({ format: 'jwk' }));
-  let ephemeral;
-  if (jwk.kty === 'EC' && EC_CURVES[/** @type {keyof typeof EC_CURVES} */ (jwk.crv)]) {
-    ephemeral = generateKeyPairSync('ec', { namedCurve: EC_CURVES[/** @type {keyof typeof EC_CURVES} */ (jwk.crv)] });
-  } else if (jwk.kty === 'OKP' && jwk.crv === 'X25519') {
-    ephemeral = generateKeyPairSync('x25519');
-  } else {
-    throw new JweError(
-      ErrorCode.INVALID_KEY,
-      `ECDH-ES needs an EC (P-256/384/521) or X25519 recipient key, got ${jwk.kty}/${jwk.crv}.`,
-    );
-  }
+  const curve = ecdhCurve(recipient);
+  const ephemeral =
+    curve.type === 'ec'
+      ? generateKeyPairSync('ec', curve.options)
+      : curve.type === 'x25519'
+        ? generateKeyPairSync('x25519')
+        : generateKeyPairSync('x448');
   const z = diffieHellman({ privateKey: ephemeral.privateKey, publicKey: recipient });
   return { z, epk: /** @type {Record<string, unknown>} */ (ephemeral.publicKey.export({ format: 'jwk' })) };
 }
@@ -239,6 +257,7 @@ function ecdhAgreeSender(recipient) {
  * @returns {Buffer}
  */
 function ecdhAgreeRecipient(privateKey, epk) {
+  ecdhCurve(privateKey);
   if (!isObject(epk)) {
     throw new JweError(
       ErrorCode.INVALID_HEADER,

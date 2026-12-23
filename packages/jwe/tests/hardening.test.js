@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes, generateKeyPairSync } from 'node:crypto';
+import { randomBytes, generateKeyPairSync, createHash, createCipheriv, diffieHellman } from 'node:crypto';
 
 import { encrypt, encryptJson, decrypt, decryptJson, JweError, ErrorCode } from '../src/index.js';
 import { contentEncrypt } from '../src/internal/content.js';
@@ -312,4 +312,57 @@ test('crit can still be set through options.header', async () => {
   assert.deepEqual((await decrypt(token, key, opts)).protectedHeader.crit, ['x']);
   const jwe = await encryptJson({ a: 1 }, [{ key, alg: 'A256KW' }], { enc: 'A256GCM', header: { x: 1, crit: ['x'] } });
   assert.deepEqual((await decryptJson(jwe, key, opts)).protectedHeader.crit, ['x']);
+});
+
+// ECDH-ES curves: one list on both sides (RFC 7518 §4.6, RFC 8037)
+
+/** Hand-build a bare ECDH-ES / A256GCM token for `recipient` on its own curve. */
+function forgeEcdhEs(type, options, recipient) {
+  const eph = generateKeyPairSync(type, options);
+  const u32 = n => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32BE(n);
+    return b;
+  };
+  const lp = d => Buffer.concat([u32(d.length), d]);
+  const z = diffieHellman({ privateKey: eph.privateKey, publicKey: recipient });
+  const cek = createHash('sha256')
+    .update(u32(1))
+    .update(z)
+    .update(Buffer.concat([lp(Buffer.from('A256GCM')), lp(Buffer.alloc(0)), lp(Buffer.alloc(0)), u32(256)]))
+    .digest();
+  const encHeader = b64u(
+    JSON.stringify({ alg: 'ECDH-ES', enc: 'A256GCM', epk: eph.publicKey.export({ format: 'jwk' }) }),
+  );
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', cek, iv);
+  cipher.setAAD(Buffer.from(encHeader));
+  const ct = Buffer.concat([cipher.update('{"a":1}'), cipher.final()]);
+  return [encHeader, '', b64u(iv), b64u(ct), b64u(cipher.getAuthTag())].join('.');
+}
+
+test('ECDH-ES decrypt refuses a recipient key on secp256k1', async () => {
+  const kp = generateKeyPairSync('ec', { namedCurve: 'secp256k1' });
+  const token = forgeEcdhEs('ec', { namedCurve: 'secp256k1' }, kp.publicKey);
+  await assert.rejects(
+    decrypt(token, kp.privateKey, { alg: ['ECDH-ES'], enc: ['A256GCM'] }),
+    isCode(ErrorCode.INVALID_KEY),
+  );
+  await assert.rejects(
+    encrypt({ a: 1 }, kp.publicKey, { alg: 'ECDH-ES', enc: 'A256GCM' }),
+    isCode(ErrorCode.INVALID_KEY),
+  );
+});
+
+test('ECDH-ES works with X448 in both directions', async () => {
+  const kp = generateKeyPairSync('x448');
+  const opts = { alg: ['ECDH-ES', 'ECDH-ES+A256KW'], enc: ['A256GCM'] };
+  const forged = forgeEcdhEs('x448', {}, kp.publicKey);
+  assert.equal((await decrypt(forged, kp.privateKey, opts)).payload.a, 1);
+  for (const alg of ['ECDH-ES', 'ECDH-ES+A256KW']) {
+    const token = await encrypt({ a: 2 }, kp.publicKey, { alg, enc: 'A256GCM' });
+    const { payload, protectedHeader } = await decrypt(token, kp.privateKey, opts);
+    assert.equal(payload.a, 2);
+    assert.equal(protectedHeader.epk.crv, 'X448');
+  }
 });
