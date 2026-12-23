@@ -44,6 +44,9 @@ import { parseDurationSeconds } from './internal/duration.js';
  */
 export async function validateClaims(payload, header, options) {
   const opts = options || {};
+  if (opts.currentDate !== undefined && !_isValidDate(opts.currentDate)) {
+    throw invalidArgument('verify.options.currentDate must be a valid Date');
+  }
   const now = _now(opts.currentDate);
   const tolerance = opts.clockTolerance !== undefined ? parseDurationSeconds(opts.clockTolerance) : 0;
   if (tolerance < 0) {
@@ -386,4 +389,15 @@ async function _resolveJti(spec) {
 function _now(currentDate) {
   const ms = currentDate instanceof Date ? currentDate.getTime() : Date.now();
   return Math.floor(ms / 1000);
+}
+
+/**
+ * An Invalid Date would turn every time check into a comparison with NaN,
+ * which is always false, so expired tokens would pass.
+ *
+ * @param {unknown} value
+ * @returns {value is Date}
+ */
+function _isValidDate(value) {
+  return value instanceof Date && !Number.isNaN(value.getTime());
 }
