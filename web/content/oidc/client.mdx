@@ -41,9 +41,13 @@ const client = createClient({
 | `redirectUri` | `string` | Registered callback URI. |
 | `scope` | `string[]?` | `openid` is always included. |
 | `idTokenAlgs` | `string[]?` | Signature-alg allowlist for the `id_token`. |
-| `clockTolerance` | `string \| number?` | Leeway for `exp`/`nbf`/`iat`. |
+| `clockTolerance` | `string \| number?` | Leeway for `exp`/`nbf`/`iat`, and for `auth_time` against `maxAge`. |
+| `maxAge` | `number?` | Default `max_age` (seconds) for every authorization request; `auth_time` is checked against it at the callback. |
+| `acrValues` | `string?` | Default `acr_values` for every authorization request; the returned `acr` must be one of them. |
+| `jwksOptions` | object? | Forwarded to the `id_token` JWKS resolver (`@exortek/jwks` `createRemoteJWKS` options). An `http://` `jwks_uri` is accepted only on a loopback host unless `allowInsecure: true`. |
 | `store` | object? | Flow-session store keyed by `state` (else the session is carried by the caller). |
 | `endSessionEndpoint` | `string?` | Pin the logout endpoint instead of discovering it. |
+| `fetch` | `typeof fetch?` | Used only for the client's own metadata fetch that resolves `end_session_endpoint` (tests / proxies). |
 | `clientAuth` | `'post' \| 'basic'?` | Client authentication at the token endpoint (default `'post'`). Not picked from the discovery document. |
 | `requireAtHash` | `boolean?` | Refuse an `id_token` without `at_hash` when an access token was issued (default `false`). |
 | `idTokenMaxAge` | `string \| number?` | Refuse an `id_token` whose `iat` is older than this (default unbounded). |
@@ -62,14 +66,17 @@ through:
 const { url, session } = await client.authorize({
   prompt: 'login',        // → prompt
   loginHint: 'a@b.com',   // → login_hint
-  maxAge: 3600,           // → max_age
-  acrValues: 'urn:...',   // → acr_values
+  maxAge: 3600,           // → max_age; enforced only if passed to handleCallback too
+  acrValues: 'urn:...',   // → acr_values; likewise
   scope: ['openid', 'email'],
 });
 ```
 
-`maxAge` / `acrValues` can also be set once on `createClient` — then every
-request sends them and every callback enforces them.
+Prefer setting `maxAge` / `acrValues` once on `createClient`
+(`createClient({ …, maxAge: 3600, acrValues: 'urn:…' })`) — then every
+request sends them and every callback enforces them. The
+[login adapters](/oidc/middleware) carry a per-request value from
+`authorizeOptions` to the callback for you.
 
 ## `handleCallback(query, { session })`
 

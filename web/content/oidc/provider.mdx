@@ -14,20 +14,31 @@ it has no first-class answer for, to mount **beside** it.
 <Callout type="info">
   `createProvider` is an **add-on**, not a replacement authorization server —
   it does not re-wrap `createServer`. Mount its handlers next to your oauth2
-  server's on the same app.
+  server's on the same app, and pass that server as `server`.
 </Callout>
 
 ```js
+import { createServer } from '@exortek/oauth2/server';
+import { mountOAuth2Server } from '@exortek/oauth2/server/express';
 import { createProvider } from '@exortek/oidc/provider';
+import { mountOidcProvider } from '@exortek/oidc/provider/express';
+
+const issuer = 'https://auth.myapp.com';
+
+const server = createServer({
+  issuer,
+  clients,
+  tokens,
+  authenticateUser,                              // as on the oauth2 server page
+  jwksUri: `${issuer}/.well-known/jwks.json`,    // served by the provider below
+  oidc: { idToken: { signingKey: signingPrivateJwk, alg: 'ES256', kid: 'key-1' } },
+});
 
 const provider = createProvider({
-  issuer: 'https://auth.myapp.com',
-  signing: { key: signingPrivateJwk, alg: 'ES256', kid: 'key-1' },
-  jwks: [publicJwk],                          // published at jwks_uri
-  endpoints: { authorization: '/authorize', token: '/token' },
-  // without `server`: what your token endpoint accepts (with `server`, taken from it)
-  grantTypes: ['authorization_code', 'refresh_token'],
-  authMethods: ['client_secret_basic'],
+  issuer,                                        // must equal the server's issuer
+  server,                                        // endpoints, grant types and auth methods come from it
+  // no `signing`: the server's id_token signer is reused
+  jwks: [publicJwk],                             // its public key (kid 'key-1'), published at jwks_uri
   claims: {
     supported: ['sub', 'email', 'email_verified', 'name', 'picture'],
     userinfo: ['email', 'name', 'picture'],   // release policy
@@ -36,7 +47,19 @@ const provider = createProvider({
   logout: { postLogoutRedirectUris: ['https://myapp.com/'] },
   session: { cookieName: 'op_browser_state' },
 });
+
+mountOAuth2Server(app, server);
+mountOidcProvider(app, provider);
+// one /.well-known/openid-configuration (the provider's), in either mount order
 ```
+
+On Fastify, register `oauth2ServerPlugin` with `{ server }` and
+`oidcProviderPlugin` with `{ provider }`. Without `server`, the provider cannot
+see the authorization server: give it `endpoints` (`authorization`, `token`),
+`grantTypes` and `authMethods` yourself, and mount the server with
+`openidConfiguration: false` so the two do not both claim
+`/.well-known/openid-configuration` (a duplicate route on Fastify, the server's
+document on Express).
 
 ## Config
 
@@ -46,13 +69,13 @@ const provider = createProvider({
 | `server` | `createServer()` result? | Extend that server's metadata (endpoints, grant types, auth methods, scopes, claims). It must be an OpenID Provider (`oidc.idToken`). |
 | `signing` | `{ key, alg, kid?, expiresIn? }` | Private signing key for the `id_token`. Reuses oauth2's `createIdTokenSigner`. Required without `server`; with `server`, leave it out to reuse the server's signer (then `jwks` is required), or use the server's algorithm. |
 | `jwks` | `JWK[] \| { keys }` | Public key set published at `jwks_uri`. |
-| `endpoints` | object | Advertised endpoint URLs/paths; `authorization` + `token` required. |
+| `endpoints` | object | Advertised endpoint URLs/paths; `authorization` + `token` required without `server` (taken from it otherwise). |
 | `claims` | `{ supported?, id_token?, userinfo? }` | Claim policy. |
 | `grantTypes` | `string[]` | `grant_types_supported`. Required without `server`; taken from the server otherwise. |
 | `authMethods` | `string[]` | `token_endpoint_auth_methods_supported`. Required without `server`; taken from the server otherwise. |
 | `scopes` | `string[]?` | Advertised scopes (default: the server's `scopes_supported`, else `openid`/`profile`/`email`). |
 | `userinfo` | `{ resolve, cors?, dpop? }` | `(accessToken, { scheme, req }) → { sub, scope, claims, cnf? }`. Enables the UserInfo endpoint (GET and POST). Return the token's `cnf` (introspection gives it) so a sender-constrained token is checked. `cors` is an array of exact origins allowed to call it from a browser; no CORS header otherwise. `dpop: { replayStore?, algs? }` shares the DPoP proof replay check across nodes and limits the proof algorithms. |
-| `logout` | `{ postLogoutRedirectUris?, onLogout?, allowUnauthenticated? }` | See [RP-Initiated Logout](/oidc/logout). |
+| `logout` | `{ postLogoutRedirectUris?, idTokenHintMaxAge?, onLogout?, allowUnauthenticated? }` | See [RP-Initiated Logout](/oidc/logout). |
 | `session` | `{ cookieName? }` | See [Session Management](/oidc/session). |
 
 ## Handlers
@@ -72,8 +95,11 @@ Each returns a framework-agnostic handler (`{ method, url, headers, query }
 ## `idTokenSigner`
 
 The `createIdTokenSigner`-backed signer (the server's own when `signing` is
-left out), exposed so your `createServer` and this provider sign `id_token`s
-with **one** key: pass it as `createServer({ oidc: { idToken: provider.idTokenSigner } })`.
+left out). One key signs every `id_token`: either configure it on the server
+and pass `server` without `signing`, as above, or build the provider first,
+without `server`, and pass the signer to the server as
+`createServer({ oidc: { idToken: provider.idTokenSigner } })` (then mount the
+server with `openidConfiguration: false`).
 
 ```js
 const idToken = await provider.idTokenSigner.sign({
