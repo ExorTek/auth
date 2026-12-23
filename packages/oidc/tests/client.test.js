@@ -103,7 +103,10 @@ describe('createClient.handleCallback', () => {
     const params = new URL(url).searchParams;
 
     // Mint the id_token bound to this flow's nonce before the exchange.
-    holder.idToken = await signer.mint({ iss: as.issuer, sub: 'user-123', aud: CLIENT_ID, nonce: params.get('nonce') });
+    holder.idToken = await signer.mint(
+      { iss: as.issuer, sub: 'user-123', aud: CLIENT_ID, nonce: params.get('nonce') },
+      { expiresIn: '5m' },
+    );
 
     const result = await client.handleCallback({ code: 'auth-code', state: params.get('state') }, { session });
 
@@ -121,7 +124,10 @@ describe('createClient.handleCallback', () => {
     const { as, client, signer, holder } = await rig();
     const { url, session } = await client.authorize();
     const params = new URL(url).searchParams;
-    holder.idToken = await signer.mint({ iss: as.issuer, sub: 'user-123', aud: CLIENT_ID, nonce: 'wrong-nonce' });
+    holder.idToken = await signer.mint(
+      { iss: as.issuer, sub: 'user-123', aud: CLIENT_ID, nonce: 'wrong-nonce' },
+      { expiresIn: '5m' },
+    );
     await assert.rejects(client.handleCallback({ code: 'auth-code', state: params.get('state') }, { session }));
   });
 });
@@ -131,13 +137,16 @@ describe('createClient.handleCallback — max_age / acr_values', () => {
     const { as, client, signer, holder } = await rig({ userinfo: () => ({ sub: 'user-1' }), clientConfig });
     const { url, session } = await client.authorize();
     const params = new URL(url).searchParams;
-    holder.idToken = await signer.mint({
-      iss: as.issuer,
-      sub: 'user-1',
-      aud: CLIENT_ID,
-      nonce: params.get('nonce'),
-      ...claims,
-    });
+    holder.idToken = await signer.mint(
+      {
+        iss: as.issuer,
+        sub: 'user-1',
+        aud: CLIENT_ID,
+        nonce: params.get('nonce'),
+        ...claims,
+      },
+      { expiresIn: '5m' },
+    );
     return {
       params,
       run: () => client.handleCallback({ code: 'c', state: params.get('state') }, { session, ...callbackOptions }),
@@ -183,7 +192,10 @@ describe('createClient with a store', () => {
     });
     const { url } = await client.authorize({ sessionBinding });
     const params = new URL(url).searchParams;
-    holder.idToken = await signer.mint({ iss: as.issuer, sub: 'user-1', aud: CLIENT_ID, nonce: params.get('nonce') });
+    holder.idToken = await signer.mint(
+      { iss: as.issuer, sub: 'user-1', aud: CLIENT_ID, nonce: params.get('nonce') },
+      { expiresIn: '5m' },
+    );
     return {
       url,
       callback: options => client.handleCallback({ code: 'c', state: params.get('state') }, options),

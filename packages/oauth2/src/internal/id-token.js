@@ -11,6 +11,9 @@
  *     audiences (cross-client token confusion),
  *   - `at_hash` / `c_hash` bind the access token / authorization code to
  *     the id_token,
+ *   - `exp` and `iat` must be present (OIDC Core §2 makes both REQUIRED),
+ *   - the header `typ`, when present, must be `JWT`: a token of another
+ *     type (an RFC 9068 `at+jwt` access token) is not an id_token,
  *
  * and translates `@exortek/jwt` failures into this package's stable
  * {@link ErrorCode} surface.
@@ -83,6 +86,7 @@ export async function verifyIdToken(idToken, options) {
       nonce,
       clockTolerance,
       maxAge,
+      requiredClaims: ['exp', 'iat'],
     });
   } catch (err) {
     const mapped =
@@ -95,6 +99,10 @@ export async function verifyIdToken(idToken, options) {
   }
 
   const { header, payload } = result;
+
+  if (header.typ !== undefined && !(isString(header.typ) && header.typ.toLowerCase() === 'jwt')) {
+    throw new OAuth2Error(ErrorCode.ID_TOKEN_INVALID, `id_token has typ ${JSON.stringify(header.typ)}, not JWT`);
+  }
 
   // Multi-audience tokens must name us as the authorized party, and any
   // `azp` that is present must be us (OIDC Core §3.1.3.7 step 4-5).

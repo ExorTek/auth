@@ -241,7 +241,7 @@ describe('client fastify login plugin', () => {
     const state = authUrl.searchParams.get('state');
     const session = cookieValue(start.headers['set-cookie'], 'oidc_flow');
 
-    holder.idToken = await signer.mint({ iss: as.issuer, sub: 'user-1', aud: CLIENT_ID, nonce });
+    holder.idToken = await signer.mint({ iss: as.issuer, sub: 'user-1', aud: CLIENT_ID, nonce }, { expiresIn: '5m' });
 
     const cb = await app.inject({
       method: 'GET',
