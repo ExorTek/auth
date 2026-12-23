@@ -166,20 +166,98 @@ jobs:
           yarn build
           node --test 'packages/*/tests/**/*.integration.test.js'
 
+  # The package tests again, on the oldest major of each peer range (the
+  # verify job runs the newest): the ranges in the manifests promise these
+  # majors, so CI runs them. scripts/tests/peer-ranges.test.js holds the
+  # ranges; change a leg here when a range changes there.
+  peers:
+    name: peers · ${{ matrix.leg }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: express 4 · fastify 4 · ioredis 5 · node-redis 4
+            peers: express@^4.21.0 fastify@^4.28.0 @fastify/cookie@^9.0.0 ioredis@^5.0.0 redis@^4.6.0 argon2@~0.44.0
+          - leg: node-redis 5 · @fastify/cookie 10
+            peers: redis@^5.0.0 @fastify/cookie@^10.0.0
+
+    services:
+      redis:
+        image: redis:8.4.0-alpine@sha256:4eec4565e45aa0b3966554c866bc73211e281b0b3d89fe9a33c982e6faca809d # 8.4.0-alpine, pinned by index digest
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # Same rule as the verify job: a docs-only pull request skips the
+      # steps, but the job still reports, because the required gate needs it.
+      - name: Detect a docs-only change
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            files="$(git diff --name-only HEAD^1 HEAD)"
+            if [ -n "$files" ] && ! grep -qvE '\.mdx?$|^web/|^docs/|^\.changeset/.*\.md$' <<<"$files"; then
+              code=false
+            fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changes.outputs.code == 'true'
+        with:
+          node-version: 22
+      - if: steps.changes.outputs.code == 'true'
+        run: corepack enable
+      - if: steps.changes.outputs.code == 'true'
+        run: yarn install --immutable
+
+      # Swap the root dev copies of the peers for the oldest majors. The
+      # lockfile changes in this job only; nothing is committed.
+      - name: Install the oldest peer majors
+        if: steps.changes.outputs.code == 'true'
+        env:
+          YARN_ENABLE_IMMUTABLE_INSTALLS: 'false'
+          PEERS: ${{ matrix.peers }}
+        run: |
+          read -ra specs <<<"$PEERS"
+          yarn add -D "${specs[@]}"
+          for name in express fastify @fastify/cookie ioredis redis argon2; do
+            node -p "'$name ' + require('./node_modules/$name/package.json').version"
+          done
+
+      - name: Package tests on the oldest peer majors
+        if: steps.changes.outputs.code == 'true'
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
+        run: |
+          yarn build
+          node --test 'packages/*/tests/**/*.test.js'
+
   # Branch protection requires a check with this name. It passes only when
-  # the verify job passed on every Node major in the matrix and the Redis
-  # Cluster job passed.
+  # the verify job passed on every Node major in the matrix, the Redis
+  # Cluster job passed and the package tests passed on the oldest peers.
   verify-gate:
     name: typecheck · lint · format · test
     runs-on: ubuntu-latest
-    needs: [verify, redis-cluster]
+    needs: [verify, redis-cluster, peers]
     if: always()
     steps:
-      - name: All Node majors and the Redis Cluster leg passed
+      - name: All Node majors, the Redis Cluster leg and the peer legs passed
         env:
           VERIFY: ${{ needs.verify.result }}
           CLUSTER: ${{ needs.redis-cluster.result }}
-        run: test "$VERIFY" = success && test "$CLUSTER" = success
+          PEERS: ${{ needs.peers.result }}
+        run: test "$VERIFY" = success && test "$CLUSTER" = success && test "$PEERS" = success
 
   docs:
     name: docs · samples · site build
