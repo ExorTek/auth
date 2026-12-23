@@ -154,7 +154,9 @@ export function forEachRedisDriver(title, body, options = {}) {
         try {
           const keys = await scanKeys(connected, `${runNs}*`);
           if (keys.length) {
-            await connected.del(...keys);
+            // One array argument: node-redis takes a key or an array and
+            // ignores the rest of a spread; ioredis flattens the array.
+            await connected.del(keys);
           }
         } finally {
           await driver.quit(connected);
