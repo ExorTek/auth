@@ -1,0 +1,105 @@
+---
+title: 'opaque/upgrading — from 2.x to 3.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading `@exortek/opaque` from 2.x to 3.0.0
+
+This page covers the move from `@exortek/opaque` 2.0.0 to 3.0.0. Version 3.0.0
+collects every change made since 2.0.0. Every older line, 2.x included, is end of
+life and deprecated on npm. Tokens and records written by 2.0.0 keep working: the
+token hash is computed the same way, and a record without the new expiry field is
+still accepted.
+
+## Before you upgrade
+
+- **Node.js 22.10 or later.** The package now declares `"engines": { "node": ">=22.10.0" }`.
+  Package managers that enforce `engines` refuse the install on Node 22.0 to 22.9.
+- **`@exortek/crypto` 3.x.** This version depends on `@exortek/crypto` `^3.0.0`.
+
+<Callout type="warning">
+  If your application also imports `@exortek/crypto` 2.x directly, the install ends up
+  with two copies of crypto. `err instanceof CryptoError` then does not match an error
+  thrown by the other copy. Upgrade `@exortek/crypto` to 3.x in the same step.
+</Callout>
+
+## What changed
+
+| Change | Before (2.0.0) | Now (3.0.0) | What to do |
+| --- | --- | --- | --- |
+| `verify` when the store fails | Rejects with the store's own error | Resolves `{ valid: false, reason: 'store_unavailable' }` | Drop the `try` / `catch` around `verify` and check `reason`. |
+| `create` and `revoke` when the store fails | Reject with the store's own error | Throw `OpaqueError` `STORE_ERROR` (HTTP 500), original error on `err.cause` | Read driver details from `err.cause`. |
+| `redisStore` command failure | Raw driver error | `OpaqueError` `STORE_ERROR`, driver error on `err.cause` | Same as above. |
+| `memoryStore` at `maxEntries` | Evicts the oldest live token | Drops expired entries first, then throws `OpaqueError` `STORE_FULL` (HTTP 503) from `create` | Raise `maxEntries`, or use `redisStore`. |
+| `memoryStore` records | Stored by reference | Copied on `set` and on `get` with `structuredClone` | Do not rely on mutating `metadata` after `verify`. Metadata must be cloneable: a function in it makes `create` throw `STORE_ERROR`. |
+| `memoryStore({ sweepMs })` and `maxEntries` | Not checked. `sweepMs: 0` started a 1 ms timer. | Must be positive integers, else `OpaqueError` `INVALID_ARGUMENT` | Pass valid numbers or leave the defaults. |
+| `create` with `expiresIn` of `0` or a negative value | Minted an already expired token | Throws `OpaqueError` `INVALID_ARGUMENT` | Pass a positive duration, or `null` for a non-expiring token. |
+| `create` with an `expiresIn` that does not parse | Plain `Error` or `TypeError` | `OpaqueError` `INVALID_ARGUMENT` | Branch on `err.code`. |
+| `create` with `metadata` | Not checked | Must be an object, and may not use the key `_exp` | Rename a `_exp` key in your metadata. |
+| Expiry enforcement | Left to the store | `create` stores the absolute expiry in the record (`_exp`). `verify` checks it and strips it from `metadata`. | Nothing. An expired token still reports `reason: 'not_found'`. |
+| `generate({ format })` or `generator` set to a name like `'toString'` | Returned a constant string such as `"[object Object]"` | Throws `OpaqueError` `INVALID_ARGUMENT` | Use one of the listed formats and generators. |
+| `introspectionHandler` / `revocationHandler` `onError` | Received the raw store error | Receives an `OpaqueError` (`STORE_ERROR` or `STORE_FULL`), original on `err.cause` | Update logging that reads driver fields. The HTTP response is unchanged. |
+| `ErrorCode` enum | `INVALID_ARGUMENT` | Adds `STORE_ERROR` and `STORE_FULL` | Add the new codes to any exhaustive `switch`. |
+| Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node first. |
+
+Also new and not breaking: `verify` accepts a `now` clock override for tests, and the
+memory store exposes `_stop()` next to `stop()`.
+
+## Code changes
+
+### `verify` no longer rejects on a store outage
+
+```diff
+- let result;
+- try {
+-   result = await verify(token, { store });
+- } catch (err) {
+-   return reply.code(503).send({ error: 'try_again' });
+- }
++ const result = await verify(token, { store });
++ if (!result.valid && result.reason === 'store_unavailable') {
++   return reply.code(503).send({ error: 'try_again' });
++ }
+  if (!result.valid) {
+    return reply.code(401).send({ error: 'invalid_token' });
+  }
+```
+
+`verify` still throws `INVALID_ARGUMENT` for a bad argument, such as an empty token.
+
+### Store errors from `create` and `revoke`
+
+```diff
+  try {
+    await create({ store, expiresIn: '1h' });
+  } catch (err) {
+-   if (err.name === 'ReplyError') {
++   if (err.code === ErrorCode.STORE_ERROR || err.code === ErrorCode.STORE_FULL) {
+-     log.error(err);
++     log.error(err.cause);
+    }
+  }
+```
+
+### A full memory store refuses new tokens
+
+The memory store no longer drops a live token to make room. Size `maxEntries` for the
+number of tokens that are live at once, or move to `redisStore`.
+
+```diff
+- const store = memoryStore();
++ const store = memoryStore({ maxEntries: 500_000 });
+```
+
+### Non-positive `expiresIn`
+
+```diff
+- await create({ store, expiresIn: 0 });
++ await create({ store, expiresIn: '15m' });
+```
+
+Pass `expiresIn: null` only when you want a token that never expires.
+
+The full list of changes is in the [changelog](https://github.com/ExorTek/auth/blob/master/packages/opaque/CHANGELOG.md).

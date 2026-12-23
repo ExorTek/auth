@@ -7,4 +7,5 @@ export default {
   middleware: 'middleware — Express & Fastify',
   'bot-guard': 'bot-guard — category filtering',
   satisfies: 'satisfies — version targeting',
+  upgrading: 'upgrading — from 1.x',
 };

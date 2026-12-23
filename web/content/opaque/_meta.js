@@ -4,4 +4,5 @@ export default {
   introspection: 'Introspection & Revocation',
   stores: 'Stores',
   errors: 'Errors — OpaqueError',
+  upgrading: 'upgrading — from 2.x',
 };

@@ -13,4 +13,5 @@ export default {
   'trusted-device': 'trusted device — 2FA skip cookie',
   cookbook: 'cookbook — real flows',
   errors: 'errors — SessionError',
+  upgrading: 'upgrading — from 2.x',
 };
