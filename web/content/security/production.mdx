@@ -290,27 +290,31 @@ and confirm no subdomain is misbehaving.
 
 ## Health-check bypass
 
-Some CI / synthetic monitors don't want to be counted against your rate-limit budget. Give them a shortcut:
+Some CI / synthetic monitors don't want to be counted against your rate-limit budget. Give them a `skip`:
 
 ```js
-app.use((req, res, next) => {
-  if (req.path === '/healthz') return next(); // skip the middleware below
-  return securityMiddleware({/* ... */})(req, res, next);
-});
+import { timingSafeEqual } from 'node:crypto';
+
+const monitorSecret = Buffer.from(process.env.MONITOR_SECRET);
+const isMonitor = req => {
+  const given = Buffer.from(String(req.headers['x-monitor-secret'] ?? ''));
+  return given.length === monitorSecret.length && timingSafeEqual(given, monitorSecret);
+};
+
+// Built once, at start-up: never inside a request handler.
+app.use(
+  securityMiddleware({
+    rateLimit: {
+      limiter,
+      skip: req => req.path === '/healthz' || isMonitor(req), // true → not counted, not limited
+    },
+  }),
+);
 ```
 
-Or add a bypass condition to your `keyGenerator`:
-
-```js
-rateLimit: {
-  limiter,
-  keyGenerator: (req) => req.headers['x-monitor-secret'] === MON_SECRET
-    ? undefined                                // undefined → skip check
-    : req.ip,
-}
-```
-
-Returning `undefined` from `keyGenerator` tells the middleware to skip the rate-limit check entirely for that request.
+`skip` runs before the key is derived; a request it lets through is neither counted nor limited. Do not return an
+empty key from `keyGenerator` for this: a request without a key counts against one bucket shared by every such request
+(`onMissingKey: 'shared'`), or is refused (`'deny'`).
 
 ## Observability
 

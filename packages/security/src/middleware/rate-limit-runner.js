@@ -97,6 +97,9 @@ async function limiterUnavailable(rateLimit, ctx, err) {
  * @returns {Promise<unknown>}
  */
 export async function runRateLimit(rateLimit, ctx) {
+  if (rateLimit.skip && (await rateLimit.skip(ctx.rawReq())) === true) {
+    return null;
+  }
   // A keyGenerator that looks the client up (API key, session) is async;
   // awaiting it keeps a Promise from being read as a missing key.
   let key = rateLimit.keyGenerator ? await rateLimit.keyGenerator(ctx.rawReq()) : ipKey(ctx.ip(), rateLimit.ipv6Subnet);

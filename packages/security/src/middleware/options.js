@@ -44,6 +44,9 @@ import { serializeCookie } from './cookies.js';
  * @typedef {object} RateLimitMiddlewareOptions
  * @property {{ check: Function }} limiter
  * @property {(req: unknown) => string | undefined | Promise<string | undefined>} [keyGenerator]
+ * @property {(req: unknown) => boolean | Promise<boolean>} [skip]
+ *   Return true to let a request through without counting it (a health
+ *   check, a monitor that proves who it is). Runs before the key is derived.
  * @property {(req: unknown, res: unknown, result: object) => unknown} [onDenied]
  *   Runs when a request is denied. The request ends afterwards: if the callback
  *   sent no response, the default 429 is sent. Return exactly `false` to let the
@@ -170,7 +173,7 @@ export function normalizeRateLimit(options) {
       "rateLimit.trustProxy is not supported — configure your framework's trust-proxy setting instead",
     );
   }
-  for (const name of /** @type {const} */ (['keyGenerator', 'onDenied'])) {
+  for (const name of /** @type {const} */ (['keyGenerator', 'onDenied', 'skip'])) {
     if (options[name] !== undefined && !isFunction(options[name])) {
       throw invalidArgument(`rateLimit.${name} must be a function`);
     }
@@ -197,6 +200,7 @@ export function normalizeRateLimit(options) {
   return {
     limiter: options.limiter,
     keyGenerator: options.keyGenerator,
+    skip: options.skip,
     onDenied: options.onDenied,
     onMissingKey,
     onStoreError,

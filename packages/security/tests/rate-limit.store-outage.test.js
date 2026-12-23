@@ -75,3 +75,19 @@ test('onStoreError and onError are checked at start-up', () => {
   assert.throws(() => rateLimitMiddleware({ limiter, onStoreError: 'open' }), /onStoreError/);
   assert.throws(() => rateLimitMiddleware({ limiter, onError: 'log' }), /onError/);
 });
+
+for (const [name, run] of [
+  ['express', viaExpress],
+  ['fastify', viaFastify],
+]) {
+  test(`${name}: skip lets a request through without asking the limiter`, async () => {
+    // The broken limiter would answer 503 if it were asked.
+    assert.equal((await run({ skip: () => true })).status, 200);
+    assert.equal((await run({ skip: async () => true })).status, 200);
+    assert.equal((await run({ skip: () => false })).status, 503);
+  });
+}
+
+test('skip must be a function', () => {
+  assert.throws(() => rateLimitMiddleware({ limiter: brokenLimiter(), skip: true }), /skip/);
+});

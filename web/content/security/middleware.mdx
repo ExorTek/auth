@@ -128,6 +128,7 @@ Both adapters accept the same `securityMiddleware(options)` shape:
   rateLimit?: {
     limiter:       Limiter,
     keyGenerator?: (req) => string | undefined | Promise<string | undefined>, // default: the framework's client IP
+    skip?:         (req) => boolean | Promise<boolean>, // true → request not counted or limited
     onMissingKey?: 'shared' | 'deny',              // default 'shared' — never unlimited
     onStoreError?: 'deny' | 'allow' | ((err, req) => 'deny' | 'allow'), // default 'deny' — 503 while the store is down
     onError?:      (err, req) => unknown,          // sees the limiter's error, for logging
