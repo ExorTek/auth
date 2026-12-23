@@ -22,6 +22,9 @@ export const WarningCode = Object.freeze({
   // The secondary email endpoint (GitHub, Bitbucket) refused the call, e.g.
   // for a token without the email scope; the login has no verified email.
   EMAIL_UNAVAILABLE: 'EMAIL_UNAVAILABLE',
+  // The token response had no token_type (RFC 6749 §5.1 makes it REQUIRED);
+  // the access token was taken as a bearer token.
+  TOKEN_TYPE_MISSING: 'TOKEN_TYPE_MISSING',
 });
 
 /** Sent where a provider's API refuses requests without a `User-Agent`. */

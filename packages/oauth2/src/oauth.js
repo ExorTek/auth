@@ -17,7 +17,7 @@ import { serializeSession, deserializeSession } from './internal/session.js';
 import { resolveEndpoints } from './flow/endpoints.js';
 import { buildAuthorization } from './flow/authorize.js';
 import { assertSessionBinding, handleCallback } from './flow/callback.js';
-import { tokenEndpointRequest } from './flow/client-auth.js';
+import { assertNoErrorMember, assertTokenResponse, tokenEndpointRequest } from './flow/client-auth.js';
 import { invalidArgument } from './internal/guards.js';
 
 const DEFAULT_MAX_AUTH_AGE = '10m';
@@ -170,12 +170,16 @@ export function createOAuth(config) {
       }
       const provider = getProvider(name);
       const ep = await resolveEndpoints(provider);
-      return tokenEndpointRequest(
+      const tokens = await tokenEndpointRequest(
         provider,
         ep.tokenEndpoint,
         { grant_type: 'refresh_token', refresh_token: refreshToken },
         ErrorCode.TOKEN_EXCHANGE_FAILED,
       );
+      // The same checks as the code exchange: a 200 with `error`, no
+      // access token, or a token type other than bearer is not a token set.
+      assertTokenResponse(provider, tokens);
+      return tokens;
     },
 
     /**
@@ -200,7 +204,9 @@ export function createOAuth(config) {
       if (isNonEmptyString(tokenTypeHint)) {
         body.token_type_hint = tokenTypeHint;
       }
-      return tokenEndpointRequest(provider, ep.revocationEndpoint, body, ErrorCode.TOKEN_EXCHANGE_FAILED);
+      const answer = await tokenEndpointRequest(provider, ep.revocationEndpoint, body, ErrorCode.TOKEN_EXCHANGE_FAILED);
+      assertNoErrorMember(provider, answer, 'revocation endpoint');
+      return answer;
     },
 
     /** @returns {string[]} the registered provider ids */

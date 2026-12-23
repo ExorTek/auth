@@ -120,5 +120,12 @@ const fresh = await oauth.refresh('google', refreshToken); // RFC 6749 §6
 await oauth.revoke('google', token, 'access_token');       // RFC 7009
 ```
 
+Both reject with `TOKEN_EXCHANGE_FAILED` when the provider answers `200` with
+an `error` member, as GitHub does for an expired refresh token. `refresh`
+also rejects an answer without an `access_token` or with a `token_type`
+other than `Bearer`; only bearer tokens are supported, at the callback too.
+A token response without `token_type` is taken as bearer, and the callback
+adds a `TOKEN_TYPE_MISSING` warning.
+
 See **[Login middleware](/oauth2/middleware)** to wire the routes without
 touching `authorize` / `callback` by hand.
