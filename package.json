@@ -22,6 +22,7 @@
     "build:watch": "yarn workspaces foreach --all --parallel --exclude web run build:watch",
     "test": "node --test 'packages/*/tests/**/*.test.js' 'scripts/tests/**/*.test.js'",
     "test:coverage": "node --test --experimental-test-coverage 'packages/*/tests/**/*.test.js'",
+    "coverage:shared": "node --test --experimental-test-coverage --test-coverage-include='packages/shared/src/**' --test-coverage-lines=93 'packages/shared/tests/**/*.test.js'",
     "typecheck": "yarn workspaces foreach --all --exclude web run typecheck",
     "lint": "eslint --max-warnings 0 'packages/*/src/**/*.js' 'packages/*/tests/**/*.js' 'packages/shared/test-helpers/**/*.js' 'scripts/tests/**/*.js'",
     "lint:fix": "eslint --fix 'packages/*/src/**/*.js' 'packages/*/tests/**/*.js' 'packages/shared/test-helpers/**/*.js' 'scripts/tests/**/*.js'",
@@ -36,7 +37,7 @@
     "changeset:ver": "changeset version && node scripts/security-table.mjs",
     "release": "echo 'Publish through the Release workflow (.github/workflows/release.yml); see CONTRIBUTING.md' >&2 && exit 1",
     "duplication": "node scripts/duplication.mjs",
-    "verify": "yarn typecheck && yarn lint && yarn format:check && yarn duplication && yarn test"
+    "verify": "yarn typecheck && yarn lint && yarn format:check && yarn duplication && yarn test && yarn coverage:shared"
   },
   "devDependencies": {
     "@changesets/cli": "^3.2.0",
