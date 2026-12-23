@@ -35,7 +35,7 @@ await app.register(securityPlugin, {
 });
 ```
 
-The plugin is wrapped with `fastify-plugin` so its hooks apply globally, not just to routes registered on the plugin
+The plugin skips Fastify's encapsulation (as `fastify-plugin` would, without depending on it) so its hooks apply globally, not just to routes registered on the plugin
 itself. CSRF does not need `@fastify/cookie`: without it the plugin reads the `Cookie` header and appends its own
 `Set-Cookie`. With it registered, the cookie goes through `reply.setCookie`.
 

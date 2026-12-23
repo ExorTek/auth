@@ -34,7 +34,7 @@ All exported from `@exortek/security`.
 
 ```ts
 getClientIp(req, {
-  trustProxy?: boolean | string[],
+  trustProxy?: boolean | string[], // addresses, CIDR ranges, or 'loopback' / 'linklocal' / 'uniquelocal'
   proxyCount?: number,
   headers?: string[],
 }): string | undefined
@@ -154,7 +154,8 @@ The header is a comma-separated list of `key=value` pairs:
 t=1614265636,v1=<hex>,v0=<hex>
 ```
 
-- `t` — Unix timestamp in **seconds** at which Stripe signed the payload.
+- `t` — Unix timestamp in **seconds** at which Stripe signed the payload. `options.now` is in seconds too
+  (`Math.floor(Date.now() / 1000)`); passing `Date.now()` rejects every event.
 - `v1` — HMAC-SHA-256 of `${t}.${payload}` under the endpoint secret. Multiple `v1=` entries are accepted — Stripe
   rotates secrets by signing with several at once.
 - `v0` — legacy scheme; ignored.
@@ -318,6 +319,9 @@ Content-Length guard. Check before you allocate a buffer to hold the request bod
 const check = bodyLimit(req.headers['content-length'], 1_000_000);
 if (!check.ok) return res.status(413).end('too large');
 ```
+
+A request without `Content-Length` (a chunked body) returns `{ ok: true, reason: 'missing' }`: this check lets it
+through, so count the bytes while reading, as below.
 
 <Callout type="warning">
   **A lying Content-Length is still an attack surface.** Enforce the same limit while reading the body — count bytes as

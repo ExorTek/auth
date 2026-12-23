@@ -88,9 +88,10 @@ subdomain but not `example.com` itself. Only `https` origins match, on any port;
 ```ts
 cors({
   origin?:          boolean | string | RegExp      // RegExp: anchor it with ^…$; g / y flags are ignored
-  originHosts?:     string | string[],             // https hostnames, '*.' for subdomains
                     | Array<string | RegExp>
                     | ((origin: string | undefined) => boolean | Promise<boolean>),
+                    // neither origin nor originHosts: every origin is allowed (Access-Control-Allow-Origin: *)
+  originHosts?:     string | string[],             // https hostnames, '*.' for subdomains
   methods?:         string | string[],   // default: GET,HEAD,PUT,PATCH,POST,DELETE
   allowedHeaders?:  true | string | string[], // true = echo request's Access-Control-Request-Headers
   exposedHeaders?:  string | string[],   // sent on actual responses (not preflight)
