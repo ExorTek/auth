@@ -60,8 +60,8 @@ all agree on.
 <Callout type="warning">
   **TOTP is not phishing-resistant.** A convincing fake login page can
   ask for the code and the attacker relays it in real time. For that
-  threat model, use FIDO2 / WebAuthn — that's what `@exortek/passkey`
-  (on the roadmap) is for. Use TOTP when you want a big improvement over
+  threat model, use FIDO2 / WebAuthn — that's what
+  [`@exortek/passkey`](/passkey) is for. Use TOTP when you want a big improvement over
   passwords-only without the enrollment friction of a hardware key.
 </Callout>
 
@@ -123,7 +123,7 @@ Every module has a dedicated page with full API reference.
 | Mint recovery codes for account restore | [`backupCodes`](/otp/backup) + [`verifyBackupCode`](/otp/backup#verifybackupcode) |
 | Migrate a user from another app (parse their `otpauth://`) | [`parseProvisioningUri`](/otp/enroll#parseprovisioninguri) |
 | Verify a code from a Yubico hardware token | [`verifyHotp`](/otp/hotp#verifyhotp) + [`resynchronize`](/otp/hotp#resynchronize) |
-| Prevent one-time code reuse inside the skew window | [replay defense](/otp/security#replay) |
+| Prevent one-time code reuse inside the skew window | [`verifyTotpDetailed`](/otp/totp#verifytotpdetailed) or [replay defense](/otp/security#replay-defense) |
 | Compose with rate-limiting to prevent brute force | [security composition](/otp/security#rate-limiting) |
 | Use TOTP for server-to-server auth | any of the primitives — [flows guide](/otp/security#flows) |
 
@@ -151,11 +151,14 @@ mainstream 2FA app. Deviate from them only when you control the client.
 - Digits: **6**
 - Period: **30 seconds**
 
-**Per-app support** (as of 2026):
+**Per-app support** (as of 2026). The Google Authenticator row follows
+Google's [Key URI Format](https://github.com/google/google-authenticator/wiki/Key-Uri-Format)
+page, which says its apps ignore `algorithm` and `period`. Check your
+app's own documentation before you deviate from the defaults:
 
 | App | Algorithms | Digits | Period |
 | --- | --- | --- | --- |
-| Google Authenticator | SHA-1, SHA-256, SHA-512 | 6, 8 | 30 s |
+| Google Authenticator | SHA-1 only | 6 only | 30 s only |
 | Microsoft Authenticator | SHA-1 only | 6 only | 30 s only |
 | Twilio Authy | SHA-1, SHA-256 | 6, 7 | 10 s, 30 s |
 | Aegis (Android) | SHA-1, SHA-256, SHA-512 | 6, 7, 8 | 10–60 s+ |
@@ -206,8 +209,8 @@ See [errors](/otp/errors) for the full enum.
   pass it to `qrcode` (or any QR library) for rendering.
 - **Not a session store.** Verification is a boolean; who is logged in
   is your session layer's job — see [`@exortek/session`](/session).
-- **Not phishing-resistant.** Use [`@exortek/passkey`](https://github.com/ExorTek/auth)
-  (WebAuthn / FIDO2, on the roadmap) if adversarial phishing is in your
+- **Not phishing-resistant.** Use [`@exortek/passkey`](/passkey)
+  (WebAuthn / FIDO2) if adversarial phishing is in your
   threat model. TOTP is a big step up from passwords-only but not the
   strongest layer.
 - **Not SMS / email code delivery.** Carrying that flow's state is

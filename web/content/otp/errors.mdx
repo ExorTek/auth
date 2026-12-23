@@ -58,7 +58,9 @@ try {
   `verifyBackupCode` / `parseProvisioningUri` return `false` / `null`
   on user-input problems — that's a normal auth outcome, not an error.
   Errors are reserved for **programmer** or **configuration**
-  mistakes.
+  mistakes. An error thrown by a store you pass in (`replay.store`,
+  the backup-code `store`) is not wrapped: it reaches you as the store's
+  own error. Treat any throw from a verify call as "not verified".
 </Callout>
 
 ## `ErrorCode`
@@ -80,14 +82,16 @@ built-in `OtpError` code.
 | Function | Codes it emits |
 | --- | --- |
 | `generateSecret` | `INVALID_ARGUMENT` (bad `bytes`, unknown `encoding`) |
-| `decodeSecret` | `INVALID_SECRET` (empty, not base32 / hex) |
+| `decodeSecret` | `INVALID_SECRET` (empty, not base32 / hex, shorter than `minBytes`), `INVALID_ARGUMENT` (bad `encoding` / `minBytes`) |
 | `hotp` / `totp` | `INVALID_ARGUMENT` (also a `timestamp` that is not a finite number of ms in `[0, 2^53 - 1]`), `INVALID_SECRET`, `UNSUPPORTED_ALGORITHM` |
-| `verifyHotp` / `verifyTotp` | `INVALID_ARGUMENT` (bad `window` or `timestamp`, a `replay.store.incr` reply that is not `{ count: <positive integer> }`) — never throws for user-input problems, returns `false` / `null` |
-| `resynchronize` | `INVALID_ARGUMENT` (bad `codes` shape, out-of-range `maxLookAhead`) |
+| `verifyHotp` / `verifyTotp` / `verifyTotpDetailed` | `INVALID_SECRET` (stored secret unusable), `INVALID_ARGUMENT` (bad `window` / `counter` / `timestamp` / `afterCounter` / `replay`, a `replay.store.incr` reply that is not `{ count: <positive integer> }`); errors thrown by `replay.store` are passed through. Never throws for a wrong or malformed code — returns `false` / `null` |
+| `resynchronize` | `INVALID_ARGUMENT` (bad `codes` shape, out-of-range `maxLookAhead`), `INVALID_SECRET` (stored secret unusable) |
 | `provisioningUri` | `INVALID_ARGUMENT` (missing `label` / `secret`, bad `type`), `UNSUPPORTED_ALGORITHM` (`SHA224` / `SHA384`) |
 | `parseProvisioningUri` | never throws — returns `null` on malformed input |
 | `backupCodes` | `INVALID_ARGUMENT` (bad `n` / `length` / `groups` / `alphabet`) |
 | `verifyBackupCode` / `compareBackupCode` | never throws — returns `null` / `false` |
+| `hashBackupCode` / `hashBackupCodes` / `verifyHashedBackupCode` | `INVALID_ARGUMENT` (secret under 32 bytes, empty code to hash, `codes` not an array) |
+| `consumeBackupCode` | `INVALID_ARGUMENT` (secret under 32 bytes, missing `store.remove` or `key`, a `remove` reply that is not a boolean or a count); errors thrown by `store.remove` are passed through |
 | `enroll` | `INVALID_ARGUMENT` (missing `label`, `secretOptions.encoding` other than `base32` / `base32padded`) — plus everything the delegates emit |
 
 ## Suggested HTTP status mappings

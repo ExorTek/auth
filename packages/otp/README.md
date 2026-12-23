@@ -146,9 +146,10 @@ outcome, not an error.
 > `afterCounter` (see the quick start) or wire `options.replay` (see [Replay defense](#replay-defense) below) for any
 > flow where a compromised code shouldn't be reusable.
 
-### `remainingSeconds(period?, timestamp?)`
+### `remainingSeconds(period?, timestamp?, t0?)`
 
-Seconds until the current TOTP code rolls over. Handy for the countdown ring most 2FA screens show.
+Seconds until the current TOTP code rolls over. Handy for the countdown ring most 2FA screens show. Pass the same `t0`
+you use with `totp` so the countdown lines up.
 
 ### `hotp(secret, counter, options?)` / `verifyHotp(code, secret, counter, options?)`
 
@@ -171,7 +172,7 @@ provisioningUri({
 ```
 
 Emits the `otpauth://` URI Google Authenticator, Authy, 1Password, Bitwarden, Yubico Authenticator, and Aegis all
-understand. Non-default parameters are omitted for maximum scanner compatibility.
+understand. Parameters left at their defaults are omitted for maximum scanner compatibility.
 
 ### `backupCodes(n?, options?)`
 
@@ -225,7 +226,9 @@ control the client.
 - Digits: **6**
 - Period: **30 seconds**
 
-**What each app accepts** (as of 2026):
+**What each app accepts** (as of 2026). The Google Authenticator row follows Google's
+[Key URI Format](https://github.com/google/google-authenticator/wiki/Key-Uri-Format) page, which says its apps ignore
+`algorithm` and `period`. Check your app's own documentation before you deviate from the defaults:
 
 | App                     | Algorithms              | Digits  | Period       |
 | ----------------------- | ----------------------- | ------- | ------------ |

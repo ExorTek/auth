@@ -43,7 +43,8 @@ lifetime. `encoding` and `minSecretBytes` work as on
 throws `INVALID_SECRET`.
 
 ```js
-const code = hotp('JBSWY3DPEHPK3PXP', 0)   // '755224' (RFC 4226 Appendix D)
+// RFC 4226 Appendix D secret '12345678901234567890', base32-encoded
+const code = hotp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 0)   // '755224'
 hotp(secret, 42, { digits: 8 })
 ```
 
@@ -146,8 +147,11 @@ hardware fleets where you're programming the tokens yourself.
 ## Errors
 
 - `INVALID_ARGUMENT` — bad `counter`, `digits`, `window`, or `maxLookAhead`.
-- `INVALID_SECRET` — non-base32 / non-hex secret, or empty.
+- `INVALID_SECRET` — non-base32 / non-hex secret, empty, or shorter
+  than `minSecretBytes` once decoded.
 - `UNSUPPORTED_ALGORITHM` — algorithm not in the accepted set.
 
-`verifyHotp` and `resynchronize` never throw on user-input problems —
-return `null`. See [errors](/otp/errors) for the full enum.
+`verifyHotp` and `resynchronize` never throw on user-input problems — a
+wrong or malformed code returns `null`. They do throw `INVALID_SECRET`
+for an unusable stored secret and `INVALID_ARGUMENT` for a bad
+`counter` or option; treat any throw as "not verified". See [errors](/otp/errors) for the full enum.
