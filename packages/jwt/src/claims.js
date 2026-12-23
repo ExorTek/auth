@@ -9,12 +9,13 @@
  * `_resolveJti` generates a random `jti` when the caller opts in.
  */
 
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 
+import { resolveEncoding } from '@exortek/shared/polymorphic';
 import { isArray, isFiniteNumber, isFunction, isObject, isString } from '@exortek/shared/predicates';
 
 import { JwtError, ErrorCode } from './internal/errors.js';
-import { assertString, assertStringList, invalidArgument } from './internal/guards.js';
+import { assertPositiveInt, assertString, assertStringList, invalidArgument } from './internal/guards.js';
 import { parseDurationSeconds } from './internal/duration.js';
 
 /**
@@ -318,8 +319,7 @@ function _extractScopes(payload) {
  * `noTimestamp`), `exp` (from `expiresIn`), `nbf` (from `notBefore`),
  * `jti` (boolean → random 16 bytes hex, object → configured size /
  * encoding, function → custom), and copies `iss` / `aud` / `sub` /
- * `nonce`. Full function-shaped `jti` + custom encoding lands in the
- * DX commit; boolean + hex works in phase 3.
+ * `nonce`.
  *
  * @param {Record<string, unknown>} payload
  * @param {import('./sign.js').SignOptions} options
@@ -393,24 +393,14 @@ async function _resolveJti(spec) {
     return generated;
   }
   if (isObject(spec)) {
-    const size = /** @type {any} */ (spec).size ?? 16;
-    if (typeof size !== 'number' || size < 1 || !Number.isFinite(size)) {
-      throw new JwtError(ErrorCode.INVALID_PAYLOAD, 'sign: jwtId.size must be a positive number');
+    const { size = 16, encoding: requested } = /** @type {{ size?: unknown, encoding?: unknown }} */ (spec);
+    assertPositiveInt(size, 'sign.options.jwtId.size');
+    const encoding = requested || 'hex';
+    if (!isString(encoding)) {
+      throw new JwtError(ErrorCode.INVALID_PAYLOAD, 'sign: jwtId.encoding must be a string');
     }
-    const encoding = /** @type {any} */ (spec).encoding || 'hex';
-    switch (encoding) {
-      case 'hex':
-        return randomBytes(size).toString('hex');
-      case 'base64url':
-        return randomBytes(size).toString('base64url');
-      case 'uuid':
-        return randomUUID();
-      default:
-        throw new JwtError(
-          ErrorCode.INVALID_PAYLOAD,
-          `sign: jwtId encoding ${JSON.stringify(encoding)} unsupported. Use 'hex' | 'base64url' | 'uuid' or a function.`,
-        );
-    }
+    const encode = resolveEncoding(encoding, message => new JwtError(ErrorCode.INVALID_PAYLOAD, `sign: ${message}`));
+    return encode(randomBytes(/** @type {number} */ (size)));
   }
   throw new JwtError(
     ErrorCode.INVALID_PAYLOAD,

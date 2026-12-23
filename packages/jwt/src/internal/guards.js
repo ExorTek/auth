@@ -10,6 +10,7 @@ import {
   makeInvalidArgument,
   makeAssertNonEmptyString,
   makeAssertNonNegativeInt,
+  makeAssertPositiveInt,
   makeAssertObject,
   makeAssertString,
 } from '@exortek/shared/asserts';
@@ -29,6 +30,7 @@ export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 export const assertObject = makeAssertObject(wrap);
 export const assertString = makeAssertString(wrap);
 export const assertNonNegativeInt = makeAssertNonNegativeInt(wrap);
+export const assertPositiveInt = makeAssertPositiveInt(wrap);
 
 /**
  * Refuse a list option that is not an array of strings. A string would

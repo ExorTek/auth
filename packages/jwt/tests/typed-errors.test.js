@@ -36,3 +36,27 @@ test('decode: a protected header that is not a JSON object → INVALID_HEADER', 
     assert.throws(() => decode(token), isJwtError(ErrorCode.INVALID_HEADER));
   }
 });
+
+// A fractional size reached randomBytes, which throws a RangeError.
+test('sign: jwtId.size must be a positive integer', async () => {
+  for (const size of [1.5, '16', 0, -1, NaN]) {
+    await assert.rejects(
+      () => sign({}, SECRET, { alg: 'HS256', expiresIn: '5m', jwtId: { size } }),
+      isJwtError(ErrorCode.INVALID_ARGUMENT),
+      String(size),
+    );
+  }
+});
+
+test('sign: jwtId.encoding must be a known encoding name', async () => {
+  for (const encoding of ['rot13', 5]) {
+    await assert.rejects(
+      () => sign({}, SECRET, { alg: 'HS256', expiresIn: '5m', jwtId: { encoding } }),
+      isJwtError(ErrorCode.INVALID_PAYLOAD),
+      String(encoding),
+    );
+  }
+  const token = await sign({}, SECRET, { alg: 'HS256', expiresIn: '5m', jwtId: { size: 8, encoding: 'base64url' } });
+  const { payload } = decode(token);
+  assert.match(payload.jti, /^[A-Za-z0-9_-]{11}$/);
+});

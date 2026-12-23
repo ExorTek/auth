@@ -37,7 +37,7 @@ const assertHeaderStringOption = makeAssertHeaderString(JwtError, ErrorCode);
  * @property {string} [issuer]
  * @property {string | string[]} [audience]
  * @property {string} [subject]
- * @property {boolean | { size?: number, encoding?: string } | (() => string | Promise<string>)} [jwtId]
+ * @property {boolean | { size?: number, encoding?: 'hex' | 'base64url' | 'base64' | 'crockford' | 'uuid' } | (() => string | Promise<string>)} [jwtId]  `size` is a positive integer of random bytes (default 16); `encoding` defaults to `'hex'`.
  * @property {string} [nonce]
  * @property {string} [typ]                                  Header `typ`. Default `'JWT'`. `'at+jwt'` for RFC 9068.
  * @property {string} [kid]
