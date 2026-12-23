@@ -2,15 +2,24 @@ version: 2
 updates:
   # Workspace dev-tooling (rollup, eslint, prettier, typescript, changesets…).
   # Runtime deps are almost all @exortek/* workspace packages, so this mostly
-  # tracks the build/lint toolchain. Grouped into one PR to keep the noise low.
+  # tracks the build/lint toolchain. Minor and patch updates share one PR;
+  # majors get their own, so a breaking toolchain bump is reviewed on its own.
+  # A release must be 7 days old before it is proposed (as .yarnrc.yml's
+  # npmMinimalAgeGate), so a hijacked release has time to be found and pulled.
   - package-ecosystem: npm
     directory: '/'
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
+      npm-major:
+        patterns: ['*']
+        update-types: ['major']
       npm:
         patterns: ['*']
+        update-types: ['minor', 'patch']
     ignore:
       # TypeScript 7 is a breaking major the toolchain isn't ready for: the docs
       # site's twoslash transformer (via nextra / @shikijs/twoslash) peers on
@@ -28,6 +37,8 @@ updates:
     directory: '/'
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ['*']

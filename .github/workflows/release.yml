@@ -8,7 +8,8 @@ name: Release
 # a run on master publishes; elsewhere it stops after the build, like a dry run.
 #
 # Two jobs, so the publish credential never shares a job with untrusted code:
-#   - build   — installs dependencies, builds every package and runs the full
+#   - build   — installs dependencies without running their install
+#               scripts, builds every package and runs the full
 #               verify (type-check, lint, format, tests) against a Redis
 #               service, so nothing is published that CI would refuse. No
 #               id-token, read-only contents.
@@ -38,7 +39,7 @@ jobs:
     # The Redis integration suites run in `yarn verify`, as in ci.yml.
     services:
       redis:
-        image: redis:8.4.0-alpine
+        image: redis:8.4.0-alpine@sha256:4eec4565e45aa0b3966554c866bc73211e281b0b3d89fe9a33c982e6faca809d # 8.4.0-alpine, pinned by index digest
         ports:
           - 6379:6379
         options: >-
@@ -52,7 +53,11 @@ jobs:
         with:
           node-version: 22
       - run: corepack enable
-      - run: yarn install --immutable
+      # No dependency install script runs here either: the build needs no
+      # native module, and a script could otherwise alter the dist/ that the
+      # publish job ships with provenance. argon2 (test-only) loads its
+      # bundled prebuild.
+      - run: yarn install --immutable --mode=skip-build
       - run: yarn build
       - name: Verify (typecheck + lint + format + test)
         env:

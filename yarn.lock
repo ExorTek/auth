@@ -4037,6 +4037,9 @@ __metadata:
     rollup: "npm:^4.71.1"
     rollup-plugin-dts: "npm:^6.5.1"
     typescript: "npm:6.0.3"
+  dependenciesMeta:
+    argon2:
+      built: true
   languageName: unknown
   linkType: soft
 

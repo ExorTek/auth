@@ -59,10 +59,15 @@
     "rollup-plugin-dts": "^6.5.1",
     "typescript": "6.0.3"
   },
+  "dependenciesMeta": {
+    "argon2": {
+      "built": true
+    }
+  },
   "engines": {
     "node": ">=22.22.0"
   },
-  "packageManager": "yarn@4.19.0",
+  "packageManager": "yarn@4.19.0+sha512.2cb9e5a36f7f11f2bc6ff444830d87368d419e0d83b6a0fb6077d3e6fed0f476c9514dff4ba4d84b049bd34ef32954e550f264ad2fbbfebcba6c89e869530bba",
   "//resolutions": "katex: npm advisory 1241206 (katex < 0.18.2; nextra, mermaid and micromark-extension-math ask for 0.16). minimatch: npm advisories 1244623 and 1251034 (minimatch <= 11.0.7; @ts-morph/common asks for ^10). Re-check with `yarn npm audit --all --recursive` after removing one.",
   "resolutions": {
     "@xmldom/xmldom": "^0.9.12",
