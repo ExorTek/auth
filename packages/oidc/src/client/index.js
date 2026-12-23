@@ -16,13 +16,12 @@
  */
 import { createOAuth, defineProvider, discover, mapStandardClaims } from '@exortek/oauth2';
 import { parseDuration } from '@exortek/shared/duration';
+import { isLoopbackHost } from '@exortek/shared/http';
 import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 
 import { authenticationRequirementsNotMet, ErrorCode, OidcError } from '../internal/errors.js';
 import { assertNonEmptyString, assertObject, invalidArgument } from '../internal/guards.js';
 import { buildEndSessionUrl } from '../internal/logout.js';
-
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /** Map the camelCase OIDC auth-request options onto their wire names. */
 const AUTH_PARAM_NAMES = {
@@ -272,7 +271,7 @@ function isSecureUrl(value) {
   } catch {
     return false;
   }
-  return url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname));
+  return url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname));
 }
 
 /**

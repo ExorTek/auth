@@ -11,19 +11,12 @@
  * loopback (`localhost` / `127.0.0.1` / `[::1]`) exempt so local
  * development works without a certificate.
  */
+import { isLoopbackHost } from '@exortek/shared/http';
 import { isNonEmptyString } from '@exortek/shared/predicates';
 
 import { invalidArgument } from './guards.js';
 
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
-
-/**
- * @param {string} hostname  as `URL.hostname` reports it
- * @returns {boolean}
- */
-export function isLoopbackHost(hostname) {
-  return LOOPBACK_HOSTS.has(hostname);
-}
+export { isLoopbackHost };
 
 /**
  * @param {string | undefined} baseUrl           e.g. `https://app.com`

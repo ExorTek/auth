@@ -252,3 +252,16 @@ export function sendNodeJson(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
 }
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+/**
+ * Whether a host name, as `URL.hostname` reports it, is the loopback host:
+ * the one place where plain http stays acceptable for local development.
+ *
+ * @param {string} hostname
+ * @returns {boolean}
+ */
+export function isLoopbackHost(hostname) {
+  return LOOPBACK_HOSTS.has(hostname);
+}
