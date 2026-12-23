@@ -1,5 +1,5 @@
 import { CryptoError, ErrorCode } from '../errors.js';
-import { assertString } from '../internal/guards.js';
+import { assertOptionalObject, assertString } from '../internal/guards.js';
 import { toBuffer } from '../internal/bytes.js';
 import { decode as decodeUnpadded } from '@exortek/shared/base64url';
 
@@ -24,11 +24,14 @@ export function encode(input) {
 /**
  * Decode a base64url string into a Buffer.
  *
- * Only canonical spellings are accepted: unpadded, or padded with exactly the
- * `=` count its length calls for. `+` / `/` are not allowed (use
- * {@link base64.decode} for standard base64).
+ * Accepts the canonical spelling only — unpadded, as {@link encode} emits it,
+ * with a final character whose unused bits are zero — so one byte string has
+ * one accepted spelling. Pass `{ loose: true }` to also accept `=` padding
+ * (exactly the count the length calls for) from third parties. `+` / `/` are
+ * never allowed (use {@link base64.decode} for standard base64).
  *
  * @param {string} input
+ * @param {import('./hex.js').DecodeOptions} [options]
  * @returns {Buffer}
  * @throws {CryptoError}   With code `INVALID_ARGUMENT` if `input` is not a string,
  *                         or `INVALID_ENCODING` for non-base64url chars, wrong padding or a non-canonical
@@ -37,13 +40,17 @@ export function encode(input) {
  * @example
  * decode('aGVsbG8')     // Buffer('hello')
  * decode('_wD_')        // Buffer([0xff, 0x00, 0xff])
+ * decode('QQ==', { loose: true })  // Buffer('A')
  */
-export function decode(input) {
+export function decode(input, options) {
   assertString(input, 'input');
+  assertOptionalObject(options, 'options');
   // At most two `=` are padding; a third stays and fails the alphabet check.
   let end = input.length;
-  while (end > 0 && input.length - end < 2 && input[end - 1] === '=') {
-    end--;
+  if (options?.loose === true) {
+    while (end > 0 && input.length - end < 2 && input[end - 1] === '=') {
+      end--;
+    }
   }
   if (end < input.length && input.length % 4 !== 0) {
     throw new CryptoError(ErrorCode.INVALID_ENCODING, 'input has the wrong number of = padding characters');
@@ -55,7 +62,7 @@ export function decode(input) {
   } catch (cause) {
     throw new CryptoError(
       ErrorCode.INVALID_ENCODING,
-      'input is not a canonical base64url string — allowed chars: A-Z a-z 0-9 - _ and optional trailing = padding. No + or / (that is standard base64; use base64.decode instead).',
+      'input is not a canonical base64url string — allowed chars: A-Z a-z 0-9 - _, no = padding (pass { loose: true } to accept padding from a third party). No + or / (that is standard base64; use base64.decode instead).',
       { cause },
     );
   }

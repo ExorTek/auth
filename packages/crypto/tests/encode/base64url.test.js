@@ -52,9 +52,13 @@ describe('encode.base64url.decode', () => {
     }
   });
 
-  it('accepts padded input (as generous decoder)', () => {
-    assert.deepEqual(decode('aGVsbG8='), Buffer.from('hello'));
-    assert.deepEqual(decode('aGk='), Buffer.from('hi'));
+  it('accepts padded input only with { loose: true }', () => {
+    assert.throws(
+      () => decode('aGVsbG8='),
+      err => err.code === ErrorCode.INVALID_ENCODING,
+    );
+    assert.deepEqual(decode('aGVsbG8=', { loose: true }), Buffer.from('hello'));
+    assert.deepEqual(decode('aGk=', { loose: true }), Buffer.from('hi'));
   });
 
   it('rejects strings containing `+` or `/` (standard base64 alphabet)', () => {
@@ -84,9 +88,9 @@ describe('encode.base64url.decode', () => {
 });
 
 describe('encode.base64url canonicalisation', () => {
-  it('decodes the canonical spelling, with or without padding', () => {
+  it('decodes the canonical spelling; padding only with { loose: true }', () => {
     assert.equal(decode('aGVsbG8').toString('utf8'), 'hello');
-    assert.equal(decode('aGVsbG8=').toString('utf8'), 'hello');
+    assert.equal(decode('aGVsbG8=', { loose: true }).toString('utf8'), 'hello');
   });
 
   it('rejects a non-canonical final character', () => {

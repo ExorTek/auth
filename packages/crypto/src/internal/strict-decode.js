@@ -1,9 +1,9 @@
 import { decode as decodeUnpadded } from '@exortek/shared/base64url';
 import { toBuffer } from './bytes.js';
-import { decode as decodeBase64url } from '../encode/base64url.js';
 import { CryptoError } from '../errors.js';
+import { isString } from '@exortek/shared/predicates';
 
-const HEX_RE = /^(?:[0-9a-fA-F]{2})*$/;
+const HEX_RE = /^(?:[0-9a-f]{2})*$/;
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /**
@@ -11,9 +11,10 @@ const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
  * stops at the first invalid hex character and ignores whitespace and
  * non-canonical trailing bits in base64, so `mac + 'zz'` or a MAC with
  * newlines would "verify" — and anything keyed on the wire string (replay
- * caches, deny lists) would see one MAC as many. Returns `null` for any
- * value that is not the canonical spelling of its bytes; callers turn that
- * into `false`.
+ * caches, deny lists) would see one MAC as many. Only the spelling this
+ * library emits is accepted: lower-case hex, unpadded base64url, base64
+ * padded to a multiple of 4. Returns `null` for anything else; callers turn
+ * that into `false`.
  *
  * Bytes pass through unchanged.
  *
@@ -23,7 +24,7 @@ const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
  * @returns {Buffer | null}
  */
 export function decodeStrict(value, name, encoding) {
-  if (typeof value !== 'string') {
+  if (!isString(value)) {
     return toBuffer(value, name);
   }
   if (encoding === 'hex') {
@@ -31,7 +32,7 @@ export function decodeStrict(value, name, encoding) {
   }
   if (encoding === 'base64url') {
     try {
-      return decodeBase64url(value);
+      return decodeUnpadded(value);
     } catch {
       return null;
     }
@@ -40,8 +41,8 @@ export function decodeStrict(value, name, encoding) {
     return null;
   }
   const bytes = Buffer.from(value, 'base64');
-  // Canonical only: re-encoding must give back the input (padding optional).
-  return bytes.toString('base64').replace(/=+$/, '') === value.replace(/=+$/, '') ? bytes : null;
+  // Canonical only: re-encoding must give back the input exactly.
+  return bytes.toString('base64') === value ? bytes : null;
 }
 
 /**

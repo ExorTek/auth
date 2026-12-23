@@ -15,7 +15,7 @@ import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
 //   [44..]   ciphertext
 const SALT_LENGTH = 16;
 const HEADER_LENGTH = SALT_LENGTH + GCM_IV_BYTES + GCM_TAG_BYTES;
-const HEX_RE = /^(?:[0-9a-fA-F]{2})*$/;
+const HEX_RE = /^(?:[0-9a-f]{2})*$/;
 
 // KDF defaults — OWASP 2023 for PBKDF2-SHA512.
 const DEFAULT_KDF_DIGEST = 'sha512';
@@ -199,7 +199,7 @@ function decodeForEncoding(token, encoding) {
     return decodeToken(token, ErrorCode.INVALID_CIPHERTEXT);
   }
   if (!HEX_RE.test(token)) {
-    throw new CryptoError(ErrorCode.INVALID_CIPHERTEXT, 'token is not valid hex');
+    throw new CryptoError(ErrorCode.INVALID_CIPHERTEXT, 'token is not lower-case hex');
   }
   return Buffer.from(token, 'hex');
 }

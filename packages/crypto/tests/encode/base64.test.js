@@ -44,11 +44,15 @@ describe('encode.base64.decode', () => {
     }
   });
 
-  it('accepts both padded and unpadded input', () => {
+  it('accepts padded input, and unpadded input only with { loose: true }', () => {
     assert.deepEqual(decode('aGVsbG8='), Buffer.from('hello'));
-    assert.deepEqual(decode('aGVsbG8'), Buffer.from('hello'));
     assert.deepEqual(decode('YWJjZA=='), Buffer.from('abcd'));
-    assert.deepEqual(decode('YWJjZA'), Buffer.from('abcd'));
+    assert.throws(
+      () => decode('aGVsbG8'),
+      err => err.code === ErrorCode.INVALID_ENCODING,
+    );
+    assert.deepEqual(decode('aGVsbG8', { loose: true }), Buffer.from('hello'));
+    assert.deepEqual(decode('YWJjZA', { loose: true }), Buffer.from('abcd'));
   });
 
   it('rejects strings containing base64url-only chars `-` or `_`', () => {
