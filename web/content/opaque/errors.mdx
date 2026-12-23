@@ -27,19 +27,21 @@ versions, codes never do.
 
 <Callout type="info">
   **Not every failure throws.** `verify` returns `{ valid: false,
-  reason: 'not_found' }` on an unknown/expired/revoked token — that's a
-  normal outcome, not an error. Errors are reserved for **programmer**
-  or **configuration** mistakes.
+  reason: 'not_found' }` on an unknown/expired/revoked token and
+  `{ valid: false, reason: 'store_unavailable' }` when the store fails —
+  those are outcomes, not errors. A missing or empty token argument does
+  throw `INVALID_ARGUMENT`.
 </Callout>
 
 ## `ErrorCode`
 
-`@exortek/opaque` throws two codes.
+`@exortek/opaque` throws three codes. `err.status` carries the HTTP status.
 
-| Code               | Meaning                                                             |
-| ------------------ | ---------------------------------------------------------------------- |
-| `INVALID_ARGUMENT`  | Options object is missing, misshapen, or violates an invariant (bad `format`, missing `store`, unknown `generator`, a `customStore(impl)` missing a required method, …). |
-| `STORE_ERROR`       | A Redis store command failed (HTTP `500`); the driver error is on `err.cause`. |
+| Code                | HTTP | Meaning |
+| ------------------- | ---- | ------- |
+| `INVALID_ARGUMENT`  | 400  | Options object is missing, misshapen, or violates an invariant (bad `format`, missing `store`, unknown `generator`, a `customStore(impl)` missing a required method, a missing or empty token, …). |
+| `STORE_ERROR`       | 500  | A store call failed in `create` or `revoke`; the original error is on `err.cause`. `verify` reports it as `store_unavailable`. |
+| `STORE_FULL`        | 503  | `create` could not store a new token: the memory store holds `maxEntries` live tokens. Live tokens are never evicted to make room. |
 
 Expected verify failures do NOT throw — they surface as
 `{ valid: false, reason }`. See [`verify(token, options)`](/opaque/create-verify#verifytoken-options).

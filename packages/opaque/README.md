@@ -122,7 +122,7 @@ verify(token: string, {
 >
 ```
 
-Never throws for a bad token — unknown, malformed, expired, and revoked all collapse to `{ valid: false, reason: 'not_found' }` (`create` records the expiry inside the stored record and `verify` enforces it, so a store that ignores `expiresIn` cannot resurrect an expired token; a stored expiry that is not a number counts as expired). A token longer than 512 characters is `not_found` without being hashed or looked up. A store that fails is `reason: 'store_unavailable'`, not a throw.
+Never throws for a bad token — unknown, malformed, expired, and revoked all collapse to `{ valid: false, reason: 'not_found' }` (`create` records the expiry inside the stored record and `verify` enforces it, so a store that ignores `expiresIn` cannot resurrect an expired token; a stored expiry that is not a number counts as expired). A token longer than 512 characters is `not_found` without being hashed or looked up. A store that fails is `reason: 'store_unavailable'`, not a throw: answer 503 and do not treat the token as invalid. A missing or empty `token` argument throws `INVALID_ARGUMENT`, so check that the request carries a bearer token before calling `verify`.
 
 ### `revoke(token, options)`
 

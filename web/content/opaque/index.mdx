@@ -53,6 +53,7 @@ const { token, hash, expiresAt } = await create({
 const result = await verify(token, { store });
 // → { valid: true, metadata: { userId: 'usr_123', scope: 'read write' } }
 // → { valid: false, reason: 'not_found' }  — unknown, expired, or revoked
+// → { valid: false, reason: 'store_unavailable' }  — the store failed; answer 503
 
 await revoke(token, { store });
 ```

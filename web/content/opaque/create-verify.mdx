@@ -46,13 +46,39 @@ verify(token: string, {
   now?: number,                      // override Date.now() for testing; a finite number of ms
 }): Promise<
   | { valid: true, metadata: Record<string, unknown> }
-  | { valid: false, reason: 'not_found' }
+  | { valid: false, reason: 'not_found' | 'store_unavailable' }
 >
 ```
 
-Never throws for a bad token — unknown, malformed, expired, and
-revoked all collapse to `{ valid: false, reason: 'not_found' }`.
-`verify` checks the expiry `create` stored in the record (a value that
+| `reason`            | When                                          | Answer |
+| ------------------- | --------------------------------------------- | ------ |
+| `not_found`         | Unknown, malformed, expired or revoked token. | 401    |
+| `store_unavailable` | The store threw (Redis down, a custom store failing). The token was not judged: do not treat it as invalid. | 503    |
+
+A bad token never throws: unknown, malformed, expired and revoked all
+collapse to `not_found`, so a caller cannot tell them apart. A missing
+or empty `token` argument does throw `INVALID_ARGUMENT`, as do bad
+`options`; check that the request carries a token first:
+
+```js
+const match = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '');
+if (!match) {
+  return res.status(401).set('WWW-Authenticate', 'Bearer').json({ error: 'invalid_token' });
+}
+
+const result = await verify(match[1], { store });
+if (!result.valid) {
+  console.warn('opaque token rejected:', result.reason);
+  if (result.reason === 'store_unavailable') {
+    return res.status(503).json({ error: 'temporarily_unavailable' });
+  }
+  return res.status(401).set('WWW-Authenticate', 'Bearer error="invalid_token"').json({ error: 'invalid_token' });
+}
+// result.metadata is what create() stored
+```
+
+`now` replaces `Date.now()` when judging the expiry, for tests. `verify`
+checks the expiry `create` stored in the record (a value that
 is not a number counts as expired), so a store that ignores
 `expiresIn` cannot bring an expired token back. A token longer than
 512 characters is `not_found` without being hashed or looked up.
