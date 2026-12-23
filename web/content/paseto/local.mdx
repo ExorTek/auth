@@ -53,8 +53,8 @@ untouched, no claims).
 
 | Option       | Type              | Notes                                            |
 | ------------ | ----------------- | ------------------------------------------------ |
-| `expiresIn`  | string \| number  | Positive duration → `exp` (e.g. `'1h'`).         |
-| `notBefore`  | string \| number  | Duration → `nbf`.                                |
+| `expiresIn`  | string \| number  | Positive duration → `exp` (e.g. `'1h'`, `'15m'`). Always pass a unit: a bare number is milliseconds and 1 to 999 is refused (`INVALID_ARGUMENT`). |
+| `notBefore`  | string \| number  | Duration → `nbf`. Same units as `expiresIn`.      |
 | `iat`        | boolean           | Stamp `iat` = now (default `true`).              |
 | `issuer`     | string            | → `iss`.                                         |
 | `subject`    | string            | → `sub`.                                         |
@@ -71,10 +71,10 @@ A claim option is authoritative: when both the option and the payload carry the 
 
 | Option           | Type              | Notes                                                  |
 | ---------------- | ----------------- | ------------------------------------------------------ |
-| `clockTolerance` | string \| number  | Slack for `exp` / `nbf` / `iat` (default `0`, never negative). |
+| `clockTolerance` | string \| number  | Slack for `exp` / `nbf` / `iat` (default `0`, never negative). Pass a unit (`'30s'`): a bare number is milliseconds and 1 to 999 is refused. |
 | `ignoreExp`      | boolean           | Skip `exp` check.                                      |
 | `requireExp`     | boolean           | Reject a token that carries no `exp` (default `true`; `false` accepts one). |
-| `maxAge`         | string \| number  | Require `iat`, no older than this.                     |
+| `maxAge`         | string \| number  | Require `iat`, no older than this. Same units as `clockTolerance`. |
 | `ignoreNbf`      | boolean           | Skip `nbf` check.                                      |
 | `issuer`         | string            | Required `iss` — else `INVALID_ISSUER`.               |
 | `subject`        | string            | Required `sub` — else `INVALID_SUBJECT`.               |

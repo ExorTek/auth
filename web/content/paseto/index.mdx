@@ -35,6 +35,20 @@ Optional Redis peer deps only if you use the Redis store for token
 pairs: `npm install ioredis` (or `redis`). Requires **Node.js 22.10 or
 newer**.
 
+<Callout type="info">
+  **Durations.** Pass every time option with a unit. A bare number is **milliseconds** in `encrypt` / `decrypt` / `sign` / `verify`, and 1 to 999 is refused. A string with a unit (`'15m'`, `'30s'`, `'1h'`)
+  means the same everywhere; a bare number does not:
+</Callout>
+
+| Package | Options | A bare number is |
+| --- | --- | --- |
+| `@exortek/jwt` (and its `tokenPair`) | `expiresIn`, `notBefore`, `clockTolerance`, `maxAge`, `reuseWindow` | seconds |
+| `@exortek/paseto` | `expiresIn`, `notBefore`, `clockTolerance`, `maxAge` | milliseconds; 1 to 999 is refused (`INVALID_ARGUMENT`) |
+| `@exortek/paseto/token-pair` | `access.expiresIn`, `refresh.expiresIn`, `reuseWindow` | seconds |
+| `@exortek/jwe` | `expiresIn` | milliseconds; 1 to 999 is refused (`INVALID_ARGUMENT`) |
+| `@exortek/jwe` | `clockTolerance` on decrypt | seconds |
+| `@exortek/jwks` | `cacheTtl`, `maxStale`, `gracePeriod` | milliseconds |
+
 ## At a glance
 
 ```js

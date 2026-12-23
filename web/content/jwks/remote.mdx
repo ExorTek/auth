@@ -29,13 +29,13 @@ A URI with credentials (`https://user:pass@…`) throws `INVALID_ARGUMENT`: send
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `cacheTtl` | `string \| number` | `'10m'` | Cache lifetime |
+| `cacheTtl` | `string \| number` | `'10m'` | Cache lifetime: a duration string or milliseconds |
 | `maxCacheKeys` | `number` | `100` | Max cached KeyObjects (LRU eviction) |
 | `cooldownMs` | `number` | `10000` | Min ms between refetches on kid-miss |
 | `timeout` | `number` | `5000` | Fetch timeout in ms |
 | `allowInsecure` | `boolean` | `false` | Allow `http://` URIs |
 | `staleWhileError` | `boolean` | `false` | Serve stale cache when refetch fails |
-| `maxStale` | `string \| number` | `Infinity` | With `staleWhileError`, how long past `cacheTtl` stale keys may still be served |
+| `maxStale` | `string \| number` | `Infinity` | With `staleWhileError`, how long past `cacheTtl` stale keys may still be served: a duration string or milliseconds |
 | `signal` | `AbortSignal` | — | Forwarded to the internal fetch |
 | `headers` | `Record<string, string>` | — | Extra headers on the fetch request |
 | `onInvalidKey` | `(header, error) => void` | — | Called on kid-not-found, alg mismatch, or a key that cannot be imported; an error it throws is ignored |

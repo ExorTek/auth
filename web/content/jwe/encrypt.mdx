@@ -60,7 +60,7 @@ When the payload is a plain object and `expiresIn` is set, an `exp` claim
 | `enc` | `string` | **required** — content-encryption algorithm |
 | `kid` | `string` | key id written to the protected header; wins over `header.kid`. A non-string is `INVALID_HEADER` |
 | `header` | `object` | extra protected params, including `crit`. `alg`, `enc`, `zip`, `epk`, `apu`, `apv` and an own `__proto__` are refused (`INVALID_HEADER`); `typ`, `kid`, `cty` must be strings; a non-object is `INVALID_ARGUMENT` |
-| `expiresIn` | `string \| number` | duration (`'1h'`) or ms; stamps `exp` on object payloads |
+| `expiresIn` | `string \| number` | duration (`'1h'`) or milliseconds; a bare number from 1 to 999 is refused (`INVALID_ARGUMENT`). Stamps `exp` on object payloads. (`clockTolerance` on decrypt is in seconds.) |
 | `apu` / `apv` | `string \| Buffer` | ECDH-ES Agreement PartyU/VInfo (ignored otherwise) |
 
 ## Examples
