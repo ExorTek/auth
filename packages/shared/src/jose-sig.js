@@ -175,8 +175,15 @@ export function makeAssertHeaderShape(ErrorClass, ErrorCode) {
     if (!isObject(header)) {
       throw new ErrorClass(ErrorCode.INVALID_HEADER, `${fnName}: protected header must be a JSON object`);
     }
-    if (typeof (/** @type {Record<string, unknown>} */ (header).alg) !== 'string') {
+    const { alg, kid } = /** @type {Record<string, unknown>} */ (header);
+    if (typeof alg !== 'string') {
       throw new ErrorClass(ErrorCode.INVALID_HEADER, `${fnName}: protected header must carry an \`alg\` string`);
+    }
+    // RFC 7515 §4.1.4: `kid` is a string. It reaches the caller's resolver
+    // before the signature is checked, so an object here would be an
+    // attacker-chosen lookup value (a `{ $ne: null }` query operator).
+    if (kid !== undefined && typeof kid !== 'string') {
+      throw new ErrorClass(ErrorCode.INVALID_HEADER, `${fnName}: protected header \`kid\` must be a string`);
     }
   };
 }

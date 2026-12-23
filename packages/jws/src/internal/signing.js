@@ -1,5 +1,6 @@
 import { isArray, isBuffer, isObject, isString } from '@exortek/shared/predicates';
 import { assertNoReservedHeaders } from './crit.js';
+import { JwsError, ErrorCode } from './errors.js';
 
 /**
  * Build the protected header a signer starts from: `alg`, caller extras
@@ -21,6 +22,9 @@ export function buildProtectedHeader(alg, options, fnName) {
     }
   }
   if (options.kid !== undefined) {
+    if (!isString(options.kid)) {
+      throw new JwsError(ErrorCode.INVALID_HEADER, `${fnName}: \`kid\` must be a string when set`);
+    }
     header.kid = options.kid;
   }
   if (options.crit !== undefined) {
