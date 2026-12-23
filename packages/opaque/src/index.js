@@ -23,7 +23,24 @@ export { generate } from './token.js';
  * @property {(key: string) => Promise<boolean>} delete
  */
 
-/** @typedef {NonNullable<NonNullable<Parameters<typeof hash>[1]>['hash']>} HashAlgorithm */
+/** @typedef {'sha256' | 'sha384' | 'sha512'} HashAlgorithm */
+
+// The digests a stored token hash may use. md5 and sha1 are refused: tokens
+// carry enough entropy that they would not be exploitable here, but a
+// credential store should not carry broken digests at all.
+const HASH_ALGORITHMS = new Set(['sha256', 'sha384', 'sha512']);
+
+/**
+ * @param {unknown} hashAlgo
+ * @param {string} name
+ * @returns {HashAlgorithm}
+ */
+function assertHashAlgo(hashAlgo, name) {
+  if (!HASH_ALGORITHMS.has(/** @type {any} */ (hashAlgo))) {
+    throw invalidArgument(`${name} must be one of 'sha256', 'sha384', 'sha512'; got ${JSON.stringify(hashAlgo)}`);
+  }
+  return /** @type {HashAlgorithm} */ (hashAlgo);
+}
 
 /**
  * @typedef {import('./token.js').GenerateOptions & {
@@ -82,6 +99,7 @@ export async function create(options) {
   assertObject(options, 'create.options');
   const { store, expiresIn, metadata, hashAlgo = 'sha256', now: nowOption, ...tokenOptions } = options;
   assertObject(store, 'create.options.store');
+  assertHashAlgo(hashAlgo, 'create.options.hashAlgo');
   const now = clock(nowOption, 'create.options.now');
   // A credential that never expires should be a decision, not an omission.
   if (expiresIn === undefined) {
@@ -155,6 +173,7 @@ async function lookup(token, options) {
   assertObject(options, 'verify.options');
   const { store, hashAlgo = 'sha256' } = options;
   assertObject(store, 'verify.options.store');
+  assertHashAlgo(hashAlgo, 'verify.options.hashAlgo');
   const now = clock(options.now, 'verify.options.now');
   if (token.length > MAX_TOKEN_LENGTH) {
     return { valid: false, reason: 'not_found' };
@@ -190,6 +209,7 @@ export async function revoke(token, options) {
   assertObject(options, 'revoke.options');
   const { store, hashAlgo = 'sha256' } = options;
   assertObject(store, 'revoke.options.store');
+  assertHashAlgo(hashAlgo, 'revoke.options.hashAlgo');
   if (token.length > MAX_TOKEN_LENGTH) {
     return false;
   }
@@ -262,6 +282,7 @@ export function introspectionHandler(options) {
   assertObject(options, 'introspectionHandler.options');
   const { store, hashAlgo = 'sha256', tokenField = 'token', onError, authorize } = options;
   assertObject(store, 'introspectionHandler.options.store');
+  assertHashAlgo(hashAlgo, 'introspectionHandler.options.hashAlgo');
   // RFC 7662 §2.1: the endpoint MUST require caller authorization, or it is
   // an open oracle — anyone holding a token reads its metadata back.
   if (!isFunction(authorize)) {
@@ -309,6 +330,7 @@ export function revocationHandler(options) {
   assertObject(options, 'revocationHandler.options');
   const { store, hashAlgo = 'sha256', tokenField = 'token', onError, authorize } = options;
   assertObject(store, 'revocationHandler.options.store');
+  assertHashAlgo(hashAlgo, 'revocationHandler.options.hashAlgo');
 
   return async function revocation(req) {
     // Optional: revoking a token you hold is harmless self-service, but a
