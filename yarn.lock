@@ -357,11 +357,14 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@exortek/apikey@workspace:packages/apikey"
   peerDependencies:
+    "@types/node": ">=22.7.4"
     express: ">=4"
     fastify: ">=4"
     ioredis: ">=5.0.0"
     redis: ">=4.0.0"
   peerDependenciesMeta:
+    "@types/node":
+      optional: true
     express:
       optional: true
     fastify:
@@ -411,9 +414,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@exortek/challenge@workspace:packages/challenge"
   peerDependencies:
+    "@types/node": ">=22.7.4"
     ioredis: ">=5.0.0"
     redis: ">=4.0.0"
   peerDependenciesMeta:
+    "@types/node":
+      optional: true
     ioredis:
       optional: true
     redis:
@@ -424,18 +430,33 @@ __metadata:
 "@exortek/crypto@workspace:^, @exortek/crypto@workspace:packages/crypto":
   version: 0.0.0-use.local
   resolution: "@exortek/crypto@workspace:packages/crypto"
+  peerDependencies:
+    "@types/node": ">=22.7.4"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
 "@exortek/jwe@workspace:^, @exortek/jwe@workspace:packages/jwe":
   version: 0.0.0-use.local
   resolution: "@exortek/jwe@workspace:packages/jwe"
+  peerDependencies:
+    "@types/node": ">=22.7.4"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
 "@exortek/jwk@workspace:^, @exortek/jwk@workspace:packages/jwk":
   version: 0.0.0-use.local
   resolution: "@exortek/jwk@workspace:packages/jwk"
+  peerDependencies:
+    "@types/node": ">=22.7.4"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -444,12 +465,22 @@ __metadata:
   resolution: "@exortek/jwks@workspace:packages/jwks"
   dependencies:
     "@exortek/jwk": "workspace:^"
+  peerDependencies:
+    "@types/node": ">=22.7.4"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
 "@exortek/jws@workspace:^, @exortek/jws@workspace:packages/jws":
   version: 0.0.0-use.local
   resolution: "@exortek/jws@workspace:packages/jws"
+  peerDependencies:
+    "@types/node": ">=22.7.4"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -457,9 +488,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@exortek/jwt@workspace:packages/jwt"
   peerDependencies:
+    "@types/node": ">=22.7.4"
     ioredis: ">=5.0.0"
     redis: ">=4.0.0"
   peerDependenciesMeta:
+    "@types/node":
+      optional: true
     ioredis:
       optional: true
     redis:
@@ -471,9 +505,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@exortek/magic-link@workspace:packages/magic-link"
   peerDependencies:
+    "@types/node": ">=22.7.4"
     ioredis: ">=5.0.0"
     redis: ">=4.0.0"
   peerDependenciesMeta:
+    "@types/node":
+      optional: true
     ioredis:
       optional: true
     redis:
@@ -492,11 +529,14 @@ __metadata:
     "@exortek/jwt": "workspace:^"
     "@exortek/paseto": "workspace:^"
   peerDependencies:
+    "@types/node": ">=22.7.4"
     express: ">=4.0.0"
     fastify: ">=4.0.0"
     ioredis: ">=5.0.0"
     redis: ">=4.0.0"
   peerDependenciesMeta:
+    "@types/node":
+      optional: true
     express:
       optional: true
     fastify:
@@ -546,6 +586,11 @@ __metadata:
 "@exortek/otp@workspace:^, @exortek/otp@workspace:packages/otp":
   version: 0.0.0-use.local
   resolution: "@exortek/otp@workspace:packages/otp"
+  peerDependencies:
+    "@types/node": ">=22.7.4"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -553,9 +598,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@exortek/paseto@workspace:packages/paseto"
   peerDependencies:
+    "@types/node": ">=22.7.4"
     ioredis: ">=5.0.0"
     redis: ">=4.0.0"
   peerDependenciesMeta:
+    "@types/node":
+      optional: true
     ioredis:
       optional: true
     redis:
@@ -568,6 +616,11 @@ __metadata:
   resolution: "@exortek/passkey@workspace:packages/passkey"
   dependencies:
     "@exortek/challenge": "workspace:^"
+  peerDependencies:
+    "@types/node": ">=22.7.4"
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -575,9 +628,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@exortek/password@workspace:packages/password"
   peerDependencies:
+    "@types/node": ">=22.7.4"
     argon2: ">=0.44.0"
     bcryptjs: ">=3.0.3"
   peerDependenciesMeta:
+    "@types/node":
+      optional: true
     argon2:
       optional: true
     bcryptjs:
@@ -590,12 +646,15 @@ __metadata:
   resolution: "@exortek/security@workspace:packages/security"
   peerDependencies:
     "@fastify/cookie": ">=9.0.0"
+    "@types/node": ">=22.7.4"
     express: ">=4"
     fastify: ">=4"
     ioredis: ">=5.0.0"
     redis: ">=4.0.0"
   peerDependenciesMeta:
     "@fastify/cookie":
+      optional: true
+    "@types/node":
       optional: true
     express:
       optional: true
@@ -614,11 +673,14 @@ __metadata:
   dependencies:
     "@exortek/crypto": "workspace:^"
   peerDependencies:
+    "@types/node": ">=22.7.4"
     express: ">=4.0.0"
     fastify: ">=4.0.0"
     ioredis: ">=5.0.0"
     redis: ">=4.0.0"
   peerDependenciesMeta:
+    "@types/node":
+      optional: true
     express:
       optional: true
     fastify:
@@ -1169,16 +1231,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@jridgewell/source-map@npm:^0.3.3":
-  version: 0.3.11
-  resolution: "@jridgewell/source-map@npm:0.3.11"
-  dependencies:
-    "@jridgewell/gen-mapping": "npm:^0.3.5"
-    "@jridgewell/trace-mapping": "npm:^0.3.25"
-  checksum: 10c0/50a4fdafe0b8f655cb2877e59fe81320272eaa4ccdbe6b9b87f10614b2220399ae3e05c16137a59db1f189523b42c7f88bd097ee991dbd7bc0e01113c583e844
-  languageName: node
-  linkType: hard
-
 "@jridgewell/sourcemap-codec@npm:^1.4.14, @jridgewell/sourcemap-codec@npm:^1.5.0, @jridgewell/sourcemap-codec@npm:^1.5.5":
   version: 1.6.0
   resolution: "@jridgewell/sourcemap-codec@npm:1.6.0"
@@ -1186,7 +1238,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@jridgewell/trace-mapping@npm:^0.3.24, @jridgewell/trace-mapping@npm:^0.3.25":
+"@jridgewell/trace-mapping@npm:^0.3.24":
   version: 0.3.31
   resolution: "@jridgewell/trace-mapping@npm:0.3.31"
   dependencies:
@@ -1836,22 +1888,6 @@ __metadata:
     rollup:
       optional: true
   checksum: 10c0/496aa06b8eee9cc02314811007a34111149c92bb8f6eef9595bb35a0937ae260329c248201cd0e34cc62483a295cb952d85a3bd93801af88a80469c8338b16b5
-  languageName: node
-  linkType: hard
-
-"@rollup/plugin-terser@npm:^1.1.0":
-  version: 1.1.0
-  resolution: "@rollup/plugin-terser@npm:1.1.0"
-  dependencies:
-    serialize-javascript: "npm:^7.0.3"
-    smob: "npm:^1.0.0"
-    terser: "npm:^5.49.2"
-  peerDependencies:
-    rollup: ^2.0.0||^3.0.0||^4.0.0||^5.0.0
-  peerDependenciesMeta:
-    rollup:
-      optional: true
-  checksum: 10c0/150b1d8b8c4297065071fea889dac3a733794dead67656d61b88af267057786f8e881fe079a94d6897dfc029bd89b6990169dde8209432cd3c25809a5910a933
   languageName: node
   linkType: hard
 
@@ -2559,12 +2595,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:^26.6.12":
-  version: 26.6.12
-  resolution: "@types/node@npm:26.6.12"
+"@types/node@npm:^22.10.0":
+  version: 22.20.8
+  resolution: "@types/node@npm:22.20.8"
   dependencies:
-    undici-types: "npm:~8.9.0"
-  checksum: 10c0/b14bf7f9c70115e5fb5d908e59546ec1573a3f04b3df49d49f35e1f439871361e52f585c7e4cb1c4d49e4246aa06f6909bce2570b63803eee13ccfa555786d31
+    undici-types: "npm:~6.21.0"
+  checksum: 10c0/c94ee38f2611decd5389bfadf8198e021957cb4ff42256636b78289fc8816b5d51e7e8b30df4f685d7a415b68358736e372ca9c17551eb62687ee5dce60ca6c1
   languageName: node
   linkType: hard
 
@@ -2629,7 +2665,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@xmldom/xmldom@npm:0.9.12":
+"@xmldom/xmldom@npm:^0.9.12":
   version: 0.9.12
   resolution: "@xmldom/xmldom@npm:0.9.12"
   checksum: 10c0/0a9ef38e203213717dde8d16c62743c26c37eb4195aeb4f286550a0aec2145c063a6c3633f253c29f75202f922d7c961d1acaad4dd93e5db1ef05c813354d178
@@ -2669,7 +2705,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"acorn@npm:^8.0.0, acorn@npm:^8.15.0, acorn@npm:^8.16.0":
+"acorn@npm:^8.0.0, acorn@npm:^8.16.0":
   version: 8.19.2
   resolution: "acorn@npm:8.19.2"
   bin:
@@ -2870,13 +2906,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"buffer-from@npm:^1.0.0":
-  version: 1.1.2
-  resolution: "buffer-from@npm:1.1.2"
-  checksum: 10c0/124fff9d66d691a86d3b062eff4663fe437a9d9ee4b47b1b9e97f5a5d14f6d5399345db80f796827be7c95e70a8e765dd404b7c3ff3b3324f98e9b0c8826cc34
-  languageName: node
-  linkType: hard
-
 "bytes@npm:^3.1.2, bytes@npm:~3.1.2":
   version: 3.1.2
   resolution: "bytes@npm:3.1.2"
@@ -3037,13 +3066,6 @@ __metadata:
   version: 15.1.0
   resolution: "commander@npm:15.1.0"
   checksum: 10c0/dd1013291d3e8779c726313616fa23174abc962182d0894ac73017c55d8b1ffe4a72401d91a1173974050536576896dc5279db07d37f929dbad469a16a12c54e
-  languageName: node
-  linkType: hard
-
-"commander@npm:^2.20.0":
-  version: 2.20.3
-  resolution: "commander@npm:2.20.3"
-  checksum: 10c0/74c781a5248c2402a0a3e966a0a2bba3c054aad144f5c023364be83265e796b20565aa9feff624132ff629aa64e16999fa40a743c10c12f7c61e96a794b99288
   languageName: node
   linkType: hard
 
@@ -3999,9 +4021,8 @@ __metadata:
     "@changesets/cli": "npm:^3.2.0"
     "@fastify/cookie": "npm:^11.1.6"
     "@rollup/plugin-node-resolve": "npm:^16.1.0"
-    "@rollup/plugin-terser": "npm:^1.1.0"
     "@sinclair/typebox": "npm:^0.34.52"
-    "@types/node": "npm:^26.6.12"
+    "@types/node": "npm:^22.10.0"
     argon2: "npm:^0.45.3"
     bcryptjs: "npm:^3.0.3"
     cookie-parser: "npm:^1.4.7"
@@ -7483,13 +7504,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"serialize-javascript@npm:^7.0.3":
-  version: 7.1.5
-  resolution: "serialize-javascript@npm:7.1.5"
-  checksum: 10c0/04ece616266a01044a2c1c006fafa70670b2ae8c18aff73226d21fe0c56b72c259db11bce580c29acf60ebc07d823ab685e5b7f3b0845b0330c604cdf92eae1a
-  languageName: node
-  linkType: hard
-
 "serve-static@npm:^2.2.0":
   version: 2.2.1
   resolution: "serve-static@npm:2.2.1"
@@ -7721,13 +7735,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"smob@npm:^1.0.0":
-  version: 1.6.2
-  resolution: "smob@npm:1.6.2"
-  checksum: 10c0/a9cad85a18bc8e3f33759b0608ba3fec53b1af8fa760b9d110c7bf87018f14f0ed0789d173bef647646c143c6d417c60ba47c30056731a051f79048f2f233446
-  languageName: node
-  linkType: hard
-
 "sonic-boom@npm:^4.0.1":
   version: 4.2.1
   resolution: "sonic-boom@npm:4.2.1"
@@ -7741,23 +7748,6 @@ __metadata:
   version: 1.3.0
   resolution: "source-map-js@npm:1.3.0"
   checksum: 10c0/c74634dba914a96d6da21a7adb0a9830f5c42d23e9f63ab7d07d13c1668ea152544ae5ea84de0b111e8c7f1830beb6293587c5649c7e896cb06743b23aba4545
-  languageName: node
-  linkType: hard
-
-"source-map-support@npm:~0.5.20":
-  version: 0.5.21
-  resolution: "source-map-support@npm:0.5.21"
-  dependencies:
-    buffer-from: "npm:^1.0.0"
-    source-map: "npm:^0.6.0"
-  checksum: 10c0/9ee09942f415e0f721d6daad3917ec1516af746a8120bba7bb56278707a37f1eb8642bde456e98454b8a885023af81a16e646869975f06afc1a711fb90484e7d
-  languageName: node
-  linkType: hard
-
-"source-map@npm:^0.6.0":
-  version: 0.6.1
-  resolution: "source-map@npm:0.6.1"
-  checksum: 10c0/ab55398007c5e5532957cb0beee2368529618ac0ab372d789806f5718123cc4367d57de3904b4e6a4170eb5a0b0f41373066d02ca0735a0c4d75c7d328d3e011
   languageName: node
   linkType: hard
 
@@ -7890,20 +7880,6 @@ __metadata:
   version: 8.1.10
   resolution: "tar@npm:8.1.10"
   checksum: 10c0/04b9b0c845696115011ecb7b1d2bf79e8e2ca039d480105b2ad2a048cf487a0396c9c2f6ece2cbbca0eaa19c41cdab607606d2991ebbb74edf78a7eca16403ae
-  languageName: node
-  linkType: hard
-
-"terser@npm:^5.49.2":
-  version: 5.51.4
-  resolution: "terser@npm:5.51.4"
-  dependencies:
-    "@jridgewell/source-map": "npm:^0.3.3"
-    acorn: "npm:^8.15.0"
-    commander: "npm:^2.20.0"
-    source-map-support: "npm:~0.5.20"
-  bin:
-    terser: bin/terser
-  checksum: 10c0/eae8fe3d3c7f3f214df468141ce85f6e9be99d34ce21500e335bb48e432f323b15058be9142f04f030c749e6f3db159d6c05e060f88a164e057887716df47785
   languageName: node
   linkType: hard
 
@@ -8066,10 +8042,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"undici-types@npm:~8.9.0":
-  version: 8.9.0
-  resolution: "undici-types@npm:8.9.0"
-  checksum: 10c0/51c712c20c087368f62c6fc0f2bc49fa76bfe5dec28ff01584bb677ff29b0622569783c02d43e151143808c48c0503f804093bd2c491b10f2a830138034cb451
+"undici-types@npm:~6.21.0":
+  version: 6.21.0
+  resolution: "undici-types@npm:6.21.0"
+  checksum: 10c0/c01ed51829b10aa72fc3ce64b747f8e74ae9b60eafa19a7b46ef624403508a54c526ffab06a14a26b3120d055e1104d7abe7c9017e83ced038ea5cf52f8d5e04
   languageName: node
   linkType: hard
 
@@ -8280,6 +8256,7 @@ __metadata:
     pagefind: "npm:^1.6.0"
     react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
+    typescript: "npm:6.0.3"
   languageName: unknown
   linkType: soft
 

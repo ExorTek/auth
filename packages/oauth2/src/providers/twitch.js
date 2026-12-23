@@ -14,6 +14,7 @@ const CLAIMS = JSON.stringify({
   userinfo: { email: null, email_verified: null, preferred_username: null, picture: null },
 });
 
+/** @type {import('./_base.js').ProviderFactory} */
 export const twitch = defineProvider({
   id: 'twitch',
   kind: 'oidc',

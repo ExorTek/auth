@@ -12,6 +12,7 @@
 import { defineProvider, USER_AGENT, subjectId } from './_base.js';
 import { isString } from '@exortek/shared/predicates';
 
+/** @type {import('./_base.js').ProviderFactory} */
 export const reddit = defineProvider({
   id: 'reddit',
   kind: 'oauth2',

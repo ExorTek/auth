@@ -9,124 +9,244 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./express": {
-      "types": "./dist/middleware/express.d.ts",
-      "import": "./dist/express.mjs",
-      "require": "./dist/express.cjs"
+      "import": {
+        "types": "./dist/middleware/express.d.ts",
+        "default": "./dist/express.mjs"
+      },
+      "require": {
+        "types": "./dist/middleware/express.d.cts",
+        "default": "./dist/express.cjs"
+      }
     },
     "./fastify": {
-      "types": "./dist/middleware/fastify.d.ts",
-      "import": "./dist/fastify.mjs",
-      "require": "./dist/fastify.cjs"
+      "import": {
+        "types": "./dist/middleware/fastify.d.ts",
+        "default": "./dist/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/middleware/fastify.d.cts",
+        "default": "./dist/fastify.cjs"
+      }
     },
     "./server": {
-      "types": "./dist/server/index.d.ts",
-      "import": "./dist/server/index.mjs",
-      "require": "./dist/server/index.cjs"
+      "import": {
+        "types": "./dist/server/index.d.ts",
+        "default": "./dist/server/index.mjs"
+      },
+      "require": {
+        "types": "./dist/server/index.d.cts",
+        "default": "./dist/server/index.cjs"
+      }
     },
     "./server/express": {
-      "types": "./dist/server/middleware/express.d.ts",
-      "import": "./dist/server/express.mjs",
-      "require": "./dist/server/express.cjs"
+      "import": {
+        "types": "./dist/server/middleware/express.d.ts",
+        "default": "./dist/server/express.mjs"
+      },
+      "require": {
+        "types": "./dist/server/middleware/express.d.cts",
+        "default": "./dist/server/express.cjs"
+      }
     },
     "./server/fastify": {
-      "types": "./dist/server/middleware/fastify.d.ts",
-      "import": "./dist/server/fastify.mjs",
-      "require": "./dist/server/fastify.cjs"
+      "import": {
+        "types": "./dist/server/middleware/fastify.d.ts",
+        "default": "./dist/server/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/server/middleware/fastify.d.cts",
+        "default": "./dist/server/fastify.cjs"
+      }
     },
     "./providers/google": {
-      "types": "./dist/providers/google.d.ts",
-      "import": "./dist/providers/google.mjs",
-      "require": "./dist/providers/google.cjs"
+      "import": {
+        "types": "./dist/providers/google.d.ts",
+        "default": "./dist/providers/google.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/google.d.cts",
+        "default": "./dist/providers/google.cjs"
+      }
     },
     "./providers/github": {
-      "types": "./dist/providers/github.d.ts",
-      "import": "./dist/providers/github.mjs",
-      "require": "./dist/providers/github.cjs"
+      "import": {
+        "types": "./dist/providers/github.d.ts",
+        "default": "./dist/providers/github.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/github.d.cts",
+        "default": "./dist/providers/github.cjs"
+      }
     },
     "./providers/microsoft": {
-      "types": "./dist/providers/microsoft.d.ts",
-      "import": "./dist/providers/microsoft.mjs",
-      "require": "./dist/providers/microsoft.cjs"
+      "import": {
+        "types": "./dist/providers/microsoft.d.ts",
+        "default": "./dist/providers/microsoft.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/microsoft.d.cts",
+        "default": "./dist/providers/microsoft.cjs"
+      }
     },
     "./providers/discord": {
-      "types": "./dist/providers/discord.d.ts",
-      "import": "./dist/providers/discord.mjs",
-      "require": "./dist/providers/discord.cjs"
+      "import": {
+        "types": "./dist/providers/discord.d.ts",
+        "default": "./dist/providers/discord.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/discord.d.cts",
+        "default": "./dist/providers/discord.cjs"
+      }
     },
     "./providers/facebook": {
-      "types": "./dist/providers/facebook.d.ts",
-      "import": "./dist/providers/facebook.mjs",
-      "require": "./dist/providers/facebook.cjs"
+      "import": {
+        "types": "./dist/providers/facebook.d.ts",
+        "default": "./dist/providers/facebook.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/facebook.d.cts",
+        "default": "./dist/providers/facebook.cjs"
+      }
     },
     "./providers/linkedin": {
-      "types": "./dist/providers/linkedin.d.ts",
-      "import": "./dist/providers/linkedin.mjs",
-      "require": "./dist/providers/linkedin.cjs"
+      "import": {
+        "types": "./dist/providers/linkedin.d.ts",
+        "default": "./dist/providers/linkedin.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/linkedin.d.cts",
+        "default": "./dist/providers/linkedin.cjs"
+      }
     },
     "./providers/spotify": {
-      "types": "./dist/providers/spotify.d.ts",
-      "import": "./dist/providers/spotify.mjs",
-      "require": "./dist/providers/spotify.cjs"
+      "import": {
+        "types": "./dist/providers/spotify.d.ts",
+        "default": "./dist/providers/spotify.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/spotify.d.cts",
+        "default": "./dist/providers/spotify.cjs"
+      }
     },
     "./providers/twitch": {
-      "types": "./dist/providers/twitch.d.ts",
-      "import": "./dist/providers/twitch.mjs",
-      "require": "./dist/providers/twitch.cjs"
+      "import": {
+        "types": "./dist/providers/twitch.d.ts",
+        "default": "./dist/providers/twitch.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/twitch.d.cts",
+        "default": "./dist/providers/twitch.cjs"
+      }
     },
     "./providers/apple": {
-      "types": "./dist/providers/apple.d.ts",
-      "import": "./dist/providers/apple.mjs",
-      "require": "./dist/providers/apple.cjs"
+      "import": {
+        "types": "./dist/providers/apple.d.ts",
+        "default": "./dist/providers/apple.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/apple.d.cts",
+        "default": "./dist/providers/apple.cjs"
+      }
     },
     "./providers/twitter": {
-      "types": "./dist/providers/twitter.d.ts",
-      "import": "./dist/providers/twitter.mjs",
-      "require": "./dist/providers/twitter.cjs"
+      "import": {
+        "types": "./dist/providers/twitter.d.ts",
+        "default": "./dist/providers/twitter.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/twitter.d.cts",
+        "default": "./dist/providers/twitter.cjs"
+      }
     },
     "./providers/okta": {
-      "types": "./dist/providers/okta.d.ts",
-      "import": "./dist/providers/okta.mjs",
-      "require": "./dist/providers/okta.cjs"
+      "import": {
+        "types": "./dist/providers/okta.d.ts",
+        "default": "./dist/providers/okta.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/okta.d.cts",
+        "default": "./dist/providers/okta.cjs"
+      }
     },
     "./providers/azure": {
-      "types": "./dist/providers/azure.d.ts",
-      "import": "./dist/providers/azure.mjs",
-      "require": "./dist/providers/azure.cjs"
+      "import": {
+        "types": "./dist/providers/azure.d.ts",
+        "default": "./dist/providers/azure.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/azure.d.cts",
+        "default": "./dist/providers/azure.cjs"
+      }
     },
     "./providers/gitlab": {
-      "types": "./dist/providers/gitlab.d.ts",
-      "import": "./dist/providers/gitlab.mjs",
-      "require": "./dist/providers/gitlab.cjs"
+      "import": {
+        "types": "./dist/providers/gitlab.d.ts",
+        "default": "./dist/providers/gitlab.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/gitlab.d.cts",
+        "default": "./dist/providers/gitlab.cjs"
+      }
     },
     "./providers/bitbucket": {
-      "types": "./dist/providers/bitbucket.d.ts",
-      "import": "./dist/providers/bitbucket.mjs",
-      "require": "./dist/providers/bitbucket.cjs"
+      "import": {
+        "types": "./dist/providers/bitbucket.d.ts",
+        "default": "./dist/providers/bitbucket.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/bitbucket.d.cts",
+        "default": "./dist/providers/bitbucket.cjs"
+      }
     },
     "./providers/slack": {
-      "types": "./dist/providers/slack.d.ts",
-      "import": "./dist/providers/slack.mjs",
-      "require": "./dist/providers/slack.cjs"
+      "import": {
+        "types": "./dist/providers/slack.d.ts",
+        "default": "./dist/providers/slack.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/slack.d.cts",
+        "default": "./dist/providers/slack.cjs"
+      }
     },
     "./providers/reddit": {
-      "types": "./dist/providers/reddit.d.ts",
-      "import": "./dist/providers/reddit.mjs",
-      "require": "./dist/providers/reddit.cjs"
+      "import": {
+        "types": "./dist/providers/reddit.d.ts",
+        "default": "./dist/providers/reddit.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/reddit.d.cts",
+        "default": "./dist/providers/reddit.cjs"
+      }
     },
     "./providers/amazon": {
-      "types": "./dist/providers/amazon.d.ts",
-      "import": "./dist/providers/amazon.mjs",
-      "require": "./dist/providers/amazon.cjs"
+      "import": {
+        "types": "./dist/providers/amazon.d.ts",
+        "default": "./dist/providers/amazon.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/amazon.d.cts",
+        "default": "./dist/providers/amazon.cjs"
+      }
     },
     "./providers/salesforce": {
-      "types": "./dist/providers/salesforce.d.ts",
-      "import": "./dist/providers/salesforce.mjs",
-      "require": "./dist/providers/salesforce.cjs"
+      "import": {
+        "types": "./dist/providers/salesforce.d.ts",
+        "default": "./dist/providers/salesforce.mjs"
+      },
+      "require": {
+        "types": "./dist/providers/salesforce.d.cts",
+        "default": "./dist/providers/salesforce.cjs"
+      }
     },
     "./package.json": "./package.json"
   },
@@ -187,12 +307,16 @@
     "@exortek/paseto": "workspace:^"
   },
   "peerDependencies": {
+    "@types/node": ">=22.7.4",
     "express": ">=4.0.0",
     "fastify": ">=4.0.0",
     "ioredis": ">=5.0.0",
     "redis": ">=4.0.0"
   },
   "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    },
     "express": {
       "optional": true
     },

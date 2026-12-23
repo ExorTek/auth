@@ -13,8 +13,8 @@ import { isNonEmptyString } from '@exortek/shared/predicates';
 import { defineProvider, mapStandardClaims, OIDC_DEFAULT_SCOPES } from './_base.js';
 import { invalidArgument } from '../internal/guards.js';
 
-/** @type {(options: { clientId: string, clientSecret?: string, issuer: string, scope?: string[], redirectUri?: string, id?: string }) => import('./_base.js').ResolvedProvider} */
-export const okta = defineProvider(({ issuer } = {}) => {
+/** @type {import('./_base.js').ProviderFactory<import('./_base.js').ProviderAppOptions & { issuer: string }>} */
+export const okta = defineProvider(({ issuer }) => {
   if (!isNonEmptyString(issuer)) {
     throw invalidArgument('okta requires an issuer (your Okta authorization-server URL)');
   }

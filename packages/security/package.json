@@ -9,44 +9,84 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./csrf": {
-      "types": "./dist/csrf/index.d.ts",
-      "import": "./dist/csrf.mjs",
-      "require": "./dist/csrf.cjs"
+      "import": {
+        "types": "./dist/csrf/index.d.ts",
+        "default": "./dist/csrf.mjs"
+      },
+      "require": {
+        "types": "./dist/csrf/index.d.cts",
+        "default": "./dist/csrf.cjs"
+      }
     },
     "./rate-limit": {
-      "types": "./dist/rate-limit/index.d.ts",
-      "import": "./dist/rate-limit.mjs",
-      "require": "./dist/rate-limit.cjs"
+      "import": {
+        "types": "./dist/rate-limit/index.d.ts",
+        "default": "./dist/rate-limit.mjs"
+      },
+      "require": {
+        "types": "./dist/rate-limit/index.d.cts",
+        "default": "./dist/rate-limit.cjs"
+      }
     },
     "./headers": {
-      "types": "./dist/headers/index.d.ts",
-      "import": "./dist/headers.mjs",
-      "require": "./dist/headers.cjs"
+      "import": {
+        "types": "./dist/headers/index.d.ts",
+        "default": "./dist/headers.mjs"
+      },
+      "require": {
+        "types": "./dist/headers/index.d.cts",
+        "default": "./dist/headers.cjs"
+      }
     },
     "./cors": {
-      "types": "./dist/cors/index.d.ts",
-      "import": "./dist/cors.mjs",
-      "require": "./dist/cors.cjs"
+      "import": {
+        "types": "./dist/cors/index.d.ts",
+        "default": "./dist/cors.mjs"
+      },
+      "require": {
+        "types": "./dist/cors/index.d.cts",
+        "default": "./dist/cors.cjs"
+      }
     },
     "./redirect": {
-      "types": "./dist/redirect/index.d.ts",
-      "import": "./dist/redirect.mjs",
-      "require": "./dist/redirect.cjs"
+      "import": {
+        "types": "./dist/redirect/index.d.ts",
+        "default": "./dist/redirect.mjs"
+      },
+      "require": {
+        "types": "./dist/redirect/index.d.cts",
+        "default": "./dist/redirect.cjs"
+      }
     },
     "./fastify": {
-      "types": "./dist/middleware/fastify.d.ts",
-      "import": "./dist/fastify.mjs",
-      "require": "./dist/fastify.cjs"
+      "import": {
+        "types": "./dist/middleware/fastify.d.ts",
+        "default": "./dist/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/middleware/fastify.d.cts",
+        "default": "./dist/fastify.cjs"
+      }
     },
     "./express": {
-      "types": "./dist/middleware/express.d.ts",
-      "import": "./dist/express.mjs",
-      "require": "./dist/express.cjs"
+      "import": {
+        "types": "./dist/middleware/express.d.ts",
+        "default": "./dist/express.mjs"
+      },
+      "require": {
+        "types": "./dist/middleware/express.d.cts",
+        "default": "./dist/express.cjs"
+      }
     },
     "./package.json": "./package.json"
   },
@@ -104,6 +144,7 @@
   },
   "peerDependencies": {
     "@fastify/cookie": ">=9.0.0",
+    "@types/node": ">=22.7.4",
     "express": ">=4",
     "fastify": ">=4",
     "ioredis": ">=5.0.0",
@@ -111,6 +152,9 @@
   },
   "peerDependenciesMeta": {
     "@fastify/cookie": {
+      "optional": true
+    },
+    "@types/node": {
       "optional": true
     },
     "express": {

@@ -9,569 +9,1164 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./crypto": {
-      "types": "./dist/crypto.d.ts",
-      "import": "./dist/crypto.mjs",
-      "require": "./dist/crypto.cjs"
+      "import": {
+        "types": "./dist/crypto.d.ts",
+        "default": "./dist/crypto.mjs"
+      },
+      "require": {
+        "types": "./dist/crypto.d.cts",
+        "default": "./dist/crypto.cjs"
+      }
     },
     "./crypto/hash": {
-      "types": "./dist/crypto/hash.d.ts",
-      "import": "./dist/crypto/hash.mjs",
-      "require": "./dist/crypto/hash.cjs"
+      "import": {
+        "types": "./dist/crypto/hash.d.ts",
+        "default": "./dist/crypto/hash.mjs"
+      },
+      "require": {
+        "types": "./dist/crypto/hash.d.cts",
+        "default": "./dist/crypto/hash.cjs"
+      }
     },
     "./crypto/cipher": {
-      "types": "./dist/crypto/cipher.d.ts",
-      "import": "./dist/crypto/cipher.mjs",
-      "require": "./dist/crypto/cipher.cjs"
+      "import": {
+        "types": "./dist/crypto/cipher.d.ts",
+        "default": "./dist/crypto/cipher.mjs"
+      },
+      "require": {
+        "types": "./dist/crypto/cipher.d.cts",
+        "default": "./dist/crypto/cipher.cjs"
+      }
     },
     "./crypto/sign": {
-      "types": "./dist/crypto/sign.d.ts",
-      "import": "./dist/crypto/sign.mjs",
-      "require": "./dist/crypto/sign.cjs"
+      "import": {
+        "types": "./dist/crypto/sign.d.ts",
+        "default": "./dist/crypto/sign.mjs"
+      },
+      "require": {
+        "types": "./dist/crypto/sign.d.cts",
+        "default": "./dist/crypto/sign.cjs"
+      }
     },
     "./crypto/binary": {
-      "types": "./dist/crypto/binary.d.ts",
-      "import": "./dist/crypto/binary.mjs",
-      "require": "./dist/crypto/binary.cjs"
+      "import": {
+        "types": "./dist/crypto/binary.d.ts",
+        "default": "./dist/crypto/binary.mjs"
+      },
+      "require": {
+        "types": "./dist/crypto/binary.d.cts",
+        "default": "./dist/crypto/binary.cjs"
+      }
     },
     "./crypto/encode": {
-      "types": "./dist/crypto/encode.d.ts",
-      "import": "./dist/crypto/encode.mjs",
-      "require": "./dist/crypto/encode.cjs"
+      "import": {
+        "types": "./dist/crypto/encode.d.ts",
+        "default": "./dist/crypto/encode.mjs"
+      },
+      "require": {
+        "types": "./dist/crypto/encode.d.cts",
+        "default": "./dist/crypto/encode.cjs"
+      }
     },
     "./crypto/random": {
-      "types": "./dist/crypto/random.d.ts",
-      "import": "./dist/crypto/random.mjs",
-      "require": "./dist/crypto/random.cjs"
+      "import": {
+        "types": "./dist/crypto/random.d.ts",
+        "default": "./dist/crypto/random.mjs"
+      },
+      "require": {
+        "types": "./dist/crypto/random.d.cts",
+        "default": "./dist/crypto/random.cjs"
+      }
     },
     "./jwk": {
-      "types": "./dist/jwk.d.ts",
-      "import": "./dist/jwk.mjs",
-      "require": "./dist/jwk.cjs"
+      "import": {
+        "types": "./dist/jwk.d.ts",
+        "default": "./dist/jwk.mjs"
+      },
+      "require": {
+        "types": "./dist/jwk.d.cts",
+        "default": "./dist/jwk.cjs"
+      }
     },
     "./jwk/generate": {
-      "types": "./dist/jwk/generate.d.ts",
-      "import": "./dist/jwk/generate.mjs",
-      "require": "./dist/jwk/generate.cjs"
+      "import": {
+        "types": "./dist/jwk/generate.d.ts",
+        "default": "./dist/jwk/generate.mjs"
+      },
+      "require": {
+        "types": "./dist/jwk/generate.d.cts",
+        "default": "./dist/jwk/generate.cjs"
+      }
     },
     "./jwk/import": {
-      "types": "./dist/jwk/import.d.ts",
-      "import": "./dist/jwk/import.mjs",
-      "require": "./dist/jwk/import.cjs"
+      "import": {
+        "types": "./dist/jwk/import.d.ts",
+        "default": "./dist/jwk/import.mjs"
+      },
+      "require": {
+        "types": "./dist/jwk/import.d.cts",
+        "default": "./dist/jwk/import.cjs"
+      }
     },
     "./jwk/export": {
-      "types": "./dist/jwk/export.d.ts",
-      "import": "./dist/jwk/export.mjs",
-      "require": "./dist/jwk/export.cjs"
+      "import": {
+        "types": "./dist/jwk/export.d.ts",
+        "default": "./dist/jwk/export.mjs"
+      },
+      "require": {
+        "types": "./dist/jwk/export.d.cts",
+        "default": "./dist/jwk/export.cjs"
+      }
     },
     "./jwk/thumbprint": {
-      "types": "./dist/jwk/thumbprint.d.ts",
-      "import": "./dist/jwk/thumbprint.mjs",
-      "require": "./dist/jwk/thumbprint.cjs"
+      "import": {
+        "types": "./dist/jwk/thumbprint.d.ts",
+        "default": "./dist/jwk/thumbprint.mjs"
+      },
+      "require": {
+        "types": "./dist/jwk/thumbprint.d.cts",
+        "default": "./dist/jwk/thumbprint.cjs"
+      }
     },
     "./jwk/validate": {
-      "types": "./dist/jwk/validate.d.ts",
-      "import": "./dist/jwk/validate.mjs",
-      "require": "./dist/jwk/validate.cjs"
+      "import": {
+        "types": "./dist/jwk/validate.d.ts",
+        "default": "./dist/jwk/validate.mjs"
+      },
+      "require": {
+        "types": "./dist/jwk/validate.d.cts",
+        "default": "./dist/jwk/validate.cjs"
+      }
     },
     "./jws": {
-      "types": "./dist/jws.d.ts",
-      "import": "./dist/jws.mjs",
-      "require": "./dist/jws.cjs"
+      "import": {
+        "types": "./dist/jws.d.ts",
+        "default": "./dist/jws.mjs"
+      },
+      "require": {
+        "types": "./dist/jws.d.cts",
+        "default": "./dist/jws.cjs"
+      }
     },
     "./jws/sign": {
-      "types": "./dist/jws/sign.d.ts",
-      "import": "./dist/jws/sign.mjs",
-      "require": "./dist/jws/sign.cjs"
+      "import": {
+        "types": "./dist/jws/sign.d.ts",
+        "default": "./dist/jws/sign.mjs"
+      },
+      "require": {
+        "types": "./dist/jws/sign.d.cts",
+        "default": "./dist/jws/sign.cjs"
+      }
     },
     "./jws/verify": {
-      "types": "./dist/jws/verify.d.ts",
-      "import": "./dist/jws/verify.mjs",
-      "require": "./dist/jws/verify.cjs"
+      "import": {
+        "types": "./dist/jws/verify.d.ts",
+        "default": "./dist/jws/verify.mjs"
+      },
+      "require": {
+        "types": "./dist/jws/verify.d.cts",
+        "default": "./dist/jws/verify.cjs"
+      }
     },
     "./jws/decode": {
-      "types": "./dist/jws/decode.d.ts",
-      "import": "./dist/jws/decode.mjs",
-      "require": "./dist/jws/decode.cjs"
+      "import": {
+        "types": "./dist/jws/decode.d.ts",
+        "default": "./dist/jws/decode.mjs"
+      },
+      "require": {
+        "types": "./dist/jws/decode.d.cts",
+        "default": "./dist/jws/decode.cjs"
+      }
     },
     "./jws/json": {
-      "types": "./dist/jws/json.d.ts",
-      "import": "./dist/jws/json.mjs",
-      "require": "./dist/jws/json.cjs"
+      "import": {
+        "types": "./dist/jws/json.d.ts",
+        "default": "./dist/jws/json.mjs"
+      },
+      "require": {
+        "types": "./dist/jws/json.d.cts",
+        "default": "./dist/jws/json.cjs"
+      }
     },
     "./jwt": {
-      "types": "./dist/jwt.d.ts",
-      "import": "./dist/jwt.mjs",
-      "require": "./dist/jwt.cjs"
+      "import": {
+        "types": "./dist/jwt.d.ts",
+        "default": "./dist/jwt.mjs"
+      },
+      "require": {
+        "types": "./dist/jwt.d.cts",
+        "default": "./dist/jwt.cjs"
+      }
     },
     "./jwt/token-pair": {
-      "types": "./dist/jwt/token-pair.d.ts",
-      "import": "./dist/jwt/token-pair.mjs",
-      "require": "./dist/jwt/token-pair.cjs"
+      "import": {
+        "types": "./dist/jwt/token-pair.d.ts",
+        "default": "./dist/jwt/token-pair.mjs"
+      },
+      "require": {
+        "types": "./dist/jwt/token-pair.d.cts",
+        "default": "./dist/jwt/token-pair.cjs"
+      }
     },
     "./jwt/stores": {
-      "types": "./dist/jwt/stores.d.ts",
-      "import": "./dist/jwt/stores.mjs",
-      "require": "./dist/jwt/stores.cjs"
+      "import": {
+        "types": "./dist/jwt/stores.d.ts",
+        "default": "./dist/jwt/stores.mjs"
+      },
+      "require": {
+        "types": "./dist/jwt/stores.d.cts",
+        "default": "./dist/jwt/stores.cjs"
+      }
     },
     "./jwe": {
-      "types": "./dist/jwe.d.ts",
-      "import": "./dist/jwe.mjs",
-      "require": "./dist/jwe.cjs"
+      "import": {
+        "types": "./dist/jwe.d.ts",
+        "default": "./dist/jwe.mjs"
+      },
+      "require": {
+        "types": "./dist/jwe.d.cts",
+        "default": "./dist/jwe.cjs"
+      }
     },
     "./jwe/encrypt": {
-      "types": "./dist/jwe/encrypt.d.ts",
-      "import": "./dist/jwe/encrypt.mjs",
-      "require": "./dist/jwe/encrypt.cjs"
+      "import": {
+        "types": "./dist/jwe/encrypt.d.ts",
+        "default": "./dist/jwe/encrypt.mjs"
+      },
+      "require": {
+        "types": "./dist/jwe/encrypt.d.cts",
+        "default": "./dist/jwe/encrypt.cjs"
+      }
     },
     "./jwe/decrypt": {
-      "types": "./dist/jwe/decrypt.d.ts",
-      "import": "./dist/jwe/decrypt.mjs",
-      "require": "./dist/jwe/decrypt.cjs"
+      "import": {
+        "types": "./dist/jwe/decrypt.d.ts",
+        "default": "./dist/jwe/decrypt.mjs"
+      },
+      "require": {
+        "types": "./dist/jwe/decrypt.d.cts",
+        "default": "./dist/jwe/decrypt.cjs"
+      }
     },
     "./jwe/decode": {
-      "types": "./dist/jwe/decode.d.ts",
-      "import": "./dist/jwe/decode.mjs",
-      "require": "./dist/jwe/decode.cjs"
+      "import": {
+        "types": "./dist/jwe/decode.d.ts",
+        "default": "./dist/jwe/decode.mjs"
+      },
+      "require": {
+        "types": "./dist/jwe/decode.d.cts",
+        "default": "./dist/jwe/decode.cjs"
+      }
     },
     "./jwe/json": {
-      "types": "./dist/jwe/json.d.ts",
-      "import": "./dist/jwe/json.mjs",
-      "require": "./dist/jwe/json.cjs"
+      "import": {
+        "types": "./dist/jwe/json.d.ts",
+        "default": "./dist/jwe/json.mjs"
+      },
+      "require": {
+        "types": "./dist/jwe/json.d.cts",
+        "default": "./dist/jwe/json.cjs"
+      }
     },
     "./jwks": {
-      "types": "./dist/jwks.d.ts",
-      "import": "./dist/jwks.mjs",
-      "require": "./dist/jwks.cjs"
+      "import": {
+        "types": "./dist/jwks.d.ts",
+        "default": "./dist/jwks.mjs"
+      },
+      "require": {
+        "types": "./dist/jwks.d.cts",
+        "default": "./dist/jwks.cjs"
+      }
     },
     "./jwks/local": {
-      "types": "./dist/jwks/local.d.ts",
-      "import": "./dist/jwks/local.mjs",
-      "require": "./dist/jwks/local.cjs"
+      "import": {
+        "types": "./dist/jwks/local.d.ts",
+        "default": "./dist/jwks/local.mjs"
+      },
+      "require": {
+        "types": "./dist/jwks/local.d.cts",
+        "default": "./dist/jwks/local.cjs"
+      }
     },
     "./jwks/remote": {
-      "types": "./dist/jwks/remote.d.ts",
-      "import": "./dist/jwks/remote.mjs",
-      "require": "./dist/jwks/remote.cjs"
+      "import": {
+        "types": "./dist/jwks/remote.d.ts",
+        "default": "./dist/jwks/remote.mjs"
+      },
+      "require": {
+        "types": "./dist/jwks/remote.d.cts",
+        "default": "./dist/jwks/remote.cjs"
+      }
     },
     "./opaque": {
-      "types": "./dist/opaque.d.ts",
-      "import": "./dist/opaque.mjs",
-      "require": "./dist/opaque.cjs"
+      "import": {
+        "types": "./dist/opaque.d.ts",
+        "default": "./dist/opaque.mjs"
+      },
+      "require": {
+        "types": "./dist/opaque.d.cts",
+        "default": "./dist/opaque.cjs"
+      }
     },
     "./opaque/stores": {
-      "types": "./dist/opaque/stores.d.ts",
-      "import": "./dist/opaque/stores.mjs",
-      "require": "./dist/opaque/stores.cjs"
+      "import": {
+        "types": "./dist/opaque/stores.d.ts",
+        "default": "./dist/opaque/stores.mjs"
+      },
+      "require": {
+        "types": "./dist/opaque/stores.d.cts",
+        "default": "./dist/opaque/stores.cjs"
+      }
     },
     "./paseto": {
-      "types": "./dist/paseto.d.ts",
-      "import": "./dist/paseto.mjs",
-      "require": "./dist/paseto.cjs"
+      "import": {
+        "types": "./dist/paseto.d.ts",
+        "default": "./dist/paseto.mjs"
+      },
+      "require": {
+        "types": "./dist/paseto.d.cts",
+        "default": "./dist/paseto.cjs"
+      }
     },
     "./paseto/token-pair": {
-      "types": "./dist/paseto/token-pair.d.ts",
-      "import": "./dist/paseto/token-pair.mjs",
-      "require": "./dist/paseto/token-pair.cjs"
+      "import": {
+        "types": "./dist/paseto/token-pair.d.ts",
+        "default": "./dist/paseto/token-pair.mjs"
+      },
+      "require": {
+        "types": "./dist/paseto/token-pair.d.cts",
+        "default": "./dist/paseto/token-pair.cjs"
+      }
     },
     "./paseto/stores": {
-      "types": "./dist/paseto/stores.d.ts",
-      "import": "./dist/paseto/stores.mjs",
-      "require": "./dist/paseto/stores.cjs"
+      "import": {
+        "types": "./dist/paseto/stores.d.ts",
+        "default": "./dist/paseto/stores.mjs"
+      },
+      "require": {
+        "types": "./dist/paseto/stores.d.cts",
+        "default": "./dist/paseto/stores.cjs"
+      }
     },
     "./password": {
-      "types": "./dist/password.d.ts",
-      "import": "./dist/password.mjs",
-      "require": "./dist/password.cjs"
+      "import": {
+        "types": "./dist/password.d.ts",
+        "default": "./dist/password.mjs"
+      },
+      "require": {
+        "types": "./dist/password.d.cts",
+        "default": "./dist/password.cjs"
+      }
     },
     "./password/scrypt": {
-      "types": "./dist/password/scrypt.d.ts",
-      "import": "./dist/password/scrypt.mjs",
-      "require": "./dist/password/scrypt.cjs"
+      "import": {
+        "types": "./dist/password/scrypt.d.ts",
+        "default": "./dist/password/scrypt.mjs"
+      },
+      "require": {
+        "types": "./dist/password/scrypt.d.cts",
+        "default": "./dist/password/scrypt.cjs"
+      }
     },
     "./password/pbkdf2": {
-      "types": "./dist/password/pbkdf2.d.ts",
-      "import": "./dist/password/pbkdf2.mjs",
-      "require": "./dist/password/pbkdf2.cjs"
+      "import": {
+        "types": "./dist/password/pbkdf2.d.ts",
+        "default": "./dist/password/pbkdf2.mjs"
+      },
+      "require": {
+        "types": "./dist/password/pbkdf2.d.cts",
+        "default": "./dist/password/pbkdf2.cjs"
+      }
     },
     "./password/argon2": {
-      "types": "./dist/password/argon2.d.ts",
-      "import": "./dist/password/argon2.mjs",
-      "require": "./dist/password/argon2.cjs"
+      "import": {
+        "types": "./dist/password/argon2.d.ts",
+        "default": "./dist/password/argon2.mjs"
+      },
+      "require": {
+        "types": "./dist/password/argon2.d.cts",
+        "default": "./dist/password/argon2.cjs"
+      }
     },
     "./password/bcrypt": {
-      "types": "./dist/password/bcrypt.d.ts",
-      "import": "./dist/password/bcrypt.mjs",
-      "require": "./dist/password/bcrypt.cjs"
+      "import": {
+        "types": "./dist/password/bcrypt.d.ts",
+        "default": "./dist/password/bcrypt.mjs"
+      },
+      "require": {
+        "types": "./dist/password/bcrypt.d.cts",
+        "default": "./dist/password/bcrypt.cjs"
+      }
     },
     "./password/strength": {
-      "types": "./dist/password/strength.d.ts",
-      "import": "./dist/password/strength.mjs",
-      "require": "./dist/password/strength.cjs"
+      "import": {
+        "types": "./dist/password/strength.d.ts",
+        "default": "./dist/password/strength.mjs"
+      },
+      "require": {
+        "types": "./dist/password/strength.d.cts",
+        "default": "./dist/password/strength.cjs"
+      }
     },
     "./password/generate": {
-      "types": "./dist/password/generate.d.ts",
-      "import": "./dist/password/generate.mjs",
-      "require": "./dist/password/generate.cjs"
+      "import": {
+        "types": "./dist/password/generate.d.ts",
+        "default": "./dist/password/generate.mjs"
+      },
+      "require": {
+        "types": "./dist/password/generate.d.cts",
+        "default": "./dist/password/generate.cjs"
+      }
     },
     "./password/policy": {
-      "types": "./dist/password/policy.d.ts",
-      "import": "./dist/password/policy.mjs",
-      "require": "./dist/password/policy.cjs"
+      "import": {
+        "types": "./dist/password/policy.d.ts",
+        "default": "./dist/password/policy.mjs"
+      },
+      "require": {
+        "types": "./dist/password/policy.d.cts",
+        "default": "./dist/password/policy.cjs"
+      }
     },
     "./password/hibp": {
-      "types": "./dist/password/hibp.d.ts",
-      "import": "./dist/password/hibp.mjs",
-      "require": "./dist/password/hibp.cjs"
+      "import": {
+        "types": "./dist/password/hibp.d.ts",
+        "default": "./dist/password/hibp.mjs"
+      },
+      "require": {
+        "types": "./dist/password/hibp.d.cts",
+        "default": "./dist/password/hibp.cjs"
+      }
     },
     "./otp": {
-      "types": "./dist/otp.d.ts",
-      "import": "./dist/otp.mjs",
-      "require": "./dist/otp.cjs"
+      "import": {
+        "types": "./dist/otp.d.ts",
+        "default": "./dist/otp.mjs"
+      },
+      "require": {
+        "types": "./dist/otp.d.cts",
+        "default": "./dist/otp.cjs"
+      }
     },
     "./otp/totp": {
-      "types": "./dist/otp/totp.d.ts",
-      "import": "./dist/otp/totp.mjs",
-      "require": "./dist/otp/totp.cjs"
+      "import": {
+        "types": "./dist/otp/totp.d.ts",
+        "default": "./dist/otp/totp.mjs"
+      },
+      "require": {
+        "types": "./dist/otp/totp.d.cts",
+        "default": "./dist/otp/totp.cjs"
+      }
     },
     "./otp/hotp": {
-      "types": "./dist/otp/hotp.d.ts",
-      "import": "./dist/otp/hotp.mjs",
-      "require": "./dist/otp/hotp.cjs"
+      "import": {
+        "types": "./dist/otp/hotp.d.ts",
+        "default": "./dist/otp/hotp.mjs"
+      },
+      "require": {
+        "types": "./dist/otp/hotp.d.cts",
+        "default": "./dist/otp/hotp.cjs"
+      }
     },
     "./otp/backup": {
-      "types": "./dist/otp/backup.d.ts",
-      "import": "./dist/otp/backup.mjs",
-      "require": "./dist/otp/backup.cjs"
+      "import": {
+        "types": "./dist/otp/backup.d.ts",
+        "default": "./dist/otp/backup.mjs"
+      },
+      "require": {
+        "types": "./dist/otp/backup.d.cts",
+        "default": "./dist/otp/backup.cjs"
+      }
     },
     "./otp/uri": {
-      "types": "./dist/otp/uri.d.ts",
-      "import": "./dist/otp/uri.mjs",
-      "require": "./dist/otp/uri.cjs"
+      "import": {
+        "types": "./dist/otp/uri.d.ts",
+        "default": "./dist/otp/uri.mjs"
+      },
+      "require": {
+        "types": "./dist/otp/uri.d.cts",
+        "default": "./dist/otp/uri.cjs"
+      }
     },
     "./otp/enroll": {
-      "types": "./dist/otp/enroll.d.ts",
-      "import": "./dist/otp/enroll.mjs",
-      "require": "./dist/otp/enroll.cjs"
+      "import": {
+        "types": "./dist/otp/enroll.d.ts",
+        "default": "./dist/otp/enroll.mjs"
+      },
+      "require": {
+        "types": "./dist/otp/enroll.d.cts",
+        "default": "./dist/otp/enroll.cjs"
+      }
     },
     "./challenge": {
-      "types": "./dist/challenge.d.ts",
-      "import": "./dist/challenge.mjs",
-      "require": "./dist/challenge.cjs"
+      "import": {
+        "types": "./dist/challenge.d.ts",
+        "default": "./dist/challenge.mjs"
+      },
+      "require": {
+        "types": "./dist/challenge.d.cts",
+        "default": "./dist/challenge.cjs"
+      }
     },
     "./challenge/stores": {
-      "types": "./dist/challenge/stores.d.ts",
-      "import": "./dist/challenge/stores.mjs",
-      "require": "./dist/challenge/stores.cjs"
+      "import": {
+        "types": "./dist/challenge/stores.d.ts",
+        "default": "./dist/challenge/stores.mjs"
+      },
+      "require": {
+        "types": "./dist/challenge/stores.d.cts",
+        "default": "./dist/challenge/stores.cjs"
+      }
     },
     "./magic-link": {
-      "types": "./dist/magic-link.d.ts",
-      "import": "./dist/magic-link.mjs",
-      "require": "./dist/magic-link.cjs"
+      "import": {
+        "types": "./dist/magic-link.d.ts",
+        "default": "./dist/magic-link.mjs"
+      },
+      "require": {
+        "types": "./dist/magic-link.d.cts",
+        "default": "./dist/magic-link.cjs"
+      }
     },
     "./magic-link/stores": {
-      "types": "./dist/magic-link/stores.d.ts",
-      "import": "./dist/magic-link/stores.mjs",
-      "require": "./dist/magic-link/stores.cjs"
+      "import": {
+        "types": "./dist/magic-link/stores.d.ts",
+        "default": "./dist/magic-link/stores.mjs"
+      },
+      "require": {
+        "types": "./dist/magic-link/stores.d.cts",
+        "default": "./dist/magic-link/stores.cjs"
+      }
     },
     "./passkey": {
-      "types": "./dist/passkey.d.ts",
-      "import": "./dist/passkey.mjs",
-      "require": "./dist/passkey.cjs"
+      "import": {
+        "types": "./dist/passkey.d.ts",
+        "default": "./dist/passkey.mjs"
+      },
+      "require": {
+        "types": "./dist/passkey.d.cts",
+        "default": "./dist/passkey.cjs"
+      }
     },
     "./passkey/mds": {
-      "types": "./dist/passkey/mds.d.ts",
-      "import": "./dist/passkey/mds.mjs",
-      "require": "./dist/passkey/mds.cjs"
+      "import": {
+        "types": "./dist/passkey/mds.d.ts",
+        "default": "./dist/passkey/mds.mjs"
+      },
+      "require": {
+        "types": "./dist/passkey/mds.d.cts",
+        "default": "./dist/passkey/mds.cjs"
+      }
     },
     "./passkey/aaguid": {
-      "types": "./dist/passkey/aaguid.d.ts",
-      "import": "./dist/passkey/aaguid.mjs",
-      "require": "./dist/passkey/aaguid.cjs"
+      "import": {
+        "types": "./dist/passkey/aaguid.d.ts",
+        "default": "./dist/passkey/aaguid.mjs"
+      },
+      "require": {
+        "types": "./dist/passkey/aaguid.d.cts",
+        "default": "./dist/passkey/aaguid.cjs"
+      }
     },
     "./session": {
-      "types": "./dist/session.d.ts",
-      "import": "./dist/session.mjs",
-      "require": "./dist/session.cjs"
+      "import": {
+        "types": "./dist/session.d.ts",
+        "default": "./dist/session.mjs"
+      },
+      "require": {
+        "types": "./dist/session.d.cts",
+        "default": "./dist/session.cjs"
+      }
     },
     "./session/stores/redis": {
-      "types": "./dist/session/stores/redis.d.ts",
-      "import": "./dist/session/stores/redis.mjs",
-      "require": "./dist/session/stores/redis.cjs"
+      "import": {
+        "types": "./dist/session/stores/redis.d.ts",
+        "default": "./dist/session/stores/redis.mjs"
+      },
+      "require": {
+        "types": "./dist/session/stores/redis.d.cts",
+        "default": "./dist/session/stores/redis.cjs"
+      }
     },
     "./session/trusted-device": {
-      "types": "./dist/session/trusted-device.d.ts",
-      "import": "./dist/session/trusted-device.mjs",
-      "require": "./dist/session/trusted-device.cjs"
+      "import": {
+        "types": "./dist/session/trusted-device.d.ts",
+        "default": "./dist/session/trusted-device.mjs"
+      },
+      "require": {
+        "types": "./dist/session/trusted-device.d.cts",
+        "default": "./dist/session/trusted-device.cjs"
+      }
     },
     "./session/fastify": {
-      "types": "./dist/session/fastify.d.ts",
-      "import": "./dist/session/fastify.mjs",
-      "require": "./dist/session/fastify.cjs"
+      "import": {
+        "types": "./dist/session/fastify.d.ts",
+        "default": "./dist/session/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/session/fastify.d.cts",
+        "default": "./dist/session/fastify.cjs"
+      }
     },
     "./session/express": {
-      "types": "./dist/session/express.d.ts",
-      "import": "./dist/session/express.mjs",
-      "require": "./dist/session/express.cjs"
+      "import": {
+        "types": "./dist/session/express.d.ts",
+        "default": "./dist/session/express.mjs"
+      },
+      "require": {
+        "types": "./dist/session/express.d.cts",
+        "default": "./dist/session/express.cjs"
+      }
+    },
+    "./session/stores": {
+      "import": {
+        "types": "./dist/session/stores.d.ts",
+        "default": "./dist/session/stores.mjs"
+      },
+      "require": {
+        "types": "./dist/session/stores.d.cts",
+        "default": "./dist/session/stores.cjs"
+      }
     },
     "./security": {
-      "types": "./dist/security.d.ts",
-      "import": "./dist/security.mjs",
-      "require": "./dist/security.cjs"
+      "import": {
+        "types": "./dist/security.d.ts",
+        "default": "./dist/security.mjs"
+      },
+      "require": {
+        "types": "./dist/security.d.cts",
+        "default": "./dist/security.cjs"
+      }
     },
     "./security/csrf": {
-      "types": "./dist/security/csrf.d.ts",
-      "import": "./dist/security/csrf.mjs",
-      "require": "./dist/security/csrf.cjs"
+      "import": {
+        "types": "./dist/security/csrf.d.ts",
+        "default": "./dist/security/csrf.mjs"
+      },
+      "require": {
+        "types": "./dist/security/csrf.d.cts",
+        "default": "./dist/security/csrf.cjs"
+      }
     },
     "./security/rate-limit": {
-      "types": "./dist/security/rate-limit.d.ts",
-      "import": "./dist/security/rate-limit.mjs",
-      "require": "./dist/security/rate-limit.cjs"
+      "import": {
+        "types": "./dist/security/rate-limit.d.ts",
+        "default": "./dist/security/rate-limit.mjs"
+      },
+      "require": {
+        "types": "./dist/security/rate-limit.d.cts",
+        "default": "./dist/security/rate-limit.cjs"
+      }
     },
     "./security/headers": {
-      "types": "./dist/security/headers.d.ts",
-      "import": "./dist/security/headers.mjs",
-      "require": "./dist/security/headers.cjs"
+      "import": {
+        "types": "./dist/security/headers.d.ts",
+        "default": "./dist/security/headers.mjs"
+      },
+      "require": {
+        "types": "./dist/security/headers.d.cts",
+        "default": "./dist/security/headers.cjs"
+      }
     },
     "./security/cors": {
-      "types": "./dist/security/cors.d.ts",
-      "import": "./dist/security/cors.mjs",
-      "require": "./dist/security/cors.cjs"
+      "import": {
+        "types": "./dist/security/cors.d.ts",
+        "default": "./dist/security/cors.mjs"
+      },
+      "require": {
+        "types": "./dist/security/cors.d.cts",
+        "default": "./dist/security/cors.cjs"
+      }
     },
     "./security/redirect": {
-      "types": "./dist/security/redirect.d.ts",
-      "import": "./dist/security/redirect.mjs",
-      "require": "./dist/security/redirect.cjs"
+      "import": {
+        "types": "./dist/security/redirect.d.ts",
+        "default": "./dist/security/redirect.mjs"
+      },
+      "require": {
+        "types": "./dist/security/redirect.d.cts",
+        "default": "./dist/security/redirect.cjs"
+      }
     },
     "./security/fastify": {
-      "types": "./dist/security/fastify.d.ts",
-      "import": "./dist/security/fastify.mjs",
-      "require": "./dist/security/fastify.cjs"
+      "import": {
+        "types": "./dist/security/fastify.d.ts",
+        "default": "./dist/security/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/security/fastify.d.cts",
+        "default": "./dist/security/fastify.cjs"
+      }
     },
     "./security/express": {
-      "types": "./dist/security/express.d.ts",
-      "import": "./dist/security/express.mjs",
-      "require": "./dist/security/express.cjs"
+      "import": {
+        "types": "./dist/security/express.d.ts",
+        "default": "./dist/security/express.mjs"
+      },
+      "require": {
+        "types": "./dist/security/express.d.cts",
+        "default": "./dist/security/express.cjs"
+      }
     },
     "./ua": {
-      "types": "./dist/ua.d.ts",
-      "import": "./dist/ua.mjs",
-      "require": "./dist/ua.cjs"
+      "import": {
+        "types": "./dist/ua.d.ts",
+        "default": "./dist/ua.mjs"
+      },
+      "require": {
+        "types": "./dist/ua.d.cts",
+        "default": "./dist/ua.cjs"
+      }
     },
     "./ua/bots": {
-      "types": "./dist/ua/bots.d.ts",
-      "import": "./dist/ua/bots.mjs",
-      "require": "./dist/ua/bots.cjs"
+      "import": {
+        "types": "./dist/ua/bots.d.ts",
+        "default": "./dist/ua/bots.mjs"
+      },
+      "require": {
+        "types": "./dist/ua/bots.d.cts",
+        "default": "./dist/ua/bots.cjs"
+      }
     },
     "./ua/fingerprint": {
-      "types": "./dist/ua/fingerprint.d.ts",
-      "import": "./dist/ua/fingerprint.mjs",
-      "require": "./dist/ua/fingerprint.cjs"
+      "import": {
+        "types": "./dist/ua/fingerprint.d.ts",
+        "default": "./dist/ua/fingerprint.mjs"
+      },
+      "require": {
+        "types": "./dist/ua/fingerprint.d.cts",
+        "default": "./dist/ua/fingerprint.cjs"
+      }
     },
     "./ua/middleware/express": {
-      "types": "./dist/ua/middleware/express.d.ts",
-      "import": "./dist/ua/middleware/express.mjs",
-      "require": "./dist/ua/middleware/express.cjs"
+      "import": {
+        "types": "./dist/ua/middleware/express.d.ts",
+        "default": "./dist/ua/middleware/express.mjs"
+      },
+      "require": {
+        "types": "./dist/ua/middleware/express.d.cts",
+        "default": "./dist/ua/middleware/express.cjs"
+      }
     },
     "./ua/middleware/fastify": {
-      "types": "./dist/ua/middleware/fastify.d.ts",
-      "import": "./dist/ua/middleware/fastify.mjs",
-      "require": "./dist/ua/middleware/fastify.cjs"
+      "import": {
+        "types": "./dist/ua/middleware/fastify.d.ts",
+        "default": "./dist/ua/middleware/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/ua/middleware/fastify.d.cts",
+        "default": "./dist/ua/middleware/fastify.cjs"
+      }
     },
     "./ua/middleware/bot-guard": {
-      "types": "./dist/ua/middleware/bot-guard.d.ts",
-      "import": "./dist/ua/middleware/bot-guard.mjs",
-      "require": "./dist/ua/middleware/bot-guard.cjs"
+      "import": {
+        "types": "./dist/ua/middleware/bot-guard.d.ts",
+        "default": "./dist/ua/middleware/bot-guard.mjs"
+      },
+      "require": {
+        "types": "./dist/ua/middleware/bot-guard.d.cts",
+        "default": "./dist/ua/middleware/bot-guard.cjs"
+      }
     },
     "./ua/middleware/bot-guard/express": {
-      "types": "./dist/ua/middleware/bot-guard/express.d.ts",
-      "import": "./dist/ua/middleware/bot-guard/express.mjs",
-      "require": "./dist/ua/middleware/bot-guard/express.cjs"
+      "import": {
+        "types": "./dist/ua/middleware/bot-guard/express.d.ts",
+        "default": "./dist/ua/middleware/bot-guard/express.mjs"
+      },
+      "require": {
+        "types": "./dist/ua/middleware/bot-guard/express.d.cts",
+        "default": "./dist/ua/middleware/bot-guard/express.cjs"
+      }
     },
     "./ua/middleware/bot-guard/fastify": {
-      "types": "./dist/ua/middleware/bot-guard/fastify.d.ts",
-      "import": "./dist/ua/middleware/bot-guard/fastify.mjs",
-      "require": "./dist/ua/middleware/bot-guard/fastify.cjs"
+      "import": {
+        "types": "./dist/ua/middleware/bot-guard/fastify.d.ts",
+        "default": "./dist/ua/middleware/bot-guard/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/ua/middleware/bot-guard/fastify.d.cts",
+        "default": "./dist/ua/middleware/bot-guard/fastify.cjs"
+      }
     },
     "./apikey": {
-      "types": "./dist/apikey.d.ts",
-      "import": "./dist/apikey.mjs",
-      "require": "./dist/apikey.cjs"
+      "import": {
+        "types": "./dist/apikey.d.ts",
+        "default": "./dist/apikey.mjs"
+      },
+      "require": {
+        "types": "./dist/apikey.d.cts",
+        "default": "./dist/apikey.cjs"
+      }
     },
     "./apikey/stores": {
-      "types": "./dist/apikey/stores.d.ts",
-      "import": "./dist/apikey/stores.mjs",
-      "require": "./dist/apikey/stores.cjs"
+      "import": {
+        "types": "./dist/apikey/stores.d.ts",
+        "default": "./dist/apikey/stores.mjs"
+      },
+      "require": {
+        "types": "./dist/apikey/stores.d.cts",
+        "default": "./dist/apikey/stores.cjs"
+      }
     },
     "./apikey/middleware/express": {
-      "types": "./dist/apikey/middleware/express.d.ts",
-      "import": "./dist/apikey/middleware/express.mjs",
-      "require": "./dist/apikey/middleware/express.cjs"
+      "import": {
+        "types": "./dist/apikey/middleware/express.d.ts",
+        "default": "./dist/apikey/middleware/express.mjs"
+      },
+      "require": {
+        "types": "./dist/apikey/middleware/express.d.cts",
+        "default": "./dist/apikey/middleware/express.cjs"
+      }
     },
     "./apikey/middleware/fastify": {
-      "types": "./dist/apikey/middleware/fastify.d.ts",
-      "import": "./dist/apikey/middleware/fastify.mjs",
-      "require": "./dist/apikey/middleware/fastify.cjs"
+      "import": {
+        "types": "./dist/apikey/middleware/fastify.d.ts",
+        "default": "./dist/apikey/middleware/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/apikey/middleware/fastify.d.cts",
+        "default": "./dist/apikey/middleware/fastify.cjs"
+      }
+    },
+    "./apikey/express": {
+      "import": {
+        "types": "./dist/apikey/express.d.ts",
+        "default": "./dist/apikey/express.mjs"
+      },
+      "require": {
+        "types": "./dist/apikey/express.d.cts",
+        "default": "./dist/apikey/express.cjs"
+      }
+    },
+    "./apikey/fastify": {
+      "import": {
+        "types": "./dist/apikey/fastify.d.ts",
+        "default": "./dist/apikey/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/apikey/fastify.d.cts",
+        "default": "./dist/apikey/fastify.cjs"
+      }
     },
     "./oauth2": {
-      "types": "./dist/oauth2.d.ts",
-      "import": "./dist/oauth2.mjs",
-      "require": "./dist/oauth2.cjs"
+      "import": {
+        "types": "./dist/oauth2.d.ts",
+        "default": "./dist/oauth2.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2.d.cts",
+        "default": "./dist/oauth2.cjs"
+      }
     },
     "./oauth2/express": {
-      "types": "./dist/oauth2/express.d.ts",
-      "import": "./dist/oauth2/express.mjs",
-      "require": "./dist/oauth2/express.cjs"
+      "import": {
+        "types": "./dist/oauth2/express.d.ts",
+        "default": "./dist/oauth2/express.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/express.d.cts",
+        "default": "./dist/oauth2/express.cjs"
+      }
     },
     "./oauth2/fastify": {
-      "types": "./dist/oauth2/fastify.d.ts",
-      "import": "./dist/oauth2/fastify.mjs",
-      "require": "./dist/oauth2/fastify.cjs"
+      "import": {
+        "types": "./dist/oauth2/fastify.d.ts",
+        "default": "./dist/oauth2/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/fastify.d.cts",
+        "default": "./dist/oauth2/fastify.cjs"
+      }
     },
     "./oauth2/server": {
-      "types": "./dist/oauth2/server.d.ts",
-      "import": "./dist/oauth2/server.mjs",
-      "require": "./dist/oauth2/server.cjs"
+      "import": {
+        "types": "./dist/oauth2/server.d.ts",
+        "default": "./dist/oauth2/server.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/server.d.cts",
+        "default": "./dist/oauth2/server.cjs"
+      }
     },
     "./oauth2/server/express": {
-      "types": "./dist/oauth2/server/express.d.ts",
-      "import": "./dist/oauth2/server/express.mjs",
-      "require": "./dist/oauth2/server/express.cjs"
+      "import": {
+        "types": "./dist/oauth2/server/express.d.ts",
+        "default": "./dist/oauth2/server/express.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/server/express.d.cts",
+        "default": "./dist/oauth2/server/express.cjs"
+      }
     },
     "./oauth2/server/fastify": {
-      "types": "./dist/oauth2/server/fastify.d.ts",
-      "import": "./dist/oauth2/server/fastify.mjs",
-      "require": "./dist/oauth2/server/fastify.cjs"
+      "import": {
+        "types": "./dist/oauth2/server/fastify.d.ts",
+        "default": "./dist/oauth2/server/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/server/fastify.d.cts",
+        "default": "./dist/oauth2/server/fastify.cjs"
+      }
     },
     "./oauth2/providers/google": {
-      "types": "./dist/oauth2/providers/google.d.ts",
-      "import": "./dist/oauth2/providers/google.mjs",
-      "require": "./dist/oauth2/providers/google.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/google.d.ts",
+        "default": "./dist/oauth2/providers/google.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/google.d.cts",
+        "default": "./dist/oauth2/providers/google.cjs"
+      }
     },
     "./oauth2/providers/github": {
-      "types": "./dist/oauth2/providers/github.d.ts",
-      "import": "./dist/oauth2/providers/github.mjs",
-      "require": "./dist/oauth2/providers/github.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/github.d.ts",
+        "default": "./dist/oauth2/providers/github.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/github.d.cts",
+        "default": "./dist/oauth2/providers/github.cjs"
+      }
     },
     "./oauth2/providers/microsoft": {
-      "types": "./dist/oauth2/providers/microsoft.d.ts",
-      "import": "./dist/oauth2/providers/microsoft.mjs",
-      "require": "./dist/oauth2/providers/microsoft.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/microsoft.d.ts",
+        "default": "./dist/oauth2/providers/microsoft.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/microsoft.d.cts",
+        "default": "./dist/oauth2/providers/microsoft.cjs"
+      }
     },
     "./oauth2/providers/discord": {
-      "types": "./dist/oauth2/providers/discord.d.ts",
-      "import": "./dist/oauth2/providers/discord.mjs",
-      "require": "./dist/oauth2/providers/discord.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/discord.d.ts",
+        "default": "./dist/oauth2/providers/discord.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/discord.d.cts",
+        "default": "./dist/oauth2/providers/discord.cjs"
+      }
     },
     "./oauth2/providers/facebook": {
-      "types": "./dist/oauth2/providers/facebook.d.ts",
-      "import": "./dist/oauth2/providers/facebook.mjs",
-      "require": "./dist/oauth2/providers/facebook.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/facebook.d.ts",
+        "default": "./dist/oauth2/providers/facebook.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/facebook.d.cts",
+        "default": "./dist/oauth2/providers/facebook.cjs"
+      }
     },
     "./oauth2/providers/linkedin": {
-      "types": "./dist/oauth2/providers/linkedin.d.ts",
-      "import": "./dist/oauth2/providers/linkedin.mjs",
-      "require": "./dist/oauth2/providers/linkedin.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/linkedin.d.ts",
+        "default": "./dist/oauth2/providers/linkedin.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/linkedin.d.cts",
+        "default": "./dist/oauth2/providers/linkedin.cjs"
+      }
     },
     "./oauth2/providers/spotify": {
-      "types": "./dist/oauth2/providers/spotify.d.ts",
-      "import": "./dist/oauth2/providers/spotify.mjs",
-      "require": "./dist/oauth2/providers/spotify.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/spotify.d.ts",
+        "default": "./dist/oauth2/providers/spotify.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/spotify.d.cts",
+        "default": "./dist/oauth2/providers/spotify.cjs"
+      }
     },
     "./oauth2/providers/twitch": {
-      "types": "./dist/oauth2/providers/twitch.d.ts",
-      "import": "./dist/oauth2/providers/twitch.mjs",
-      "require": "./dist/oauth2/providers/twitch.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/twitch.d.ts",
+        "default": "./dist/oauth2/providers/twitch.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/twitch.d.cts",
+        "default": "./dist/oauth2/providers/twitch.cjs"
+      }
     },
     "./oauth2/providers/apple": {
-      "types": "./dist/oauth2/providers/apple.d.ts",
-      "import": "./dist/oauth2/providers/apple.mjs",
-      "require": "./dist/oauth2/providers/apple.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/apple.d.ts",
+        "default": "./dist/oauth2/providers/apple.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/apple.d.cts",
+        "default": "./dist/oauth2/providers/apple.cjs"
+      }
     },
     "./oauth2/providers/twitter": {
-      "types": "./dist/oauth2/providers/twitter.d.ts",
-      "import": "./dist/oauth2/providers/twitter.mjs",
-      "require": "./dist/oauth2/providers/twitter.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/twitter.d.ts",
+        "default": "./dist/oauth2/providers/twitter.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/twitter.d.cts",
+        "default": "./dist/oauth2/providers/twitter.cjs"
+      }
     },
     "./oauth2/providers/okta": {
-      "types": "./dist/oauth2/providers/okta.d.ts",
-      "import": "./dist/oauth2/providers/okta.mjs",
-      "require": "./dist/oauth2/providers/okta.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/okta.d.ts",
+        "default": "./dist/oauth2/providers/okta.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/okta.d.cts",
+        "default": "./dist/oauth2/providers/okta.cjs"
+      }
     },
     "./oauth2/providers/azure": {
-      "types": "./dist/oauth2/providers/azure.d.ts",
-      "import": "./dist/oauth2/providers/azure.mjs",
-      "require": "./dist/oauth2/providers/azure.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/azure.d.ts",
+        "default": "./dist/oauth2/providers/azure.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/azure.d.cts",
+        "default": "./dist/oauth2/providers/azure.cjs"
+      }
     },
     "./oauth2/providers/gitlab": {
-      "types": "./dist/oauth2/providers/gitlab.d.ts",
-      "import": "./dist/oauth2/providers/gitlab.mjs",
-      "require": "./dist/oauth2/providers/gitlab.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/gitlab.d.ts",
+        "default": "./dist/oauth2/providers/gitlab.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/gitlab.d.cts",
+        "default": "./dist/oauth2/providers/gitlab.cjs"
+      }
     },
     "./oauth2/providers/bitbucket": {
-      "types": "./dist/oauth2/providers/bitbucket.d.ts",
-      "import": "./dist/oauth2/providers/bitbucket.mjs",
-      "require": "./dist/oauth2/providers/bitbucket.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/bitbucket.d.ts",
+        "default": "./dist/oauth2/providers/bitbucket.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/bitbucket.d.cts",
+        "default": "./dist/oauth2/providers/bitbucket.cjs"
+      }
     },
     "./oauth2/providers/slack": {
-      "types": "./dist/oauth2/providers/slack.d.ts",
-      "import": "./dist/oauth2/providers/slack.mjs",
-      "require": "./dist/oauth2/providers/slack.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/slack.d.ts",
+        "default": "./dist/oauth2/providers/slack.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/slack.d.cts",
+        "default": "./dist/oauth2/providers/slack.cjs"
+      }
     },
     "./oauth2/providers/reddit": {
-      "types": "./dist/oauth2/providers/reddit.d.ts",
-      "import": "./dist/oauth2/providers/reddit.mjs",
-      "require": "./dist/oauth2/providers/reddit.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/reddit.d.ts",
+        "default": "./dist/oauth2/providers/reddit.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/reddit.d.cts",
+        "default": "./dist/oauth2/providers/reddit.cjs"
+      }
     },
     "./oauth2/providers/amazon": {
-      "types": "./dist/oauth2/providers/amazon.d.ts",
-      "import": "./dist/oauth2/providers/amazon.mjs",
-      "require": "./dist/oauth2/providers/amazon.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/amazon.d.ts",
+        "default": "./dist/oauth2/providers/amazon.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/amazon.d.cts",
+        "default": "./dist/oauth2/providers/amazon.cjs"
+      }
     },
     "./oauth2/providers/salesforce": {
-      "types": "./dist/oauth2/providers/salesforce.d.ts",
-      "import": "./dist/oauth2/providers/salesforce.mjs",
-      "require": "./dist/oauth2/providers/salesforce.cjs"
+      "import": {
+        "types": "./dist/oauth2/providers/salesforce.d.ts",
+        "default": "./dist/oauth2/providers/salesforce.mjs"
+      },
+      "require": {
+        "types": "./dist/oauth2/providers/salesforce.d.cts",
+        "default": "./dist/oauth2/providers/salesforce.cjs"
+      }
     },
     "./oidc": {
-      "types": "./dist/oidc.d.ts",
-      "import": "./dist/oidc.mjs",
-      "require": "./dist/oidc.cjs"
+      "import": {
+        "types": "./dist/oidc.d.ts",
+        "default": "./dist/oidc.mjs"
+      },
+      "require": {
+        "types": "./dist/oidc.d.cts",
+        "default": "./dist/oidc.cjs"
+      }
     },
     "./oidc/client": {
-      "types": "./dist/oidc/client.d.ts",
-      "import": "./dist/oidc/client.mjs",
-      "require": "./dist/oidc/client.cjs"
+      "import": {
+        "types": "./dist/oidc/client.d.ts",
+        "default": "./dist/oidc/client.mjs"
+      },
+      "require": {
+        "types": "./dist/oidc/client.d.cts",
+        "default": "./dist/oidc/client.cjs"
+      }
     },
     "./oidc/client/express": {
-      "types": "./dist/oidc/client/express.d.ts",
-      "import": "./dist/oidc/client/express.mjs",
-      "require": "./dist/oidc/client/express.cjs"
+      "import": {
+        "types": "./dist/oidc/client/express.d.ts",
+        "default": "./dist/oidc/client/express.mjs"
+      },
+      "require": {
+        "types": "./dist/oidc/client/express.d.cts",
+        "default": "./dist/oidc/client/express.cjs"
+      }
     },
     "./oidc/client/fastify": {
-      "types": "./dist/oidc/client/fastify.d.ts",
-      "import": "./dist/oidc/client/fastify.mjs",
-      "require": "./dist/oidc/client/fastify.cjs"
+      "import": {
+        "types": "./dist/oidc/client/fastify.d.ts",
+        "default": "./dist/oidc/client/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/oidc/client/fastify.d.cts",
+        "default": "./dist/oidc/client/fastify.cjs"
+      }
     },
     "./oidc/provider": {
-      "types": "./dist/oidc/provider.d.ts",
-      "import": "./dist/oidc/provider.mjs",
-      "require": "./dist/oidc/provider.cjs"
+      "import": {
+        "types": "./dist/oidc/provider.d.ts",
+        "default": "./dist/oidc/provider.mjs"
+      },
+      "require": {
+        "types": "./dist/oidc/provider.d.cts",
+        "default": "./dist/oidc/provider.cjs"
+      }
     },
     "./oidc/provider/express": {
-      "types": "./dist/oidc/provider/express.d.ts",
-      "import": "./dist/oidc/provider/express.mjs",
-      "require": "./dist/oidc/provider/express.cjs"
+      "import": {
+        "types": "./dist/oidc/provider/express.d.ts",
+        "default": "./dist/oidc/provider/express.mjs"
+      },
+      "require": {
+        "types": "./dist/oidc/provider/express.d.cts",
+        "default": "./dist/oidc/provider/express.cjs"
+      }
     },
     "./oidc/provider/fastify": {
-      "types": "./dist/oidc/provider/fastify.d.ts",
-      "import": "./dist/oidc/provider/fastify.mjs",
-      "require": "./dist/oidc/provider/fastify.cjs"
+      "import": {
+        "types": "./dist/oidc/provider/fastify.d.ts",
+        "default": "./dist/oidc/provider/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/oidc/provider/fastify.d.cts",
+        "default": "./dist/oidc/provider/fastify.cjs"
+      }
     },
     "./package.json": "./package.json"
   },

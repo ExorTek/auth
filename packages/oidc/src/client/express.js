@@ -25,7 +25,7 @@ import { resolveFlowCookie } from './flow-cookie.js';
  * @typedef {object} OidcLoginConfig
  * @property {ReturnType<import('./index.js').createClient>} client
  * @property {{ secret: string, seal?: 'sign' | 'jwe', name?: string, path?: string, maxAge?: number, secure?: boolean, sameSite?: string }} cookie  `secret` seals the flow session; the default name is `__Host-oidc_flow` when Secure and Path=/.
- * @property {(ctx: object) => unknown} [onSuccess]  called with `{ req, res, ...result }`; default 204.
+ * @property {(ctx: import('./index.js').OidcCallbackResult & { req: any, res: any }) => unknown} [onSuccess]  called with `{ req, res, ...result }`; default 204.
  * @property {(ctx: { req: any, res: any, error: unknown }) => unknown} [onError]  default `next(error)`.
  * @property {(req: any) => object} [authorizeOptions]  per-request options passed to `client.authorize`.
  */

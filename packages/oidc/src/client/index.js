@@ -34,6 +34,18 @@ const AUTH_PARAM_NAMES = {
 };
 
 /**
+ * What `handleCallback` resolves to, and what the login adapters pass to `onSuccess`.
+ *
+ * @typedef {object} OidcCallbackResult
+ * @property {string} idToken
+ * @property {Record<string, unknown>} claims  the verified `id_token` payload
+ * @property {Record<string, unknown> | undefined} userinfo  the UserInfo response as received
+ * @property {import('@exortek/oauth2').NormalizedUser} user
+ * @property {Record<string, unknown>} tokens
+ * @property {import('@exortek/oauth2').Warning[]} warnings
+ */
+
+/**
  * @typedef {object} OidcClientConfig
  * @property {string}   issuer         The OpenID Provider's issuer identifier.
  * @property {string}   clientId       This relying party's client id.
@@ -146,7 +158,7 @@ export function createClient(config) {
      * @param {Record<string, unknown>} query   the callback query params
      * @param {{ session?: string, sessionBinding?: string, maxAge?: number, acrValues?: string }} [options]
      *   `sessionBinding` must equal the value given to `authorize`.
-     * @returns {Promise<{ idToken: string, claims: Record<string, unknown>, userinfo: Record<string, unknown> | undefined, user: object, tokens: Record<string, unknown>, warnings: object[] }>}
+     * @returns {Promise<OidcCallbackResult>}
      */
     async handleCallback(query, options = {}) {
       const { tokens, user, warnings, idTokenClaims, userinfo } = await oauth.callback('oidc', query, {

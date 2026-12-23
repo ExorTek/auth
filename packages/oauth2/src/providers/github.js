@@ -12,6 +12,7 @@
 import { defineProvider, USER_AGENT, subjectId } from './_base.js';
 import { isArray, isString } from '@exortek/shared/predicates';
 
+/** @type {import('./_base.js').ProviderFactory} */
 export const github = defineProvider({
   id: 'github',
   kind: 'oauth2',

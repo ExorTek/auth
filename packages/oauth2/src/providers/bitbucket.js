@@ -11,6 +11,7 @@
 import { defineProvider } from './_base.js';
 import { isArray, isObject } from '@exortek/shared/predicates';
 
+/** @type {import('./_base.js').ProviderFactory} */
 export const bitbucket = defineProvider({
   id: 'bitbucket',
   kind: 'oauth2',

@@ -9,6 +9,7 @@
  */
 import { defineProvider, mapStandardClaims, OIDC_DEFAULT_SCOPES } from './_base.js';
 
+/** @type {import('./_base.js').ProviderFactory} */
 export const slack = defineProvider({
   id: 'slack',
   kind: 'oidc',

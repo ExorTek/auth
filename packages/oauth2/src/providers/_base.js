@@ -62,16 +62,6 @@ export function mapStandardClaims(raw) {
 }
 
 /**
- * Define a provider. Returns a factory that a consumer calls with their
- * per-app credentials; the result is passed to `createOAuth`.
- *
- * A preset whose definition depends on a per-app value (a tenant, an API
- * version) passes a function instead; it gets the app options and is checked
- * on each call.
- *
- * @param {ProviderDefinition | ((appOptions: any) => ProviderDefinition)} def
- * @returns {(appOptions: ProviderAppOptions & Record<string, any>) => ResolvedProvider}
- *
  * @typedef {Object} ProviderDefinition
  * @property {string} id                        default provider key (`'google'`)
  * @property {'oidc'|'oauth2'} kind
@@ -115,11 +105,25 @@ export function mapStandardClaims(raw) {
  * @property {boolean} [emailVerified]
  * @property {string} [name]
  * @property {string} [picture]
+ * @property {string} [tenantId]  the Entra tenant (`tid`) — `azure` / `microsoft` only
+ */
+
+/**
+ * Define a provider. Returns a factory that a consumer calls with their
+ * per-app credentials; the result is passed to `createOAuth`.
+ *
+ * A preset whose definition depends on a per-app value (a tenant, an API
+ * version) passes a function instead; it gets the app options and is checked
+ * on each call.
+ *
+ * @template {ProviderAppOptions} [O=ProviderAppOptions]
+ * @param {ProviderDefinition | ((appOptions: O) => ProviderDefinition)} def
+ * @returns {ProviderFactory<O>}
  */
 export function defineProvider(def) {
   const fixed = isFunction(def) ? undefined : checkDefinition(def);
 
-  return function createProvider(appOptions = /** @type {ProviderAppOptions & Record<string, any>} */ ({})) {
+  return function createProvider(appOptions = /** @type {O} */ ({})) {
     const resolved = fixed ?? checkDefinition(/** @type {Function} */ (def)(appOptions));
     if (!isNonEmptyString(appOptions.clientId)) {
       throw invalidArgument(`provider ${resolved.id} requires a clientId`);
@@ -142,6 +146,15 @@ export function defineProvider(def) {
     };
   };
 }
+
+/**
+ * What a preset exports: called with the app's credentials, it returns the
+ * provider to pass to `createOAuth`. `O` is the options object the preset
+ * accepts — {@link ProviderAppOptions}, plus any preset-specific fields.
+ *
+ * @template {ProviderAppOptions} [O=ProviderAppOptions]
+ * @typedef {(appOptions: O) => ResolvedProvider} ProviderFactory
+ */
 
 /**
  * @param {ProviderDefinition} def
@@ -168,7 +181,8 @@ function checkDefinition(def) {
  * @property {string} code
  * @property {string} message
  *
- * @typedef {NormalizedUserFields & { provider: string, raw: Record<string, unknown> }} NormalizedUser
+ * @typedef {NormalizedUserFields & { provider: string, raw: Record<string, unknown>, unverifiedEmail?: string }} NormalizedUser
+ *   `unverifiedEmail` holds an email the provider did not report as verified (`security.unverifiedEmail: 'omit'`)
  *
  * @typedef {Object} ResolvedProvider
  * @property {true} __oauth2Provider

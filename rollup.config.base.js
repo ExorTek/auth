@@ -43,6 +43,46 @@ export function createConfig(pkg, options = {}) {
   };
 }
 
+// A declaration that uses a Node.js type: the `Buffer` / `NodeJS` globals or a
+// `node:*` import.
+const USES_NODE_TYPES = /\bBuffer\b|\bNodeJS\.|from ['"]node:/;
+
+/**
+ * Prefix a `/// <reference types="node" />` to every declaration bundle that
+ * uses a Node.js type. TypeScript 6 includes no `@types/*` package by default
+ * (`types: []`), so without it `Buffer` is an error in a consumer's project, or
+ * silently `any` under `skipLibCheck`. A bundle without Node types gets no
+ * reference: it would ask a consumer without `@types/node` for it.
+ *
+ * @returns {import('rollup').Plugin}
+ */
+export function nodeTypesReference() {
+  return {
+    name: 'node-types-reference',
+    renderChunk(code) {
+      return USES_NODE_TYPES.test(code) ? `/// <reference types="node" />\n${code}` : null;
+    },
+  };
+}
+
+/**
+ * The two declaration files of one entry: `.d.ts` for the `import` condition
+ * and a byte-identical `.d.cts` for `require`. The packages are
+ * `"type": "module"`, so TypeScript reads a `.d.ts` as an ES module; served to
+ * `require` it tells a CommonJS project (`module: node16` / `node18`) that the
+ * `.cjs` file it loads is ESM, and every import fails with TS1471 / TS1479.
+ * The bundles import nothing relative, so the same text is valid in both.
+ *
+ * @param {string} name  entry name, `dist/<name>.d.ts`
+ * @returns {import('rollup').OutputOptions[]}
+ */
+export function declarationOutputs(name) {
+  return [
+    { file: `dist/${name}.d.ts`, format: 'es' },
+    { file: `dist/${name}.d.cts`, format: 'es' },
+  ];
+}
+
 /**
  * Second-pass config that flattens each entry's tsc-emitted `.d.ts` into a
  * single self-contained declaration file — inlining the `@exortek/shared`
@@ -77,8 +117,8 @@ export function createDtsConfig(pkg, entries) {
 
   return Object.keys(entries).map(name => ({
     input: `dist/${name}.d.ts`,
-    output: { file: `dist/${name}.d.ts`, format: 'es' },
+    output: declarationOutputs(name),
     external,
-    plugins: [plugin],
+    plugins: [plugin, nodeTypesReference()],
   }));
 }

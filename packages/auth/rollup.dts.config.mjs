@@ -13,15 +13,16 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { dts } from 'rollup-plugin-dts';
+import { declarationOutputs } from '../../rollup.config.base.js';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
-// Derive entries from the `exports` map's `types` targets, exactly as the
+// Derive entries from the `exports` map's `import.types` targets, exactly as the
 // shared config does: './dist/jwt.d.ts' → 'jwt', './dist/oauth2/providers/
 // google.d.ts' → 'oauth2/providers/google'.
 const entries = [];
 for (const condition of Object.values(pkg.exports)) {
-  const target = condition && typeof condition === 'object' ? condition.types : undefined;
+  const target = condition && typeof condition === 'object' ? condition.import?.types : undefined;
   if (typeof target !== 'string') continue;
   entries.push(target.replace(/^\.\/dist\//, '').replace(/\.d\.ts$/, ''));
 }
@@ -30,7 +31,7 @@ const external = id => !id.startsWith('.') && !isAbsolute(id);
 
 export default entries.map(name => ({
   input: `dist/${name}.d.ts`,
-  output: { file: `dist/${name}.d.ts`, format: 'es' },
+  output: declarationOutputs(name),
   external,
   plugins: [dts({ respectExternal: true })],
 }));

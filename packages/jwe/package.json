@@ -9,29 +9,54 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./encrypt": {
-      "types": "./dist/encrypt.d.ts",
-      "import": "./dist/encrypt.mjs",
-      "require": "./dist/encrypt.cjs"
+      "import": {
+        "types": "./dist/encrypt.d.ts",
+        "default": "./dist/encrypt.mjs"
+      },
+      "require": {
+        "types": "./dist/encrypt.d.cts",
+        "default": "./dist/encrypt.cjs"
+      }
     },
     "./decrypt": {
-      "types": "./dist/decrypt.d.ts",
-      "import": "./dist/decrypt.mjs",
-      "require": "./dist/decrypt.cjs"
+      "import": {
+        "types": "./dist/decrypt.d.ts",
+        "default": "./dist/decrypt.mjs"
+      },
+      "require": {
+        "types": "./dist/decrypt.d.cts",
+        "default": "./dist/decrypt.cjs"
+      }
     },
     "./decode": {
-      "types": "./dist/decode.d.ts",
-      "import": "./dist/decode.mjs",
-      "require": "./dist/decode.cjs"
+      "import": {
+        "types": "./dist/decode.d.ts",
+        "default": "./dist/decode.mjs"
+      },
+      "require": {
+        "types": "./dist/decode.d.cts",
+        "default": "./dist/decode.cjs"
+      }
     },
     "./json": {
-      "types": "./dist/json.d.ts",
-      "import": "./dist/json.mjs",
-      "require": "./dist/json.cjs"
+      "import": {
+        "types": "./dist/json.d.ts",
+        "default": "./dist/json.mjs"
+      },
+      "require": {
+        "types": "./dist/json.d.cts",
+        "default": "./dist/json.cjs"
+      }
     },
     "./package.json": "./package.json"
   },
@@ -50,6 +75,14 @@
     "test:coverage": "node --test --experimental-test-coverage 'tests/**/*.test.js'",
     "clean": "rm -rf dist tsconfig.tsbuildinfo",
     "prepack": "cp ../../LICENSE ./LICENSE"
+  },
+  "peerDependencies": {
+    "@types/node": ">=22.7.4"
+  },
+  "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    }
   },
   "keywords": [
     "backend",

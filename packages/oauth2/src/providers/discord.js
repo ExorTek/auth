@@ -7,6 +7,7 @@
  */
 import { defineProvider, subjectId } from './_base.js';
 
+/** @type {import('./_base.js').ProviderFactory} */
 export const discord = defineProvider({
   id: 'discord',
   kind: 'oauth2',

@@ -12,7 +12,10 @@
  *   const imported = keys.local(rawBytesFromVault);     // wrap existing material
  *
  * `PasetoKey` instances are only created by this module; a look-alike plain
- * object is rejected.
+ * object is rejected. A key created by another copy of this package (the CJS
+ * build next to the ESM one, or a second installed version) carries the same
+ * registry-wide brand: `instanceof` accepts it, and the API re-reads its wire
+ * bytes through this copy's validators before use.
  */
 
 import { createPublicKey, KeyObject } from 'node:crypto';
@@ -21,6 +24,12 @@ import { ed25519PrivateKey, ed25519PublicKey, rawFromKeyObject, symmetricKey } f
 import { PasetoError, ErrorCode } from './internal/errors.js';
 
 const CONSTRUCT = Symbol('PasetoKey');
+// `Symbol.for`: the same symbol in every copy of the package.
+const BRAND = Symbol.for('@exortek/paseto.PasetoKey');
+const PURPOSES = new Set(['local', 'secret', 'public']);
+
+/** @type {WeakMap<object, PasetoKey>} keys of another copy, re-read by this one */
+const adopted = new WeakMap();
 
 /** @typedef {'local' | 'secret' | 'public'} KeyPurpose */
 
@@ -47,7 +56,19 @@ export class PasetoKey {
     /** @type {KeyPurpose} */
     this.purpose = purpose;
     this.#bytes = bytes;
+    Object.defineProperty(this, BRAND, { value: true });
     Object.freeze(this);
+  }
+
+  /**
+   * A key of this copy or of another copy of `@exortek/paseto`, recognised by
+   * its brand rather than by class identity.
+   *
+   * @param {unknown} value
+   * @returns {value is PasetoKey}
+   */
+  static [Symbol.hasInstance](value) {
+    return typeof value === 'object' && value !== null && /** @type {any} */ (value)[BRAND] === true;
   }
 
   /**
@@ -58,6 +79,15 @@ export class PasetoKey {
    */
   export() {
     return Buffer.from(this.#bytes);
+  }
+
+  /**
+   * @internal Whether this copy of the class created the key.
+   * @param {object} key
+   * @returns {boolean}
+   */
+  static owns(key) {
+    return #bytes in key;
   }
 
   /** Never serialize key bytes by accident (logs, JSON responses). */
@@ -102,19 +132,56 @@ export function makeKey(purpose, bytes) {
  * @returns {Buffer | KeyObject}
  */
 export function resolveKey(key, purpose, where) {
-  if (!(key instanceof PasetoKey)) {
+  const own = ownKey(key);
+  if (own === undefined) {
     throw new PasetoError(
       ErrorCode.INVALID_KEY_PURPOSE,
       `${where} requires a v4 ${purpose} PasetoKey — wrap raw material with keys.${purpose}(…)`,
     );
   }
-  if (key.purpose !== purpose) {
+  if (own.purpose !== purpose) {
     throw new PasetoError(
       ErrorCode.INVALID_KEY_PURPOSE,
-      `${where} requires a v4 ${purpose} key, got a ${key.purpose} key`,
+      `${where} requires a v4 ${purpose} key, got a ${own.purpose} key`,
     );
   }
-  return PasetoKey.usable(key);
+  return PasetoKey.usable(own);
+}
+
+/**
+ * The key as an instance of this copy's class: itself, the key another copy
+ * of the package created re-read from its wire bytes (and its purpose
+ * re-validated), or `undefined` when it is no `PasetoKey` at all.
+ *
+ * @param {unknown} key
+ * @returns {PasetoKey | undefined}
+ */
+export function ownKey(key) {
+  if (isOwn(key)) {
+    return key;
+  }
+  if (!(key instanceof PasetoKey)) {
+    return undefined;
+  }
+  const foreign = /** @type {{ version?: unknown, purpose?: unknown, export?: unknown }} */ (key);
+  let own = adopted.get(foreign);
+  if (own === undefined) {
+    if (foreign.version !== 'v4' || !PURPOSES.has(/** @type {string} */ (foreign.purpose))) {
+      return undefined;
+    }
+    const purpose = /** @type {KeyPurpose} */ (foreign.purpose);
+    own = keys[purpose](/** @type {() => Buffer} */ (foreign.export).call(foreign));
+    adopted.set(foreign, own);
+  }
+  return own;
+}
+
+/**
+ * @param {unknown} key
+ * @returns {key is PasetoKey}
+ */
+function isOwn(key) {
+  return typeof key === 'object' && key !== null && PasetoKey.owns(key);
 }
 
 /**

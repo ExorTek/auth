@@ -13,6 +13,19 @@ export { createOAuth } from './oauth.js';
 export { discover } from './internal/discovery.js';
 export { sealFlowSession, openFlowSession } from './middleware/core.js';
 export { defineProvider, mapStandardClaims, WarningCode } from './providers/_base.js';
+/**
+ * @typedef {import('./providers/_base.js').ProviderAppOptions} ProviderAppOptions
+ * @typedef {import('./providers/_base.js').ProviderDefinition} ProviderDefinition
+ * @typedef {import('./providers/_base.js').ResolvedProvider} ResolvedProvider
+ * @typedef {import('./providers/_base.js').NormalizedUser} NormalizedUser
+ * @typedef {import('./providers/_base.js').NormalizedUserFields} NormalizedUserFields
+ * @typedef {import('./providers/_base.js').Warning} Warning
+ * @typedef {import('./flow/callback.js').CallbackResult} CallbackResult
+ */
+/**
+ * @template {ProviderAppOptions} [O=ProviderAppOptions]
+ * @typedef {import('./providers/_base.js').ProviderFactory<O>} ProviderFactory
+ */
 export { ErrorCode, OAuth2Error } from './internal/errors.js';
 export { CODE_CHALLENGE_METHOD, createPkcePair, challengeFromVerifier, verifyChallenge } from './internal/pkce.js';
 export { randomState, randomNonce } from './internal/state.js';

@@ -9,6 +9,7 @@
  */
 import { defineProvider, mapStandardClaims } from './_base.js';
 
+/** @type {import('./_base.js').ProviderFactory} */
 export const linkedin = defineProvider({
   id: 'linkedin',
   kind: 'oidc',

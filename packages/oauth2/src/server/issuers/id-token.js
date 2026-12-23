@@ -47,7 +47,9 @@ const ASYMMETRIC_ALGS = Object.freeze([
 
 /**
  * @param {IdTokenSignerConfig} config
- * @returns {{ alg: string, sign: (input: IdTokenInput) => Promise<string> }}
+ * @returns {IdTokenSigner}
+ *
+ * @typedef {{ alg: string, sign: (input: IdTokenInput) => Promise<string> }} IdTokenSigner
  *
  * @typedef {Object} IdTokenInput
  * @property {string} subject        the authenticated resource owner → `sub`

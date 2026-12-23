@@ -9,34 +9,64 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./totp": {
-      "types": "./dist/totp.d.ts",
-      "import": "./dist/totp.mjs",
-      "require": "./dist/totp.cjs"
+      "import": {
+        "types": "./dist/totp.d.ts",
+        "default": "./dist/totp.mjs"
+      },
+      "require": {
+        "types": "./dist/totp.d.cts",
+        "default": "./dist/totp.cjs"
+      }
     },
     "./hotp": {
-      "types": "./dist/hotp.d.ts",
-      "import": "./dist/hotp.mjs",
-      "require": "./dist/hotp.cjs"
+      "import": {
+        "types": "./dist/hotp.d.ts",
+        "default": "./dist/hotp.mjs"
+      },
+      "require": {
+        "types": "./dist/hotp.d.cts",
+        "default": "./dist/hotp.cjs"
+      }
     },
     "./backup": {
-      "types": "./dist/backup.d.ts",
-      "import": "./dist/backup.mjs",
-      "require": "./dist/backup.cjs"
+      "import": {
+        "types": "./dist/backup.d.ts",
+        "default": "./dist/backup.mjs"
+      },
+      "require": {
+        "types": "./dist/backup.d.cts",
+        "default": "./dist/backup.cjs"
+      }
     },
     "./uri": {
-      "types": "./dist/uri.d.ts",
-      "import": "./dist/uri.mjs",
-      "require": "./dist/uri.cjs"
+      "import": {
+        "types": "./dist/uri.d.ts",
+        "default": "./dist/uri.mjs"
+      },
+      "require": {
+        "types": "./dist/uri.d.cts",
+        "default": "./dist/uri.cjs"
+      }
     },
     "./enroll": {
-      "types": "./dist/enroll.d.ts",
-      "import": "./dist/enroll.mjs",
-      "require": "./dist/enroll.cjs"
+      "import": {
+        "types": "./dist/enroll.d.ts",
+        "default": "./dist/enroll.mjs"
+      },
+      "require": {
+        "types": "./dist/enroll.d.cts",
+        "default": "./dist/enroll.cjs"
+      }
     },
     "./package.json": "./package.json"
   },
@@ -55,6 +85,14 @@
     "test:coverage": "node --test --experimental-test-coverage 'tests/**/*.test.js'",
     "clean": "rm -rf dist tsconfig.tsbuildinfo",
     "prepack": "cp ../../LICENSE ./LICENSE"
+  },
+  "peerDependencies": {
+    "@types/node": ">=22.7.4"
+  },
+  "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    }
   },
   "keywords": [
     "backend",

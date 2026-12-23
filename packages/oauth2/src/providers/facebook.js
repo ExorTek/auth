@@ -18,7 +18,7 @@ import { defineProvider, subjectId } from './_base.js';
 // can match whatever their Meta app is pinned to without waiting on us.
 const DEFAULT_VERSION = 'v26.0';
 
-/** @type {(options: { clientId: string, clientSecret?: string, version?: string, scope?: string[], redirectUri?: string, id?: string }) => import('./_base.js').ResolvedProvider} */
+/** @type {import('./_base.js').ProviderFactory<import('./_base.js').ProviderAppOptions & { version?: string }>} */
 export const facebook = defineProvider(({ version = DEFAULT_VERSION }) => ({
   id: 'facebook',
   kind: 'oauth2',

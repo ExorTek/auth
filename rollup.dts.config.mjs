@@ -5,7 +5,7 @@
  *   rollup -c ../../rollup.dts.config.mjs
  *
  * It derives the entry list from the package's own `exports` map (each
- * subpath's `import` target names a `dist/<name>.d.ts`) and rewrites each
+ * subpath's `import.types` target names a `dist/<name>.d.ts`) and rewrites each
  * entry's declaration file in place as a self-contained bundle — see
  * `createDtsConfig` in `rollup.config.base.js`.
  */
@@ -30,11 +30,12 @@ const pkg = JSON.parse(readFileSync('./package.json', 'utf8'));
 /** @type {Record<string, string>} */
 const entries = {};
 for (const condition of Object.values(pkg.exports || {})) {
-  // Derive from `types`, not `import`: tsc mirrors the source tree, so a
-  // directory subpath (`src/stores/index.js`) emits `dist/stores/index.d.ts`
-  // even though its bundled runtime output is the flat `dist/stores.mjs`. The
-  // `types` field already points at the real declaration file.
-  const target = condition && typeof condition === 'object' ? condition.types : undefined;
+  // Derive from `import.types`, not `import.default`: tsc mirrors the source
+  // tree, so a directory subpath (`src/stores/index.js`) emits
+  // `dist/stores/index.d.ts` even though its bundled runtime output is the flat
+  // `dist/stores.mjs`. The `types` field already points at the real declaration
+  // file; its `.d.cts` twin (`require.types`) is written next to it.
+  const target = condition && typeof condition === 'object' ? condition.import?.types : undefined;
   if (typeof target !== 'string') {
     continue;
   }
