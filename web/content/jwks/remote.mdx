@@ -10,7 +10,8 @@ import { createRemoteJWKS } from '@exortek/jwks/remote';
 ```
 
 Fetch, cache, and resolve keys from a remote `/.well-known/jwks.json` endpoint. Returns a
-resolver function compatible with `jwt.verify(token, resolver)`.
+resolver function for `jwt.verify(token, resolver, { alg: [...] })`. The `alg` allowlist is
+required: `verify` throws `MISSING_ALG_ALLOWLIST` without it.
 
 ## `createRemoteJWKS(uri, options?)`
 
@@ -45,8 +46,8 @@ The returned function has the signature `async ({ kid, alg? }) => KeyObject`.
 ```js
 const resolver = createRemoteJWKS('https://auth.example.com/.well-known/jwks.json');
 
-// Use with @exortek/jwt
-const { payload } = await verify(token, resolver);
+// Use with @exortek/jwt: list the algorithms the issuer signs with
+const { payload } = await verify(token, resolver, { alg: ['ES256'] });
 ```
 
 ### `resolver.reload()`

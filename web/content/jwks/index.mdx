@@ -60,7 +60,7 @@ const resolver = createRemoteJWKS(
   'https://auth.example.com/.well-known/jwks.json',
 );
 
-const { payload } = await verify(token, resolver);
+const { payload } = await verify(token, resolver, { alg: ['ES256'] });
 ```
 
 ## Subpath exports

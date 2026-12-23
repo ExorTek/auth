@@ -362,7 +362,7 @@ export async function createLocalKeySet(specs, options = {}) {
     },
 
     /**
-     * Resolver function compatible with `jwt.verify(token, resolver)`.
+     * Resolver function for `jwt.verify(token, ks.resolve, { alg: [...] })`.
      * Looks up a key by `kid` header with optional `alg` cross-check.
      *
      * @param {{ kid: string, alg?: string }} header

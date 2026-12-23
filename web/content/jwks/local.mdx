@@ -97,7 +97,7 @@ resolve({
 }): Promise<KeyObject>
 ```
 
-Resolver function compatible with `jwt.verify(token, resolver)`. Looks up by `kid`, validates
+Resolver function for `jwt.verify(token, ks.resolve, { alg: [...] })`. Looks up by `kid`, validates
 `alg` if provided. Throws `JwksError` with `KEY_NOT_FOUND` on a miss and `ALG_MISMATCH` when the `alg` differs.
 
 ## Example — full rotation flow
