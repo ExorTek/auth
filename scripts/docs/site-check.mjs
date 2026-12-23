@@ -76,6 +76,18 @@ for (const file of mdxFiles(content)) {
   if (/<meta name="robots" content="index/.test(notFound)) problems.push('404 page asks to be indexed');
 }
 
+// The home page headings go down one level at a time (h1 → h2), so a screen
+// reader's heading list has no gap. Guides keep Nextra's <Steps> (### only).
+{
+  const levels = [...readFileSync(join(app, 'index.html'), 'utf8').matchAll(/<h([1-6])[\s>]/g)].map(m => Number(m[1]));
+  for (let i = 1; i < levels.length; i++) {
+    if (levels[i] > levels[i - 1] + 1) {
+      problems.push(`home page heading jumps from h${levels[i - 1]} to h${levels[i]}`);
+      break;
+    }
+  }
+}
+
 // The feedback link opens the documentation issue template. Blank issues are
 // disabled, so the theme's default (a blank issue labelled "feedback", a label
 // the repository does not define) lands on the chooser without the page.

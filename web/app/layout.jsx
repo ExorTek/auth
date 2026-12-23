@@ -64,7 +64,7 @@ export const metadata = {
 
 const logo = (
   <span style={{ fontWeight: 700, letterSpacing: '-0.01em' }}>
-    @exortek/<span style={{ color: '#12b76a' }}>auth</span>
+    @exortek/<span className="home-accent">auth</span>
   </span>
 );
 
