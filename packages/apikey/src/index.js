@@ -44,6 +44,11 @@ const DEFAULT_LAST_USED_THROTTLE_MS = 60_000;
 const invalidPrefix = (/** @type {string} */ msg) => new ApiKeyError(ErrorCode.INVALID_PREFIX, msg);
 
 const MIN_PEPPER_BYTES = 16;
+
+// A scope is a short token: letters, digits and `_ . * : -`. No spaces (an
+// OAuth-style scope string is space-separated), no control characters.
+const SCOPE_RE = /^[A-Za-z0-9_.*:-]{1,128}$/;
+const MAX_SCOPES = 64;
 const STORE_METHODS = ['put', 'getById', 'update', 'revoke', 'revokeAllForUser', 'listByUser'];
 
 /**
@@ -82,7 +87,7 @@ const STORE_METHODS = ['put', 'getById', 'update', 'revoke', 'revokeAllForUser',
  * @typedef {object} CreateApiKeyOptions
  * @property {string} prefix                       Stripe-style; `sk_live`, `pk_test`, `svc_prod_v2`.
  * @property {string} userId
- * @property {string[]} scopes
+ * @property {string[]} scopes                   1-64 scopes, each 1-128 characters of `A-Z a-z 0-9 _ . * : -`.
  * @property {string} [name]
  * @property {string} [environment]
  * @property {Record<string, unknown>} [metadata]
@@ -151,6 +156,7 @@ export async function createApiKey(options) {
   const userId = options.userId;
   assertStringArray(options.scopes, 'createApiKey.options.scopes');
   const scopes = options.scopes;
+  _assertScopes(scopes, 'createApiKey.options.scopes');
   assertStore(options.store, 'createApiKey.options.store', STORE_METHODS);
   assertOptionalString(options.name, 'createApiKey.options.name');
   assertOptionalString(options.environment, 'createApiKey.options.environment');
@@ -441,6 +447,23 @@ function _matchSecret(secret, record, peppers) {
     }
   }
   return { matched: false, needsRehash: false };
+}
+
+/**
+ * @param {string[]} scopes
+ * @param {string} name
+ */
+function _assertScopes(scopes, name) {
+  if (scopes.length > MAX_SCOPES) {
+    throw invalidArgument(`${name} must hold at most ${MAX_SCOPES} scopes; got ${scopes.length}`);
+  }
+  for (let i = 0; i < scopes.length; i++) {
+    if (!SCOPE_RE.test(scopes[i])) {
+      throw invalidArgument(
+        `${name}[${i}] must be 1-128 characters of letters, digits and _ . * : - ; got ${JSON.stringify(scopes[i].slice(0, 32))}`,
+      );
+    }
+  }
 }
 
 function _now(/** @type {number | undefined} */ override) {
