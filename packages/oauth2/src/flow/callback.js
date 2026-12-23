@@ -91,24 +91,35 @@ function validateSession(provider, opts) {
     throw new OAuth2Error(ErrorCode.STATE_MISMATCH, 'callback `state` does not match the flow session');
   }
 
+  // The same browser that started the flow must finish it. Checked before
+  // the callback's own content is read: in store mode `state` alone finds
+  // the flow, and it travels in a URL anyone can hand on.
+  assertSessionBinding(session, opts.sessionBinding);
+
   // The provider bounced back an error, not a code. Only interpreted once
-  // the callback is proven to belong to this flow, so a forged cross-site
-  // link cannot plant text in the victim's error; the free-text description
-  // stays in `details`, out of `message`.
+  // the callback is proven to belong to this flow and this browser, so a
+  // forged cross-site link cannot plant text in the victim's error; the
+  // free-text description stays in `details`, out of `message`.
   if (isNonEmptyString(query.error)) {
     throw new OAuth2Error(ErrorCode.PROVIDER_ERROR, `${provider.id} returned ${query.error}`, {
       details: { error: query.error, error_description: query.error_description },
     });
   }
+}
 
-  // the same user who started the flow must finish it.
-  if (session.sessionBinding !== undefined) {
-    if (
-      !isNonEmptyString(opts.sessionBinding) ||
-      !timingSafeEqualString(opts.sessionBinding, String(session.sessionBinding))
-    ) {
-      throw new OAuth2Error(ErrorCode.SESSION_MISMATCH, 'callback session binding does not match the flow session');
-    }
+/**
+ * The flow session, when it was bound to a browser, must come back with
+ * that browser's binding. Compared in constant time.
+ *
+ * @param {FlowSession} session
+ * @param {unknown} sessionBinding  the binding the callback request carried
+ */
+export function assertSessionBinding(session, sessionBinding) {
+  if (session.sessionBinding === undefined) {
+    return;
+  }
+  if (!isNonEmptyString(sessionBinding) || !timingSafeEqualString(sessionBinding, String(session.sessionBinding))) {
+    throw new OAuth2Error(ErrorCode.SESSION_MISMATCH, 'callback session binding does not match the flow session');
   }
 }
 

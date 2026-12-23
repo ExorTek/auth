@@ -144,3 +144,54 @@ for (const [name, listen] of [
     }
   });
 }
+
+// The attacker's flow: its binding cookie, its `state`, and the callback URL
+// the IdP sent back to the attacker.
+async function attackerFlow(base) {
+  const start = await fetch(`${base}/auth/fake`, { redirect: 'manual' });
+  const state = new URL(start.headers.get('location')).searchParams.get('state');
+  const atIdp = await fetch(`${start.headers.get('location')}&as=attacker@idp`, { redirect: 'manual' });
+  return { state, callbackUrl: atIdp.headers.get('location'), cookie: start.headers.get('set-cookie').split(';')[0] };
+}
+
+for (const [name, listen] of [
+  ['express', listenExpress],
+  ['fastify', listenFastify],
+]) {
+  test(`${name}: store mode checks the browser binding before reading a provider error`, async () => {
+    const { base, close } = await listen({ secure: false });
+    try {
+      const { state } = await attackerFlow(base);
+      const own = await fetch(`${base}/auth/fake`, { redirect: 'manual' });
+      const victimCookie = own.headers.get('set-cookie').split(';')[0];
+      const forged = `${base}/auth/fake/callback?state=${state}&error=Your+account+is+locked`;
+      const victim = await fetch(forged, { redirect: 'manual', headers: { cookie: victimCookie } });
+      assert.equal(victim.status, 400);
+      assert.equal((await victim.json()).error, 'SESSION_MISMATCH');
+    } finally {
+      await close();
+    }
+  });
+
+  test(`${name}: store mode keeps the stored flow when the browser binding does not match`, async () => {
+    const { base, close } = await listen({ secure: false });
+    try {
+      const { callbackUrl, cookie } = await attackerFlow(base);
+      const own = await fetch(`${base}/auth/fake`, { redirect: 'manual' });
+      const victimCookie = own.headers.get('set-cookie').split(';')[0];
+      const victim = await fetch(callbackUrl, { redirect: 'manual', headers: { cookie: victimCookie } });
+      assert.equal((await victim.json()).error, 'SESSION_MISMATCH');
+      const unbound = await fetch(callbackUrl, { redirect: 'manual' });
+      assert.equal((await unbound.json()).error, 'SESSION_MISMATCH');
+      // A refused callback from another browser did not consume the flow.
+      const owner = await fetch(callbackUrl, { redirect: 'manual', headers: { cookie } });
+      assert.equal(owner.status, 200);
+      assert.equal((await owner.json()).loggedInAs, 'attacker@idp');
+      // The flow is single use once it succeeded.
+      const replay = await fetch(callbackUrl, { redirect: 'manual', headers: { cookie } });
+      assert.equal((await replay.json()).error, 'STATE_MISMATCH');
+    } finally {
+      await close();
+    }
+  });
+}
