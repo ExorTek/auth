@@ -65,8 +65,10 @@ rotate({
 }): Promise<KeyEntry>
 ```
 
-Retires all active keys for the given algorithm and generates a fresh replacement. The retired
-keys stay in `toJSON()` and `resolve()` during the grace period.
+Generates a fresh key for the given algorithm, then retires the active keys it replaces. The
+retired keys stay in `toJSON()` and `resolve()` during the grace period. The current key keeps
+signing while the replacement is generated, and stays active if generation fails. A `kid` that is
+already in the set throws `INVALID_ARGUMENT`.
 
 ### `addKey(privateJwk)`
 
