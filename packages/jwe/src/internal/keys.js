@@ -72,7 +72,7 @@ export function normalizePublicKey(key) {
   }
   try {
     if (isObject(key)) {
-      const jwk = /** @type {import('node:crypto').webcrypto.JsonWebKey} */ (key);
+      const jwk = /** @type {import('node:crypto').JsonWebKey} */ (key);
       // A JWK carrying `d` is private; reduce it to the public key.
       return isString(jwk.d)
         ? createPublicKey(createPrivateKey({ key: jwk, format: 'jwk' }))
@@ -114,7 +114,7 @@ export function normalizePrivateKey(key) {
   }
   try {
     if (isObject(key)) {
-      const jwk = /** @type {import('node:crypto').webcrypto.JsonWebKey} */ (key);
+      const jwk = /** @type {import('node:crypto').JsonWebKey} */ (key);
       if (!isString(jwk.d)) {
         throw new JweError(ErrorCode.INVALID_KEY, 'decryption needs a private JWK (missing "d").');
       }
