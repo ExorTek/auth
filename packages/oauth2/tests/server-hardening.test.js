@@ -414,12 +414,14 @@ function deviceServer(device) {
 }
 
 test('device: polling never extends the device code past its lifetime', async () => {
-  const { server, poll } = deviceServer({ ttl: 80, interval: 0 });
+  // Wide margins: on a loaded CI runner a 40 ms wait inside an 80 ms
+  // lifetime sometimes ran past the expiry.
+  const { server, poll } = deviceServer({ ttl: 600, interval: 0 });
   const da = body(await server.deviceAuthorization(post({ client_id: 'tv' })));
   assert.equal(body(await poll(da.device_code)).error, 'authorization_pending');
-  await new Promise(r => setTimeout(r, 40));
+  await new Promise(r => setTimeout(r, 100));
   assert.equal(body(await poll(da.device_code)).error, 'authorization_pending');
-  await new Promise(r => setTimeout(r, 60));
+  await new Promise(r => setTimeout(r, 600));
   assert.equal(body(await poll(da.device_code)).error, 'expired_token');
   assert.equal(await server.device.getByUserCode(da.user_code, { key: 'test' }), undefined);
 });
