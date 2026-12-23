@@ -68,6 +68,8 @@ export const botTaxonomy = Object.freeze(
     teoma: BOT_CATEGORY.SEARCH,
     startpageprivateimageproxy: BOT_CATEGORY.SEARCH,
     'yahoo! slurp': BOT_CATEGORY.SEARCH,
+    msnbot: BOT_CATEGORY.SEARCH,
+    'msnbot-media': BOT_CATEGORY.SEARCH,
 
     // Yahoo Japan
     'y!j-asr': BOT_CATEGORY.SEARCH,
