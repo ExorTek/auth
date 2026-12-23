@@ -95,6 +95,16 @@ stores do all of this; `createRedisReplayStore(redis)` is the Redis
 `replay` store and `createRedisRevocationStore(redis)` the Redis `revocation`
 store.
 
+<Callout type="warning">
+  **ioredis: turn off command resend for the `replay` store.** By default
+  ioredis sends a command again when the connection drops before the reply
+  arrives. The replay store counts each id with one INCR, so a resent count
+  reads the first use of a DPoP proof or client assertion as a replay. Create
+  the client with `autoResendUnfulfilledCommands: false`. The code, refresh
+  and device claims tell their own resent claim from another caller's and do
+  not need it.
+</Callout>
+
 Without `stores.replay`, DPoP proof and client-assertion ids are kept in
 memory: at most 10 000 per client and 100 000 in all, per kind. A request past
 either cap answers `503 temporarily_unavailable` with `Retry-After`, so one
