@@ -8,7 +8,7 @@ import './home.css';
 
 const SITE_URL = 'https://auth.memet.dev';
 const DESCRIPTION =
-  'Framework-agnostic, zero-dependency authentication primitives for Node.js 22+ — password hashing, OTP, sessions, passkeys, API keys, and the full RFC-compliant JOSE stack (JWK/JWS/JWT/JWE/JWKS). Built on node:crypto.';
+  'Framework-agnostic authentication primitives for Node.js 22+, with no runtime dependencies outside @exortek/* — password hashing, OTP, sessions, passkeys, API keys, and the full RFC-compliant JOSE stack (JWK/JWS/JWT/JWE/JWKS). Built on node:crypto.';
 
 export const metadata = {
   metadataBase: new URL(SITE_URL),
@@ -39,7 +39,7 @@ export const metadata = {
     'api keys',
     'magic link',
     'node:crypto',
-    'zero-dependency',
+    'no third-party dependencies',
   ],
   authors: [{ name: 'ExorTek', url: 'https://github.com/ExorTek' }],
   alternates: { canonical: '/' },

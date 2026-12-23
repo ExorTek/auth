@@ -66,7 +66,7 @@ export function GET(request) {
 
       <div style={{ display: 'flex', alignItems: 'center', fontSize: 26, color: MUTED }}>
         <span style={{ color: GREEN, marginRight: 14 }}>●</span>
-        built on node:crypto · Node.js 22+ · zero-dependency
+        built on node:crypto · Node.js 22+ · no third-party deps
       </div>
     </div>,
     SIZE,
