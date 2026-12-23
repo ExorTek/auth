@@ -38,7 +38,7 @@ export function sign(payload, secretKey, options = {}) {
  * @param {string} token
  * @param {import('./key.js').PasetoKey} publicKey  a v4 `public` key
  * @param {import('./local.js').DecryptOptions} [options]
- * @returns {Record<string, unknown> | string | { payload: unknown, footer: string, version: string, purpose: string }}
+ * @returns {Record<string, unknown> | string | Buffer | { payload: unknown, footer: string | Buffer, version: string, purpose: string }}
  */
 export function verify(token, publicKey, options = {}) {
   const pk = resolveKey(publicKey, 'public', 'verify');

@@ -38,6 +38,7 @@ import { resolveKey } from './key.js';
  * @property {string | Uint8Array} [assertion]
  * @property {number} [maxTokenSize=8192]      reject larger tokens with `TOKEN_TOO_LARGE`
  * @property {boolean} [complete=false]        return `{ payload, footer, version, purpose }`; `footer` is the raw string (`''` when absent), unlike `decode`
+ * @property {boolean} [raw=false]             return the payload (and with `complete`, the footer) as the exact `Buffer`, not decoded text; claims are still validated
  */
 
 /**
@@ -64,7 +65,7 @@ export function encrypt(payload, key, options = {}) {
  * @param {string} token
  * @param {import('./key.js').PasetoKey} key   a v4 `local` key
  * @param {DecryptOptions} [options]
- * @returns {Record<string, unknown> | string | { payload: unknown, footer: string, version: string, purpose: string }}
+ * @returns {Record<string, unknown> | string | Buffer | { payload: unknown, footer: string | Buffer, version: string, purpose: string }}
  */
 export function decrypt(token, key, options = {}) {
   const k = /** @type {Buffer} */ (resolveKey(key, 'local', 'decrypt'));
