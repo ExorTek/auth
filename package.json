@@ -45,7 +45,7 @@
     "@fastify/cookie": "^11.1.6",
     "@rollup/plugin-node-resolve": "^16.1.0",
     "@sinclair/typebox": "^0.34.52",
-    "@types/node": "^22.10.0",
+    "@types/node": "^26.6.12",
     "argon2": "^0.45.3",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
