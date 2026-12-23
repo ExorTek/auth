@@ -31,7 +31,8 @@ node --test 'tests/**/*.test.js'          # run all tests
 node --test tests/path/to/file.test.js    # run one test file
 ```
 
-**CI** runs `yarn verify` (`typecheck → lint → format:check → test`) on every
+**CI** runs `yarn verify` (`typecheck → lint → format:check → duplication →
+test → publint → shared coverage floor`) on every
 push and PR via `.github/workflows/ci.yml`; it builds all packages first so the
 cross-package `dist` imports resolve. `master` is **branch-protected** — work
 lands through PRs and the CI check must pass. Run `yarn verify` locally before
@@ -416,8 +417,13 @@ Deliberate constraints — reject PRs that violate them:
 - No `SHA-1`-based JOSE algorithms.
 - No unpinned `x5u` fetches (SSRF surface).
 - No hand-rolled cryptographic primitives — everything delegates to `node:crypto`
-  (which delegates to OpenSSL). The one long-term exception will be post-quantum
-  when `node:crypto` exposes ML-DSA / ML-KEM natively (Node 25/26 timeframe).
+  (which delegates to OpenSSL). **One scoped exception** (see `SECURITY.md`):
+  `@exortek/paseto` implements keyed BLAKE2b and HChaCha20 in JavaScript because
+  OpenSSL exposes neither; both are gated by known-answer tests (RFC 7693
+  Appendix A, the blake2b-kat keyed vector, draft-irtf-cfrg-xchacha §2.2.1, the
+  PASETO v4 vectors). Do not add another. The one long-term exception will be
+  post-quantum when `node:crypto` exposes ML-DSA / ML-KEM natively (Node 25/26
+  timeframe).
 
 ## Notes
 
