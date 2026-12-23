@@ -273,12 +273,14 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
   }
 
   /**
+   * Refuse a JWK that does not declare itself fit for this alg and use.
+   *
    * @param {Record<string, unknown>} jwk
    * @param {KeyAlgDescriptor} meta
    * @param {'sign' | 'verify'} direction
    * @param {string} alg
    */
-  function fromJwk(jwk, meta, direction, alg) {
+  function assertJwkFor(jwk, meta, direction, alg) {
     // RFC 7517 §4.2-4.4: a JWK that declares what it is for may only be
     // used for that — a key published for RS512, for encryption, or
     // without the matching key_op is not a key for this operation.
@@ -309,6 +311,18 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
         `alg ${alg} expects JWK crv ${EDDSA_CURVES.join(' | ')}; got ${JSON.stringify(jwk.crv)}`,
       );
     }
+  }
+
+  /**
+   * Import a JWK that {@link assertJwkFor} accepted.
+   *
+   * @param {Record<string, unknown>} jwk
+   * @param {KeyAlgDescriptor} meta
+   * @param {'sign' | 'verify'} direction
+   * @param {string} alg
+   * @returns {KeyObject}
+   */
+  function importJwk(jwk, meta, direction, alg) {
     if (meta.family === 'EdDSA' && jwk.crv === 'Ed25519' && typeof jwk.x === 'string') {
       if (isSmallOrderEd25519(Buffer.from(jwk.x, 'base64url'))) {
         throw new ErrorClass(ErrorCode.INVALID_KEY, `alg ${alg}: Ed25519 public key is a point of small order`);
@@ -365,11 +379,20 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
       return fromBytes(/** @type {Buffer | Uint8Array} */ (key), meta, alg);
     }
     if (key && typeof key === 'object' && 'kty' in /** @type {any} */ (key)) {
-      return imports.object(
-        /** @type {object} */ (key),
-        `${alg}:${direction}:${jwkFingerprint(/** @type {any} */ (key))}`,
-        () => fromJwk(/** @type {Record<string, unknown>} */ (key), meta, direction, alg),
-      );
+      const jwk = /** @type {Record<string, unknown>} */ (key);
+      // `alg` / `use` / `key_ops` are not part of the cache tag, so they are
+      // checked on every call, also for a JWK object changed in place.
+      assertJwkFor(jwk, meta, direction, alg);
+      const tag = `${alg}:${direction}:${jwkFingerprint(jwk)}`;
+      const build = () => importJwk(jwk, meta, direction, alg);
+      // A public JWK is shared by its members, so a resolver that returns a
+      // fresh object per call (a database row, re-parsed JSON) still hits.
+      // Private and symmetric keys stay keyed by object identity, so no
+      // secret becomes a Map key.
+      if (jwk.d === undefined && jwk.k === undefined) {
+        return imports.string('', tag, build);
+      }
+      return imports.object(jwk, tag, build);
     }
     return null;
   }

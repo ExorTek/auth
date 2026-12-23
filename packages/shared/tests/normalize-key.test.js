@@ -277,3 +277,22 @@ test('HMAC Buffer secret: one import per Buffer, re-imported when its bytes chan
     /not a PEM or DER key/,
   );
 });
+
+test('public JWK: structurally equal objects share one import; JWK metadata is checked on every call', async () => {
+  const jwk = generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
+  const a = await N.normalizeKey({ ...jwk }, 'ES256', 'verify');
+  const b = await N.normalizeKey(JSON.parse(JSON.stringify(jwk)), 'ES256', 'verify');
+  assert.equal(a, b);
+  await assert.rejects(() => N.normalizeKey({ ...jwk, use: 'enc' }, 'ES256', 'verify'), /not a signature key/);
+  const same = { ...jwk };
+  await N.normalizeKey(same, 'ES256', 'verify');
+  same.use = 'enc';
+  await assert.rejects(() => N.normalizeKey(same, 'ES256', 'verify'), /not a signature key/);
+});
+
+test('private JWK: never shared between objects', async () => {
+  const jwk = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' });
+  const a = await N.normalizeKey({ ...jwk }, 'ES256', 'sign');
+  const b = await N.normalizeKey({ ...jwk }, 'ES256', 'sign');
+  assert.notEqual(a, b);
+});
