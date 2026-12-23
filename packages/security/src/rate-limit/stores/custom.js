@@ -21,6 +21,10 @@ import { invalidArgument } from '../../internal/guards.js';
  *   - `compareAndSet(key, expected, value, ttlMs)` → boolean — atomic CAS
  *     (`expected: null` = key must not exist). When provided,
  *     `tokenBucket` / `leakyBucket` become race-free under concurrency.
+ *   - `takeToken(key, { capacity, ratePerSec, ttlMs, now, leaky })` →
+ *     `{ allowed, tokens }` — refill, spend one token and write the state in
+ *     one atomic step. When provided, the bucket algorithms use it instead of
+ *     the `get` + `compareAndSet` loop (one call per check, no contention).
  *
  * The algorithms pass an optional trailing hint to `incr` (`{ limit }`) and
  * to `set`, `decr` and `compareAndSet` (`{ protect }`; `sliding` may add
@@ -68,6 +72,9 @@ export function customStore(impl) {
   if (isFunction(impl.compareAndSet)) {
     store.compareAndSet = (key, expected, value, ttlMs, hint) =>
       Promise.resolve(extras.compareAndSet(key, expected, value, ttlMs, hint)).then(Boolean);
+  }
+  if (isFunction(impl.takeToken)) {
+    store.takeToken = (key, params) => Promise.resolve(extras.takeToken(key, params));
   }
   return store;
 }

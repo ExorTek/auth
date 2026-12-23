@@ -74,6 +74,45 @@ redis.call('SET', key, value, 'PX', ttl)
 return 1
 `.trim();
 
+// Refill + spend + write for the bucket algorithms in one step. Same state
+// format as `bucket-state.js`: "<amount*1000>|<updatedAt>", the amount being
+// the tokens left, or the fill level when ARGV[5] is '1' (leaky bucket).
+// Returns { allowed, tokens*1000 } with the milli-tokens as a string: a Lua
+// number would be truncated to an integer reply.
+const TAKE_SCRIPT = `
+local key = KEYS[1]
+local capacity = tonumber(ARGV[1]) * 1000
+local rate = tonumber(ARGV[2])
+local now = tonumber(ARGV[3])
+local ttl = tonumber(ARGV[4])
+local leaky = ARGV[5] == '1'
+local tokens = capacity
+local updated = now
+local raw = redis.call('GET', key)
+if raw then
+  local bar = string.find(raw, '|', 1, true)
+  if bar and bar > 1 then
+    local amount = tonumber(string.sub(raw, 1, bar - 1))
+    local at = tonumber(string.sub(raw, bar + 1))
+    if amount and at then
+      if leaky then tokens = capacity - amount else tokens = amount end
+      updated = at
+    end
+  end
+end
+local elapsed = now - updated
+if elapsed < 0 then elapsed = 0 end
+tokens = math.min(capacity, tokens + elapsed * rate)
+if tokens < 1000 then
+  return { 0, string.format('%.3f', tokens) }
+end
+tokens = tokens - 1000
+local stored = tokens
+if leaky then stored = capacity - tokens end
+redis.call('SET', key, string.format('%d|%d', math.floor(stored + 0.5), now), 'PX', ttl)
+return { 1, string.format('%.3f', tokens) }
+`.trim();
+
 /**
  * Redis store. Takes an `ioredis` or `node-redis` (v4+) client, which must
  * expose `eval`, `set` and `del`; any other client is refused.
@@ -84,6 +123,8 @@ return 1
  *     increment in the window — correct for fixed / token-bucket.
  *   - `read` runs a Lua script (GET + PTTL) so the snapshot is consistent
  *     even under contention.
+ *   - `takeToken` refills, spends and writes a bucket in one Lua script, so
+ *     a bucket check is one round trip whatever the contention.
  *
  * Optimization: when the client is `ioredis` (detected via `defineCommand`),
  * the scripts are registered once as named commands. Subsequent calls go
@@ -127,6 +168,9 @@ export function redisStore(client, options = {}) {
     if (typeof redis.exortekRlCas !== 'function') {
       redis.defineCommand('exortekRlCas', { numberOfKeys: 1, lua: CAS_SCRIPT });
     }
+    if (typeof redis.exortekRlTake !== 'function') {
+      redis.defineCommand('exortekRlTake', { numberOfKeys: 1, lua: TAKE_SCRIPT });
+    }
   }
 
   // TTLs are rounded up: Redis rejects a fractional or zero PEXPIRE.
@@ -159,6 +203,14 @@ export function redisStore(client, options = {}) {
    */
   const runCas = (key, expected, value, ttlMs) =>
     guard('redisStore.compareAndSet: EVAL', () => run('exortekRlCas', CAS_SCRIPT, key, [expected, value, toMs(ttlMs)]));
+  /**
+   * @param {string} key
+   * @param {import('../index.js').TakeTokenParams} params
+   */
+  const runTake = (key, { capacity, ratePerSec, now, ttlMs, leaky }) =>
+    guard('redisStore.takeToken: EVAL', () =>
+      run('exortekRlTake', TAKE_SCRIPT, key, [capacity, ratePerSec, Math.floor(now), toMs(ttlMs), leaky ? 1 : 0]),
+    );
   const del = (/** @type {string} */ key) => guard('redisStore.delete: DEL', () => redis.del(k(key)));
 
   /**
@@ -223,6 +275,12 @@ export function redisStore(client, options = {}) {
     async compareAndSet(key, expected, value, ttlMs) {
       const raw = await runCas(k(key), expected === null ? CAS_ABSENT : String(expected), String(value), ttlMs);
       return Number(raw) === 1;
+    },
+
+    async takeToken(key, params) {
+      const raw = await runTake(k(key), params);
+      const [allowedRaw, milliRaw] = isArray(raw) ? raw : [0, 0];
+      return { allowed: Number(allowedRaw) === 1, tokens: Number(milliRaw) / 1000 };
     },
 
     async delete(key) {

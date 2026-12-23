@@ -54,6 +54,27 @@ import { presets } from './presets.js';
  *   `true` when the write happened. `tokenBucket` / `leakyBucket` use
  *   this as a CAS so concurrent requests can't double-spend a token —
  *   stores that omit it fall back to last-writer-wins `set`.
+ * @property {(key: string, params: TakeTokenParams) => Promise<TakeTokenResult>} [takeToken]
+ *   Optional: refill, spend one token and write the bucket state in one
+ *   atomic step. `tokenBucket` / `leakyBucket` use it when present, so any
+ *   number of concurrent checks on one key cost one store call each and
+ *   none is denied while tokens remain. Without it they fall back to a
+ *   `get` + `compareAndSet` loop.
+ */
+
+/**
+ * @typedef {object} TakeTokenParams
+ * @property {number} capacity    Bucket size in tokens.
+ * @property {number} ratePerSec  Refill (token bucket) or leak (leaky bucket) rate per second.
+ * @property {number} ttlMs       Expiry of the written state.
+ * @property {number} now         Current unix-ms time, from the caller.
+ * @property {boolean} leaky      The state stores the fill level (`capacity - tokens`) instead of the tokens.
+ */
+
+/**
+ * @typedef {object} TakeTokenResult
+ * @property {boolean} allowed  A token was spent.
+ * @property {number} tokens    Tokens left after the spend (allowed) or available now (denied); may be fractional.
  */
 
 /**

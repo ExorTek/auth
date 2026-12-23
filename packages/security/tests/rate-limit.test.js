@@ -654,6 +654,65 @@ test('tokenBucket: still works on stores without compareAndSet (fallback path)',
   base._stop();
 });
 
+for (const algo of ['tokenBucket', 'leakyBucket']) {
+  const make = (capacity, rate, store) =>
+    algo === 'tokenBucket'
+      ? rateLimit.tokenBucket({ capacity, refillRate: rate, store })
+      : rateLimit.leakyBucket({ capacity, leakRate: rate, store });
+
+  test(`${algo}: 500 concurrent checks on one key are all allowed while tokens remain`, async () => {
+    const store = rateLimit.stores.memory();
+    const limiter = make(10_000, 1, store);
+    const results = await Promise.all(Array.from({ length: 500 }, () => limiter.check({ key: 'u' })));
+    assert.equal(results.filter(r => !r.allowed).length, 0);
+    store._stop();
+  });
+
+  test(`${algo}: capacity 5 with 50 concurrent checks admits exactly 5`, async () => {
+    const store = rateLimit.stores.memory();
+    const limiter = make(5, 0.001, store);
+    const results = await Promise.all(Array.from({ length: 50 }, () => limiter.check({ key: 'u' })));
+    assert.equal(results.filter(r => r.allowed).length, 5);
+    store._stop();
+  });
+
+  test(`${algo}: a store with takeToken is called once per check`, async () => {
+    const base = rateLimit.stores.memory();
+    let calls = 0;
+    const store = rateLimit.stores.custom({
+      get: () => assert.fail('get must not be called'),
+      incr: () => assert.fail('incr must not be called'),
+      set: () => assert.fail('set must not be called'),
+      delete: k => base.delete(k),
+      compareAndSet: () => assert.fail('compareAndSet must not be called'),
+      takeToken: (k, params) => {
+        calls++;
+        return base.takeToken(k, params);
+      },
+    });
+    const limiter = make(10_000, 1, store);
+    await Promise.all(Array.from({ length: 100 }, () => limiter.check({ key: 'u' })));
+    assert.equal(calls, 100);
+    base._stop();
+  });
+
+  test(`${algo}: CAS-only stores admit concurrent checks on a networked-like store`, async () => {
+    const base = rateLimit.stores.memory();
+    const tick = () => new Promise(resolve => setImmediate(resolve));
+    const store = rateLimit.stores.custom({
+      get: async k => (await tick(), base.get(k)),
+      incr: (k, t) => base.incr(k, t),
+      set: (k, c, t) => base.set(k, c, t),
+      delete: k => base.delete(k),
+      compareAndSet: async (k, e, v, t, h) => (await tick(), base.compareAndSet(k, e, v, t, h)),
+    });
+    const limiter = make(10_000, 1, store);
+    const results = await Promise.all(Array.from({ length: 100 }, () => limiter.check({ key: 'u' })));
+    assert.equal(results.filter(r => !r.allowed).length, 0);
+    base._stop();
+  });
+}
+
 test('token / leaky bucket: polling every millisecond does not speed up the refill', async () => {
   for (const algo of ['tokenBucket', 'leakyBucket']) {
     const realNow = Date.now;
