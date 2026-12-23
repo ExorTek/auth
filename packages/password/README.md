@@ -136,8 +136,10 @@ needsRehash(storedHash: string, {
 ```
 
 `true` when the stored hash's algorithm or parameters are weaker than the target, or when its cost is above the
-`limits` you verify with (verify refuses such a hash, so it can never log in as is). Without `target` the stored
-algorithm is kept and compared against this package's OWASP-2024 defaults. Pair with `verify()` for the
+`limits` you verify with (verify refuses such a hash, so it can never log in as is). Without `target`, the hash is
+compared with the current default parameters of **its own** algorithm, so an Argon2id or bcrypt deployment is not
+flagged on every login. Pass `{ target: 'argon2id' }` (or `'scrypt'`, …) to migrate between algorithms. Before 3.0.0
+the default target was `scrypt`. An unknown `target` throws `UNSUPPORTED_ALGORITHM`. Pair with `verify()` for the
 silent-migration pattern above.
 
 ### `password.identifyAlgorithm(storedHash)`
