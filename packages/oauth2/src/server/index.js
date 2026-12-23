@@ -49,7 +49,7 @@ export {
  * @property {string|number} [authorizationCodeTtl='1m']
  * @property {string|number} [refreshTokenTtl='30d']    lifetime of an issued refresh token
  * @property {{ required?: boolean, algs?: string[], nonce?: boolean, nonceSecret?: string | Uint8Array }} [dpop]   RFC 9449; give every node the same ≥32-byte `nonceSecret` when nonces are on behind a load balancer
- * @property {{ required?: boolean, ttl?: string|number }} [par]                 RFC 9126
+ * @property {{ required?: boolean, ttl?: string|number, maxRequestBytes?: number }} [par]  RFC 9126. `maxRequestBytes` (default 16384) caps the stored parameters of one pushed request
  * @property {boolean} [requireSignedRequestObject=false]  RFC 9101 §10.5: refuse authorization requests, direct or pushed, that are not a signed request object, for every client; a client's own `requireSignedRequestObject: false` does not relax it
  * @property {boolean} [allowUntypedRequestObject=false]  accept request objects whose `typ` header is missing or `JWT` instead of `oauth-authz-req+jwt` (RFC 9101 §10.8), for client libraries that cannot set it; not recommended
  * @property {boolean} [fapi]                      FAPI 2.0 profile (bundles PAR + PKCE + DPoP/mTLS + iss)

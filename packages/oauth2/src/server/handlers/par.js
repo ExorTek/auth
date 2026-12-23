@@ -6,10 +6,12 @@
  * server (or a client's registration) requires PAR, the plain
  * front-channel authorize request is refused.
  *
- * The pushed parameters are stored verbatim and consumed once at
- * `/authorize`; all the security validation (PKCE, redirect_uri, scope,
- * resource, RAR) runs there, against the identical params, so PAR adds a
- * confidential channel without duplicating the checks.
+ * Only authorization request parameters are stored, within a byte budget:
+ * a record is held for the whole PAR lifetime, and a public client
+ * authenticates with its `client_id` alone. The record is consumed once at `/authorize`;
+ * all the security validation (PKCE, redirect_uri, scope, resource, RAR)
+ * runs there, against the identical params, so PAR adds a confidential
+ * channel without duplicating the checks.
  */
 import { isNonEmptyString } from '@exortek/shared/predicates';
 
@@ -24,9 +26,30 @@ import { requiresSignedRequestObject, SIGNED_REQUEST_PARAM } from '../security/s
 
 const REQUEST_URI_PREFIX = 'urn:ietf:params:oauth:request_uri:';
 
-// Params consumed by client authentication — never stored as authorize
-// request parameters.
-const CLIENT_AUTH_PARAMS = new Set(['client_secret', 'client_assertion', 'client_assertion_type']);
+// The authorization request parameters `/authorize` reads. Anything else in
+// the pushed form (client credentials, unknown fields) is not stored.
+const AUTHORIZATION_PARAMS = new Set([
+  'response_type',
+  'redirect_uri',
+  'scope',
+  'state',
+  'code_challenge',
+  'code_challenge_method',
+  'nonce',
+  'resource',
+  'authorization_details',
+  'response_mode',
+  'prompt',
+  'max_age',
+  'acr_values',
+  'login_hint',
+  'id_token_hint',
+  'ui_locales',
+  'claims_locales',
+  'display',
+  'claims',
+  'dpop_jkt',
+]);
 
 /**
  * @param {import('../config.js').ResolvedServerConfig} config
@@ -68,6 +91,9 @@ export function createParHandler(config) {
     if (signed) {
       params[SIGNED_REQUEST_PARAM] = true;
     }
+    if (Buffer.byteLength(JSON.stringify(params)) > config.parMaxRequestBytes) {
+      throw new ServerError(ProtocolError.INVALID_REQUEST, 'the pushed authorization request is too large');
+    }
     const requestUri = REQUEST_URI_PREFIX + randomToken();
     await config.stores.par.save(requestUri, params, config.parTtlMs);
 
@@ -88,7 +114,7 @@ function collectParams(form, clientId, dpopJkt) {
   /** @type {Record<string, unknown>} */
   const params = {};
   for (const [key, value] of Object.entries(form)) {
-    if (!CLIENT_AUTH_PARAMS.has(key) && key !== 'request' && key !== SIGNED_REQUEST_PARAM) {
+    if (AUTHORIZATION_PARAMS.has(key)) {
       params[key] = value;
     }
   }
