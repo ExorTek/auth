@@ -9,7 +9,7 @@ import { importCoseKey, assertKeyMatchesAlgorithm } from '../cose/key.js';
 import { decode as decodeCbor } from '../cbor/decode.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { invalidArgument } from '../internal/guards.js';
-import { isString, isObject, isInteger, isBytes } from '@exortek/shared/predicates';
+import { isString, isObject, isInteger, isBytes, isBoolean } from '@exortek/shared/predicates';
 
 /**
  * The stored record the RP hands back, in any of the key forms it may have kept.
@@ -25,6 +25,7 @@ import { isString, isObject, isInteger, isBytes } from '@exortek/shared/predicat
  * @property {Map<unknown, unknown>} [publicKeyCose]
  * @property {number} [algorithm]
  * @property {number} counter
+ * @property {boolean} [backupEligible]  BE at registration; an assertion that differs is refused
  */
 
 /** @param {any} credential  the stored record */
@@ -196,6 +197,9 @@ export function assertStoredCredential(credential, presentedId, expectedUserId) 
   // Its shape is checked here; its value is compared with the assertion's
   // only after the signature verified (see matchUserHandle).
   decodeStoredHandle(credential.userHandle);
+  if (credential.backupEligible !== undefined && !isBoolean(credential.backupEligible)) {
+    throw invalidArgument('authentication.finish: credential.backupEligible must be a boolean when present');
+  }
   if (presentedId !== credential.id) {
     throw new PasskeyError(
       ErrorCode.CREDENTIAL_MISMATCH,

@@ -127,6 +127,24 @@ function verifyAssertionSignature(stored, { authDataBytes, clientDataJSON, signa
 }
 
 /**
+ * Backup eligibility is fixed when the credential is created (WebAuthn L3
+ * §6.1.3, §7.2): an assertion that disagrees with the stored value does not
+ * come from that credential's authenticator. Records stored without it
+ * (older rows) are not compared.
+ *
+ * @param {boolean | undefined} storedBe  `credential.backupEligible`
+ * @param {boolean} be  the assertion's BE flag
+ */
+function assertBackupEligibility(storedBe, be) {
+  if (storedBe !== undefined && storedBe !== be) {
+    throw new PasskeyError(
+      ErrorCode.AUTH_DATA_INVALID,
+      `authentication.finish: backup eligibility changed (stored ${storedBe}, assertion ${be})`,
+    );
+  }
+}
+
+/**
  * Counter monotonicity (WebAuthn L3 §7.2 step 21). Some authenticators keep
  * counter at 0 forever — that's allowed only when the STORED counter is also 0;
  * anything else must strictly increase.
@@ -166,6 +184,7 @@ function checkCounter(received, stored, onCounterRollback) {
  *   publicKeyCose?: Map<unknown, unknown>,
  *   algorithm?: number,
  *   counter: number,
+ *   backupEligible?: boolean,
  *   transports?: string[],
  * }} [params.credential]
  *   The stored credential the assertion claims to be. `id` (base64url, as
@@ -173,7 +192,8 @@ function checkCounter(received, stored, onCounterRollback) {
  *   credential id. `userId` — your user id for the owner — is required
  *   with `expectedUserId` and when the challenge names a user; `userHandle` (the WebAuthn user.id, returned by
  *   registration.finish) is compared with the assertion's userHandle when
- *   both are present.
+ *   both are present. `backupEligible` (stored by `serializeCredential`) must
+ *   equal the assertion's BE flag when present.
  * @param {(credentialId: string, userHandle: string | undefined) => unknown} [params.resolveCredential]
  *   Instead of `credential`, for discoverable (usernameless) logins: return
  *   the stored record for `credentialId`, or `null`. The record is held to the
@@ -316,6 +336,7 @@ export async function finish(params) {
   // versus SIGNATURE_INVALID would tell a caller without the private key
   // whether a guessed handle (the app's user id) owns a credential id.
   const userHandleVerified = matchUserHandle(userHandle, /** @type {StoredCredential} */ (stored).userHandle);
+  assertBackupEligibility(stored.backupEligible, authData.flags.be);
   const cloneWarning = checkCounter(authData.signCount, stored.counter, onCounterRollback);
 
   return {
