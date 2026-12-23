@@ -111,6 +111,12 @@ if (needsPolyfill) {
 }
 ```
 
+`satisfies` returns `false` when the browser is not named in the
+conditions (a Firefox user against `{ chrome: '>=120' }`), when the
+browser or its version is unknown (an empty or unparsable UA), and for
+empty conditions. Negate it, as above, only if an unknown browser should
+get the polyfill too.
+
 <Callout type="warning">
   Version comparison uses the **major** version only. `chrome: '>=126'`
   matches Chrome 126.0.0.0 as well as Chrome 126.0.6478.71 — the
