@@ -392,7 +392,8 @@ Codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `EXPIRED`, `SESSION_NOT_FOUND`, `FOR
 
 ## Highlights
 
-- **Sealed cookie by default** — encrypted opaque claims, stateless verify hot-path
+- **Sealed cookie by default** — the cookie carries only the session id and its binding; claims stay server-side,
+  one store read per request (cached for the rest of that request)
 - **Per-request cache** — 3 verify calls in one request → 1 decryption
 - **Multi-secret rotation** — cycle the encryption key without invalidating in-flight tokens
 - **Rolling touch with `touchEvery`** — idle TTL refreshes cost one store write per interval

@@ -184,7 +184,9 @@ once the hook is set, so those users do 2FA once more.
 Boolean. Returns `true` when the incoming request carries a
 trusted-device cookie whose sealed payload's `uid === userId` and
 whose `exp` is in the future. Returns `false` for missing cookie,
-expired cookie, wrong user, malformed cookie — never throws.
+expired cookie, wrong user, malformed cookie. It throws only for a
+configuration mistake: `INVALID_ARGUMENT` when `revokedBefore` or
+`isDeviceRevoked` returns a Promise (see below).
 
 ### Server-side revocation — `revokedBefore`
 
