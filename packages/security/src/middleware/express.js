@@ -21,8 +21,11 @@ import {
  * plus the bundle:
  *   securityMiddleware.
  *
- * Enable `app.set('trust proxy', true)` if you sit behind a load balancer,
- * otherwise `req.ip` reports the proxy IP and rate-limit buckets collapse.
+ * Behind a load balancer, set `app.set('trust proxy', N)` to the number of
+ * proxies in front of Node (or to their addresses), otherwise `req.ip`
+ * reports the proxy IP and rate-limit buckets collapse. Never use `true`:
+ * it returns the left-most `X-Forwarded-For` entry, which the client
+ * writes, so every request can choose its own rate-limit bucket.
  */
 
 /**

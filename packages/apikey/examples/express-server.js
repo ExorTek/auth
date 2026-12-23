@@ -34,7 +34,10 @@ import { apiKeyMiddleware } from '../src/middleware/express.js';
 const store = memoryStore();
 
 const app = express();
-app.set('trust proxy', true);
+// Behind a reverse proxy, trust exactly the hops you run, e.g. one load balancer:
+//   app.set('trust proxy', 1);
+// Never `true`: it trusts the client-written left-most X-Forwarded-For entry.
+// This demo faces clients directly, so it trusts no proxy.
 app.use(express.json());
 
 // The minting route has no key-based auth of its own yet, so bound it

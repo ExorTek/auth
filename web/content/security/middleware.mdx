@@ -61,7 +61,9 @@ import { securityMiddleware } from '@exortek/security/express';
 import { rateLimit } from '@exortek/security';
 
 const app = express();
-app.set('trust proxy', true); // required for accurate req.ip behind an LB
+// Behind a proxy, trust exactly the hops you run (here: one load balancer).
+// Never `true`: it takes the left-most X-Forwarded-For entry, which the client writes.
+app.set('trust proxy', 1);
 app.use(express.json());
 app.use(cookieParser()); // only needed if you enable CSRF
 
