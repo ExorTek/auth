@@ -70,7 +70,7 @@ mountOAuth2Server(app, server);
 
 ## 4. Lock it down for a bank (FAPI 2.0 starting point + DPoP nonce)
 
-`security.fapi` requires PAR, DPoP and a `jti` on request objects. FAPI 2.0
+`security.fapi` requires PAR and DPoP (every request object needs a `jti` anyway). FAPI 2.0
 also needs confidential clients authenticating with `private_key_jwt` or mTLS
 and PS256 / ES256 / EdDSA only: register only such clients, with those
 algorithms.

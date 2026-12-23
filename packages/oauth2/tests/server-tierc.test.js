@@ -284,6 +284,7 @@ test('JAR request object + JARM signed response (RFC 9101)', async () => {
       code_challenge_method: 'S256',
       aud: ISSUER,
       exp: now + 60,
+      jti: 'jar-1',
     },
     client.kp.privateKey,
     { alg: 'ES256', header: { kid: 'k1', typ: 'oauth-authz-req+jwt' } },

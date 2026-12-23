@@ -107,8 +107,8 @@ For a client library that cannot set the header,
 
 ### Request object `sub` and `jti`
 
-`sub` must not be the `client_id`. `jti` is required for an object pushed to
-`/par` and, under `security.fapi`, for every request object. A `jti` is
+`sub` must not be the `client_id`. Every request object must carry a `jti`,
+sent to `/authorize` or pushed to `/par`. A `jti` is
 single-use per client, and shared with client assertions: use a fresh one for
 each JWT, including the two sent together to `/par`.
 

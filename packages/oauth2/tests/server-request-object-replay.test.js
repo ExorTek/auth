@@ -127,9 +127,12 @@ test('a pushed request object must carry jti', async () => {
   assert.equal(res.status, 201);
 });
 
-test('a direct request object needs no jti outside FAPI', async () => {
+test('a direct request object must carry jti, so it cannot be replayed until exp', async () => {
   const { server, clients } = await setup();
-  assert.ok(issuedCode(await authorize(server, 'one', await requestObject(clients, 'one'))));
+  assertRefused(await authorize(server, 'one', await requestObject(clients, 'one')), /jti/);
+  const jwt = await requestObject(clients, 'one', { jti: 'd1' });
+  assert.ok(issuedCode(await authorize(server, 'one', jwt)));
+  assertRefused(await authorize(server, 'one', jwt), /replay/);
 });
 
 test('under FAPI a direct request object must carry jti', async () => {
