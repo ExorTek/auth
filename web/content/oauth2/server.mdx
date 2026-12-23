@@ -264,9 +264,10 @@ Content-Type: application/json
 ## Modern hardening
 
 <Callout type="info">
-  Every protection is a default, not a flag you remember to set. The FAPI
-  2.0 profile (`security: { fapi: true }`) tightens PAR + PKCE + DPoP/mTLS
-  + `iss` in one switch.
+  Every protection is a default, not a flag you remember to set.
+  `security: { fapi: true }` additionally requires PAR and DPoP, a starting
+  point for FAPI 2.0 (see [Extensions](/oauth2/extensions#fapi-20) for what
+  the profile still needs per client).
 </Callout>
 
 - **DPoP** (RFC 9449) — sender-constrained tokens via `cnf.jkt`,

@@ -265,8 +265,9 @@ Endpoints: authorize / token / revoke / introspect / PAR / device, RFC 8414
 metadata, plus the modern hardening — DPoP (RFC 9449, incl. the nonce
 challenge), PKCE, PAR (RFC 9126), resource indicators (RFC 8707), RAR
 (RFC 9396), JAR/JARM (RFC 9101), `private_key_jwt` / `client_secret_jwt`
-(RFC 7523), mTLS (RFC 8705), token exchange (RFC 8693), and the FAPI 2.0
-profile. Resource servers get `verifyDpopForResource` for the `ath` /
+(RFC 7523), mTLS (RFC 8705), token exchange (RFC 8693), and `security.fapi`, which
+requires PAR and DPoP as a starting point for FAPI 2.0 (client authentication and
+algorithm limits are configured per client). Resource servers get `verifyDpopForResource` for the `ath` /
 `cnf.jkt` check.
 
 A few of those are deliberately strict:

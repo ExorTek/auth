@@ -200,8 +200,15 @@ chain nested beneath it (RFC 8693 §4.1).
 
 ## FAPI 2.0
 
-One switch tightens the whole set — PAR + PKCE + DPoP/mTLS + `iss`:
+`security.fapi` is a starting point for the FAPI 2.0 Security Profile, not
+the whole profile. It requires PAR and DPoP from every client and a `jti` on
+every request object; PKCE (`S256`) and `iss` are on for every server anyway.
 
 ```js
 security: { fapi: true }
 ```
+
+What it does not do, and you configure per client: refuse public clients and
+`client_secret_*` authentication (FAPI 2.0 wants `private_key_jwt` or mTLS),
+restrict signing algorithms to PS256 / ES256 / EdDSA, and accept mTLS-bound
+tokens in place of DPoP (the switch demands DPoP even from mTLS clients).
