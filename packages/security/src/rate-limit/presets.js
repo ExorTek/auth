@@ -15,8 +15,8 @@ import { sliding } from './algorithms/sliding.js';
  *
  * A key per account lets anyone who knows the account name lock its owner
  * out for the window. That is the price of stopping a distributed guess;
- * pair it with a per-IP layer, `multi({ limiters: [byIp, byAccount] })`, so
- * one client cannot burn every account's budget.
+ * pair it with a per-IP layer, `multi({ limiters: [byIp, byAccount],
+ * sequential: true })`, so one client cannot burn every account's budget.
  *
  * @param {{
  *   store: import('./index.js').RateLimitStore,

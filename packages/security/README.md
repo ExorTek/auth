@@ -181,7 +181,7 @@ Codes: `INVALID_ARGUMENT`, `PATH_TRAVERSAL`, `BODY_TOO_LARGE`, `REQUEST_TIMEOUT`
 - **`rateLimit.multi(...)` + `withBan(...)`.** Layer 100/min AND 1000/hour AND after-5-denials-ban-for-1h without
   writing custom logic.
 - **Bounded memory store.** LRU eviction that never drops a key that is holding a caller back: active `withBan` bans,
-  counters past their limit and exhausted buckets are kept. If only those remain, the new key is refused (`STORE_FULL`,
+  counters at their limit and exhausted buckets are kept. If only those remain, the new key is refused (`STORE_FULL`,
   answered as `429` by the middleware). A flood of junk keys cannot lift a victim's throttle.
 - **Custom keys and denial hooks.** `rateLimit.keyGenerator` may be async (`async (req) => apiKeyId(req)`); a key
   that resolves empty falls back to `onMissingKey` (`'shared'` bucket by default, or `'deny'`), never unlimited.

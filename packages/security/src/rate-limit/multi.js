@@ -12,7 +12,12 @@ import { assertLimiter } from './options.js';
  * Each inner limiter is a fully-formed limiter object; they can differ in
  * algorithm, window, or even backing store.
  *
- * @param {{ limiters: Array<import('./index.js').Limiter> }} config
+ * By default every layer is checked at once and counts the request. With
+ * `sequential: true` the layers are checked in order and the first denial
+ * stops the rest: put the per-IP layer first, and a client the IP layer
+ * refuses no longer spends the per-account budget of the accounts it tries.
+ *
+ * @param {{ limiters: Array<import('./index.js').Limiter>, sequential?: boolean }} config
  * @returns {import('./index.js').Limiter}
  */
 export function multi(config) {
@@ -23,6 +28,10 @@ export function multi(config) {
     assertLimiter(limiter, `rateLimit.multi: limiters[${i}]`);
   }
   const limiters = config.limiters;
+  if (config.sequential !== undefined && typeof config.sequential !== 'boolean') {
+    throw invalidArgument('rateLimit.multi: config.sequential must be a boolean');
+  }
+  const sequential = config.sequential === true;
 
   return {
     // Reset or refund every layer that supports it.
@@ -37,7 +46,9 @@ export function multi(config) {
       // so a request that one limiter denies (or a check that throws) still
       // counts against the others. If atomicity across layers matters to you,
       // use a single limiter with a longer window.
-      const results = await Promise.all(limiters.map(l => l.check(input)));
+      const results = sequential
+        ? await checkInOrder(limiters, input)
+        : await Promise.all(limiters.map(l => l.check(input)));
 
       let strictestRetryAfter = 0;
       let earliestReset = null;
@@ -79,6 +90,26 @@ export function multi(config) {
       };
     },
   };
+}
+
+/**
+ * Check the layers one after another and stop at the first denial, so a
+ * request an earlier layer refuses (the per-IP limit) is not counted by the
+ * later ones (the per-account limit).
+ *
+ * @param {import('./index.js').Limiter[]} limiters
+ * @param {import('./index.js').CheckInput} input
+ */
+async function checkInOrder(limiters, input) {
+  const results = [];
+  for (const limiter of limiters) {
+    const result = await limiter.check(input);
+    results.push(result);
+    if (!result.allowed) {
+      break;
+    }
+  }
+  return results;
 }
 
 /**

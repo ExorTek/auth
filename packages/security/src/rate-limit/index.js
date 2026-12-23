@@ -32,7 +32,8 @@ import { presets } from './presets.js';
  * @property {(key: string, ttlMs: number, hint?: { limit?: number }) => Promise<StoreEntry>} incr
  *   Atomically increment (or create) the key and return the new state.
  *   `hint.limit` is the limit the counter is checked against; a bounded
- *   store may use it to keep an over-limit counter from being evicted.
+ *   store may use it to keep a counter that has reached it from being
+ *   evicted. `limit: 0` marks a counter that must always be kept.
  *   Stores that do not need it ignore it.
  * @property {(key: string, count: number, ttlMs: number, hint?: { protect?: boolean, protectKey?: string }) => Promise<void>} set
  *   Overwrite (or create) the key with an explicit count and TTL.

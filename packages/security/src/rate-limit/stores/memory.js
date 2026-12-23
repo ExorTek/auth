@@ -65,7 +65,8 @@ export function memoryStore(options = {}) {
     name: 'rateLimit.memoryStore',
     isExpired: (/** @type {MemoryEntry} */ entry, /** @type {number} */ t) => entry.expiresAt <= t,
     isProtected: (/** @type {MemoryEntry} */ entry) =>
-      entry.protect === true || (entry.limit !== undefined && /** @type {number} */ (entry.count) > entry.limit),
+      // At the limit already holds the caller back: the next hit is denied.
+      entry.protect === true || (entry.limit !== undefined && /** @type {number} */ (entry.count) >= entry.limit),
   });
   const sweeper = createSweeper(map.sweep, sweepMs);
 

@@ -171,13 +171,13 @@ five times in a quarter of an hour is locked out.
 <Callout type="warning">
   A key per account lets anyone who knows the account name lock its owner out for the window. That is the price of
   stopping a distributed guess at one account. Put a per-IP layer in front of it so one client cannot burn every
-  account's budget: `multi({ limiters: [byIp, byAccount] })`.
+  account's budget: `multi({ limiters: [byIp, byAccount], sequential: true })`.
 </Callout>
 
 ## `multi`
 
 ```ts
-rateLimit.multi({ limiters }): Limiter
+rateLimit.multi({ limiters, sequential? }): Limiter
 ```
 
 Combine multiple limiters. The request is allowed only if **every** inner limiter allows it; when any denies, the
@@ -192,9 +192,14 @@ const perDay = rateLimit.sliding({ requests: 10_000, window: '1d', store });
 const limiter = rateLimit.multi({ limiters: [perMin, perHour, perDay] });
 ```
 
-Every inner limiter has already recorded the hit against its own store by the time `multi` reads the result, so a
-partial-failure "roll back across layers" is not attempted. If atomicity across layers matters, use a single limiter
-with a longer window.
+By default every inner limiter is checked at once and has recorded the hit by the time `multi` reads the result, so a
+partial-failure "roll back across layers" is not attempted. With `sequential: true` the layers run in order and the
+first denial stops the rest. Put the per-IP layer first: a client it refuses then no longer spends the per-account
+budget of the accounts it tries.
+
+```js
+const limiter = rateLimit.multi({ limiters: [byIp, byAccount], sequential: true });
+```
 
 ## `withBan`
 
@@ -259,8 +264,8 @@ rateLimit.stores.memory({ maxKeys?, sweepMs? }): RateLimitStore
 ```
 
 In-process. When `maxKeys` is reached, expired keys are dropped first, then the least-recently-_used_ key that is
-**not protected**. A key is protected while it is holding a caller back: an active `withBan` ban, a counter past its
-limit, or a bucket with no token left. If every key is protected, only the new key is refused with a `StoreFullError`
+**not protected**. A key is protected while it is holding a caller back: an active `withBan` ban or its violation
+count, a counter that has reached its limit, a `slowDown` counter past `delayAfter`, or a bucket with no token left. If every key is protected, only the new key is refused with a `StoreFullError`
 (`code: 'STORE_FULL'`); keys already stored keep working, and the Express and Fastify middleware answer `429` for the
 refused client. So a flood of new keys (junk usernames, a rotated IPv6 /48) cannot reset the counter or lift the ban
 that is throttling someone else. Lazy TTL removal + periodic sweep (setInterval, `.unref()`d).

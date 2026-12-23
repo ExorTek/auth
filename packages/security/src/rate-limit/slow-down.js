@@ -66,7 +66,9 @@ export function slowDown(config) {
       assertKey(input, 'slowDown.check');
       const bucketId = Math.floor(Date.now() / windowMs);
       const storeKey = `sd:${ns}${input.key}:${bucketId}`;
-      const { count } = await config.store.incr(storeKey, windowMs);
+      // A counter past `delayAfter` is what slows the client; a bounded
+      // store keeps it rather than let junk keys reset the delay.
+      const { count } = await config.store.incr(storeKey, windowMs, { limit: config.delayAfter });
       // The delay resets when the bucket id changes, not when the store
       // entry (first hit + windowMs) expires.
       const endsAt = (bucketId + 1) * windowMs;
