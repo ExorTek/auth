@@ -261,8 +261,16 @@ export async function decryptJson(jwe, key, options) {
       try {
         recipientKey = await resolveKey(key, header, alg.alg);
       } catch (err) {
-        // A resolver outage must not look like a wrong key.
+        // A resolver that does not know this recipient's key (a JWKS
+        // resolver throws its own KEY_NOT_FOUND) means "not this one": try
+        // the next recipient. Anything else is an outage, which must not
+        // look like a wrong key.
         if (!(err instanceof JweError)) {
+          if (isKeyNotFound(err)) {
+            throw new JweError(ErrorCode.KEY_NOT_FOUND, err instanceof Error ? err.message : String(err), {
+              cause: err,
+            });
+          }
           resolverFailure = { error: err };
         }
         throw err;
@@ -315,6 +323,19 @@ export async function decryptJson(jwe, key, options) {
     kid: /** @type {string | undefined} */ (matchedHeader.kid),
     aad: aadBytes,
   };
+}
+
+/**
+ * A resolver error that says "no such key", whichever package threw it.
+ *
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+function isKeyNotFound(err) {
+  return (
+    isObject(err) &&
+    /** @type {any} */ ((err).code === 'KEY_NOT_FOUND' || /** @type {any} */ (err).keyNotFound === true)
+  );
 }
 
 /**

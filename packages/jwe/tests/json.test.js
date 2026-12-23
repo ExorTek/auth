@@ -245,3 +245,42 @@ test('decryptJson returns the authenticated aad bytes', async () => {
   const plain = await encryptJson(PAYLOAD, [{ key, alg: 'A256KW' }], { enc: 'A256GCM' });
   assert.equal((await decryptJson(plain, key, opts)).aad, undefined);
 });
+
+test('decryptJson moves on when a resolver reports an unknown key with KEY_NOT_FOUND', async () => {
+  const jwe = await encryptJson(
+    PAYLOAD,
+    [
+      { key: rsa.publicKey, alg: 'RSA-OAEP-256', kid: 'elsewhere' },
+      { key: ec.publicKey, alg: 'ECDH-ES+A256KW', kid: 'mine' },
+    ],
+    { enc: 'A256GCM' },
+  );
+  const opts = { alg: ['RSA-OAEP-256', 'ECDH-ES+A256KW'], enc: ['A256GCM'] };
+  // What a JWKS resolver throws for a kid outside its set: another package's error class.
+  class OtherError extends Error {}
+  const byCode = async header => {
+    if (header.kid !== 'mine') {
+      throw Object.assign(new OtherError(`no key with kid="${header.kid}"`), { code: 'KEY_NOT_FOUND' });
+    }
+    return ec.privateKey;
+  };
+  const byFlag = async header => {
+    if (header.kid !== 'mine') {
+      throw Object.assign(new Error('unknown kid'), { keyNotFound: true });
+    }
+    return ec.privateKey;
+  };
+  assert.deepEqual((await decryptJson(jwe, byCode, opts)).payload, PAYLOAD);
+  assert.deepEqual((await decryptJson(jwe, byFlag, opts)).payload, PAYLOAD);
+  // Nobody knows the key: the last "not found" surfaces as KEY_NOT_FOUND.
+  await assert.rejects(
+    decryptJson(
+      jwe,
+      async () => {
+        throw Object.assign(new OtherError('gone'), { code: 'KEY_NOT_FOUND' });
+      },
+      opts,
+    ),
+    isCode(ErrorCode.KEY_NOT_FOUND),
+  );
+});
