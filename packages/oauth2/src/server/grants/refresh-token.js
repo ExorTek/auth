@@ -11,7 +11,7 @@ import { ProtocolError, ServerError } from '../errors.js';
 import { randomToken } from '../../internal/state.js';
 import { resolveTokenAudience } from '../security/resource.js';
 import { narrowScope } from '../security/scope.js';
-import { buildAccessResponse, revokeFamilyTokens, withFamilyClaim } from './_issue.js';
+import { buildAccessResponse, isFamilyRevoked, revokeFamilyTokens, withFamilyClaim } from './_issue.js';
 
 /**
  * @param {import('../request.js').ServerRequest} req
@@ -43,6 +43,13 @@ export async function refreshTokenGrant(req, ctx) {
       ProtocolError.INVALID_GRANT,
       'refresh token reuse detected; the token family has been revoked',
     );
+  }
+
+  // The family was burned while this token was being minted (a rotation or a
+  // code redemption that overlapped the revocation): the record itself was
+  // written after the members were walked and carries no flag.
+  if (await isFamilyRevoked(config, record.familyId)) {
+    throw new ServerError(ProtocolError.INVALID_GRANT, 'refresh token is invalid or expired');
   }
 
   if (record.clientId !== client.clientId) {

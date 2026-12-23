@@ -23,7 +23,7 @@ import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/p
 import { ProtocolError, ServerError } from '../errors.js';
 import { json } from '../response.js';
 import { postEndpoint } from './_endpoint.js';
-import { isAccessRevoked } from '../grants/_issue.js';
+import { isAccessRevoked, isFamilyRevoked } from '../grants/_issue.js';
 
 const INACTIVE = Object.freeze({ active: false });
 
@@ -61,7 +61,7 @@ export function createIntrospectHandler(config) {
  */
 async function introspectRefresh(config, token, client) {
   const record = await config.stores.refresh.get(token);
-  if (!record || record.used === true || record.revoked === true) {
+  if (!record || record.used === true || record.revoked === true || (await isFamilyRevoked(config, record.familyId))) {
     return undefined;
   }
   // Own-token only, unless cross-client introspection is opted in.
