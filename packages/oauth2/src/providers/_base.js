@@ -103,7 +103,7 @@ export function mapStandardClaims(raw) {
  *   required for `oauth2`; `oidc` defaults to {@link mapStandardClaims}
  * @property {(query: Record<string, unknown>) => Partial<NormalizedUserFields>} [mapCallbackParams]
  *   profile fields a provider sends on the callback itself (Apple's first-login `user`). Unsigned, so
- *   they only fill fields `mapUser` left empty.
+ *   only `name` and `picture` are taken, and only where `mapUser` left them empty.
  *
  * @typedef {Object} ProviderAppOptions
  * @property {string} clientId

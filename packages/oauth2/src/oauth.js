@@ -264,13 +264,15 @@ export function createOAuth(config) {
   /**
    * Reject a session older than `maxAuthAge`. A configured store expires
    * its own entries, but a client-held session (cookie / `api` mode) has no
-   * server TTL — without this check a captured session replays forever.
+   * server TTL — without this check a captured session replays forever. A
+   * session without a numeric `createdAt` has no age to check and counts as
+   * expired: `authorize` always sets one.
    *
    * @param {import('./internal/session.js').FlowSession} session
    * @returns {import('./internal/session.js').FlowSession}
    */
   function assertFresh(session) {
-    if (isNumber(session.createdAt) && Date.now() - session.createdAt > maxAuthAgeMs) {
+    if (!isNumber(session.createdAt) || Date.now() - session.createdAt > maxAuthAgeMs) {
       throw new OAuth2Error(
         ErrorCode.SESSION_EXPIRED,
         'the authorization flow session has expired (max auth age exceeded)',

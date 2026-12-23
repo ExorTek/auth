@@ -311,6 +311,9 @@ async function optionalEmails(call, provider, warnings) {
   }
 }
 
+/** The user fields an unsigned callback parameter may fill. */
+const CALLBACK_FIELDS = ['name', 'picture'];
+
 /**
  * @param {ResolvedProvider} provider
  * @param {Record<string, unknown>} raw
@@ -329,8 +332,14 @@ function resolveUser(provider, raw, idClaims, { query, unverifiedEmail }, warnin
 
   /** @type {Record<string, unknown>} */
   const fields = { ...mapped };
-  for (const [key, value] of Object.entries(provider.def.mapCallbackParams?.(query) ?? {})) {
-    fields[key] ??= value;
+  // Callback fields are unsigned (Apple's first-login `user`): they may fill
+  // a display name or picture `mapUser` left empty, never the subject or an
+  // email the policy below would then have to trust.
+  const fromCallback = provider.def.mapCallbackParams?.(query);
+  for (const key of CALLBACK_FIELDS) {
+    if (isObject(fromCallback) && Object.hasOwn(fromCallback, key)) {
+      fields[key] ??= /** @type {Record<string, unknown>} */ (fromCallback)[key];
+    }
   }
   // An email that is not positively verified must not be used to link
   // accounts (Entra's mutable `email`, Facebook, GitHub without
