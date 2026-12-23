@@ -250,12 +250,9 @@ createServer({
 - A resource removed from a list is no longer issued, also for existing grants.
 - With `pasetoIssuer`, several resources are one space-separated `aud` string.
 
-**Upgrading from 2.x.** Two changes break existing setups:
-
-- Your hook must return `consent: true`, or every client needs `skipConsent: true`.
-- Any absolute URI used to be accepted as `resource`. Set `resources`, or every
-  such request fails. Codes and refresh tokens already bound to an unlisted
-  resource stop working.
+**Upgrading from 2.x.** Consent and the resources allowlist are two of many
+changes in 3.0.0, and tokens issued before the upgrade stop working. Read the
+[upgrade notes](https://auth.memet.dev/oauth2/upgrading) before you upgrade.
 
 Want route-level control? `oauth2Handlers(server)` returns the per-endpoint
 handlers to mount yourself (with your own paths / middleware) — the same factory

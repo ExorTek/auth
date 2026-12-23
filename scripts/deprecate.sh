@@ -19,26 +19,28 @@ set -euo pipefail
 # Ranges are cumulative — each new release supersedes every prior version.
 # When bumping, replace the range (don't stack multiple entries per package).
 ENTRIES=(
-  # Security audit release. jwk and ua are not listed: their releases carry no
-  # security-relevant change.
-  "@exortek/apikey|<1.2.0|Security fixes in @exortek/apikey@1.2.0 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/auth|<2.0.0|Security fixes in @exortek/auth@2.0.0 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/challenge|<2.0.0|Security fixes in @exortek/challenge@2.0.0 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/crypto|<2.0.0|Security fixes in @exortek/crypto@2.0.0 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/jwe|<2.0.0|Security fixes in @exortek/jwe@2.0.0 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/jwks|<1.1.2|Security fixes in @exortek/jwks@1.1.2 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/jws|<1.1.0|Security fixes in @exortek/jws@1.1.0 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/jwt|<2.0.0|Security fixes in @exortek/jwt@2.0.0 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/magic-link|<3.0.0|Security fixes in @exortek/magic-link@3.0.0 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/oauth2|<2.0.0|Security fixes in @exortek/oauth2@2.0.0 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/oidc|<2.0.0|Security fixes in @exortek/oidc@2.0.0 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/opaque|<2.0.0|Security fixes in @exortek/opaque@2.0.0 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/otp|<1.1.5|Security fixes in @exortek/otp@1.1.5 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/paseto|<2.0.0|Security fixes in @exortek/paseto@2.0.0 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/passkey|<2.0.0|Security fixes in @exortek/passkey@2.0.0 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/password|<2.0.0|Security fixes in @exortek/password@2.0.0 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/security|<2.0.0|Security fixes in @exortek/security@2.0.0 — upgrade; see the CHANGELOG for migration notes."
-  "@exortek/session|<2.0.0|Security fixes in @exortek/session@2.0.0 — upgrade; see the CHANGELOG for migration notes."
+  # December 2026 releases: every package moved to a new major and every earlier
+  # line is end of life (SECURITY.md), so each entry covers all older versions.
+  "@exortek/apikey|<2.0.0|Upgrade to @exortek/apikey@2.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/apikey/upgrading"
+  "@exortek/auth|<3.0.0|Upgrade to @exortek/auth@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/auth/upgrading"
+  "@exortek/challenge|<3.0.0|Upgrade to @exortek/challenge@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/challenge/upgrading"
+  "@exortek/crypto|<3.0.0|Upgrade to @exortek/crypto@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/crypto/upgrading"
+  "@exortek/jwe|<3.0.0|Upgrade to @exortek/jwe@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/jwe/upgrading"
+  "@exortek/jwk|<2.0.0|Upgrade to @exortek/jwk@2.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/jwk/upgrading"
+  "@exortek/jwks|<2.0.0|Upgrade to @exortek/jwks@2.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/jwks/upgrading"
+  "@exortek/jws|<2.0.0|Versions before 2.0.0 accept an HS256 token keyed with an RSA public key passed as PEM bytes. Upgrade to @exortek/jws@2.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/jws/upgrading"
+  "@exortek/jwt|<3.0.0|Versions before 3.0.0 accept an HS256 token keyed with an RSA public key passed as PEM bytes. Upgrade to @exortek/jwt@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/jwt/upgrading"
+  "@exortek/magic-link|<4.0.0|Upgrade to @exortek/magic-link@4.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/magic-link/upgrading"
+  "@exortek/oauth2|<3.0.0|Versions before 3.0.0 can sign users in without a provider user id, and PAR storage is unbounded. Upgrade to @exortek/oauth2@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/oauth2/upgrading"
+  "@exortek/oidc|<3.0.0|Upgrade to @exortek/oidc@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/oidc/upgrading"
+  "@exortek/opaque|<3.0.0|Upgrade to @exortek/opaque@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/opaque/upgrading"
+  "@exortek/otp|<2.0.0|Upgrade to @exortek/otp@2.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/otp/upgrading"
+  "@exortek/paseto|<3.0.0|In 2.0.0 the token-pair subpath refuses every key. Upgrade to @exortek/paseto@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/paseto/upgrading"
+  "@exortek/passkey|<3.0.0|Versions before 3.0.0 let a crafted attestation certificate allocate unbounded memory. Upgrade to @exortek/passkey@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/passkey/upgrading"
+  "@exortek/password|<3.0.0|Upgrade to @exortek/password@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/password/upgrading"
+  "@exortek/security|<3.0.0|In versions before 3.0.0 the Fastify plugin lets refused requests reach the route handler. Upgrade to @exortek/security@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/security/upgrading"
+  "@exortek/session|<3.0.0|Upgrade to @exortek/session@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/session/upgrading"
+  "@exortek/ua|<2.0.0|In versions before 2.0.0 the Fastify bot guard lets refused requests reach the route handler. Upgrade to @exortek/ua@2.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/ua/upgrading"
 )
 
 MODE="${1:-dry}"
@@ -54,6 +56,21 @@ if [[ "$ACTION" != "dry-run" ]]; then
     exit 1
   fi
   echo "npm user: $(npm whoami)"
+fi
+
+# Never deprecate a line before its replacement is installable: every entry's
+# upper bound (the release users are told to move to) must already be on npm.
+if [[ "$ACTION" == "apply" ]]; then
+  for row in "${ENTRIES[@]}"; do
+    pkg="${row%%|*}"
+    rest="${row#*|}"
+    range="${rest%%|*}"
+    fixed="${range#<}"
+    if [[ "$(npm view "${pkg}@${fixed}" version 2>/dev/null)" != "$fixed" ]]; then
+      echo "${pkg}@${fixed} is not on npm yet: publish the release first." >&2
+      exit 1
+    fi
+  done
 fi
 
 echo "==> deprecate.sh · mode=$ACTION · entries=${#ENTRIES[@]}"

@@ -1,28 +1,28 @@
 # @exortek/session
 
-## 2.1.1
+## 3.0.0
 
-### Patch Changes
+First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/session/upgrading
 
-- d5ca847: Type declarations are more precise. `customStore()` now returns `SessionStore`, so its result can be passed to `createSessionManager({ store })` from TypeScript without a cast. `rotate()` declares its `claims` / `now` options and returns `previousId` as a `string`. No runtime change.
-- Updated dependencies [c428632]
-  - @exortek/crypto@3.0.1
+### Major Changes
 
-## 2.1.0
-
-### Minor Changes
-
-- 6f73c2f: `createSessionManager` accepts `deviceLabel: (userAgent) => string` to replace the built-in device labeller, for example
-  with `@exortek/ua`. A throw or a non-string result leaves the session unlabelled.
-- 7233671: Trusted-device cookies carry a device id (`issue(userId, { deviceId })`, random when omitted), readable with
-  `readDeviceId(req, userId)`. The new `isDeviceRevoked(userId, deviceId)` hook forgets a single device. When it is set,
-  cookies issued before this release carry no device id and are refused.
-- 1831523: Aliases that line the store packages up with each other; nothing is renamed or removed.
+- 6e3f539: Released as a major version. Changes filed as minor since 2.0.0 break existing deployments.
   
-  - `@exortek/session/stores` exports `memoryStore`, `redisStore` and `customStore`.
-  - `@exortek/apikey/express` and `@exortek/apikey/fastify` are the same modules as `./middleware/express` and
-    `./middleware/fastify`.
-  - `@exortek/challenge` exports `DEFAULT_PREFIX`.
+  **Every cookie issued by 2.0.0 is refused after the upgrade.** Session cookies now carry `typ: 'sess'` and trusted-device cookies `typ: 'td'`, and each reader requires its own value. Cookies from 2.0.0 carry no `typ`: every user signs in again once, and every trusted device is forgotten, so users pass the second factor once more. There is no compatibility reader; plan the upgrade for a time when one forced sign-in is acceptable.
+  
+  Also: plain logins get a browser-session cookie (only `rememberMe` sets `Max-Age`); store failures throw `SessionError` `STORE_ERROR`; `rotate()` fails with `SESSION_NOT_FOUND` when the user's sessions were revoked while it ran.
+  
+  This version depends on `@exortek/crypto` 3.x. An application that also imports `@exortek/crypto` 2.x directly ends up with two copies, and `err instanceof CryptoError` does not match across them: upgrade crypto in the same step. Upgrade notes: https://auth.memet.dev/session/upgrading
+- af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
+  
+  The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
+- a63b116: **Breaking for code that rotates while revoking: `rotate()` now fails with `SESSION_NOT_FOUND` when the user's sessions were revoked while it ran.**
+  
+  `rotate()` spends the old session and then stores its successor. `revokeAllForUser()` revokes the sessions the user's index lists when it reads it. A call that landed between those two steps missed the successor, which stayed valid until its absolute expiry. With two workers on Redis this happened in about a third of the rounds. A stolen session that was being rotated survived the victim's "log out everywhere"; `revokeAllExceptCurrent()` had the same gap.
+  
+  - Session records carry `authAt`, the time of the login behind them; `rotate()` keeps it.
+  - `revokeAllForUser()` and `revokeAllExceptCurrent()` first record a per-user cut-off (with the kept session for the latter) through the new optional store methods `setUserCutoff` / `getUserCutoff`, then revoke as before. The bundled memory and Redis stores implement them; on Redis the cut-off is `<prefix>rb:<uid>` and lives five minutes.
+  - After storing a successor, `rotate()` reads the cut-off. When the login predates it and the session is not the kept one, the successor is revoked and `rotate()` throws `SESSION_NOT_FOUND`. A login after the revocation is not affected. Custom stores without the two methods behave as before.
 - 22969f5: A failing store is now reported the same way by every function, custom stores included.
   
   **Behaviour change.** Functions that used to let the store's own error escape now throw the package error with
@@ -37,11 +37,6 @@
   
   `@exortek/opaque` `create` also rejects an `expiresIn` that does not parse or is not positive with `INVALID_ARGUMENT`;
   `0` or a negative value used to mint an already expired token.
-- 3bd8662: Security: revoked trusted devices and a missing `await` can no longer slip through.
-  
-  - `trustedDevice.verify()` now throws `INVALID_ARGUMENT` when `revokedBefore` returns a Promise, and returns `false` when it returns anything other than a finite number, `null` or `undefined`. Previously an async `revokedBefore` (database, Redis) was silently ignored, so revoked devices kept skipping the second factor. The new `trustedDevice.verifyAsync()` awaits `revokedBefore`, and fails closed if it rejects.
-  - `res.clearSessionCookie()` (Express) and `reply.clearSessionCookie()` (Fastify) write the delete-cookie header before revoking. Calling it without `await` before sending the response used to throw `ERR_HTTP_HEADERS_SENT` inside a floating promise and exit the process. Callers who await still see a store failure. The session manager gains `deleteCookie()`.
-- 1b4c418: New `ErrorCode.STORE_ERROR` (500). Redis store: a failing Redis command is now `SessionError` `STORE_ERROR` (driver error on `cause`) instead of the raw driver error.
 - 6358439: Security: atomic rotation on shared stores, token purpose binding, browser-session cookies, and a safer memory store.
   
   - **Rotation is single-use across processes.** Stores may implement an optional `consume(sid, reason)` that resolves `true` for exactly one caller. `rotate()` uses it when present, so two workers rotating one cookie no longer both mint a successor. The Redis store implements it with `SET NX`; a custom store can pass it through. The loser gets `SESSION_NOT_FOUND`.
@@ -49,8 +44,35 @@
   - **Only `rememberMe` sessions get a persistent cookie.** `Max-Age` is now emitted only when `rememberMe` is true; other sessions (and impersonation sessions) end with the browser session. Server-side expiry is unchanged, and `rotate()` keeps the cookie kind. **Behaviour change:** apps that relied on every session cookie persisting will see plain logins end when the browser closes.
   - **Memory store:** new `maxSessionsPerUser` (default 50) so one account cannot fill the store and evict other users; records are copied in and out so mutating `session.claims` no longer changes a stored session without `update()`.
 
+### Minor Changes
+
+- 6f73c2f: `createSessionManager` accepts `deviceLabel: (userAgent) => string` to replace the built-in device labeller, for example
+  with `@exortek/ua`. A throw or a non-string result leaves the session unlabelled.
+- 7233671: Trusted-device cookies carry a device id (`issue(userId, { deviceId })`, random when omitted), readable with
+  `readDeviceId(req, userId)`. The new `isDeviceRevoked(userId, deviceId)` hook forgets a single device. When it is set,
+  cookies issued before this release carry no device id and are refused.
+- 1831523: Aliases that line the store packages up with each other; nothing is renamed or removed.
+  
+  - `@exortek/session/stores` exports `memoryStore`, `redisStore` and `customStore`.
+  - `@exortek/apikey/express` and `@exortek/apikey/fastify` are the same modules as `./middleware/express` and
+    `./middleware/fastify`.
+  - `@exortek/challenge` exports `DEFAULT_PREFIX`.
+- 3bd8662: Security: revoked trusted devices and a missing `await` can no longer slip through.
+  
+  - `trustedDevice.verify()` now throws `INVALID_ARGUMENT` when `revokedBefore` returns a Promise, and returns `false` when it returns anything other than a finite number, `null` or `undefined`. Previously an async `revokedBefore` (database, Redis) was silently ignored, so revoked devices kept skipping the second factor. The new `trustedDevice.verifyAsync()` awaits `revokedBefore`, and fails closed if it rejects.
+  - `res.clearSessionCookie()` (Express) and `reply.clearSessionCookie()` (Fastify) write the delete-cookie header before revoking. Calling it without `await` before sending the response used to throw `ERR_HTTP_HEADERS_SENT` inside a floating promise and exit the process. Callers who await still see a store failure. The session manager gains `deleteCookie()`.
+- 1b4c418: New `ErrorCode.STORE_ERROR` (500). Redis store: a failing Redis command is now `SessionError` `STORE_ERROR` (driver error on `cause`) instead of the raw driver error.
+
 ### Patch Changes
 
+- a63b116: Redis stores: two stores that share a `keyPrefix` no longer share, and empty, each other's per-user index.
+  
+  The session, API-key, magic-link and OAuth refresh-token stores keep an index set per owner at `<keyPrefix><indexPrefix><value>`. The session and API-key stores both use `u:`. An application that gave both the same `keyPrefix` got one set holding session ids and API-key ids, and every read of it removed the other store's ids as stale. After that, `revokeAllForUser` of either store revoked nothing, `listByUser` was empty and `countActive` reported 0, without any error.
+  
+  The index set is now named per store kind: `<keyPrefix>u:sess:<uid>`, `<keyPrefix>u:apikey:<userId>`, `<keyPrefix>e:mlink:<email>`, and `u:refresh:<familyId>` under the OAuth refresh-token prefix. For this release the set under the old name is still read (never written), so index entries written before the upgrade stay reachable; an entry whose record belongs to another store is skipped instead of removed. Each index read now sends one extra `SMEMBERS` / `SCARD` for the old set, in parallel.
+  
+  Redis record updates that do not start from a record the caller just read (API-key `update`, OAuth refresh-token updates) now write through a compare-and-set script and retry when the record changed in between, so two updates that cross both land.
+- d5ca847: Type declarations are more precise. `customStore()` now returns `SessionStore`, so its result can be passed to `createSessionManager({ store })` from TypeScript without a cast. `rotate()` declares its `claims` / `now` options and returns `previousId` as a `string`. No runtime change.
 - d21e164: With `concurrentLimit`, the Redis store checks a user's session count with one `SCARD` while they are under the limit,
   instead of reading every session record. `SessionStore.countActive` receives an optional `{ limit }` hint, which custom
   stores may ignore.
@@ -60,16 +82,6 @@
     sessions.
   - `apikey`: a revocation tombstone that cannot be parsed now keeps the key revoked instead of being ignored.
 - a7cf5cf: Use the `ttlSeconds` option of `@exortek/crypto`'s `seal()`. No behaviour change.
-- Updated dependencies [15f3721]
-- Updated dependencies [49caa94]
-- Updated dependencies [578922d]
-- Updated dependencies [15f3721]
-- Updated dependencies [d9cdb54]
-- Updated dependencies [49caa94]
-- Updated dependencies [c475d2c]
-- Updated dependencies [a7cf5cf]
-- Updated dependencies [6f03bc7]
-  - @exortek/crypto@3.0.0
 - 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
 - ca3e7e9: Cookie name prefixes `__Host-` and `__Secure-` are now matched case-insensitively, as browsers match them (RFC 6265bis). A name such as `__host-sid` with `secure: false`, a `domain` or a `path` other than `/` now throws when the cookie is serialised. Before, it was emitted and the browser silently dropped it.
 - 1938f66: The Fastify plugin no longer duplicates `Set-Cookie` headers. When the reply already carried a cookie, `setSessionCookie` and `clearSessionCookie` sent the earlier cookies a second time.
@@ -80,18 +92,7 @@
 - 02df338: Session and trusted-device cookies accept `cookie.partitioned: true` and emit the `Partitioned` attribute (CHIPS), including on the clearing cookie. It was silently ignored before. `partitioned` with `secure: false` throws `INVALID_ARGUMENT`.
 - 2d65912: The Redis store's `countActive` now works when destructured from the store object. Before, it threw a `TypeError`.
 - 0a2f6e7: Duration options with an unknown unit (for example `'5 parsecs'`) are now rejected by config validation instead of by the later parse step. The error class and code (`INVALID_ARGUMENT`) are unchanged; the message differs. The validation regex is also no longer quadratic on long whitespace input.
-- Updated dependencies [452df30]
-- Updated dependencies [452df30]
-- Updated dependencies [452df30]
-- Updated dependencies [941ed73]
-- Updated dependencies [a17b596]
-- Updated dependencies [e12243f]
-- Updated dependencies [452df30]
-- Updated dependencies [452df30]
-- Updated dependencies [53d477f]
-- Updated dependencies [452df30]
-- Updated dependencies [33065ab]
-- Updated dependencies [80350ab]
+- Updated dependencies
   - @exortek/crypto@3.0.0
 
 ## 2.0.0

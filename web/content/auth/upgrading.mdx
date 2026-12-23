@@ -1,0 +1,107 @@
+---
+title: 'auth/upgrading — from 2.x to 3.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading from 2.x to 3.0.0
+
+<Callout type="warning">
+  **One step moves every package to its new major.** `@exortek/auth` re-exports all 19 packages, and
+  3.0.0 depends on the new major of each. Read the upgrade page of every package you use before you
+  switch.
+</Callout>
+
+This page covers the move from `@exortek/auth` 2.0.0 to 3.0.0. Version 3.0.0 collects every change
+made since 2.0.0. Every older line (1.x and 2.x) is end of life and deprecated on npm. The umbrella
+adds no behaviour of its own: each change below comes from a package it re-exports.
+
+## Before you upgrade
+
+- **Node.js 22.10.0 or later.** Every package now declares `engines` `>=22.10.0` (it was
+  `>=22.0.0`). Package managers that enforce `engines` refuse the install on an older Node.
+- **Upgrade the umbrella and every directly installed `@exortek/*` package in the same step.** If
+  your app also depends on, say, `@exortek/jwt` 2.x next to `@exortek/auth` 3.x, the tree holds two
+  copies of `@exortek/jwt`. A token or key from one copy is then handled by the other, and
+  `instanceof` checks on error classes (`JwtError`, `CryptoError` and the others) fail across the
+  copies. Move all of them to the versions in the table below, or drop the direct dependencies and
+  import through `@exortek/auth`.
+
+## Package versions
+
+| Package | From (npm) | To | Upgrade notes |
+| --- | --- | --- | --- |
+| `@exortek/crypto` | 2.0.0 | 3.0.0 | [crypto/upgrading](/crypto/upgrading) |
+| `@exortek/jwk` | 1.0.5 | 2.0.0 | [jwk/upgrading](/jwk/upgrading) |
+| `@exortek/jws` | 1.1.0 | 2.0.0 | [jws/upgrading](/jws/upgrading) |
+| `@exortek/jwt` | 2.0.0 | 3.0.0 | [jwt/upgrading](/jwt/upgrading) |
+| `@exortek/jwe` | 2.0.0 | 3.0.0 | [jwe/upgrading](/jwe/upgrading) |
+| `@exortek/jwks` | 1.1.2 | 2.0.0 | [jwks/upgrading](/jwks/upgrading) |
+| `@exortek/opaque` | 2.0.0 | 3.0.0 | [opaque/upgrading](/opaque/upgrading) |
+| `@exortek/paseto` | 2.0.0 | 3.0.0 | [paseto/upgrading](/paseto/upgrading) |
+| `@exortek/password` | 2.0.0 | 3.0.0 | [password/upgrading](/password/upgrading) |
+| `@exortek/otp` | 1.1.5 | 2.0.0 | [otp/upgrading](/otp/upgrading) |
+| `@exortek/challenge` | 2.0.0 | 3.0.0 | [challenge/upgrading](/challenge/upgrading) |
+| `@exortek/magic-link` | 3.0.0 | 4.0.0 | [magic-link/upgrading](/magic-link/upgrading) |
+| `@exortek/passkey` | 2.0.0 | 3.0.0 | [passkey/upgrading](/passkey/upgrading) |
+| `@exortek/session` | 2.0.0 | 3.0.0 | [session/upgrading](/session/upgrading) |
+| `@exortek/security` | 2.0.0 | 3.0.0 | [security/upgrading](/security/upgrading) |
+| `@exortek/ua` | 1.0.4 | 2.0.0 | [ua/upgrading](/ua/upgrading) |
+| `@exortek/apikey` | 1.2.0 | 2.0.0 | [apikey/upgrading](/apikey/upgrading) |
+| `@exortek/oauth2` | 2.0.0 | 3.0.0 | [oauth2/upgrading](/oauth2/upgrading) |
+| `@exortek/oidc` | 2.0.0 | 3.0.0 | [oidc/upgrading](/oidc/upgrading) |
+| `@exortek/auth` | 2.0.0 | 3.0.0 | this page |
+
+## What changed in the umbrella's exports
+
+| Change | Before (2.0.0) | Now (3.0.0) | What to do |
+| --- | --- | --- | --- |
+| Random generators on `crypto` | `crypto.hex`, `crypto.base64`, `crypto.base64url`, `crypto.crockford`, `crypto.base58` (also from `@exortek/auth/crypto`) | Removed from the root; they live on `crypto.random` | Use `crypto.random.hex(…)` and so on, or import from `@exortek/auth/crypto/random`. |
+| `encode.base64.randomBase64` | Exported, undocumented | Removed | Use `crypto.random.base64(…)`. |
+| `@exortek/auth/otp/hotp` | Also exported `_hotpFromKey` and `_verifyHotpForward` | Exports `hotp`, `verifyHotp` and `resynchronize` | Use the public functions. |
+| `@exortek/auth/password/bcrypt` | Also exported `preparePasswordForBcrypt` | Removed | Call `hash` / `verify`; they prepare the password themselves. |
+| `@exortek/auth/oidc/provider/fastify` | Exported `adapt` | Exports `oidcProviderPlugin` only | Register the plugin. See [oidc/upgrading](/oidc/upgrading). |
+| `@exortek/auth/ua/middleware/bot-guard/express` | Did not exist | New subpath for the Express bot guard; `./ua/middleware/bot-guard` stays | Nothing. |
+| `@exortek/auth/package.json` | Not exported (`ERR_PACKAGE_PATH_NOT_EXPORTED`) | Exported | Nothing. |
+| Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node. |
+
+No subpath was removed.
+
+## Changes most apps hit
+
+The package pages have the full lists. These come up most often through the umbrella:
+
+- **crypto.** The digest option is `hash` everywhere (`algo`, `digest` and `kdf` are deprecated
+  aliases). `seal()` no longer takes a bare number as `ttl`: use `ttlSeconds`, `ttlMs` or a string
+  such as `'15m'`. `pbkdf2` with `sha384` and no `iterations` now runs 600,000 iterations.
+- **JOSE and PASETO.** A missing key is `KEY_NOT_FOUND`, and several error codes use the names
+  `@exortek/jwt` uses (`INVALID_SIGNATURE`, `TOKEN_NOT_YET_VALID`, `INVALID_ISSUER`, …). A top-level
+  `kid` (and `typ` in jwt) now wins over the same member of `options.header`.
+- **oauth2 server.** Consent is enforced and `resource` values must be allowlisted. Tokens issued
+  before the upgrade stop working.
+- **security.** New header defaults, HTTPS-only redirects, and `SecurityError` for every bad argument.
+- **session.** Every cookie issued by 2.0.0 is refused; users sign in again once.
+
+## Code changes
+
+```diff
+- import { crypto } from '@exortek/auth';
+- const id = crypto.base64url(32);
++ import { crypto } from '@exortek/auth';
++ const id = crypto.random.base64url(32);
+```
+
+```diff
+- const token = crypto.seal(payload, process.env.SEAL_SECRET, { ttl: 900 });
++ const token = crypto.seal(payload, process.env.SEAL_SECRET, { ttlSeconds: 900 });
+```
+
+```diff
+- const mac = crypto.hmac(data, process.env.HMAC_SECRET, { algo: 'sha512' });
++ const mac = crypto.hmac(data, process.env.HMAC_SECRET, { hash: 'sha512' });
+```
+
+## Full changelog
+
+See the [3.0.0 changelog](https://github.com/ExorTek/auth/blob/master/packages/auth/CHANGELOG.md).

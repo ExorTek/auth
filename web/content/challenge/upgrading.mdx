@@ -1,0 +1,98 @@
+---
+title: 'challenge/upgrading — from 2.x to 3.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading `@exortek/challenge` from 2.x to 3.0.0
+
+This page covers the move from `@exortek/challenge` 2.0.0 to 3.0.0. Version 3.0.0
+collects every change made since 2.0.0. Every older line, 2.x included, is end of
+life and deprecated on npm. Tokens issued by 2.0.0 keep the same format and still
+verify after the upgrade, so you can deploy without a cut-over.
+
+## Before you upgrade
+
+- **Node.js 22.10 or later.** The package now declares `"engines": { "node": ">=22.10.0" }`.
+  Package managers that enforce `engines` refuse the install on Node 22.0 to 22.9.
+- **No new runtime dependencies.** `ioredis` and `redis` are now declared as optional peer
+  dependencies. Install the one you pass to `redisStore`, as before.
+
+## What changed
+
+| Change | Before (2.0.0) | Now (3.0.0) | What to do |
+| --- | --- | --- | --- |
+| Empty-string `userId`, `method`, `step` or `nextStep` in `createChallenge` | Accepted. The empty field was dropped from the token. | Throws `ChallengeError` `INVALID_ARGUMENT`. | Omit the field, or pass a non-empty value. |
+| Empty-string `expectedUserId`, `expectedMethod`, `expectedStep` or `expectedNextStep` in `verifyChallenge` | Accepted, and could never match. | Throws `ChallengeError` `INVALID_ARGUMENT`. | Omit the check, or pass a non-empty value. |
+| Full `memoryStore` during `verifyChallenge({ consume: true })` | `{ valid: false, reason: 'store_unavailable' }` | `{ valid: false, reason: 'store_full' }` | Handle `store_full` wherever you handle `store_unavailable`. |
+| `memoryStore().incr()` called directly on a full store | Plain `Error` | Error with `code: 'STORE_FULL'` | Branch on `err.code` if you call the store yourself. |
+| Badly shaped `prefix` option | `ChallengeError` `INVALID_ARGUMENT` | `ChallengeError` `INVALID_PREFIX` | Update code that branches on the code for this case. |
+| Redis command failure inside `redisStore().incr()` | `ChallengeError` `INVALID_ARGUMENT` | `ChallengeError` `STORE_ERROR` (HTTP 500), driver error on `err.cause` | `verifyChallenge` still returns `store_unavailable`. Only direct `incr` callers see the new code. |
+| `ErrorCode` enum | `INVALID_ARGUMENT`, `INVALID_SECRET` | Adds `INVALID_PREFIX` and `STORE_ERROR` | Add the new codes to any exhaustive `switch`. |
+| `secret` option | One secret | One secret, or a list `[newest, ...older]` | Optional. See [Rotate the secret](#rotate-the-secret). |
+| Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node first. |
+
+## Code changes
+
+### Empty strings
+
+`createChallenge` used to drop an empty `userId`. A later check with
+`expectedUserId: ''` then failed with `user_mismatch`. Both sides now throw instead.
+Pass the field only when you have a value.
+
+```diff
+  const token = await createChallenge({
+    secret,
+    expiresIn: '5m',
+-   userId: user?.id ?? '',
++   ...(user ? { userId: user.id } : {}),
+    method: 'totp',
+  });
+```
+
+### Full memory store
+
+The memory store never evicts a live single-use marker. When `maxKeys` markers are
+live, the next consume is refused. That case now has its own reason.
+
+```diff
+  const result = await verifyChallenge(token, { secret, store, consume: true });
+- if (!result.valid && result.reason === 'store_unavailable') {
++ if (!result.valid && (result.reason === 'store_unavailable' || result.reason === 'store_full')) {
+    return reply.code(503).send({ error: 'try_again' });
+  }
+```
+
+Size `maxKeys` for peak ceremonies per second times the token TTL. Use `redisStore`
+in production.
+
+### Prefix errors
+
+```diff
+  try {
+    await createChallenge({ secret, expiresIn: '5m', prefix });
+  } catch (err) {
+-   if (err.code === ErrorCode.INVALID_ARGUMENT) {
++   if (err.code === ErrorCode.INVALID_PREFIX) {
+      // bad prefix
+    }
+  }
+```
+
+A token that carries a different prefix still verifies to `{ valid: false, reason: 'malformed' }`.
+
+### Rotate the secret
+
+This is new and optional. Pass a list, newest first. `createChallenge` signs with the
+first entry. `verifyChallenge` accepts a token signed with any entry. Every entry must
+be at least 32 bytes.
+
+```diff
+- const secret = process.env.CHALLENGE_SECRET;
++ const secret = [process.env.CHALLENGE_SECRET, process.env.CHALLENGE_SECRET_OLD];
+```
+
+Drop the old secret once the longest `expiresIn` has passed.
+
+The full list of changes is in the [changelog](https://github.com/ExorTek/auth/blob/master/packages/challenge/CHANGELOG.md).

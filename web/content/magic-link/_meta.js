@@ -4,4 +4,5 @@ export default {
   verify: 'verifyMagicLink',
   stores: 'Stores',
   errors: 'Errors — MagicLinkError',
+  upgrading: 'upgrading — from 3.x',
 };

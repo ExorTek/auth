@@ -7,4 +7,5 @@ export default {
   encode: 'encode — codecs',
   binary: 'binary — byte utilities',
   errors: 'errors — CryptoError',
+  upgrading: 'upgrading — from 2.x',
 };

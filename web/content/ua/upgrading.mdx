@@ -1,0 +1,119 @@
+---
+title: 'ua/upgrading — from 1.x to 2.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading to `@exortek/ua` 2.0.0
+
+This page covers the move from `@exortek/ua` 1.0.4, the last 1.x release on
+npm, to 2.0.0. The 1.x line is end of life and every 1.x version is deprecated
+on npm. Most apps need one or two small edits: the default Client Hints shrank,
+`parse()` results are frozen, and bad options now throw.
+
+## Before you upgrade
+
+- **Node.js 22.10 or later.** The `engines` field is now `>=22.10.0` (was
+  `>=22.0.0`). A package manager that enforces `engines` refuses the install on
+  Node 22.0 to 22.9.
+- **No new dependencies.** `@exortek/ua` still has no runtime dependencies.
+  `express` and `fastify` stay optional peers at `>=4`.
+
+## What changed
+
+| Change | Before (1.0.4) | Now (2.0.0) | What to do |
+| --- | --- | --- | --- |
+| Node.js floor | `>=22.0.0` | `>=22.10.0` | Run Node 22.10 or later. |
+| Client Hints the middleware asks for | `Accept-CH` and `Vary` listed every hint in `ACCEPT_CH` | Only `sec-ch-ua`, `sec-ch-ua-mobile` and `sec-ch-ua-platform` | Pass `hints: 'all'`, or a list of header names, to ask for more. |
+| Client Hints the middleware parses | Every hint header on the request | Only the hints in `hints` (all of them when `sendAcceptCH: false`) | Full version, platform version, model, architecture and form factor are no longer applied by default. Pass `hints: 'all'` if you read them. |
+| `parse()` result sections | Plain objects, shared through the parse cache | `browser`, `os`, `device`, `engine` and `cpu` are frozen | Copy a section before you change it: `{ ...result.browser }`. Assignment throws a `TypeError` in strict code (ES modules). |
+| Bad options | Accepted or ignored; some failed later with a `TypeError` | Throw `UaError` with `code === ErrorCode.INVALID_ARGUMENT` (status 400) | Fix the options. Catch `UaError`, not `TypeError`. A missing or odd User-Agent or header still never throws. |
+| `parse` options | Anything accepted | `options` and `options.headers` must be objects; `clientHints` must be a boolean | Pass `undefined` instead of `null`. |
+| `satisfies` | A bad `result` or `conditions` failed with a `TypeError` or returned `false` | A non-object `result` or `conditions`, or a condition that is not a string, throws `UaError` | Pass condition values as strings, such as `'>=120'`. |
+| `createBotDetector` | A bad `extraPatterns` failed on the first detection | Checked when the detector is created | Pass an array of `{ pattern: RegExp, name: string, category?: string }`. |
+| `createFingerprint` / `fingerprintRequest` | A missing input, bad flags or an unknown `algorithm` failed later or with a plain `Error` | Throw `UaError`: missing input or request, non-object `headers`, non-boolean `includeIP` / `subnet` / `strict`, empty or unsupported `algorithm` | Fix the call. |
+| `uaMiddleware` / `uaPlugin` options | Anything accepted | Non-boolean `clientHints` / `sendAcceptCH` / `detectBots`, empty `attach` or `property`, non-function `onUnknown` / `onBot` / `onParsed` throw at setup | Fix the options. |
+| `botGuard` / `botGuardPlugin` `allow` / `deny` | A plain string was accepted and blocked nothing | Must be an array or `Set` of category names; a string throws | Wrap a single category in an array. |
+| `botGuard` / `botGuardPlugin` other options | Anything accepted | Non-boolean `denyAll`, a `status` outside 100 to 599 and non-function `onBlocked` / `onAllowed` throw | Fix the options. |
+| `botGuard` `status: undefined` | Replaced the default 403 with `undefined` | Means the default 403 | Nothing. |
+| Request property option | `property` | `attach` (default `'ua'`); `property` still works as an alias | Optional: rename `property` to `attach`. |
+| Fastify `uaPlugin`, `onBot` returns `true` | Sent the 403 but could still run the route handler when an `onSend` hook held the response | Stops the request; the handler does not run | Nothing, unless your handler relied on running for denied bots. |
+| `device.type` with Client Hints | `Sec-CH-UA-Form-Factors` was misread and never used | Can be `tablet`, `mobile`, `xr`, `wearable`, `embedded` or `smarttv` from that hint | Handle the new values if you switch on `device.type`. The hint is only parsed with `hints: 'all'` or when you list it. |
+| Fingerprint `subnet` / `includeIP` | IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`) were grouped as IPv6 | They use the IPv4 /24; zone ids are dropped; a mapped address fingerprints like its plain IPv4 form | Stored fingerprints for these clients change once. Expect one mismatch per affected client. |
+| `Vary` header | The Fastify plugin, and the Express middleware without `appendHeader`, replaced `Vary` | `Vary` tokens are merged with what earlier middleware set | Nothing. |
+
+## Ask for the hints you read
+
+The middleware now asks for and parses only the three low-entropy hints.
+If you read a full browser version, the OS version, the device model or the
+CPU architecture, ask for those hints again.
+
+```diff
+- app.use(uaMiddleware());
++ app.use(uaMiddleware({ hints: 'all' }));
+```
+
+Or name only the hints you need. Each extra hint adds to `Vary`, which costs
+cache hits.
+
+```diff
+- await app.register(uaPlugin);
++ await app.register(uaPlugin, {
++   hints: ['sec-ch-ua', 'sec-ch-ua-mobile', 'sec-ch-ua-platform', 'sec-ch-ua-full-version-list'],
++ });
+```
+
+Calling `parse()` directly is not affected: it still applies every hint in the
+`headers` you pass.
+
+## Copy a section before you change it
+
+`parse()` returns one cached object per User-Agent. In 1.x, a change to
+`result.browser` was seen by every later request with the same User-Agent.
+The sections are now frozen.
+
+```diff
+  const result = parse(req.headers['user-agent']);
+- result.browser.name = normalise(result.browser.name);
+- send(result.browser);
++ const browser = { ...result.browser, name: normalise(result.browser.name) };
++ send(browser);
+```
+
+## Catch `UaError` for bad options
+
+Option errors are now `UaError`. Branch on `err.code`.
+
+```js
+import { UaError, ErrorCode } from '@exortek/ua';
+import { botGuard } from '@exortek/ua/middleware/bot-guard';
+
+try {
+  app.use(botGuard({ deny: ['ai-training'] }));
+} catch (err) {
+  if (err instanceof UaError && err.code === ErrorCode.INVALID_ARGUMENT) {
+    console.error(err.message);
+  }
+  throw err;
+}
+```
+
+A string for `allow` or `deny` now throws. In 1.x it blocked nothing.
+
+```diff
+- app.use(botGuard({ deny: 'ai-training' }));
++ app.use(botGuard({ deny: ['ai-training'] }));
+```
+
+<Callout type="info">
+`attach` is the new name for the request property option, as in the other
+`@exortek/*` adapters. `property` still works, so this rename is optional.
+</Callout>
+
+```diff
+- app.use(uaMiddleware({ property: 'client' }));
++ app.use(uaMiddleware({ attach: 'client' }));
+```
+
+Full changelog: https://github.com/ExorTek/auth/blob/master/packages/ua/CHANGELOG.md

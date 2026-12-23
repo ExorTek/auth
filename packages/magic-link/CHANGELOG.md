@@ -1,11 +1,17 @@
 # @exortek/magic-link
 
-## 3.1.0
+## 4.0.0
 
-### Minor Changes
+First release of the 4.x line. It collects every change since 3.0.0; upgrade notes: https://auth.memet.dev/magic-link/upgrading
 
-- 22969f5: `listPendingForEmail` and opaque `verify` accept `now`, the testing clock override the neighbouring functions already
-  take.
+### Major Changes
+
+- 6e3f539: Released as a major version. Changes filed as minor since 3.0.0 break existing callers: an absolute `redirectTo`, an `http:` `baseUrl` and an `expiresIn` above 24 hours throw; store errors become `STORE_ERROR`; a full memory store throws `STORE_FULL`; the Redis store needs Redis 6.0 or later.
+  
+  New links use the `mlink_v2` format, which 3.0.0 cannot verify. During a rolling deploy, a link issued by an upgraded instance fails on an instance that still runs 3.0.0: finish the rollout before you rely on new links. Upgrade notes: https://auth.memet.dev/magic-link/upgrading
+- af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
+  
+  The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - 22969f5: A failing store is now reported the same way by every function, custom stores included.
   
   **Behaviour change.** Functions that used to let the store's own error escape now throw the package error with
@@ -28,6 +34,11 @@
   - New opt-in `maxPendingPerEmail` on `createMagicLink` revokes the oldest pending links beyond the cap. Nothing is revoked unless you set it.
 - 452df30: **Behaviour change.** `createMagicLink` refuses an `expiresIn` above `maxExpiresIn` (default `'24h'`), so a typo like `'365d'` cannot mint a year-long login link. Raise the ceiling explicitly for longer links. The option docs now say a bare number is milliseconds.
 - 452df30: **Behaviour change.** `createMagicLink` accepts `redirectTo` only as a same-origin path (`/dashboard`) unless its origin is listed in the new `allowedRedirectOrigins`; absolute URLs, `//host`, `javascript:`, backslashes and control characters throw `INVALID_ARGUMENT`. `baseUrl` must be `https:` (`http:` only for localhost or with `allowInsecureBaseUrl`). Before, a forgotten check in the caller turned the stored `redirectTo` into a post-login open redirect. The email digest comparisons are timing-safe.
+
+### Minor Changes
+
+- 22969f5: `listPendingForEmail` and opaque `verify` accept `now`, the testing clock override the neighbouring functions already
+  take.
 - 6065968: Separate the signing key from the email-hashing key. The secret was used directly for both the token tag and the `eh` email hash; two sub-keys are now derived from it (`HMAC(secret, 'exortek/magic-link/v2/sig')` and `HMAC(secret, 'exortek/magic-link/v2/email')`), and new tokens carry the `mlink_v2` prefix.
   
   Compatibility:
@@ -39,6 +50,13 @@
 
 ### Patch Changes
 
+- a63b116: Redis stores: two stores that share a `keyPrefix` no longer share, and empty, each other's per-user index.
+  
+  The session, API-key, magic-link and OAuth refresh-token stores keep an index set per owner at `<keyPrefix><indexPrefix><value>`. The session and API-key stores both use `u:`. An application that gave both the same `keyPrefix` got one set holding session ids and API-key ids, and every read of it removed the other store's ids as stale. After that, `revokeAllForUser` of either store revoked nothing, `listByUser` was empty and `countActive` reported 0, without any error.
+  
+  The index set is now named per store kind: `<keyPrefix>u:sess:<uid>`, `<keyPrefix>u:apikey:<userId>`, `<keyPrefix>e:mlink:<email>`, and `u:refresh:<familyId>` under the OAuth refresh-token prefix. For this release the set under the old name is still read (never written), so index entries written before the upgrade stay reachable; an entry whose record belongs to another store is skipped instead of removed. Each index read now sends one extra `SMEMBERS` / `SCARD` for the old set, in parallel.
+  
+  Redis record updates that do not start from a record the caller just read (API-key `update`, OAuth refresh-token updates) now write through a compare-and-set script and retry when the record changed in between, so two updates that cross both land.
 - 9d56ecb: Redis `consume` / `revokeByEmail` no longer re-encode the record through `cjson`, which turned empty arrays in
   `metadata` into objects and rounded long numbers in the stored record.
   

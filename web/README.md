@@ -33,9 +33,14 @@ web/
 │   ├── layout.jsx              # root layout — wires <Layout> from Nextra
 │   ├── not-found.jsx           # 404 page
 │   └── [[...mdxPath]]/page.jsx # catch-all: renders MDX via nextra/pages
+├── components/
+│   └── package-versions.jsx    # /versions table
+├── lib/
+│   └── package-versions.js     # reads packages/*/package.json at build time
 ├── content/
 │   ├── index.mdx               # /
 │   ├── _meta.js                # top-level sidebar order
+│   ├── versions.mdx            # /versions — the version every page documents
 │   └── crypto/
 │       ├── index.mdx           # /crypto
 │       ├── random.mdx          # /crypto/random
@@ -45,6 +50,7 @@ web/
 │       ├── encode.mdx          # /crypto/encode
 │       ├── binary.mdx          # /crypto/binary
 │       ├── errors.mdx          # /crypto/errors
+│       ├── upgrading.mdx       # /crypto/upgrading — notes for the last major
 │       └── _meta.js            # /crypto sidebar order
 ├── mdx-components.jsx          # global MDX component registry
 └── next.config.mjs             # Nextra config — Shiki theme pair etc.
@@ -69,4 +75,9 @@ Remove the patch and the `nextra-theme-docs` entry from `web/package.json` once 
 
 ## Deployment
 
-Hosted on Vercel — deploys on push to `master`. Domain configured at the Vercel project level, not in this repo.
+Hosted on Netlify (`netlify.toml` at the repo root). Production deploys on every push to `master` that touches `web/`
+or a `packages/*/package.json`.
+
+Production follows `master`, so the site can describe versions that are not on npm yet. The banner in
+`app/layout.jsx` and the `/versions` page name the version of every package, read from `packages/*/package.json` at
+build time; keep both. Every package with a new major gets an `upgrading.mdx` page in the same PR as its version bump.

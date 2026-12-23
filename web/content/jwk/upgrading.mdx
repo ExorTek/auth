@@ -1,0 +1,84 @@
+---
+title: 'jwk/upgrading — from 1.x to 2.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading `@exortek/jwk` from 1.x to 2.0.0
+
+This page covers the move from `@exortek/jwk` 1.0.5, the last 1.x release on
+npm, to 2.0.0. The 1.x line is end of life and every 1.x version is
+deprecated on npm. Most callers only need to check two things: code that reads
+`publicJwk` from `generate('oct')`, and RSA keys smaller than 2048 bits.
+
+## Before you upgrade
+
+- **Node.js 22.10.0 or later.** The `engines` field is now `>=22.10.0`
+  (it was `>=22.0.0`). Package managers that enforce `engines` refuse the
+  install on Node.js 22.0 to 22.9.
+- **No new dependencies.** `@exortek/jwk` still depends only on `node:crypto`.
+- **Upgrade the JOSE packages together.** `@exortek/jwks` 2.0.0 depends on
+  `@exortek/jwk` 2.x. If you use `jws`, `jwt`, `jwe` or `jwks`, move them to
+  their new majors in the same change. See their own upgrading pages.
+
+## What changed
+
+| Change | Before (1.0.5) | Now (2.0.0) | What to do |
+| --- | --- | --- | --- |
+| Node.js floor | `>=22.0.0` | `>=22.10.0` | Run Node.js 22.10.0 or later. |
+| `generate('oct')` result | `{ publicJwk, privateJwk }`, both the same secret JWK | `{ secretJwk, privateJwk }`, no `publicJwk` | Read `secretJwk` (or `privateJwk`). Code that reads `publicJwk` now gets `undefined`. |
+| RSA modulus size in `validate` and `importJWK` | Any size accepted | Under 2048 bits throws `INVALID_JWK` | Replace small RSA keys. `validate` takes `minModulusBits` to change the floor. `importJWK` always uses 2048. |
+| RSA public exponent `e` | Not checked | Even, empty or below 3 throws `INVALID_JWK` | Replace the key. Such a key is not a valid RSA key. |
+| Multi-prime RSA (`oth`) | Passed `validate`, then failed inside `node:crypto` on import | `validate` and `importJWK` throw `INVALID_JWK` | Use a two-prime RSA key. |
+| `generate` metadata | `kid`, `use`, `alg`, `key_ops` copied unchecked | Checked before the key is made; a bad value throws `INVALID_ARGUMENT` | Pass `use` as `'sig'` or `'enc'`, `key_ops` as an array of strings, `kid` and `alg` as strings. |
+| Inherited names as `kty`, `crv` or digest (for example `constructor`) | Plain `TypeError` or an OpenSSL error | `UNSUPPORTED_KTY`, `UNSUPPORTED_CURVE` or `UNSUPPORTED_ALGORITHM` | Branch on `err.code` if you caught the old `TypeError`. |
+| `importJWK` `options.alg` | Accepted, never read | Still accepted, never read, marked deprecated | Drop the argument. It will be removed in a later major. |
+| Errors across subpaths | Each subpath bundled its own `JwkError` class | One shared class, so `instanceof` works across subpaths | No action. Workarounds for the old split can go. |
+
+## `generate('oct')` no longer returns `publicJwk`
+
+A symmetric key has no public half. Version 1.x returned the secret under the
+name `publicJwk`, which made it easy to publish by mistake. Read `secretJwk`
+instead. `privateJwk` is still there and is the same object.
+
+```diff
+- const { publicJwk } = await generate('oct', { bits: 256 })
+- await store.save(publicJwk)
++ const { secretJwk } = await generate('oct', { bits: 256 })
++ await store.save(secretJwk)
+```
+
+TypeScript callers get a compile error on `publicJwk` for `'oct'`, because
+`generate` now has one overload per key type.
+
+## RSA keys under 2048 bits
+
+`validate` now refuses an RSA modulus under 2048 bits. `importJWK` calls
+`validate` with the default, so it refuses these keys too. `generate('RSA')`
+already refused a `modulusLength` under 2048 in 1.x, so only keys made
+elsewhere are affected.
+
+If you must still read an older key, for example to migrate data, you can
+lower the floor in `validate`. There is no such option on `importJWK`.
+
+```diff
+- validate(legacyRsaJwk)
++ validate(legacyRsaJwk, { minModulusBits: 1024 })
+```
+
+Plan to replace the key. A 1024-bit RSA key is not safe.
+
+## Metadata checks in `generate`
+
+`generate` now checks `kid`, `use`, `alg` and `key_ops` before it makes the
+key, the same way `exportJWK` already did. In 1.x an invalid value was copied
+onto the JWK as-is.
+
+```diff
+- await generate('EC', { use: 'signature', key_ops: 'sign' })
++ await generate('EC', { use: 'sig', key_ops: ['sign'] })
+```
+
+The full list of changes is in the
+[changelog](https://github.com/ExorTek/auth/blob/master/packages/jwk/CHANGELOG.md).

@@ -1,25 +1,26 @@
 # @exortek/paseto
 
-## 3.1.0
-
-### Minor Changes
-
-- c96051d: The memory store never forgets a live revocation to make room. A full blacklist now rejects new entries with `STORE_ERROR` instead of silently dropping old ones.
-  
-  With `gc: { strategy: 'lru' }`, only refresh records that were never rotated are evicted at `maxSize`. Blacklist entries, family tombstones and used refresh records stay until they expire. If only those remain, `add` throws `STORE_ERROR`. Raise `maxSize` or use the Redis store if you hit this.
-  
-  A `maxSize` that is not a positive integer is now rejected when the store is created.
-
-### Patch Changes
-
-- a2ebc66: Type declarations are more precise. The published `.d.ts` files now import `KeyObject` from `node:crypto`, so `keys.secret` and `keys.public` are typed instead of referring to an unresolved name. No runtime change.
-- c96051d: The Redis store now rejects a client that lacks `get`, `set`, `del`, `exists`, `scan` or `eval` with `STORE_ERROR` when it is created, instead of failing on first use. The `dialect` option now also applies to the refresh-family index, which used the auto-detected dialect before.
-- c96051d: Refresh-token reuse detection now revokes the family even when the store cannot take the family tombstone, for example because it is full. Before, the failed write stopped the revocation and the family stayed usable.
-
 ## 3.0.0
+
+First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/paseto/upgrading
 
 ### Major Changes
 
+- af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
+  
+  The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
+- ac162c7: **Breaking for some deployments: refresh-token rotation is now one atomic store step, `revoke` of an already-rotated token revokes its family, and rotation on Redis Cluster is refused.**
+  
+  Token-pair fixes:
+  
+  - **A failed rotation no longer signs the user out.** Rotation used to mark the presented refresh token used, then mint and store its successor. A failure in between (a signer error, a Redis timeout, a full memory store) spent the token without a successor, and the client's retry was treated as reuse, which revoked the whole family. The new pair is now minted first, and the built-in stores then mark the old token used and store the successor in one atomic step: a Lua script on Redis (one `GET` and one `EVAL` per rotation, down from six round trips), a synchronous update in memory. A failure leaves the old token usable. Custom stores can implement the new optional `rotate(key, nowSec, child, guard)` method. Without it they keep the `markUsed` / mutex path, which now puts the old token back to unused when no successor was stored.
+  - **"Log out everywhere" now also stops a rotation in flight.** `revokeAll(familyId)` and `revoke(token)` used to delete records without marking the family revoked, so a rotation that had read its token could store a successor after the delete. `revokeAll` now writes the family tombstone before deleting, as reuse detection does.
+  - **Breaking: `revoke(token)` on a token that was already rotated now revokes the whole family.** It used to delete only the spent record and leave the successor valid. Revoking an unused token still deletes only that token.
+  - **`revoke` and `revokeAll` take `expiresIn`**, the lifetime of the family tombstone. Pass your `refresh.expiresIn`; the default is 30 days.
+  - **A reused `familyId` no longer locks users out.** After reuse detection, every later login that passed the same `familyId` to `create()` failed its first rotation with `REFRESH_REUSED` until the tombstone expired. Refresh records now carry the start time of their lineage, and a tombstone refuses only lineages that started before it. Records written by an earlier version have no start time and stay refused by any tombstone.
+  - **`deleteAll({ familyId })` on Redis no longer scans the keyspace when the family has no index.** That happened for every repeated or unknown `revokeAll` and cost one round trip per hundred keys under the prefix. Records written by 2.0.0 or earlier are not in the index; they stay refused by the family tombstone and expire on their own. Set the new Redis store option `scanLegacyFamilies: true` to delete them by scanning instead.
+  - A non-package error thrown by a custom store during `create`, `rotate`, `revoke` or `revokeAll` now reaches the caller as `STORE_ERROR` with the original error as `cause`.
+  - **Breaking on Redis Cluster:** the rotation script touches keys in several hash slots, and Redis Cluster refuses it with `CROSSSLOT`. Use a single Redis instance (or a primary with replicas) for the token registry.
 - a02998e: Error codes now use the names `@exortek/jwt` uses.
   
   | Before | After |
@@ -35,11 +36,16 @@
   the new ones. Branches on `CLAIM_MISMATCH` for `iss` / `sub` / `aud` must move
   to the three new codes. `CLAIM_MISMATCH` is still raised for a missing `exp` or
   `iat`, a `maxAge` failure, and claims required from a non-object payload.
+- 74edc61: Security: refuse ambiguous bare-number durations. A bare number is milliseconds in `@exortek/jwe` and `@exortek/paseto` but seconds in `@exortek/jwt`, so `expiresIn: 900` minted a 0.9 s token. In jwe (`expiresIn`) and paseto (`expiresIn`, `notBefore`, `clockTolerance`) a bare number from 1 to 999, or a unit-less numeric string, now throws `INVALID_ARGUMENT`; `0`, values from 1000 up and anything with a unit (`'1h'`, `'30s'`) behave as before. **Behaviour change:** pass a unit. The READMEs of all three packages document the difference. `@exortek/jwt`: `reuseWindow` is documented as seconds in the typings (it always was).
 
 ### Minor Changes
 
+- c96051d: The memory store never forgets a live revocation to make room. A full blacklist now rejects new entries with `STORE_ERROR` instead of silently dropping old ones.
+  
+  With `gc: { strategy: 'lru' }`, only refresh records that were never rotated are evicted at `maxSize`. Blacklist entries, family tombstones and used refresh records stay until they expire. If only those remain, `add` throws `STORE_ERROR`. Raise `maxSize` or use the Redis store if you hit this.
+  
+  A `maxSize` that is not a positive integer is now rejected when the store is created.
 - 92f0698: Export `./package.json` so tooling can read the package manifest, matching `@exortek/jwks`.
-- 74edc61: Security: refuse ambiguous bare-number durations. A bare number is milliseconds in `@exortek/jwe` and `@exortek/paseto` but seconds in `@exortek/jwt`, so `expiresIn: 900` minted a 0.9 s token. In jwe (`expiresIn`) and paseto (`expiresIn`, `notBefore`, `clockTolerance`) a bare number from 1 to 999, or a unit-less numeric string, now throws `INVALID_ARGUMENT`; `0`, values from 1000 up and anything with a unit (`'1h'`, `'30s'`) behave as before. **Behaviour change:** pass a unit. The READMEs of all three packages document the difference. `@exortek/jwt`: `reuseWindow` is documented as seconds in the typings (it always was).
 - 93d9053: Claim options are now authoritative: `expiresIn`, `notBefore`, `issuer`, `subject`, `audience`, `jti` and `iat` override the same claim on the payload, so caller-controlled input can no longer choose its own `exp` / `iss` / `aud` / `sub`. Behaviour change: code that relied on a payload claim beating the option now gets the option's value. `exp` / `nbf` / `iat` are parsed as strict RFC 3339 (`"Jan 1 2099"`, `"2099"` and zone-less strings are rejected with `INVALID_TOKEN`). New opt-in verify options `requireExp` and `maxAge` (requires `iat`, rejects old and future-dated tokens). BLAKE2b and HChaCha20 scratch state and derived keys are zeroed after use, and known-answer tests cover both primitives.
 - 35cf990: Harden `tokenPair`, mirroring `@exortek/jwt`. `rotate` and `revoke` reject a non-string or empty refresh token with `INVALID_ARGUMENT`. `reuseWindow` above 60 seconds is refused and `refresh.tokenSize` must be an integer of at least 16 bytes. A replay inside the grace window returns the same sealed successor refresh token with a fresh access token instead of minting a parallel refresh lineage.
   
@@ -48,6 +54,9 @@
 
 ### Patch Changes
 
+- a2ebc66: Type declarations are more precise. The published `.d.ts` files now import `KeyObject` from `node:crypto`, so `keys.secret` and `keys.public` are typed instead of referring to an unresolved name. No runtime change.
+- c96051d: The Redis store now rejects a client that lacks `get`, `set`, `del`, `exists`, `scan` or `eval` with `STORE_ERROR` when it is created, instead of failing on first use. The `dialect` option now also applies to the refresh-family index, which used the auto-detected dialect before.
+- c96051d: Refresh-token reuse detection now revokes the family even when the store cannot take the family tombstone, for example because it is full. Before, the failed write stopped the revocation and the family stayed usable.
 - 881c73f: `decode` now refuses a token with an empty footer segment (`v4.local.<body>.`)
   with `INVALID_TOKEN`, as `decrypt` and `verify` already did.
 - 698d3b7: Build each package's typed base64url codec from one shared binding. Decode failures in `@exortek/jws`, `@exortek/jwe` and `@exortek/jwt` now carry the original error as `cause`. `@exortek/paseto` now throws `PasetoError` with `INVALID_ARGUMENT` when it is asked to base64url-encode something that is not bytes, instead of a bare `TypeError`.

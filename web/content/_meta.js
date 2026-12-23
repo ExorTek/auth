@@ -1,6 +1,7 @@
 export default {
   index: 'Introduction',
   guides: 'Guides',
+  versions: 'Versions',
   crypto: '@exortek/crypto',
   security: '@exortek/security',
   otp: '@exortek/otp',

@@ -1,0 +1,178 @@
+---
+title: 'security/upgrading — from 2.x to 3.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading from 2.x to 3.0.0
+
+This page covers the move from `@exortek/security` 2.0.0 to 3.0.0. The 3.0.0 release collects every change since
+2.0.0. Every older line is end of life and deprecated on npm. Read the table first, then fix the rows that apply to
+your app.
+
+<Callout type="warning">
+  If you use the Fastify plugins, upgrade now. In 2.0.0 a request refused by `csrfPlugin`, `rateLimitPlugin`,
+  `corsPlugin` or `securityPlugin` could still reach the route handler when an `onSend` hook held the response. In
+  3.0.0 a refusal stops the request.
+</Callout>
+
+## Before you upgrade
+
+- **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0`. Package managers that enforce `engines` refuse the
+  install on Node 22.0 to 22.9.
+- **Optional peer dependencies.** `@fastify/cookie`, `ioredis` and `redis` are now declared as optional peers. Nothing
+  new is installed. `@fastify/cookie` is no longer required for CSRF on Fastify.
+- **Shared rate-limit stores reset once.** Rate-limit and `slowDown` storage keys now carry a namespace. Counters
+  already in Redis or a custom store restart after the deploy. Pass `name: false` to keep the old key shape.
+
+## What changed
+
+| Change | Before (2.0.0) | Now (3.0.0) | What to do |
+| --- | --- | --- | --- |
+| Node.js floor | `>=22.0.0` | `>=22.10.0` | Run Node 22.10 or later. |
+| Argument errors | `cspNonce()` with a bad size and memory store options (`maxKeys`, `sweepMs`) threw `TypeError` | `SecurityError` with `INVALID_ARGUMENT` | Catch `SecurityError`, not `TypeError`. |
+| `Cross-Origin-Embedder-Policy` | Sent as `require-corp` by default | Not sent by default | Pass `crossOriginEmbedderPolicy: true` to keep it. |
+| CSP `frame-ancestors` default | `'self'` | `'none'` | To allow same-origin framing, set `frameAncestors` and `frameguard`. See below. |
+| `safeRedirect` default schemes | `['http', 'https']` | `['https']` | Pass `allowedSchemes: ['http', 'https']` to accept `http` targets. |
+| `safeRedirect` hostnames | `*`, `_` and a trailing dot passed the URL parser | Refused with reason `host` | Use real DNS names or IP literals. |
+| `safeRedirect` relative paths | Returned as given | Dot segments resolved; `/..//host` refused as `protocol-relative`, `%2f` / `%5c` refused as `illegal-chars` | Check code that compares the returned path. |
+| `safeRedirect` `defaultTo` | Only the leading `/` was checked | Protocol-relative values, backslashes, whitespace and control characters throw `INVALID_ARGUMENT` | Use a plain same-site path. Percent-encode spaces. |
+| `extractReturnUrl` default params | Included `redirect_uri` | `['next', 'return_to', 'returnTo', 'redirect']` | Pass `queryParams` if you need `redirect_uri`. |
+| Rate-limit storage keys | `f:<key>:<bucket>`, `s:…`, `tb:<key>`, `lb:<key>` | Keys carry a namespace from the new `name` option, or one derived from the settings | Counters reset once. Pass `name: false` to keep old keys. |
+| `slowDown` storage keys | `sd:<key>:<bucket>` | `sd:<namespace>:<key>:<bucket>` | Counters reset once. Pass `name: false` to keep old keys. |
+| `withBan` ban keys | Shared across limiters | Scoped to the wrapped limiter, or to its own `name` | Ban state resets once. |
+| `keyGenerator` | Called synchronously; a Promise was read as the key | Awaited; may return a Promise | Nothing, unless you relied on the old behaviour. |
+| `onDenied` return value | Returning nothing after writing the response let the handler run | A denial always ends the request; the default `429` is sent if `onDenied` sent nothing | Return exactly `false` for log-only setups. |
+| Memory store when `maxKeys` is reached | Evicted the least-recently-used key, even a throttled one | Keeps throttled and banned keys; a new key is refused with `code: 'STORE_FULL'` and the middleware answers `429` | Use the Redis store for attacker-chosen keys at scale. |
+| Redis store errors | Raw driver error | `SecurityError` with `STORE_ERROR` (status 500), driver error on `cause` | Branch on `err.code`. The check still fails closed. |
+| `'draft'` rate-limit headers | `RateLimit-Reset` was an epoch timestamp; no limit header | Follows draft-06: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` in seconds until reset | Clients that read `RateLimit-Reset` must treat it as delta-seconds. |
+| `fixed` reset time | Could overstate the wait by up to one window | `reset` and `Retry-After` point at the window boundary | Nothing. |
+| `slowDown` `reset` | Store entry expiry | End of the current window | Nothing. |
+| CORS same-origin requests (middleware and plugins) | Answered `403` unless the app's own origin was allowlisted | Pass through with only `Vary: Origin` | Remove your own origin from the allowlist if you added it only for this. |
+| `cors({ credentials: true, origin: fn })` | Any function accepted | Throws `INVALID_ARGUMENT` when a synchronous `origin` function accepts every origin | Return `true` only for origins you trust. |
+| CORS regex allowlists | Only a missing `$` warned | Also warns once for a missing `^` (`EXORTEK_SECURITY_UNANCHORED_ORIGIN_START`) and an unescaped `.` (`EXORTEK_SECURITY_UNESCAPED_DOT_ORIGIN`) | Anchor and escape your patterns. |
+| `Vary` header | Replaced by the CORS layer | Merged with earlier values | Nothing. |
+| CSRF on Fastify | Required `@fastify/cookie`; threw at boot without it | Reads the `Cookie` header and appends its own `Set-Cookie` when the plugin is absent | Nothing. You may drop `@fastify/cookie` if CSRF was its only user. |
+| CSRF `cookieName` / `cookieOptions` | Checked on the first request, or by `@fastify/cookie` | Validated at construction; bad values throw `INVALID_ARGUMENT` at boot | Use lowercase `sameSite` values, e.g. `'strict'`. |
+| `__Host-` / `__Secure-` cookie prefixes | Matched case-sensitively | Matched case-insensitively | A name such as `__host-sid` now needs `secure: true`, no `domain` and `path: '/'`. |
+| `req.csrfToken()` | Issued a new token and `Set-Cookie` on every call | Returns the existing valid cookie token and sets no new cookie | Nothing. Forms in other tabs keep working. |
+| CSRF responses that set the cookie | No cache header | `Cache-Control: private, no-store` unless the app set one | Nothing. |
+| `headers()` validation | Malformed CSP names, values and static header values booted, then failed or sent broken headers | Throws `INVALID_ARGUMENT` at construction | Fix the reported value. Pass Permissions-Policy origins unquoted. |
+| Fastify plugins on denial | A `403` / `429` could still run the route handler when an `onSend` hook held the reply | The request stops at the refusal | Nothing. |
+| Duration options | An unknown unit was refused by the parse step | Refused by config validation, same code, new message | Nothing, unless you match error messages. |
+| Type declarations | Several parameters typed `any` | Real types | Fix the TypeScript errors that appear. |
+| `rateLimit.stores.custom` hints | `incr` and `compareAndSet` hints were dropped | `{ limit }` and `{ protect }` are forwarded | Ignore extra arguments if your store does not use them. |
+| `withBan` store check | Failed on the first denial | Throws at construction when the store lacks `get`, `incr` or `set` | Pass a complete store. |
+
+## Changes that need code edits
+
+### Catch `SecurityError`, not `TypeError`
+
+```diff
+ try {
+   nonce = cspNonce(size);
+ } catch (err) {
+-  if (err instanceof TypeError) {
++  if (err instanceof SecurityError && err.code === ErrorCode.INVALID_ARGUMENT) {
+     nonce = cspNonce();
+   }
+ }
+```
+
+### Restore the old header defaults
+
+Only do this if you need cross-origin isolation or same-origin framing.
+
+```diff
+ app.use(
+   headersMiddleware({
++    crossOriginEmbedderPolicy: true,
++    contentSecurityPolicy: { directives: { frameAncestors: ["'self'"] } },
++    frameguard: 'SAMEORIGIN',
+   }),
+ );
+```
+
+If you already pass `frameguard: 'SAMEORIGIN'` or `frameguard: false`, add `frameAncestors` too. The CSP default now
+blocks framing on its own.
+
+### Allow `http` redirect targets
+
+```diff
+ const result = safeRedirect(target, {
+   allowedHosts: ['app.example.com'],
++  allowedSchemes: ['http', 'https'],
+ });
+```
+
+Keep `https` only unless an allowlisted host cannot serve TLS.
+
+### Read `redirect_uri` as a return URL
+
+```diff
+-const next = extractReturnUrl(req);
++const next = extractReturnUrl(req, { queryParams: ['next', 'redirect_uri'] });
+```
+
+### Keep the old rate-limit keys
+
+Limiters that share a store no longer share counters. The key change resets counters once. To keep the 2.0.0 keys:
+
+```diff
+ const limiter = rateLimit.fixed({
+   requests: 100,
+   window: '1m',
+   store,
++  name: false,
+ });
+```
+
+Two limiters with identical settings on one store still share state. Give them different `name` values to split
+them.
+
+### Log-only `onDenied`
+
+A denial now ends the request whatever `onDenied` returns. Return `false` to let the request continue.
+
+```diff
+ rateLimitMiddleware({
+   limiter,
+   onDenied(req, res, result) {
+     log.warn('rate limit exceeded');
++    return false;
+   },
+ });
+```
+
+### Drop your own origin from the CORS allowlist
+
+Same-origin requests now pass without an allowlist entry.
+
+```diff
+ corsMiddleware({
+-  origin: ['https://app.example.com', 'https://partner.example.com'],
++  origin: ['https://partner.example.com'],
+ });
+```
+
+### Use lowercase `sameSite` on Fastify
+
+```diff
+ await app.register(csrfPlugin, {
+   secret,
+-  cookieOptions: { sameSite: 'Strict' },
++  cookieOptions: { sameSite: 'strict' },
+ });
+```
+
+### Read the `'draft'` reset header as seconds
+
+```diff
+-const resetAt = Number(res.headers.get('RateLimit-Reset')) * 1000;
++const resetAt = Date.now() + Number(res.headers.get('RateLimit-Reset')) * 1000;
+```
+
+## Full changelog
+
+See the [full changelog](https://github.com/ExorTek/auth/blob/master/packages/security/CHANGELOG.md).

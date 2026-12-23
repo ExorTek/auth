@@ -6,4 +6,5 @@ export default {
   thumbprint: 'thumbprint — RFC 7638 / 9278',
   validate: 'validate — strict shape checks',
   errors: 'errors — JwkError',
+  upgrading: 'upgrading — from 1.x',
 };

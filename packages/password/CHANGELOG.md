@@ -2,14 +2,22 @@
 
 ## 3.0.0
 
+First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/password/upgrading
+
 ### Major Changes
 
+- af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
+  
+  The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - d9cdb54: Internal helpers are no longer exported from public subpaths. They were never
   documented as API.
   
   - `@exortek/otp/hotp` no longer exports `_hotpFromKey` or `_verifyHotpForward`.
     The subpath exports `hotp`, `verifyHotp` and `resynchronize`.
   - `@exortek/password/bcrypt` no longer exports `preparePasswordForBcrypt`.
+- 5095d43: **Behaviour change:** `generate()` now rejects a `length` below 8 with `INVALID_ARGUMENT`. Calls such as `generate({ length: 6 })` used to succeed and now throw. If you really need a shorter string, pass `allowShort: true`, which allows lengths down to 1.
+- 452df30: The HIBP client reads the response through a size-capped fetch (`maxBytes`, default 256 KiB, deadline over the body, no redirects), requires an `https:` endpoint unless `allowInsecureEndpoint: true`, and hashes the NFKC-normalised password like `hash()` does. **Behaviour change:** an `http:` endpoint now throws `INVALID_ARGUMENT` at `createHibpClient`; and a password with a NUL byte or over the length cap throws instead of being checked as-is.
+- 452df30: **Behaviour change.** `presets.interactive` uses argon2id `timeCost: 3` and scrypt `p: 3`, the OWASP equivalents of the default parameters at lower memory (it had 2 and 1). `passphrase()` defaults to 8 words (64 bits) instead of 6 (48 bits). Existing hashes still verify; `needsRehash` with the preset's params flags old ones.
 
 ### Minor Changes
 
@@ -18,12 +26,9 @@
 - 452df30: `constantTimeVerify` now accepts `options.decoy` (`{ algorithm, params }` or a ready hash) and `createDecoy(algorithm, params)` pre-mints a cached decoy, so unknown users cost what your real hashes cost.
   
   Security: the decoy used to be scrypt at default parameters whatever you stored, so with argon2id or bcrypt the "unknown user" path was measurably faster or slower and revealed which accounts exist. A stored value that is non-empty but not a recognised hash (a `!`-locked or legacy row) used to return after about 0 ms; it now runs the decoy too. Without `options.decoy` the scrypt default is kept for compatibility and a one-time `EXORTEK_PASSWORD_DECOY` process warning explains the mismatch. Pass `decoy` to silence it.
-- 5095d43: **Behaviour change:** `generate()` now rejects a `length` below 8 with `INVALID_ARGUMENT`. Calls such as `generate({ length: 6 })` used to succeed and now throw. If you really need a shorter string, pass `allowShort: true`, which allows lengths down to 1.
 - 5095d43: `hash()` now rejects options that `verify()` would always refuse. Before, such a call stored a hash that failed every later login. All four algorithms throw `INVALID_ARGUMENT` when the output length (`keyLength` / `hashLength`) is outside 16 to 64 bytes, when a cost parameter is above the verify ceilings, or when scrypt's `r` or `p` is above 32.
   
   `hash()` also accepts a new `limits` option, with the same shape as `verify()`'s. If you mint hashes heavier than the default ceilings, pass the same `limits` to `hash()` and `verify()`. Decoys for `constantTimeVerify` are minted without the ceilings, so an unknown user never gets an error where a known one gets `false`.
-- 452df30: The HIBP client reads the response through a size-capped fetch (`maxBytes`, default 256 KiB, deadline over the body, no redirects), requires an `https:` endpoint unless `allowInsecureEndpoint: true`, and hashes the NFKC-normalised password like `hash()` does. **Behaviour change:** an `http:` endpoint now throws `INVALID_ARGUMENT` at `createHibpClient`; and a password with a NUL byte or over the length cap throws instead of being checked as-is.
-- 452df30: **Behaviour change.** `presets.interactive` uses argon2id `timeCost: 3` and scrypt `p: 3`, the OWASP equivalents of the default parameters at lower memory (it had 2 and 1). `passphrase()` defaults to 8 words (64 bits) instead of 6 (48 bits). Existing hashes still verify; `needsRehash` with the preset's params flags old ones.
 - 452df30: `needsRehash(stored)` without `options.target` now keeps the stored hash's own algorithm and only compares parameters against the current defaults. Before, the target silently defaulted to `'scrypt'`, so every argon2id, bcrypt or PBKDF2 user was flagged on every login (and re-hashing with scrypt quietly migrated them away). Pass `{ target }` to plan a cross-algorithm migration.
 - c3e1b00: `strength` now recognises weak patterns, so **scores for such passwords drop**: entries of a bundled 10,000-password list (SecLists, MIT), their l33t spellings and word + year / digit / symbol variants, keyboard walks, and repeated blocks. `policy({ requireMinScore })` and `assertPolicy` use the same score and may now reject passwords they accepted before. The result shape is unchanged; `weaknesses` can additionally contain `keyboard-walk`, `common-password`, `common-password-substitution` and `common-password-suffix`, and `entropyBits` is lower for patterned input.
 - 452df30: Verify-side cost ceilings for stored hashes are tighter and configurable. A poisoned row used to cost one login attempt up to ~80 s of bcrypt (rounds 20), ~5 s of PBKDF2 (10M iterations), ~10 s of scrypt, or 1 GiB of Argon2 memory. New defaults: bcrypt rounds ≤ 16, PBKDF2 ≤ 2M (SHA-256) / 1.5M (SHA-512), scrypt `128·N·r` ≤ 512 MiB and `p` ≤ 4, Argon2 `m` ≤ 256 MiB, `t` ≤ 6, `p` ≤ 8. Stored hashes above them now return `false` without doing the work. Pass `verify(pw, hash, { limits })` (also `constantTimeVerify` and `createHistory({ limits })`) to raise or lower any ceiling. Hashes this package mints at its own defaults and presets verify as before.

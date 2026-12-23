@@ -1,0 +1,140 @@
+---
+title: 'jwks/upgrading — from 1.x to 2.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading `@exortek/jwks` from 1.x to 2.0.0
+
+This page covers the move from `@exortek/jwks` 1.1.2, the last 1.x release on npm, to 2.0.0.
+The 1.x line is end of life, and every 1.x version is deprecated on npm. Version 2.0.0 collects
+every change made since 1.1.2. Most of them affect the remote resolver: which keys it accepts,
+which error code it throws, and when it serves a cached key set.
+
+## Before you upgrade
+
+- **Node.js 22.10 or newer.** `engines` is now `"node": ">=22.10.0"`. Package managers that
+  enforce `engines` refuse the install on Node 22.0 to 22.9.
+- **`@exortek/jwk` 2.** `@exortek/jwks` 2.0.0 depends on `@exortek/jwk` `^2.0.0`. Its `validate`
+  refuses RSA keys under 2048 bits, RSA keys with an even exponent or an exponent below 3, and
+  multi-prime RSA keys (`oth`). The remote resolver skips such keys when it reads a key set, and
+  the local key set refuses them in `addKey`. See the [jwk upgrade notes](/jwk/upgrading).
+- **Pass an `alg` allowlist to `verify`.** The 1.x README showed `verify(token, resolver)` with no
+  options. `@exortek/jwt` and `@exortek/jws` refuse that call with `MISSING_ALG_ALLOWLIST`, in 1.x
+  as now. This is not a change in jwks, but check your code if you copied that sample.
+
+## Changes at a glance
+
+| Change | Before (1.1.2) | Now (2.0.0) | What to do |
+|---|---|---|---|
+| Node.js floor | `>=22.0.0` | `>=22.10.0` | Run Node 22.10 or newer. |
+| Code for a missing key | `KID_NOT_FOUND` | `KEY_NOT_FOUND` | Compare against `ErrorCode.KEY_NOT_FOUND`, or the string `'KEY_NOT_FOUND'`. `ErrorCode.KID_NOT_FOUND` still works as a deprecated alias. |
+| Key found, but its `alg` differs from the token's | `KID_NOT_FOUND` | `ALG_MISMATCH` (HTTP 401) | Handle `ALG_MISMATCH` wherever you handled a missing key. |
+| Remote key with `use` other than `sig`, or `key_ops` without `verify` | Verified signatures | Never verifies; `KEY_NOT_FOUND` | Publish signing keys with `use: "sig"` (or no `use`). |
+| Remote RSA key under 2048 bits, even exponent, or `oth` | Used | Skipped when the set is read; a token that needs it gets `KEY_NOT_FOUND` | Replace the key with a 2048-bit or larger RSA key, or an EC / OKP key. |
+| Token without `kid` (remote) | Always `KID_NOT_FOUND` | Resolved by `alg` when exactly one key matches; `KEY_NOT_FOUND` when none or several match, or when the token has neither `kid` nor `alg` | No change needed. Give tokens a `kid` if your set holds several keys for one `alg`. |
+| Remote key without `kid` | Dropped from the cache | Kept; selected only by tokens without `kid` | None. `cachedKids()` still lists only keys that have a `kid`. |
+| Two remote keys with the same `kid` | The last one in the document was used | The token's `alg` picks one; if several still match, `KEY_NOT_FOUND` | Give each key its own `kid`, or a distinct `alg`. |
+| Remote cache expired and refetch failed, default `staleWhileError: false` | Calls inside `cooldownMs` were verified against the expired keys | Every call fails with `FETCH_FAILED` until a refetch succeeds | Set `staleWhileError: true` (and `maxStale`) if you want the old fallback. |
+| `staleWhileError: true` | Stale keys served with no time limit | Same by default; new `maxStale` option caps it | Set `maxStale`, for example `'1h'`, to bound it. |
+| Invalid URI in `createRemoteJWKS` | Raw `TypeError` (`ERR_INVALID_URL`) | `JwksError` with code `INVALID_ARGUMENT`; the original error is `cause` | Catch `JwksError` instead of `TypeError`. |
+| Fetch error messages | Contained the full URI | Name only the origin and path; credentials and query string are removed | Do not parse error messages. Branch on `err.code`. |
+| Generated `kid` in `createLocalKeySet` / `rotate` | `<alg>-<time>-<counter>` | RFC 7638 thumbprint of the public key | Pass `kid` yourself if you rely on its format. |
+| `addKey(privateJwk)` | Accepted any object with `kid` and `alg` | Throws `INVALID_ARGUMENT` unless it is a valid private JWK, `use` is absent or `sig`, and `alg` fits the key type and curve | Fix the stored key before adding it. |
+| `rotate({ alg, kid })` with a `kid` already in the set | Added a second key under that `kid` | Throws `INVALID_ARGUMENT` | Use a new `kid`, or omit it. |
+| `rotate()` order | Retired the old key first; `getSigningKey(alg)` returned `null` while the new key was generated | Generates the new key first, then retires the old one | None. Remove any retry you added around signing during rotation. |
+| `use` of a rotated key | Always `sig` | Keeps the `use` of the key it replaces | None. |
+| `instanceof JwksError` across subpaths | An error from `@exortek/jwks/remote` did not match `JwksError` from `@exortek/jwks` | It matches | None. Remove any workaround that compared `err.name`. |
+
+## Missing key: `KID_NOT_FOUND` is now `KEY_NOT_FOUND`
+
+The code value changed. `ErrorCode.KID_NOT_FOUND` still exists as a deprecated alias with the
+new value `'KEY_NOT_FOUND'`, so code that compares against the constant keeps working. Code that
+compares against the string must change. The alias goes away in the next major, so move to the
+new name now.
+
+```diff
+- if (err.code === 'KID_NOT_FOUND') return reply.code(401).send();
++ if (err.code === 'KEY_NOT_FOUND') return reply.code(401).send();
+```
+
+```diff
+- case ErrorCode.KID_NOT_FOUND:
++ case ErrorCode.KEY_NOT_FOUND:
++ case ErrorCode.ALG_MISMATCH:
+    // the token names a key we cannot use
+    break;
+```
+
+## Algorithm mismatch: new `ALG_MISMATCH` code
+
+In 1.1.2 a key that existed but declared a different `alg` than the token raised
+`KID_NOT_FOUND`. It now raises `ALG_MISMATCH`, with HTTP status 401. This applies to both the
+local key set `resolve` and the remote resolver. The `onInvalidKey` callback receives the same
+error.
+
+## Encryption keys no longer verify signatures
+
+The remote resolver now uses a key only when its `use` is `sig` or absent, and its `key_ops`
+is absent or contains `verify`. In 1.1.2 a key published with `use: "enc"` could verify a
+token signature. If your key set relied on that, publish the signing key with `use: "sig"`.
+
+```diff
+  {
+    "kty": "EC",
+    "crv": "P-256",
+    "kid": "2026-01",
+-   "use": "enc",
++   "use": "sig",
+    "x": "...",
+    "y": "..."
+  }
+```
+
+## Stale keys after a failed refetch
+
+With the default `staleWhileError: false`, 1.1.2 still verified tokens against an expired cache
+for the length of `cooldownMs` after a failed refetch. A key you had rotated out could keep
+working while the endpoint was down. In 2.0.0 those calls fail with `FETCH_FAILED`.
+
+If you want keys to keep working through an outage, opt in, and bound how long:
+
+```diff
+  const resolver = createRemoteJWKS('https://auth.example.com/.well-known/jwks.json', {
++   staleWhileError: true,
++   maxStale: '1h',
+  });
+```
+
+`maxStale` counts from the end of `cacheTtl`. It accepts milliseconds or a duration string. Its
+default is `Infinity`, which keeps the unbounded 1.x behaviour of `staleWhileError: true`.
+
+## Local key set: `kid`, `addKey` and `rotate`
+
+A generated `kid` is now the RFC 7638 thumbprint of the public key. The old
+`<alg>-<time>-<counter>` form could repeat across two processes for different keys. Keys you
+add or name yourself keep their `kid`. If something downstream parses the old format, pass an
+explicit `kid`:
+
+```diff
+- const ks = await createLocalKeySet([{ alg: 'ES256' }]);
++ const ks = await createLocalKeySet([{ alg: 'ES256', kid: 'sig-2026-01' }]);
+```
+
+`addKey` now checks the key when you add it. It throws `INVALID_ARGUMENT` for a JWK that is not
+a usable private key, a `use` other than `sig`, or an `alg` that does not fit the key type or
+curve. In 1.1.2 such a key went into the public set and failed only at the first `resolve`.
+
+`rotate({ alg, kid })` throws `INVALID_ARGUMENT` when `kid` is already in the set, as `addKey`
+already did. It also generates the replacement before it retires the current key, so signing
+never sees a gap.
+
+<Callout type="info">
+  `createLocalKeySet` and `rotate` now also accept `ES256K` (secp256k1).
+</Callout>
+
+## Full changelog
+
+Every change in 2.0.0 is listed in the
+[`@exortek/jwks` CHANGELOG](https://github.com/ExorTek/auth/blob/master/packages/jwks/CHANGELOG.md).

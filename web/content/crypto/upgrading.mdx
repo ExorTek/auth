@@ -1,0 +1,136 @@
+---
+title: 'crypto/upgrading — from 2.x to 3.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading `@exortek/crypto` from 2.x to 3.0.0
+
+This page covers the move from `@exortek/crypto` 2.0.0, the last version on npm before 3.0.0, to 3.0.0. Every
+older line is end of life and is deprecated on npm. Read the table first. Then fix the items that need code edits,
+using the sections below it.
+
+## Before you upgrade
+
+- **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0`. Package managers that enforce `engines` refuse the
+  install on Node 22.0 to 22.9.
+- **No dependencies.** `@exortek/crypto` still depends only on `node:crypto`. There are no peer dependencies.
+- **Data at rest.** Check if you store `aes-256-cbc` ciphertext or keys derived with `pbkdf2` and `hash: 'sha384'`
+  without explicit `iterations`. Both need a step before you switch. See the sections below.
+
+## What changed
+
+| Change | Before (2.0.0) | Now (3.0.0) | What to do |
+| --- | --- | --- | --- |
+| Flat random generators at the root | `import { hex, base64, base64url, crockford, base58 } from '@exortek/crypto'` returned random strings | Removed from the root | Use `random.base64url(32)` from the root, or import from `@exortek/crypto/random` |
+| `encode.base64.randomBase64` | Undocumented export | Removed | Use `random.base64(n)` or `bytes(n).toString('base64')` |
+| `seal` with a bare number `ttl` | `{ ttl: 900 }` meant 900 seconds | Throws `INVALID_ARGUMENT` | Use `{ ttlSeconds: 900 }`, `{ ttlMs: 900000 }` or `{ ttl: '15m' }` |
+| `seal` with several TTL options | Only `ttl` existed | Pass exactly one of `ttl`, `ttlSeconds`, `ttlMs`, or `INVALID_ARGUMENT` | Keep one TTL option per call |
+| `seal` `ttl` strings | Units `ms s m h d w`, no spaces | Also `'15 minutes'`, `'2 hours'`, `'1y'`. A unit is required. Fractional or negative values throw | Write `'90m'`, not `'1.5h'` |
+| Digest option name | `algo` (`hash`, `hmac`, `verifyHmac`, `signValue`, `unsignValue`, `fingerprint`), `digest` (`pbkdf2`), `kdf` (passphrase ciphers) | `hash` everywhere. Old names are deprecated aliases | Rename to `hash`. Passing `hash` and an old name with a different value throws `INVALID_ARGUMENT` |
+| `pbkdf2` default iterations for `sha384` | 250,000 | 600,000. The derived key changes | Pass `iterations: 250_000` to reproduce stored keys |
+| `scrypt` with a non-power-of-two `N` | Failed inside Node with a generic message | Throws `INVALID_ARGUMENT` that names the power-of-two rule | Use a power of two for `N` |
+| `scrypt` `maxmem` default | Node's 32 MiB | `128 * N * r` plus 16 MiB | Set `maxmem` if you need a memory cap |
+| `aes-256-cbc` | No MAC. No `tag` | Encrypt-then-MAC with a 32-byte `tag`. Old ciphertext fails with `DECRYPT_FAILED` | Re-encrypt stored data. See below |
+| `decryptSymmetric` `unsafeNoAuth` | Did not exist | New. Only for `aes-256-cbc`. Throws `INVALID_ARGUMENT` for other algorithms | Use it once to read 2.x CBC data, then re-encrypt |
+| `seal` / `unseal` `context` | Did not exist | New, 1 to 128 bytes, mixed into the key | 2.0.0 ignores `context`. See the rolling deploy note |
+| `sign` / `verify` key binding | `algo` only chose a hash. Any key type worked | Key type, curve and RSA size must match `algo`. Otherwise `INVALID_KEY` | Use a key that matches the algorithm |
+| RSA keys under 2048 bits | Accepted | `INVALID_KEY` | Use 2048-bit or larger keys |
+| `verify` / `verifyHmac` with a string MAC or signature | Lenient decode: junk after hex, whitespace, mixed base64 alphabets passed | Strict decode. Any non-canonical spelling returns `false` | Pass the MAC exactly as it was produced |
+| `random.crockford(size)` | Right-aligned BigInt encoding | Equal to `encode.crockford(random.bytes(size))`. Same length and alphabet | Nothing, unless you relied on the last character's bit layout |
+| `encode.base64url.decode` padding | Wrong `=` padding accepted | `'QUJD=='` or `'QQ='` refused | Send unpadded or correctly padded input |
+| `decryptWithPassphrase` input | Stray padding or whitespace tolerated | `INVALID_CIPHERTEXT` unless it is the exact string produced | Store the token string as is |
+| `encryptWithPassphrase` default iterations | 210,000 for every digest, so `sha256` / `sha384` always threw | Floor of the chosen digest: 210,000 for `sha512`, 600,000 for `sha256` and `sha384` | Nothing for `sha512`. Other digests now work without `iterations` |
+| `unseal` `now` | `NaN` or a string disabled expiry | Throws `INVALID_ARGUMENT` unless a finite number | Pass milliseconds or leave it out |
+| Raw Node errors | A wrong symmetric key size threw `RangeError`. A key-like object passed checks. OpenSSL errors from `sign` escaped | `CryptoError` with `INVALID_KEY`. Key checks use `instanceof KeyObject` | Branch on `err.code` |
+| `fingerprint` nesting | Deep input overflowed the stack | `INVALID_ARGUMENT` past 64 levels | Nothing for normal input |
+| Option tables | `token(32, { encoding: 'constructor' })` returned a Number object | Coded `CryptoError` | Nothing for valid input |
+| `KeyObject` types | Typed `any` | Typed as `node:crypto` `KeyObject` | Fix any type errors the compiler now reports |
+
+## Code changes
+
+### Random generators at the root
+
+```diff
+- import { base64url, hex } from '@exortek/crypto';
+- const id = base64url(32);
+- const nonce = hex(16);
++ import { random } from '@exortek/crypto';
++ const id = random.base64url(32);
++ const nonce = random.hex(16);
+```
+
+`@exortek/crypto/random` is unchanged, so `import { base64url } from '@exortek/crypto/random'` still works. The
+codecs stay at `encode.base64url.encode` / `encode.base64url.decode`. In `@exortek/auth`, `crypto.hex` and the other
+four become `crypto.random.hex` and so on.
+
+### `seal` TTL
+
+```diff
+- const token = seal(payload, secret, { ttl: 900 });
++ const token = seal(payload, secret, { ttlSeconds: 900 });
++ // or: seal(payload, secret, { ttl: '15m' })
+```
+
+Tokens issued by 2.0.0 still open in 3.0.0. The token format did not change.
+
+### Digest option is `hash`
+
+```diff
+- hmac(data, secret, { algo: 'sha512' });
+- await pbkdf2(password, { salt, digest: 'sha256' });
+- await encryptWithPassphrase(data, pass, { kdf: 'sha256' });
++ hmac(data, secret, { hash: 'sha512' });
++ await pbkdf2(password, { salt, hash: 'sha256' });
++ await encryptWithPassphrase(data, pass, { hash: 'sha256' });
+```
+
+The old names still work in 3.x. `options.algo` on `sign`, `verify` and the ciphers is not a digest selector and is
+unchanged.
+
+### `pbkdf2` with `sha384`
+
+```diff
+- const key = await pbkdf2(password, { salt, digest: 'sha384' });
++ const key = await pbkdf2(password, { salt, hash: 'sha384', iterations: 250_000 });
+```
+
+Do this only for keys you must reproduce. New keys should use the new default.
+
+### `aes-256-cbc` ciphertext from 2.x
+
+2.x CBC data has no tag, so 3.0.0 refuses it. Read it once with `unsafeNoAuth: true` and encrypt it again.
+
+```diff
+- const plain = decryptSymmetric(ciphertext, key, { algo: 'aes-256-cbc', iv });
++ const plain = decryptSymmetric(ciphertext, key, { algo: 'aes-256-cbc', iv, unsafeNoAuth: true });
++ const fresh = encryptSymmetric(plain, key, { algo: 'aes-256-cbc' }); // store fresh.ciphertext, fresh.iv, fresh.tag
+```
+
+`decryptFromString` never honours `unsafeNoAuth`. A 2.x `encryptToString` CBC token is base64url of the 16-byte IV
+followed by the ciphertext. Decode it, split off the first 16 bytes as `iv`, and pass the rest to `decryptSymmetric`
+as above. For new data, prefer `aes-256-gcm` or `chacha20-poly1305`.
+
+<Callout type="warning">
+  `unsafeNoAuth` skips the integrity check. Use it only in a one-time migration on data you trust, never on input
+  from a request.
+</Callout>
+
+### `seal` `context` and rolling deploys
+
+`seal({ context })` is new. A token sealed with a context only opens with the same context. 2.0.0 does not read
+`context`, so it cannot open such a token. Finish the rollout to 3.0.0 on every instance before you start sealing
+with a context. Tokens sealed without a context open on both versions.
+
+### `sign` keys
+
+```diff
+- const sig = sign(data, rsaPrivateKey, { algo: 'eddsa' });
++ const sig = sign(data, ed25519PrivateKey, { algo: 'eddsa' });
+```
+
+A key that does not match `algo` now throws `INVALID_KEY`. Before, the call signed with the key's own algorithm, and
+other libraries could not verify the result.
+
+The full list of changes is in the [CHANGELOG](https://github.com/ExorTek/auth/blob/master/packages/crypto/CHANGELOG.md).

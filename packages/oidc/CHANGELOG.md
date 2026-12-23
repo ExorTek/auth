@@ -1,42 +1,22 @@
 # @exortek/oidc
 
-## 3.0.2
-
-### Patch Changes
-
-- 1faa714: UserInfo no longer answers 500 for an access token granted a scope named after an `Object.prototype` member, such as `toString`, `constructor` or `__proto__`. Such scopes release no claims, and the claims of the other granted scopes are returned as usual.
-- Updated dependencies [cd31f27]
-  - @exortek/oauth2@3.1.1
-
-## 3.0.1
-
-### Patch Changes
-
-- 02f63c9: Fix the published type of `createClient`'s `jwksOptions`: it pointed at a type that `@exortek/jwks` does not export from its root, so it did not resolve. It now refers to `RemoteJWKSOptions` from `@exortek/jwks/remote`. No runtime change.
-- Updated dependencies [92f57c3]
-- Updated dependencies [92f57c3]
-- Updated dependencies [c96051d]
-- Updated dependencies [c96051d]
-- Updated dependencies [c96051d]
-  - @exortek/oauth2@3.1.0
-  - @exortek/jwt@3.1.0
-
 ## 3.0.0
+
+First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/oidc/upgrading
 
 ### Major Changes
 
+- af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
+  
+  The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
+- 0965358: **Breaking for clients that sent a DPoP-bound access token to UserInfo as a Bearer token: such a request is now refused.**
+  
+  UserInfo read only the `Bearer` scheme and passed the resolver nothing but the token string, so a DPoP-bound access token was answered without any proof, and a client that sent `DPoP <token>` with a proof (RFC 9449 §7.1) was refused.
+  
+  UserInfo now accepts the `Bearer` and `DPoP` schemes. When the resolver returns `cnf.jkt`, or the token is a JWT that carries one, the token is answered only with the `DPoP` scheme and a valid proof by that key for the UserInfo URL (method, URL, `ath`, replay); otherwise it gets a 401 with a `DPoP` challenge. The `DPoP` scheme with a token that is not DPoP-bound is refused. The resolver receives `{ scheme, req }` as a second argument and should return the token's `cnf`. `userinfo.dpop` takes an optional `replayStore` to share the proof replay check across nodes, and `algs`. CORS preflights allow the `DPoP` header.
 - ddaea18: **Breaking:** `@exortek/oidc/provider/fastify` no longer exports `adapt`; it was an internal helper of the plugin.
   
   Register `oidcProviderPlugin` (with `basePath` if needed) instead of adapting handlers yourself. For a single custom route, call the handler directly: `const out = await provider.userinfoHandler()({ method: request.method, url: request.url, headers: request.headers, query: request.query, body: request.body })`, then `reply.status(out.status).headers(out.headers).send(out.body)`.
-
-### Minor Changes
-
-- 124a0b3: The adapters now mount `/authorize` and `/end_session` for a form-encoded `POST` as well as `GET` (RFC 6749 §3.1, OIDC
-  Core §3.1.2.1, RP-Initiated Logout §2). `POST` needs a form body parser: `express.urlencoded()` on Express,
-  `@fastify/formbody` on Fastify.
-  
-  If your app registers its own `POST` route on either path next to `mountOAuth2Server`, `oauth2ServerPlugin`,
-  `mountOidcProvider` or `oidcProviderPlugin`, the two now collide: move yours to another path.
 - aad8d70: `@exortek/oidc/client`: `handleCallback` now returns the UserInfo response itself as `userinfo`. It used to return the
   `id_token` claims with UserInfo merged over them, so `userinfo` also carried `iss`, `aud`, `exp` and `nonce`. The merged
   set is still on `user.raw`, and the `id_token` payload on `claims`. `userinfo` is `undefined` when the provider has no
@@ -48,7 +28,6 @@
   `@exortek/oauth2` server metadata: `token_endpoint_auth_methods_supported` lists the methods the registered clients use (plus the dynamic-registration allowlist when registration is on; a custom registry still advertises every method), `device_authorization_endpoint` appears only when the device grant is enabled, and the document now carries `request_parameter_supported`, `claims_parameter_supported: false`, `introspection_` / `revocation_endpoint_auth_methods_supported` and `authorization_details_types_supported` (when an allowlist is configured). `server.metadataDocument()` returns the document as a plain object. **Behaviour change:** `createServer` throws `INVALID_ARGUMENT` for an OpenID Provider (`oidc.idToken`) without `jwksUri`, which OIDC Discovery makes REQUIRED; add `jwksUri`.
   
   `@exortek/oidc`: `createProvider({ server })` extends `server.metadataDocument()` (grant types, auth methods, response modes and endpoints come from the server; `endpoints.authorization` / `token` become optional) and refuses a server with a different issuer. Without `server`, `response_modes_supported` is `['query']` (it used to advertise `fragment`, which the authorization server rejects).
-- d6b5e24: `oidcLoginPlugin` accepts `onError({ request, reply, error })` for failed logins, as the Express adapter already does. Without it errors still reach Fastify's error handler.
 - 36b8f22: Security: `provider.endSessionHandler()` no longer calls `logout.onLogout` for a request without a verified `id_token_hint`, and refuses a hint whose `nbf` is in the future.
   
   Before, `onLogout` ran for every request to the end-session endpoint, so a host that cleared "the current session" there could be logged out by any cross-site GET. The hook now receives `hintVerified` and the request (`req`), and is skipped unless the hint verified. **Behaviour change:** hosts that relied on the hook firing without a hint must set `logout.allowUnauthenticated: true` (the hook then sees `hintVerified: false`). The hint's `nbf` was also accepted up to `idTokenHintMaxAge` ahead because the tolerance was symmetric; it now allows 60 seconds of skew.
@@ -59,8 +38,23 @@
   
   `oidcLogin` / `mountOidcLogin` / `oidcLoginPlugin` stored the flow session (`state`, PKCE verifier, `nonce`, `createdAt`) as plain base64url JSON, so the browser could rewrite it. They now require `cookie.secret` (at least 32 bytes) and HMAC-sign the cookie (`cookie.seal: 'jwe'` also encrypts it), default the name to `__Host-oidc_flow` when `cookie.secure` is on and `cookie.path` is `/`, and expire the cookie on every callback outcome, including failure. **Behaviour change:** calls without `cookie.secret` throw; pass one, and `cookie.name: 'oidc_flow'` to keep the old name.
 
+### Minor Changes
+
+- 124a0b3: The adapters now mount `/authorize` and `/end_session` for a form-encoded `POST` as well as `GET` (RFC 6749 §3.1, OIDC
+  Core §3.1.2.1, RP-Initiated Logout §2). `POST` needs a form body parser: `express.urlencoded()` on Express,
+  `@fastify/formbody` on Fastify.
+  
+  If your app registers its own `POST` route on either path next to `mountOAuth2Server`, `oauth2ServerPlugin`,
+  `mountOidcProvider` or `oidcProviderPlugin`, the two now collide: move yours to another path.
+- d6b5e24: `oidcLoginPlugin` accepts `onError({ request, reply, error })` for failed logins, as the Express adapter already does. Without it errors still reach Fastify's error handler.
+
 ### Patch Changes
 
+- 50001e9: Fastify: the authorization server routes (`oauth2ServerPlugin`, `oauth2Handlers`) and the OpenID Provider routes (`oidcProviderPlugin`) now return the reply they send. Without it, an `onSend` hook that awaits I/O made Fastify send each response a second time: the client got the first one, but every request logged a 500 "Cannot write headers after they are sent" and a "Reply was already sent" warning, and the `onSend` and `onError` hooks ran twice.
+- a9280c8: Docs: the README login-adapter sample passes the required `cookie.secret`. Without it `mountOidcLogin` and `oidcLoginPlugin` refuse to start (`cookie.secret (>= 32 bytes)`), and the sample's `onSuccess` used a `req` it did not receive. It now takes `({ req, res, claims })`, and the README says the secret is required and that `seal: 'jwe'` also encrypts the flow cookie.
+- dfd63d1: The Express login handlers await an async `onSuccess`. Its rejection now reaches `onError`, as in the Fastify plugin, instead of the app's error handler on Express 5 or an unhandled rejection that ended the process on Express 4. An error that still escapes, such as one thrown by an async `onError`, goes to `next(err)`, and the flow cookie is not re-expired once `onSuccess` has sent the response.
+- 1faa714: UserInfo no longer answers 500 for an access token granted a scope named after an `Object.prototype` member, such as `toString`, `constructor` or `__proto__`. Such scopes release no claims, and the claims of the other granted scopes are returned as usual.
+- 02f63c9: Fix the published type of `createClient`'s `jwksOptions`: it pointed at a type that `@exortek/jwks` does not export from its root, so it did not resolve. It now refers to `RemoteJWKSOptions` from `@exortek/jwks/remote`. No runtime change.
 - 6f03bc7: `./package.json` is now listed in `exports`, so
   `require('@exortek/<name>/package.json')` no longer throws
   `ERR_PACKAGE_PATH_NOT_EXPORTED`. Every published package now does this.
@@ -70,101 +64,15 @@
   document must now also carry `authorization_endpoint` and `token_endpoint`, as the login flow already requires.
 - 0d384b5: `@exortek/oauth2` exports `mapStandardClaims`, the `mapUser` for providers that return the registered OIDC claims.
   `@exortek/oidc/client` uses it instead of its own copy.
-- Updated dependencies [6f03bc7]
-- Updated dependencies [a02998e]
-- Updated dependencies [a02998e]
-- Updated dependencies [0a09e6e]
-- Updated dependencies [a298010]
-- Updated dependencies [bda8a84]
-- Updated dependencies [0a09e6e]
-- Updated dependencies [0a09e6e]
-- Updated dependencies [0d384b5]
-- Updated dependencies [124a0b3]
-- Updated dependencies [757a131]
-- Updated dependencies [757a131]
-- Updated dependencies [5cb8a24]
-- Updated dependencies [c205fb1]
-- Updated dependencies [aad8d70]
-- Updated dependencies [10d2857]
-  - @exortek/oauth2@3.0.0
-  - @exortek/jwks@2.0.0
-  - @exortek/jwt@3.0.0
 - 9e107ff: Error messages for a failed JWKS fetch name only the origin and path of the endpoint. Credentials (`user:pass@`) and the query string, where tokens tend to live, no longer end up in logs. The same redaction now applies to the other packages that fetch through the shared capped fetch (OAuth 2.0 / OIDC discovery, the Have I Been Pwned lookup).
 - 9e1216d: Discovery documents are now checked before use. oauth2 rejects a discovered authorization, token, userinfo, jwks or revocation endpoint that is not https (http stays allowed for loopback hosts). oidc applies the same check to the endpoints in the OP metadata and expires its per-issuer cache after 24 hours (`ttl` option). Registered private-use redirect schemes must now be a reverse domain name such as `com.example.app`, and script-style roots (`javascript`, `data`, `vbscript`, `file`, `blob`, `about`) are refused.
 - 1938f66: The Express login adapter now appends its flow cookie instead of replacing the `Set-Cookie` header, so cookies set earlier in the middleware chain are no longer dropped.
 - 653ebe9: `createClient({ store })` can complete a callback again. `authorize` and `handleCallback` now accept `sessionBinding` and pass it to the underlying flow. Before, a store-backed callback without `session` always failed with `SESSION_MISMATCH`.
 - 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
 - ca3e7e9: Cookie name prefixes `__Host-` and `__Secure-` are now matched case-insensitively, as browsers match them (RFC 6265bis). A name such as `__host-sid` with `secure: false`, a `domain` or a `path` other than `/` now throws when the cookie is serialised. Before, it was emitted and the browser silently dropped it.
-- Updated dependencies [698d3b7]
-- Updated dependencies [b26cc2c]
-- Updated dependencies [7b9a9d4]
-- Updated dependencies [92f0698]
-- Updated dependencies [c1d51cd]
-- Updated dependencies [0c489bc]
-- Updated dependencies [967b4a4]
-- Updated dependencies [74edc61]
-- Updated dependencies [74edc61]
-- Updated dependencies [9e107ff]
-- Updated dependencies [4ff4d2d]
-- Updated dependencies [9e107ff]
-- Updated dependencies [c14ef33]
-- Updated dependencies [8e7a8b9]
-- Updated dependencies [74edc61]
-- Updated dependencies [fc890f0]
-- Updated dependencies [595f607]
-- Updated dependencies [4ff4d2d]
-- Updated dependencies [1b40b26]
-- Updated dependencies [6016d60]
-- Updated dependencies [ccbf6a9]
-- Updated dependencies [35cf990]
-- Updated dependencies [6e6177f]
-- Updated dependencies [2e630f1]
-- Updated dependencies [93c1544]
-- Updated dependencies [2fadbbf]
-- Updated dependencies [be36ca8]
-- Updated dependencies [984e14f]
-- Updated dependencies [91114b4]
-- Updated dependencies [d477d23]
-- Updated dependencies [9e1216d]
-- Updated dependencies [1938f66]
-- Updated dependencies [d486aeb]
-- Updated dependencies [8b06e8c]
-- Updated dependencies [5c9c185]
-- Updated dependencies [1b4c418]
-- Updated dependencies [979b7f9]
-- Updated dependencies [6d7689e]
-- Updated dependencies [7e2cfd9]
-- Updated dependencies [9095d1b]
-- Updated dependencies [74edc61]
-- Updated dependencies [898680c]
-- Updated dependencies [36b8f22]
-- Updated dependencies [1b4c418]
-- Updated dependencies [f04ac7e]
-- Updated dependencies [a3cac73]
-- Updated dependencies [15fa25b]
-- Updated dependencies [a3cac73]
-- Updated dependencies [2e630f1]
-- Updated dependencies [979b7f9]
-- Updated dependencies [373cb75]
-- Updated dependencies [81a9290]
-- Updated dependencies [984e14f]
-- Updated dependencies [2fd87a4]
-- Updated dependencies [98a76e3]
-- Updated dependencies [979b7f9]
-- Updated dependencies [36b8f22]
-- Updated dependencies [6885779]
-- Updated dependencies [6d7689e]
-- Updated dependencies [ca168d3]
-- Updated dependencies [96602d5]
-- Updated dependencies [80350ab]
-- Updated dependencies [ca3e7e9]
-- Updated dependencies [1f6fbbb]
-- Updated dependencies [3bd8662]
-- Updated dependencies [d486aeb]
-- Updated dependencies [d486aeb]
-- Updated dependencies [3c663f7]
-  - @exortek/jwt@3.0.0
+- Updated dependencies
   - @exortek/jwks@2.0.0
+  - @exortek/jwt@3.0.0
   - @exortek/oauth2@3.0.0
 
 ## 2.0.0

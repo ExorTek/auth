@@ -1,0 +1,123 @@
+---
+title: 'session/upgrading — from 2.x to 3.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading from 2.x to 3.0.0
+
+<Callout type="warning">
+  **Every cookie issued by 2.0.0 is refused after the upgrade.** This covers session cookies and
+  trusted-device cookies. Session cookies now carry `typ: 'sess'` and trusted-device cookies
+  `typ: 'td'`, and each reader requires its own value. Cookies from 2.0.0 carry no `typ`. Every user
+  signs in again once, and every trusted device is forgotten, so users pass the second factor once
+  more on every device. There is no compatibility reader. Plan the upgrade for a time when one
+  forced sign-in is acceptable.
+</Callout>
+
+This page covers the move from `@exortek/session` 2.0.0 to 3.0.0. Version 3.0.0 collects every
+change made since 2.0.0. Every older line is end of life and deprecated on npm.
+
+## Before you upgrade
+
+- **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0` (it was `>=22.0.0`). Package managers
+  that enforce `engines` refuse the install on an older Node.
+- **Upgrade `@exortek/crypto` to 3.x in the same step.** `@exortek/session` 3.0.0 depends on
+  `@exortek/crypto` 3.x. If your app also imports `@exortek/crypto` 2.x directly, you get two copies.
+  Then `err instanceof CryptoError` does not match an error thrown by the other copy.
+- **Pick the time.** All users sign in again and redo the second factor once (see above).
+
+## What changed
+
+| Change | Before (2.0.0) | Now (3.0.0) | What to do |
+| --- | --- | --- | --- |
+| Session cookie purpose | No `typ` claim | `typ: 'sess'` is written and required | Nothing. 2.0.0 cookies fail once; users sign in again. |
+| Trusted-device cookie purpose | No `typ` claim | `typ: 'td'` is written and required | Nothing. Devices are forgotten once; users pass the second factor again. |
+| Cookie lifetime | Every session cookie had `Max-Age` | Only `rememberMe: true` sessions get `Max-Age`. Others end with the browser session. Server-side expiry is unchanged. | Pass `rememberMe: true` where the cookie must outlive the browser. |
+| Store failures | The store's own error escaped | `SessionError` with code `STORE_ERROR` (500); the original error is on `err.cause` | Catch `SessionError` and read `err.cause` instead of catching driver errors. |
+| Revoke during `rotate()` | The successor could survive `revokeAllForUser()` / `revokeAllExceptCurrent()` | `rotate()` throws `SESSION_NOT_FOUND` when the user's sessions were revoked while it ran | Treat it like any other `SESSION_NOT_FOUND`: clear the cookie and ask for sign-in. |
+| Concurrent `rotate()` on one cookie | Two workers could both mint a successor | With a store that has `consume()` (memory, Redis), only one wins; the other gets `SESSION_NOT_FOUND` | Same as above. |
+| Async `revokedBefore` in `trustedDevice.verify()` | The Promise was ignored, so revoked devices still passed | `verify()` throws `INVALID_ARGUMENT` | Call `trustedDevice.verifyAsync()`. |
+| `revokedBefore` returns a non-number | Compared as is | `verify()` returns `false` for anything other than a finite number, `null` or `undefined` | Return epoch milliseconds, `null` or `undefined`. |
+| `isDeviceRevoked` set | Option did not exist | Cookies without a device id are refused | Nothing for 2.0.0 cookies: they are already refused. |
+| Redis user index key | `<prefix>u:<uid>` | `<prefix>u:sess:<uid>`; the old set is still read, never written | Nothing. See [Redis data written by 2.0.0](#redis-data-written-by-200). |
+| Memory store per-user cap | No cap | `maxSessionsPerUser` defaults to 50; a new session past it drops that user's least recently used session | Set `maxSessionsPerUser` if one user needs more. |
+| Memory store full | Evicted by global LRU | Drops the least recently used session of the user with the most sessions first | Nothing. Keep rate limiting on the login route. |
+| Memory store records | Mutating `session.claims` changed the stored record | Records are copied in and out | Call `update()` to change a stored session. |
+| `__host-` / `__secure-` cookie names | Matched case-sensitively; a bad lower-case name was sent and the browser dropped it | Matched case-insensitively; a name like `__host-sid` with `secure: false`, a `domain` or a `path` other than `/` throws when the cookie is written | Fix the cookie config. |
+| `cookie.partitioned` | Ignored | Emits `Partitioned`; with `secure: false` it throws `INVALID_ARGUMENT` | Use `partitioned` only with secure cookies. |
+| Duration with an unknown unit | Rejected by the parse step | Rejected by config validation, same `INVALID_ARGUMENT`, new message | Nothing, unless you match on `err.message`. |
+| Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node. |
+
+## Code changes
+
+### Sessions that must survive a browser restart
+
+Plain logins now get a browser-session cookie. Pass `rememberMe` for the ones that must persist.
+
+```diff
+- const { cookie } = await sessions.issue({ userId: user.id });
++ const { cookie } = await sessions.issue({ userId: user.id, rememberMe: req.body.remember === true });
+```
+
+`rememberMe` also doubles the TTL, as it did before. `rotate()` keeps the cookie kind of the old
+session.
+
+### Store errors
+
+```diff
+  try {
+    await sessions.revokeAllForUser(userId);
+  } catch (err) {
+-   if (err instanceof RedisError) retryLater();
++   if (err instanceof SessionError && err.code === ErrorCode.STORE_ERROR) retryLater(err.cause);
+  }
+```
+
+### Async `revokedBefore`
+
+A `revokedBefore` that reads a database or Redis returns a Promise. `verify()` now throws on it.
+Switch to `verifyAsync()`.
+
+```diff
+  const trusted = createTrustedDeviceCookie({
+    secret: process.env.TD_SECRET,
+    revokedBefore: userId => db.devicesRevokedAt(userId),
+  });
+
+- if (trusted.verify(req, user.id)) skipSecondFactor();
++ if (await trusted.verifyAsync(req, user.id)) skipSecondFactor();
+```
+
+`verifyAsync()` returns `false` when `revokedBefore` rejects.
+
+### Revoking a single device
+
+New in 3.0.0. `issue()` takes an optional `deviceId` (random when omitted), `readDeviceId(req, userId)`
+reads it back, and `isDeviceRevoked(userId, deviceId)` forgets one device. Only a result of `false`
+keeps the device. An async hook also needs `verifyAsync()`.
+
+```diff
+  const trusted = createTrustedDeviceCookie({
+    secret: process.env.TD_SECRET,
++   isDeviceRevoked: (userId, deviceId) => db.isDeviceRevoked(userId, deviceId),
+  });
+```
+
+## Redis data written by 2.0.0
+
+The key layout of session records (`<prefix><sid>`) and tombstones (`<prefix>rev:<sid>`) is
+unchanged. The per-user index moved from `<prefix>u:<uid>` to `<prefix>u:sess:<uid>`, and 3.0.0 adds
+`<prefix>rb:<uid>`, a per-user revocation cut-off that lives five minutes.
+
+3.0.0 still reads the old `<prefix>u:<uid>` set but never writes to it. Sessions written by 2.0.0
+therefore still show up in `listByUser()` and `countActive()`, and `revokeAllForUser()` still revokes
+them. Their cookies no longer work, so no request can use them. They expire with their normal TTL.
+With `concurrentLimit`, they count toward the limit until then and are evicted first as the oldest.
+No migration script is needed. If you want a clean list at once, call `revokeAllForUser()` for each
+user after the upgrade.
+
+## Full changelog
+
+See the [3.0.0 changelog](https://github.com/ExorTek/auth/blob/master/packages/session/CHANGELOG.md).

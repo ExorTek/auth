@@ -9,4 +9,5 @@ export default {
   middleware: 'middleware — framework adapters',
   production: 'production — deployment checklist',
   errors: 'errors — SecurityError',
+  upgrading: 'upgrading — from 2.x',
 };

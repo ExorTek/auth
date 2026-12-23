@@ -6,4 +6,5 @@ export default {
   session: 'Session Management',
   middleware: 'Framework adapters',
   errors: 'errors — OidcError',
+  upgrading: 'upgrading — from 2.x',
 };

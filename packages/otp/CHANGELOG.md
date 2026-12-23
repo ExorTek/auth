@@ -2,8 +2,13 @@
 
 ## 2.0.0
 
+First release of the 2.x line. It collects every change since 1.1.5; upgrade notes: https://auth.memet.dev/otp/upgrading
+
 ### Major Changes
 
+- af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
+  
+  The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - d9cdb54: Internal helpers are no longer exported from public subpaths. They were never
   documented as API.
   
@@ -33,6 +38,11 @@
 
 ### Patch Changes
 
+- a9280c8: `consumeBackupCode` accepts the reply of the atomic deletes its docs recommend.
+  
+  It used to resolve `true` only when `store.remove(key, hash)` resolved exactly `true`. Redis `SREM` resolves `1` and a SQL `DELETE` reports a row count, so a store built as the docs describe deleted the hash and `consumeBackupCode` still answered `false`: the user's valid recovery code was burnt and the login refused.
+  
+  `store.remove` may now resolve `true` / `false` or the number of deleted entries (`> 0` means the code was spent). Any other reply (`undefined`, `'OK'`, a result object) throws `INVALID_ARGUMENT`, so a store with the wrong contract fails loudly instead of spending codes silently. The backup-code docs show a complete Redis store and a SQL store, and note that `key` must be a string.
 - 6f03bc7: `./package.json` is now listed in `exports`, so
   `require('@exortek/<name>/package.json')` no longer throws
   `ERR_PACKAGE_PATH_NOT_EXPORTED`. Every published package now does this.

@@ -1,0 +1,108 @@
+---
+title: 'apikey/upgrading — from 1.x to 2.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading `@exortek/apikey` from 1.x to 2.0.0
+
+This page covers the move from `@exortek/apikey` 1.2.0, the last version on npm before 2.0.0, to 2.0.0. Every older
+line is end of life and is deprecated on npm. Keys issued by 1.2.0 keep verifying. The token format and the record
+shape did not change. Most changes are in the middleware responses and in how store failures are reported.
+
+## Before you upgrade
+
+- **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0`. Package managers that enforce `engines` refuse the
+  install on Node 22.0 to 22.9.
+- **Optional peers.** `express` (`>=4`), `fastify` (`>=4`), `ioredis` (`>=5.0.0`) and `redis` (`>=4.0.0`) are
+  declared as optional peer dependencies. Install only the ones you use.
+- **Clients that parse error bodies.** If a client reads `reason` from a 401 or the `error` of a 403, change the
+  client or set `exposeReason: true` before you deploy.
+
+## What changed
+
+| Change | Before (1.2.0) | Now (2.0.0) | What to do |
+| --- | --- | --- | --- |
+| Middleware 401 body for a bad key | `{ error: 'invalid_api_key', reason }`, for example `not_found` or `bad_secret` | `{ error: 'invalid_api_key' }` | Read the reason in `onFailure`, or set `exposeReason: true` |
+| Middleware 403 body for a missing scope | `{ error: 'invalid_api_key', reason: 'missing_scope' }` | `{ error: 'insufficient_scope' }` | Match on `insufficient_scope`. With `exposeReason: true` the body also has `reason` |
+| Middleware 503 body | `{ error: 'invalid_api_key', reason: 'store_unavailable' }` | Unchanged | Nothing |
+| `WWW-Authenticate` header | Not sent | Sent on 401 and 403 with the `bearer` scheme (the default), as RFC 6750 asks | Nothing, unless a test asserts on headers |
+| `onFailure(ctx, verifyResult)` | Did not exist | Called on every rejection with the real reason | Use it for logs |
+| `Authorization` header parsing | A tab between `Bearer` and the key was accepted | Only a space | Send `Bearer <key>` with a space |
+| `revokeApiKey`, `revokeAllForUser`, `listApiKeys`, `rehashApiKey` on a store failure | The store's own error escaped | `ApiKeyError` with `code: 'STORE_ERROR'`. The original is on `err.cause` | Catch `ApiKeyError` and read `err.cause` |
+| Redis store command failures | Raw driver error | `STORE_ERROR` (500) with the driver error on `cause` | Same as above |
+| `updateLastUsed: true` | One full record write per successful verify | At most one write per `lastUsedThrottleMs` (default `60000`). Stores may implement `touch(id, at)` | Pass `lastUsedThrottleMs: 0` to write on every verify |
+| Redis `lastUsedAt` | Written into the record | Written to `<keyPrefix>lu:<id>` and merged on read | Nothing. See the rolling deploy note |
+| Redis per-user index | `<keyPrefix>u:<userId>` | `<keyPrefix>u:apikey:<userId>`. The old set is still read, never written | Nothing. See the Redis section |
+| Memory store records | Shared by reference | Deep-copied in and out. `verifyApiKey` returns a frozen `scopes` array | Copy `scopes` before you change it |
+| Unparseable Redis revocation tombstone | Ignored, so the key looked active | The key stays revoked | Nothing |
+| `@exortek/apikey/express`, `@exortek/apikey/fastify` | Did not exist | Same modules as `./middleware/express` and `./middleware/fastify` | Optional. Both paths work |
+| `maskApiKey` | Alias of `mask` | Deprecated alias. Removed in the next major | Use `mask` |
+
+## Code changes
+
+### Middleware failure reasons
+
+```diff
+  app.use('/v1', apiKeyMiddleware({
+    store,
+    requiredScopes: ['read:orders'],
++   onFailure: (ctx, result) => log.warn({ reason: result.reason }, 'api key rejected'),
+  }));
+```
+
+To keep the 1.2.0 401 bodies for a client you cannot change yet:
+
+```diff
+  app.use('/v1', apiKeyMiddleware({
+    store,
++   exposeReason: true,
+  }));
+```
+
+<Callout type="warning">
+  `exposeReason: true` tells a caller whether a key id exists. Use it only while you move clients off the reason
+  field.
+</Callout>
+
+A client that checked for the 403 must look for the new error name:
+
+```diff
+- if (res.status === 403 && body.reason === 'missing_scope') {
++ if (res.status === 403 && body.error === 'insufficient_scope') {
+```
+
+### Store errors
+
+```diff
+  try {
+    await revokeApiKey(id, { store });
+  } catch (err) {
+-   if (err instanceof RedisError) retryLater();
++   if (err instanceof ApiKeyError && err.code === 'STORE_ERROR') retryLater(err.cause);
+  }
+```
+
+### Frozen `scopes`
+
+```diff
+- req.apiKey.scopes.push('admin:*');
++ const scopes = [...req.apiKey.scopes, 'admin:*'];
+```
+
+## Redis store and rolling deploys
+
+Keys created by 1.2.0 are listed in `<keyPrefix>u:<userId>`. 2.0.0 adds new keys to `<keyPrefix>u:apikey:<userId>`
+and reads both sets. So `listApiKeys` and `revokeAllForUser` still find keys created before the upgrade. Entries for
+records that are gone are pruned from both sets on read. No data migration is needed. Each index read sends one extra `SMEMBERS`
+for the old set.
+
+During a rolling deploy:
+
+- A key created by a 2.0.0 instance is only in the new set. A 1.2.0 instance does not see it in `listApiKeys` or
+  `revokeAllForUser`. Run bulk revocations from an upgraded instance.
+- Revocations use the same tombstone key in both versions, so a revoked key is refused everywhere.
+- 1.2.0 does not read `<keyPrefix>lu:<id>`, so it can show an older `lastUsedAt`.
+
+The full list of changes is in the [CHANGELOG](https://github.com/ExorTek/auth/blob/master/packages/apikey/CHANGELOG.md).

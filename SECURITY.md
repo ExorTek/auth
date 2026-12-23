@@ -5,31 +5,51 @@
 `@exortek/*` packages follow **semver**. Security fixes land on the current major line of each package; older major
 lines are not patched unless the project has an explicit LTS commitment (none does today).
 
+<!-- supported-versions:start -->
 | Package               | Supported       |
 | --------------------- | --------------- |
-| `@exortek/crypto`     | `2.x` — current |
-| `@exortek/security`   | `2.x` — current |
-| `@exortek/otp`        | `1.x` — current |
-| `@exortek/password`   | `2.x` — current |
-| `@exortek/session`    | `2.x` — current |
-| `@exortek/jwk`        | `1.x` — current |
-| `@exortek/jws`        | `1.x` — current |
-| `@exortek/jwt`        | `2.x` — current |
-| `@exortek/jwe`        | `2.x` — current |
-| `@exortek/challenge`  | `2.x` — current |
-| `@exortek/apikey`     | `1.x` — current |
-| `@exortek/magic-link` | `3.x` — current |
-| `@exortek/jwks`       | `1.x` — current |
-| `@exortek/ua`         | `1.x` — current |
-| `@exortek/opaque`     | `2.x` — current |
-| `@exortek/passkey`    | `2.x` — current |
-| `@exortek/paseto`     | `2.x` — current |
-| `@exortek/oauth2`     | `2.x` — current |
-| `@exortek/oidc`       | `2.x` — current |
-| `@exortek/auth`       | `2.x` — current |
+| `@exortek/apikey`     | `2.x` — current |
+| `@exortek/auth`       | `3.x` — current |
+| `@exortek/challenge`  | `3.x` — current |
+| `@exortek/crypto`     | `3.x` — current |
+| `@exortek/jwe`        | `3.x` — current |
+| `@exortek/jwk`        | `2.x` — current |
+| `@exortek/jwks`       | `2.x` — current |
+| `@exortek/jws`        | `2.x` — current |
+| `@exortek/jwt`        | `3.x` — current |
+| `@exortek/magic-link` | `4.x` — current |
+| `@exortek/oauth2`     | `3.x` — current |
+| `@exortek/oidc`       | `3.x` — current |
+| `@exortek/opaque`     | `3.x` — current |
+| `@exortek/otp`        | `2.x` — current |
+| `@exortek/paseto`     | `3.x` — current |
+| `@exortek/passkey`    | `3.x` — current |
+| `@exortek/password`   | `3.x` — current |
+| `@exortek/security`   | `3.x` — current |
+| `@exortek/session`    | `3.x` — current |
+| `@exortek/ua`         | `2.x` — current |
+<!-- supported-versions:end -->
 
-Everything else in the roadmap is **not yet published** — file bug reports through the usual template once a version is
-out.
+The table is generated from each package's `package.json` when versions are bumped (`node scripts/security-table.mjs`).
+
+Every earlier major line is end of life. The December 2026 releases moved all 20 packages to a new major, and the fixes
+below exist only on those lines; every version before them is deprecated on npm. Each package has upgrade notes at
+`https://auth.memet.dev/<package>/upgrading`.
+
+### Fixed in the December 2026 releases
+
+These issues affect the versions npm served before the December 2026 releases. Upgrade to the supported line above.
+
+- `@exortek/security` up to 2.0.0 and `@exortek/ua` up to 1.0.4: in the Fastify plugins, a request refused by the CSRF
+  check, the rate limiter or the bot guard still reached the route handler once an `onSend` hook awaited.
+- `@exortek/oauth2` up to 2.0.0: the GitHub, Discord, Facebook, Reddit and Twitter presets signed users in with the
+  subject `"undefined"` when the provider returned no usable user id.
+- `@exortek/oauth2` up to 2.0.0: the pushed authorization request endpoint stored any request body for 90 seconds, so a
+  public `client_id` was enough to exhaust the server's memory.
+- `@exortek/passkey` up to 2.0.0: with the default options, a crafted `x5c` element in a registration's attestation made
+  the server allocate memory of an attacker-chosen size.
+- `@exortek/jws` up to 1.1.0 and `@exortek/jwt` up to 2.0.0: with `HS256` and an asymmetric algorithm in one
+  allowlist, a token whose HMAC was keyed with the public key was accepted when that key was passed as PEM bytes (a `Buffer`).
 
 ## Reporting a vulnerability
 
@@ -109,8 +129,8 @@ reporting policy above.
   front, so the middleware never reads it. The client IP comes from the framework (`req.ip`), which only honours
   forwarded headers when you configure its own proxy trust (Express `app.set('trust proxy', …)`, Fastify
   `trustProxy`). Passing `rateLimit.trustProxy` is rejected.
-- **Every failure carries a machine-readable code** (`CryptoError`, `SecurityError`, `OtpError`, `PasswordError`,
-  `SessionError`, `JwkError`, `JwsError`) so callers branch on `code`, not on message text that can change across versions.
+- **Every failure carries a machine-readable code** (each package throws its own `<Package>Error`, such as
+  `CryptoError` or `JwtError`) so callers branch on `code`, not on message text that can change across versions.
 - **RFC test-vector coverage** for every standardised primitive: RFC 4226 Appendix D (HOTP), RFC 6238 Appendix B (TOTP),
   RFC 7914 §12 (scrypt), RFC 7914 §11 (PBKDF2-HMAC-SHA-256), RFC 9106 (Argon2), RFC 7638 §3.1 (JWK thumbprint), and RFC 7515 Appendix A
   (JWS reference tokens for HS256 / RS256 / ES256 / ES512). `yarn test` from the workspace root exercises them.

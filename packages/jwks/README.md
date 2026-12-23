@@ -192,6 +192,8 @@ import { JwksError, ErrorCode } from '@exortek/jwks';
 // ErrorCode.ALG_MISMATCH     — key found, alg differs (status 401)
 ```
 
+Renamed in 2.0.0: `KID_NOT_FOUND` → `KEY_NOT_FOUND`; `ErrorCode.KID_NOT_FOUND` remains as a deprecated alias with the new value.
+
 Branch on `err.code`, never on the message.
 
 `@exortek/jwt` `verify` does not wrap what a resolver throws. A `JwksError`

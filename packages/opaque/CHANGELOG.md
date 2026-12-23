@@ -1,15 +1,17 @@
 # @exortek/opaque
 
-## 2.1.0
+## 3.0.0
 
-### Minor Changes
+First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/opaque/upgrading
 
-- 9d56ecb: The memory stores reject invalid `sweepMs` (and, for magic-link, `maxRecords`) values with the package error instead of
-  accepting them: `sweepMs: 0` used to start a 1 ms timer and `maxRecords: 0` refused every link.
+### Major Changes
+
+- 6e3f539: Released as a major version. Changes filed as minor since 2.0.0 break existing callers: `verify` resolves `{ valid: false, reason: 'store_unavailable' }` instead of rejecting, `create` and `revoke` throw `STORE_ERROR`, a full `memoryStore` throws `STORE_FULL` instead of evicting a live token, and `create` refuses a non-positive `expiresIn`.
   
-  `@exortek/opaque`: the memory store now also exposes `_stop()`, the name the other packages use. `stop()` keeps working.
-- 22969f5: `listPendingForEmail` and opaque `verify` accept `now`, the testing clock override the neighbouring functions already
-  take.
+  This version depends on `@exortek/crypto` 3.x. An application that also imports `@exortek/crypto` 2.x directly ends up with two copies, and `err instanceof CryptoError` does not match across them: upgrade crypto in the same step. Upgrade notes: https://auth.memet.dev/opaque/upgrading
+- af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
+  
+  The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - 22969f5: A failing store is now reported the same way by every function, custom stores included.
   
   **Behaviour change.** Functions that used to let the store's own error escape now throw the package error with
@@ -24,41 +26,29 @@
   
   `@exortek/opaque` `create` also rejects an `expiresIn` that does not parse or is not positive with `INVALID_ARGUMENT`;
   `0` or a negative value used to mint an already expired token.
-- 1b4c418: New `ErrorCode.STORE_ERROR` (500). Redis store: a failing Redis command is now `OpaqueError` `STORE_ERROR` (driver error on `cause`) instead of the raw driver error.
 - 3d0a6d0: `generate()` no longer treats names from `Object.prototype` as formats: `format: 'toString'` used to return the constant `"[object Object]"` and `generator: 'toString'` returned `usr_[object Undefined]`; both now throw `INVALID_ARGUMENT`.
   
   `create` stores the absolute expiry in the record (reserved key `_exp`) and `verify` enforces it and strips it from the returned `metadata`, so a custom store that ignores `expiresIn` can no longer keep an expired token alive. An expired token still reports `{ valid: false, reason: 'not_found' }`. Records written before this change carry no `_exp` and keep working; metadata passed to `create` may not use the key `_exp`.
   
   **Behaviour change.** `memoryStore` copies records on the way in and out (mutating a verified `metadata` no longer rewrites the stored token) and no longer evicts the oldest live token at `maxEntries`: expired entries are dropped first, and if the store is still full `set` throws `STORE_FULL` (`err.code`, HTTP 503). Callers that relied on silent FIFO eviction must raise `maxEntries` or use `redisStore`.
 
+### Minor Changes
+
+- 9d56ecb: The memory stores reject invalid `sweepMs` (and, for magic-link, `maxRecords`) values with the package error instead of
+  accepting them: `sweepMs: 0` used to start a 1 ms timer and `maxRecords: 0` refused every link.
+  
+  `@exortek/opaque`: the memory store now also exposes `_stop()`, the name the other packages use. `stop()` keeps working.
+- 22969f5: `listPendingForEmail` and opaque `verify` accept `now`, the testing clock override the neighbouring functions already
+  take.
+- 1b4c418: New `ErrorCode.STORE_ERROR` (500). Redis store: a failing Redis command is now `OpaqueError` `STORE_ERROR` (driver error on `cause`) instead of the raw driver error.
+
 ### Patch Changes
 
 - 10d2857: Type declarations only: references to types that did not exist now point at real ones, so they no longer resolve to `any`.
   No runtime change.
-- Updated dependencies [15f3721]
-- Updated dependencies [49caa94]
-- Updated dependencies [578922d]
-- Updated dependencies [15f3721]
-- Updated dependencies [d9cdb54]
-- Updated dependencies [49caa94]
-- Updated dependencies [c475d2c]
-- Updated dependencies [a7cf5cf]
-- Updated dependencies [6f03bc7]
-  - @exortek/crypto@3.0.0
 - 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
 - eb14065: Declare `ioredis` and `redis` as optional peer dependencies (the Redis stores accept either client) and export `./package.json`, matching `@exortek/session` and `@exortek/paseto`.
-- Updated dependencies [452df30]
-- Updated dependencies [452df30]
-- Updated dependencies [452df30]
-- Updated dependencies [941ed73]
-- Updated dependencies [a17b596]
-- Updated dependencies [e12243f]
-- Updated dependencies [452df30]
-- Updated dependencies [452df30]
-- Updated dependencies [53d477f]
-- Updated dependencies [452df30]
-- Updated dependencies [33065ab]
-- Updated dependencies [80350ab]
+- Updated dependencies
   - @exortek/crypto@3.0.0
 
 ## 2.0.0

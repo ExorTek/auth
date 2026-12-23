@@ -6,4 +6,5 @@ export default {
   backup: 'backup — recovery codes',
   security: 'security — recommendations',
   errors: 'errors — OtpError',
+  upgrading: 'upgrading — from 1.x',
 };

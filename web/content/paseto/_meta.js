@@ -6,4 +6,5 @@ export default {
   'token-pair': 'tokenPair — access + refresh',
   stores: 'stores — refresh adapters',
   errors: 'errors — PasetoError',
+  upgrading: 'upgrading — from 2.x',
 };

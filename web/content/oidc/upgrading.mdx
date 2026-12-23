@@ -1,0 +1,150 @@
+---
+title: 'oidc/upgrading — from 2.x to 3.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading from 2.x to 3.0.0
+
+<Callout type="warning">
+  **The login adapters need `cookie.secret`.** `oidcLogin`, `mountOidcLogin` and `oidcLoginPlugin`
+  now seal the flow cookie and throw at startup without a secret of at least 32 bytes. Logins in
+  progress during the deploy fail once, because the old cookie cannot be read.
+</Callout>
+
+This page covers the move from `@exortek/oidc` 2.0.0 to 3.0.0. Version 3.0.0 collects every change
+made since 2.0.0. Every older line (1.x and 2.x) is end of life and deprecated on npm.
+
+## Before you upgrade
+
+- **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0` (it was `>=22.0.0`). Package managers
+  that enforce `engines` refuse the install on an older Node.
+- **Upgrade `@exortek/oauth2` to 3.x in the same step.** `@exortek/oidc` 3.0.0 depends on
+  `@exortek/oauth2` 3.x, `@exortek/jwt` 3.x and `@exortek/jwks` 2.x. If your app also imports an older
+  major of one of them directly, you get two copies, and `instanceof` checks on their error classes
+  fail across the copies. Read [oauth2/upgrading](/oauth2/upgrading) too: the relying-party client
+  and the OpenID Provider sit on top of it.
+
+## What changed
+
+| Change | Before (2.0.0) | Now (3.0.0) | What to do |
+| --- | --- | --- | --- |
+| Login adapter cookie secret | Not needed; the flow cookie was plain base64url JSON | `cookie.secret` (at least 32 bytes) is required; the adapters throw a `TypeError` without it. The cookie is HMAC-signed, and `cookie.seal: 'jwe'` also encrypts it. | Pass `cookie.secret` from your secret store. |
+| Login adapter cookie name | `oidc_flow` | `__Host-oidc_flow` when `cookie.secure` is on and `cookie.path` is `/`; `oidc_flow` otherwise | If you read the cookie by name, pass `cookie.name: 'oidc_flow'`. |
+| Login adapter cookie on failure | Kept after a failed callback | Expired on every callback outcome | Nothing. |
+| Async `onSuccess` on Express | A rejection went to the app's error handler, or ended the process on Express 4 | Awaited; a rejection reaches `onError` | Nothing. |
+| `handleCallback().userinfo` | The id_token claims with UserInfo merged over them, so it also had `iss`, `aud`, `exp` and `nonce` | The UserInfo response as received; `undefined` when the provider has no UserInfo endpoint | Read id_token claims from `claims`. The merged set is on `user.raw`. |
+| Store-backed `createClient` | A callback was found by `state` alone | `handleCallback` without `session` fails with `SESSION_MISMATCH` unless `authorize` and `handleCallback` get the same `sessionBinding` | Pass `sessionBinding` to both. |
+| `user.email` from `handleCallback` | Set whatever `email_verified` said | Set only when `email_verified` is `true`; otherwise the address is on `user.unverifiedEmail` | Read `claims.email` with `claims.email_verified`, or `user.unverifiedEmail`. Do not link accounts by an unverified address. |
+| id_token checks | `azp` checked only with several audiences | `azp`, when present, must equal the client id; a flow session without a nonce is `NONCE_MISMATCH` | Nothing for a conforming provider. |
+| Discovery | Endpoints of any scheme; cached for the process lifetime | Endpoints must be https (http only for loopback hosts); the per-issuer cache expires after 24 hours | Serve the provider over https. |
+| `endSessionUrl` discovery | Any document with `end_session_endpoint` | The document must also carry `authorization_endpoint` and `token_endpoint` | Nothing for a conforming provider. |
+| `logout.idTokenHintMaxAge` | Default `'30d'` | Default `'1d'` | Set it if your clients log out with older hints. |
+| `logout.onLogout` | Called for every end-session request | Called only with a verified `id_token_hint`. It also receives `hintVerified` and `req`. | Set `logout.allowUnauthenticated: true` to call it without a hint (then `hintVerified` is `false`). |
+| Hint `nbf` | Accepted up to `idTokenHintMaxAge` in the future | 60 seconds of skew | Nothing. |
+| `POST /end_session` and `/authorize` | `GET` only | The adapters also mount a form-encoded `POST`; needs `express.urlencoded()` or `@fastify/formbody` | Move your own `POST` route on these paths elsewhere. |
+| `adapt` from `@exortek/oidc/provider/fastify` | Exported | Removed; it was an internal helper | Register `oidcProviderPlugin`, or call the handler yourself (see below). |
+| UserInfo with a DPoP-bound token | Answered as plain Bearer; the `DPoP` scheme was refused | When the resolver returns `cnf.jkt`, or the token is a JWT that carries one, only the `DPoP` scheme with a valid proof is accepted; otherwise 401 with a `DPoP` challenge. The `DPoP` scheme with an unbound token is refused. | Return the token's `cnf` from `userinfo.resolve`. For several nodes, pass `userinfo.dpop.replayStore`. |
+| `userinfo.resolve` arguments | `(accessToken)` | `(accessToken, { scheme, req })` | Nothing, unless you need the scheme. |
+| UserInfo methods | The adapters mounted `GET` only | The adapters mount `GET` and `POST`; the handler answers other methods with `405` and `Allow` | Nothing. |
+| UserInfo CORS | No CORS headers | Still none, unless you list origins in `userinfo.cors` | Add `userinfo.cors` for browser callers. |
+| Scopes named after `Object.prototype` members | UserInfo answered 500 | Such scopes release no claims | Nothing. |
+| Provider adapter errors | A throwing handler was an unhandled rejection | Generic `500 server_error` | Nothing. |
+| Discovery document | `response_modes_supported` included `fragment` | `['query']` without `server` | Nothing. |
+| `createProvider({ server })` | Option did not exist | Extends `server.metadataDocument()`; refuses a server with a different issuer; the oauth2 server adapters stop serving their own `/.well-known/openid-configuration` | Pass `server` so a single discovery document is served. |
+| Cookie name prefixes | `__Host-` / `__Secure-` matched case-sensitively | Matched case-insensitively; a name such as `__host-x` with `secure: false`, a `domain` or a non-`/` path throws | Fix the cookie config. |
+| Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node. |
+
+## Code changes
+
+### Login adapter secret
+
+```diff
+  mountOidcLogin(app, {
+    client,
++   cookie: { secret: process.env.OIDC_FLOW_SECRET },
+    onSuccess: ({ req, res, claims }) => {
+      req.session.user = claims.sub;
+      res.redirect('/');
+    },
+  });
+```
+
+The same `cookie` option applies to `oidcLoginPlugin`. Add `seal: 'jwe'` to encrypt the cookie
+as well as sign it.
+
+### UserInfo result
+
+```diff
+  const result = await client.handleCallback(req.query, { session });
+- const nonce = result.userinfo.nonce;
+- const issuer = result.userinfo.iss;
++ const nonce = result.claims.nonce;
++ const issuer = result.claims.iss;
+```
+
+`result.userinfo` now holds only what the UserInfo endpoint returned.
+
+### Logout hook
+
+```diff
+  const provider = createProvider({
+    issuer: 'https://op.example.com',
+    logout: {
+      postLogoutRedirectUris: ['https://app.example.com/bye'],
+-     onLogout: ({ sub }) => sessions.revokeAllForUser(sub),
++     onLogout: ({ sub, hintVerified }) => hintVerified && sessions.revokeAllForUser(sub),
++     idTokenHintMaxAge: '7d', // only if clients log out with older hints
+    },
+    // …
+  });
+```
+
+Leave `logout.allowUnauthenticated` off unless the hook only does things that are safe to trigger
+from any cross-site link.
+
+### `adapt` on Fastify
+
+```diff
+- import { adapt } from '@exortek/oidc/provider/fastify';
+- fastify.get('/userinfo', adapt(provider.userinfoHandler()));
++ fastify.get('/userinfo', async (request, reply) => {
++   const out = await provider.userinfoHandler()({
++     method: request.method,
++     url: request.url,
++     headers: request.headers,
++     query: request.query,
++     body: request.body,
++   });
++   return reply.status(out.status).headers(out.headers).send(out.body);
++ });
+```
+
+Or register `oidcProviderPlugin` with `basePath` and let it mount every route.
+
+### UserInfo and DPoP
+
+```diff
+  userinfo: {
+-   resolve: async token => introspect(token),
++   resolve: async token => {
++     const grant = await introspect(token);
++     return grant && { sub: grant.sub, scope: grant.scope, cnf: grant.cnf };
++   },
+  },
+```
+
+### One discovery document
+
+```diff
+  const provider = createProvider({
+    issuer: 'https://op.example.com',
++   server,
+    // …
+  });
+```
+
+## Full changelog
+
+See the [3.0.0 changelog](https://github.com/ExorTek/auth/blob/master/packages/oidc/CHANGELOG.md).

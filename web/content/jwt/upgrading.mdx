@@ -1,0 +1,183 @@
+---
+title: 'jwt/upgrading — from 2.x to 3.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading `@exortek/jwt` from 2.x to 3.0.0
+
+This page covers the move from `@exortek/jwt` 2.0.0 to 3.0.0. Every older
+line, 2.x included, is end of life and deprecated on npm. 3.0.0 closes an
+HS256 forgery with a public key passed as a `Buffer`, tightens claim checks,
+and makes refresh-token rotation atomic. Most callers need no code change.
+Read the table to find the ones that do.
+
+<Callout type="warning">
+  If you verify with an allowlist that holds both an HMAC algorithm (`HS256`,
+  `HS384`, `HS512`) and an asymmetric one, and you pass the public key as a
+  `Buffer`, upgrade now. In 2.0.0 a `Buffer` key was always an HMAC secret, so
+  a call such as `verify(token, fs.readFileSync('public.pem'), { alg: ['RS256', 'HS256'] })`
+  accepted an HS256 token signed with the public key's bytes. Anyone who knows
+  the public key could forge tokens. 3.0.0 refuses that key with `INVALID_KEY`.
+</Callout>
+
+## Before you upgrade
+
+- **Node.js 22.10 or later.** `engines.node` is now `>=22.10.0` (it was
+  `>=22.0.0`). Package managers that enforce `engines` refuse the install on
+  an older Node.
+- **No new dependencies.** `@exortek/jwt` still has no runtime dependencies.
+- **Redis Cluster.** Refresh rotation now runs one Lua script over keys in
+  several hash slots. Redis Cluster refuses it with `CROSSSLOT`. Run the token
+  registry on a single Redis instance, or a primary with replicas.
+- **Memory store.** Records in the memory store do not survive a restart, so
+  every refresh token held there is lost when you deploy the upgrade, as with
+  any restart.
+
+## What changed
+
+| Change | Before (2.0.0) | Now (3.0.0) | What to do |
+| --- | --- | --- | --- |
+| Node.js floor | `>=22.0.0` | `>=22.10.0` | Run Node 22.10 or later. |
+| PEM or DER bytes as an HMAC key | A `Buffer` or `Uint8Array` key was always an HMAC secret, PEM text included | PEM bytes, and bytes that parse as an SPKI, PKCS#1, PKCS#8 or SEC1 DER key, are refused for `HS256` / `HS384` / `HS512` with `INVALID_KEY` | Pass an asymmetric key as a PEM string, a `KeyObject` or a JWK. Use random bytes for HMAC secrets. |
+| Top-level `typ` / `kid` in `sign` | `header.typ` / `header.kid` overrode them | The top-level `typ` / `kid` win | Only calls that pass both with different values change. Drop the top-level option to keep the `header` value. |
+| `crit` in `sign` | Not checked | Must be a non-empty array of unique names, must not list `crit`, and each name must be a header member. Otherwise `INVALID_HEADER` | Fix the header you pass. |
+| Malformed header or payload segment | `INVALID_TOKEN` | `INVALID_HEADER` for the header, `INVALID_PAYLOAD` for the payload, with the decode error as `cause` | Handle the two codes where you branch on `err.code`. `INVALID_TOKEN` stays for a wrong segment count and a bad signature segment. |
+| `exp`, `nbf`, `iat` that are not finite | `{"exp":1e400}` parsed to `Infinity` and never expired | `INVALID_PAYLOAD` | None, unless you mint such tokens. |
+| `iat` in the future with `maxAge` | Passed `maxAge` | `INVALID_PAYLOAD`, unless within `clockTolerance` | Fix the issuer's clock, or set `clockTolerance`. |
+| Negative `clockTolerance` | Accepted | `INVALID_ARGUMENT` | Pass zero or more. |
+| Non-string `iss` with `issuer` set | Coerced to a string by a RegExp matcher | `INVALID_ISSUER` | None. |
+| `g` / `y` RegExp in `issuer`, `audience`, `subject` | Alternated between accept and reject | Every test starts at index 0 | None. |
+| `requiredClaims` | Inherited names such as `toString` counted as present | Only own payload members count | None. |
+| `requireExp` | Did not exist | New opt-in. `true` refuses a token without `exp` with `MISSING_CLAIM` | Set it where every token must expire. |
+| ES curve check on `KeyObject` / PEM keys | `ES256` accepted a P-384 or secp256k1 key (and the same for `ES384`, `ES512`, `ES256K`) | A key on the wrong curve fails with `INVALID_KEY` | Use the curve the algorithm names. |
+| Verify key arrays | An array of `KeyObject`s never matched a token with a `kid` | Arrays may hold `{ kid, key }` entries. A lone key without its own `kid` is used even when the token has one | Optional. Wrap keys as `{ kid, key }` to pick by `kid`. |
+| `tokenPair` without `access.expiresIn` | Signed an access token with no `exp`; `accessExpiresAt` was the current time | `create()` and `rotate()` throw `INVALID_ARGUMENT` | Set `access.expiresIn`. There is no opt-out. |
+| `reuseWindow` | Any value | At most 60 seconds, else `INVALID_ARGUMENT`. A bare number is seconds, as before | Lower it to 60 or less. |
+| `refresh.tokenSize` | Any positive number | An integer of at least 16, else `INVALID_ARGUMENT` | Use 16 or more (default 32). |
+| Replay inside `reuseWindow` | Minted a second refresh lineage | Returns the same successor refresh token with a fresh access token | None. |
+| Failed rotation | The old token was spent with no successor; the client's retry was treated as reuse and revoked the family | Rotation is one atomic store step. A failure leaves the old token usable | None. Custom stores can add the optional `rotate` method. |
+| `revoke(token)` on a rotated token | Deleted only that record; its successor stayed valid | Revokes the whole family | Expect a family logout. Revoking an unused token still deletes only that token. |
+| `revoke` / `revokeAll` options | `{ store }` | Also take `expiresIn`, the lifetime of the family tombstone (default 30 days) | Pass your `refresh.expiresIn`. |
+| `rotate` / `revoke` with a non-string or empty token | A `node:crypto` `TypeError` | `INVALID_ARGUMENT` | None. |
+| Errors thrown by a custom store | Reached the caller as is | `STORE_ERROR` with the original error as `cause` | Branch on `STORE_ERROR`. |
+| Reused `familyId` after reuse detection | Every later login with that `familyId` failed its first rotation with `REFRESH_REUSED` | A tombstone only refuses lineages that started before it | None. |
+| Memory store size | Unbounded | Default `maxSize` is `1_000_000`. A full store throws `STORE_ERROR`. A `maxSize` that is not a positive integer throws `STORE_ERROR` at creation | Raise `maxSize` or use Redis. |
+| Memory store with `gc.strategy: 'lru'` | Evicted the oldest record, revocations included | Evicts only refresh records that were never rotated. Blacklist entries, tombstones and used records stay. If only those remain, `add` throws `STORE_ERROR` | Raise `maxSize` or use Redis. |
+| Redis client shape | Checked on first use | A client without `get`, `set`, `del`, `exists`, `scan` or `eval` throws `STORE_ERROR` when the store is created | Pass a full client. |
+| Redis family revoke | `deleteAll({ familyId })` scanned the whole key prefix | Uses a `<prefix>~fam~<familyId>` index set. Records written by 2.0.0 are not in it | See the next section. Set `scanLegacyFamilies: true` to scan for them. |
+| Redis Cluster | Rotation worked | Rotation fails with `CROSSSLOT` | Use a single instance or a primary with replicas. |
+| New exports | None | `tokenPair.verifyAccess` and `verifyAccess` in `@exortek/jwt/token-pair`; `createMemoryStore`, `createRedisStore` in `@exortek/jwt/stores`; `./package.json` | Optional. |
+
+## Refresh tokens issued by 2.0.0
+
+The Redis key of a refresh record and its JSON shape did not change, so the
+upgrade needs no data migration. On a Redis store:
+
+- An unused 2.0.0 refresh token still rotates. Its successor is a 3.0.0
+  record, with a lineage start time and an entry in the family index.
+- A 2.0.0 token that was already used still trips reuse detection.
+  3.0.0 then writes the family tombstone and revokes the family.
+- 2.0.0 records carry no lineage start time, so any tombstone for their
+  family refuses them. 3.0.0 cannot tell an old lineage from a new one.
+- 2.0.0 records are not in the family index. `revokeAll` and reuse detection
+  do not delete them by default. The tombstone still refuses them, and they
+  expire at their own `exp`. To delete them, create the store with
+  `scanLegacyFamilies: true`. That scans the key prefix, one round trip per
+  hundred keys. Turn it off once your refresh lifetime has passed.
+- A 2.0.0 token replayed inside `reuseWindow` has no recorded successor.
+  It fails with `REVOKED` and the client must use the token it already got.
+
+2.0.0 never wrote family tombstones, so no family is revoked by the upgrade
+itself.
+
+## Code changes
+
+### Pass asymmetric keys as a string or a `KeyObject`
+
+```diff
+- const key = fs.readFileSync('public.pem')
+- const { payload } = await verify(token, key, { alg: ['RS256', 'HS256'] })
++ const key = fs.readFileSync('public.pem', 'utf8')
++ const { payload } = await verify(token, key, { alg: ['RS256'] })
+```
+
+`createPublicKey(fs.readFileSync('public.pem'))` works too. Keep HMAC and
+asymmetric algorithms in separate allowlists.
+
+### Set `access.expiresIn` on every token pair
+
+```diff
+  const pair = await tokenPair.create(payload, {
+    secret: { access: accessKey, refresh: refreshKey },
+-   access: { alg: 'ES256' },
++   access: { alg: 'ES256', expiresIn: '15m' },
+    refresh: { expiresIn: '7d', store },
+  })
+```
+
+The same options go to `rotate()`.
+
+### Pass the tombstone lifetime to `revoke` and `revokeAll`
+
+```diff
+- await tokenPair.revokeAll(familyId, { store })
++ await tokenPair.revokeAll(familyId, { store, expiresIn: '7d' })
+```
+
+Use your `refresh.expiresIn`. Without it the tombstone lives 30 days.
+
+### Handle the new decode error codes
+
+```diff
+  } catch (err) {
+-   if (err.code === 'INVALID_TOKEN') return reply.code(400).send()
++   if (['INVALID_TOKEN', 'INVALID_HEADER', 'INVALID_PAYLOAD'].includes(err.code)) {
++     return reply.code(400).send()
++   }
+  }
+```
+
+### Resolve `typ` / `kid` conflicts in `sign`
+
+```diff
+  await sign(payload, key, {
+    alg: 'ES256',
+-   kid: 'old-key',
+    header: { kid: 'signing-key-2026' },
+  })
+```
+
+Before, `header.kid` won. Now the top-level `kid` wins, so remove the one you
+do not want.
+
+### Lower `reuseWindow` and raise `tokenSize`
+
+```diff
+  await tokenPair.rotate(refreshToken, {
+    ...options,
+-   reuseWindow: 300,
++   reuseWindow: 10,
+  })
+```
+
+```diff
+- refresh: { expiresIn: '7d', store, tokenSize: 8 },
++ refresh: { expiresIn: '7d', store, tokenSize: 32 },
+```
+
+### Verify access tokens from a pair with `verifyAccess`
+
+```diff
+- const { payload } = await verify(accessToken, accessKey, { alg: ['ES256'] })
++ const { payload } = await tokenPair.verifyAccess(accessToken, {
++   secret: { access: accessKey },
++   access: { alg: 'ES256' },
++ })
+```
+
+`verifyAccess` refuses a signed refresh token (`typ: 'refresh+jwt'`) with
+`INVALID_TYP`, even when the verifier holds the refresh key.
+
+Full changelog: https://github.com/ExorTek/auth/blob/master/packages/jwt/CHANGELOG.md

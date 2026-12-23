@@ -6,4 +6,5 @@ export default {
   stores: 'Stores',
   middleware: 'Middleware',
   errors: 'Errors — ApiKeyError',
+  upgrading: 'upgrading — from 1.x',
 };

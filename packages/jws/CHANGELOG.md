@@ -2,20 +2,25 @@
 
 ## 2.0.0
 
+First release of the 2.x line. It collects every change since 1.1.0; upgrade notes: https://auth.memet.dev/jws/upgrading
+
 ### Major Changes
 
+- af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
+  
+  The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - a02998e: `sign` (and `signDetached` / `signJson` in jws) now lets the top-level `kid`
   (and `typ` in jwt) win over the same member of `options.header`, as
   `@exortek/jwe` already did. Before, `options.header` silently overrode them.
   
   Migration: only calls that pass both with different values change. Remove the
   top-level option to keep the value from `options.header`.
+- 74edc61: Security: close the Buffer form of HS*/RS* algorithm confusion. The guard that refused a PEM *string* as an HMAC secret did not cover the same key as a `Buffer` (`fs.readFileSync('pub.pem')`) or as SPKI / PKCS#1 / PKCS#8 / SEC1 DER bytes, so with an HS* algorithm in the allowlist an attacker who knows the public key could forge tokens. Buffers and `Uint8Array`s that are PEM or parse as a DER key are now refused with `INVALID_KEY` for HS256/384/512. **Behaviour change:** a shared secret that happens to be a valid DER key is refused; use random bytes.
 
 ### Minor Changes
 
 - 92f0698: Export `./package.json` so tooling can read the package manifest, matching `@exortek/jwks`.
 - 7e416bb: Handle RFC 7797 `b64` strictly and consistently. Fail-closed changes: `verify`, `verifyDetached` and `decode` now reject a non-boolean `b64` and a `b64: false` header whose `crit` does not list `b64` (`INVALID_HEADER`); `verifyJson` rejects `b64: false` with `CRIT_UNSUPPORTED` instead of verifying it as if the payload were base64url. `sign`, `signDetached` and `signJson` now throw `INVALID_HEADER` when `options.header` contains `alg`, `crit` or `b64` (use the dedicated options; `alg` was previously ignored silently).
-- 74edc61: Security: close the Buffer form of HS*/RS* algorithm confusion. The guard that refused a PEM *string* as an HMAC secret did not cover the same key as a `Buffer` (`fs.readFileSync('pub.pem')`) or as SPKI / PKCS#1 / PKCS#8 / SEC1 DER bytes, so with an HS* algorithm in the allowlist an attacker who knows the public key could forge tokens. Buffers and `Uint8Array`s that are PEM or parse as a DER key are now refused with `INVALID_KEY` for HS256/384/512. **Behaviour change:** a shared secret that happens to be a valid DER key is refused; use random bytes.
 - d486aeb: A verify key array may now hold `{ kid, key }` entries, and a lone key without its own `kid` is used even when the token carries one. Before, an array of `KeyObject`s could never match a token with a `kid`, since a `KeyObject` has no metadata to match on.
 
 ### Patch Changes

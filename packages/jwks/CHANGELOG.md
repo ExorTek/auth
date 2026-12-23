@@ -2,39 +2,42 @@
 
 ## 2.0.0
 
+First release of the 2.x line. It collects every change since 1.1.2; upgrade notes: https://auth.memet.dev/jwks/upgrading
+
 ### Major Changes
 
+- af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
+  
+  The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - a02998e: A missing key now reports `KEY_NOT_FOUND`, the code `@exortek/jws`, `jwt` and
   `jwe` already use, instead of `KID_NOT_FOUND`.
   
   Migration: code that compares against `ErrorCode.KID_NOT_FOUND` keeps working
   (it is now a deprecated alias). Code that compares against the string
   `'KID_NOT_FOUND'` must use `'KEY_NOT_FOUND'`.
-
-### Minor Changes
-
 - 74edc61: Security: the remote resolver no longer lets an encryption-only key verify signatures. A JWK whose `use` is not `sig`, or whose `key_ops` lacks `verify`, is refused with `KID_NOT_FOUND`. **Behaviour change:** sets that relied on such a key for verification must publish it with `use: "sig"` (or no `use`).
   
   Feature: keys without a `kid` and duplicate `kid`s are now kept. A token without `kid` must declare `alg` and is accepted only when exactly one key matches; duplicate kids are disambiguated by `alg`, and any remaining ambiguity is refused rather than guessed.
 - 9e107ff: **Behaviour change.** A local key set now defaults a generated key's `kid` to its RFC 7638 thumbprint instead of `alg-<time>-<counter>`, which two instances could mint for different keys. `addKey` checks the key at once (valid private JWK, `use` absent or `sig`, `alg` that fits the key type and curve) and throws `INVALID_ARGUMENT`, instead of publishing a bad key that only failed at first `resolve`. A key whose `alg` differs from the token's is reported as the new `ALG_MISMATCH` code (401) instead of `KID_NOT_FOUND`.
+
+### Minor Changes
+
 - 4ff4d2d: Security: a remote JWKS no longer serves an expired key set after a failed refetch unless `staleWhileError` is set. Previously, with the default `staleWhileError: false`, calls inside `cooldownMs` after a failed refetch were verified against the expired cache, so a rotated-out key kept working while the endpoint was unreachable. Those calls now fail with `FETCH_FAILED`. New `maxStale` option bounds how long past `cacheTtl` stale keys may be served with `staleWhileError: true` (default unbounded, the previous behaviour).
 
 ### Patch Changes
 
+- a9280c8: Docs: every resolver sample passes the `alg` allowlist. The README quick start and the integration sample called `verify(token, resolver)` without options, which `@exortek/jwt` refuses with `MISSING_ALG_ALLOWLIST`; they now call `verify(token, resolver, { alg: ['ES256'] })`, and the integration sample signs with an `expiresIn`. The JSDoc of `createRemoteJWKS` and `resolve` describes the same three-argument call.
+- 37bce37: Local key set: `rotate()` no longer leaves a window with no signing key, and refuses a duplicate `kid`.
+  
+  - `rotate()` used to retire the active key before generating its replacement. While generation ran, `getSigningKey(alg)` returned `null`, so signing failed during every rotation. If generation failed, no active key remained, and after the grace period the old key was swept and existing tokens stopped verifying. The replacement is now generated first, and the old key is retired only once it exists.
+  - `rotate({ alg, kid })` with a `kid` that is already in the set now throws `INVALID_ARGUMENT`, as `addKey()` already did. Two keys under one `kid` made resolvers refuse every token carrying it.
 - b26cc2c: Fix the `resolver` usage example in the `@exortek/jwks` remote resolver docs, which showed a `jws.verify` call shape that does not exist, and list the JSON serialization in the `@exortek/jwe` package description.
 - 9e107ff: Error messages for a failed JWKS fetch name only the origin and path of the endpoint. Credentials (`user:pass@`) and the query string, where tokens tend to live, no longer end up in logs. The same redaction now applies to the other packages that fetch through the shared capped fetch (OAuth 2.0 / OIDC discovery, the Have I Been Pwned lookup).
 - c14ef33: `createRemoteJWKS` throws `JwksError` with code `INVALID_ARGUMENT` for an unparsable URI instead of a raw `TypeError` (`ERR_INVALID_URL`). The original error is kept as `cause`.
 - 8e7a8b9: `rotate` keeps the `use` of the key it retires instead of always writing `sig`. `createLocalKeySet` and `rotate` accept `ES256K` (secp256k1), which `jws` and `jwt` already sign with.
 - 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
-- Updated dependencies [698d3b7]
-- Updated dependencies [8143167]
-- Updated dependencies [92f0698]
-- Updated dependencies [8e7a8b9]
-- Updated dependencies [9e107ff]
-- Updated dependencies [d486aeb]
-- Updated dependencies [80350ab]
-- Updated dependencies [17e257c]
-  - @exortek/jwk@1.1.0
+- Updated dependencies
+  - @exortek/jwk@2.0.0
 
 ## 1.1.2
 

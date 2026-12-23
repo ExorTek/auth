@@ -21,6 +21,8 @@ import { JwksError, ErrorCode } from '@exortek/jwks';
 | `KEY_NOT_FOUND` | 401 | No key with the requested `kid` in the JWKS, or the key is not a signature key |
 | `ALG_MISMATCH` | 401 | A key with the requested `kid` exists but its `alg` differs from the token's |
 
+Renamed in 2.0.0: `KID_NOT_FOUND` → `KEY_NOT_FOUND`; `ErrorCode.KID_NOT_FOUND` remains as a deprecated alias with the new value.
+
 ## Usage
 
 ```js

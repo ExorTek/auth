@@ -1,0 +1,26 @@
+---
+title: Versions
+---
+
+import { Callout } from 'nextra/components';
+import { PackageVersions } from '../components/package-versions.jsx';
+
+# Versions
+
+Every page on this site documents the versions below. The table is generated from the repository when the site is
+built.
+
+<Callout type="warning">
+  Check the version you have installed with `npm ls @exortek/<package>`. If its major is lower than the one listed
+  here, some documented options and exports do not exist in your version, and some options are accepted but ignored.
+  Read the package's upgrade notes before you rely on a page.
+</Callout>
+
+<PackageVersions />
+
+Every earlier major line is end of life and deprecated on npm; security fixes land on the lines above only. See
+[`SECURITY.md`](https://github.com/ExorTek/auth/blob/master/SECURITY.md).
+
+If you use the umbrella package `@exortek/auth`, upgrade it together with every `@exortek/*` package you install
+directly. Mixed majors install two copies of a package, and `instanceof` checks against its error class fail across the
+copies.

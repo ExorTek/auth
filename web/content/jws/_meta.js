@@ -5,4 +5,5 @@ export default {
   decode: 'decode — UNSAFE inspection',
   json: 'json — general + flattened serialisation',
   errors: 'errors — JwsError',
+  upgrading: 'upgrading — from 1.x',
 };

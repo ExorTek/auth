@@ -6,4 +6,5 @@ export default {
   json: 'json — general + flattened serialisation',
   algorithms: 'algorithms — alg + enc reference',
   errors: 'errors — JweError',
+  upgrading: 'upgrading — from 2.x',
 };

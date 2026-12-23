@@ -1,6 +1,25 @@
 # @exortek/jwe
 
-## 2.1.0
+## 3.0.0
+
+First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/jwe/upgrading
+
+### Major Changes
+
+- 6e3f539: Released as a major version. Changes filed as minor since 2.0.0 break existing callers: `expiresIn` values from 1 to 999 throw, JWKs whose `use`, `alg` or `key_ops` do not fit are refused, RSA-OAEP keys under 2048 bits are refused on decrypt, and every `DECRYPTION_FAILED` message changed. Upgrade notes: https://auth.memet.dev/jwe/upgrading
+- af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
+  
+  The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
+- 6d8c3bb: Harden JWE key and header handling. Behaviour changes (fail-closed):
+  
+  - RSA-OAEP decrypt enforces the same 2048-bit modulus minimum as encrypt.
+  - JWK keys are checked before use: `use` must be `enc`, `alg` must match the JWE `alg`, and `key_ops` must permit the operation (`INVALID_KEY`).
+  - Bare `ECDH-ES` rejects a non-empty Encrypted Key segment, like `dir`.
+  - `crit` rejects empty arrays, duplicates and spec-defined names (`enc`, `alg`, ...) on both encrypt and decrypt, and `encrypt`/`encryptJson` now require every listed name to be present in the header.
+  - `decryptJson` throws `INVALID_TOKEN` for a non-object recipient instead of a raw `TypeError`.
+  - Every `DECRYPTION_FAILED` now carries the same message (`decryption failed`); the specific reason moved to `cause`.
+  - `alg` / `enc` lookups use own-property checks, so `constructor`, `toString` and `__proto__` give `UNSUPPORTED_ALGORITHM` / `UNSUPPORTED_ENCRYPTION`.
+- 74edc61: Security: refuse ambiguous bare-number durations. A bare number is milliseconds in `@exortek/jwe` and `@exortek/paseto` but seconds in `@exortek/jwt`, so `expiresIn: 900` minted a 0.9 s token. In jwe (`expiresIn`) and paseto (`expiresIn`, `notBefore`, `clockTolerance`) a bare number from 1 to 999, or a unit-less numeric string, now throws `INVALID_ARGUMENT`; `0`, values from 1000 up and anything with a unit (`'1h'`, `'30s'`) behave as before. **Behaviour change:** pass a unit. The READMEs of all three packages document the difference. `@exortek/jwt`: `reuseWindow` is documented as seconds in the typings (it always was).
 
 ### Minor Changes
 
@@ -11,17 +30,7 @@
   
   - `clockTolerance` accepts the same values as `@exortek/jwt` (seconds, or a duration string such as `'30s'`) and throws `INVALID_ARGUMENT` for anything else. Previously a string made the comparison `NaN`, so expired tokens were accepted.
   - An `exp` claim that is present but not a finite number is rejected with the new `INVALID_PAYLOAD` error code instead of being ignored.
-- 6d8c3bb: Harden JWE key and header handling. Behaviour changes (fail-closed):
-  
-  - RSA-OAEP decrypt enforces the same 2048-bit modulus minimum as encrypt.
-  - JWK keys are checked before use: `use` must be `enc`, `alg` must match the JWE `alg`, and `key_ops` must permit the operation (`INVALID_KEY`).
-  - Bare `ECDH-ES` rejects a non-empty Encrypted Key segment, like `dir`.
-  - `crit` rejects empty arrays, duplicates and spec-defined names (`enc`, `alg`, ...) on both encrypt and decrypt, and `encrypt`/`encryptJson` now require every listed name to be present in the header.
-  - `decryptJson` throws `INVALID_TOKEN` for a non-object recipient instead of a raw `TypeError`.
-  - Every `DECRYPTION_FAILED` now carries the same message (`decryption failed`); the specific reason moved to `cause`.
-  - `alg` / `enc` lookups use own-property checks, so `constructor`, `toString` and `__proto__` give `UNSUPPORTED_ALGORITHM` / `UNSUPPORTED_ENCRYPTION`.
 - 7d68ab3: `decrypt` and `decryptJson` accept the same polymorphic key input as jws and jwt: an array of JWKs (matched on the token's `kid`), an array of `{ kid, key }` entries, or a `(header) => key` function, sync or async. The key is selected only after the `alg` / `enc` allowlists pass; a key that cannot be selected raises `KEY_NOT_FOUND`. A single key behaves exactly as before.
-- 74edc61: Security: refuse ambiguous bare-number durations. A bare number is milliseconds in `@exortek/jwe` and `@exortek/paseto` but seconds in `@exortek/jwt`, so `expiresIn: 900` minted a 0.9 s token. In jwe (`expiresIn`) and paseto (`expiresIn`, `notBefore`, `clockTolerance`) a bare number from 1 to 999, or a unit-less numeric string, now throws `INVALID_ARGUMENT`; `0`, values from 1000 up and anything with a unit (`'1h'`, `'30s'`) behave as before. **Behaviour change:** pass a unit. The READMEs of all three packages document the difference. `@exortek/jwt`: `reuseWindow` is documented as seconds in the typings (it always was).
 
 ### Patch Changes
 

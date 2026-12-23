@@ -1,0 +1,112 @@
+---
+title: 'otp/upgrading — from 1.x to 2.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading `@exortek/otp` from 1.x to 2.0.0
+
+This page covers the move from `@exortek/otp` 1.1.5, the last version on npm before 2.0.0, to 2.0.0. Every older
+line is end of life and is deprecated on npm. Codes, secrets and backup codes made by 1.1.5 keep working, with the
+exceptions listed below.
+
+## Before you upgrade
+
+- **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0`. Package managers that enforce `engines` refuse the
+  install on Node 22.0 to 22.9.
+- **No dependencies.** The package has no runtime or peer dependencies.
+- **Check stored secrets.** Find any secret that decodes to fewer than 10 bytes. 2.0.0 refuses it. See below.
+
+## What changed
+
+| Change | Before (1.1.5) | Now (2.0.0) | What to do |
+| --- | --- | --- | --- |
+| Secrets under 10 bytes | Accepted, even `'A'` or an empty `Buffer` | `INVALID_SECRET` from `decodeSecret`, `hotp`, `totp`, `verifyHotp`, `verifyTotp`, `resynchronize` | Re-enrol those users. Pass `minSecretBytes` to change the floor |
+| Non-canonical base32 secrets | Accepted | Lengths that cannot come from whole bytes, or non-zero trailing bits, are refused | Store the secret exactly as `generateSecret` returned it |
+| Hex secrets made of `[a-f2-7]` only | Auto-detect read them as base32 and derived the wrong key | New `encoding: 'base32'` or `'hex'` option. The hex fallback emits a one-time `EXORTEK_OTP_HEX_AUTODETECT` warning | Pass `encoding: 'hex'` for hex secrets |
+| `generateSecret({ encoding: 'raw' })` | A latin1 string that no verifier accepted | A `Buffer` | Store and pass the `Buffer` |
+| `provisioningUri` / `enroll` with `:` in `label` or `issuer` | Built a URI | `INVALID_ARGUMENT` | Remove `:` from the label and issuer |
+| `provisioningUri` with a non-base32 `secret` | Built a URI | `INVALID_ARGUMENT`. So `enroll` with a non-base32 `secretOptions.encoding` throws | Use base32 secrets for enrolment |
+| `provisioningUri` `digits`, `period`, `counter` | Not range-checked | `digits` 6 to 10, `period` 1 to 3600, `counter` 0 or more, or `INVALID_ARGUMENT` | Use values in range |
+| `provisioningUri` issuer encoding | Spaces as `+` | Spaces as `%20` | Nothing. New QR codes show the issuer correctly |
+| `parseProvisioningUri` with values the package refuses | Returned them, for example `algorithm: 'MD5'`, `digits: 99` | Returns `null` | Handle `null` |
+| `@exortek/otp/hotp` `_verifyHotpForward` | Exported | Removed | Use `verifyHotp` or `resynchronize` |
+| `verifyTotpDetailed` | Did not exist | Returns `{ valid, counter, delta }` | Use it for replay protection without a store |
+| `verifyTotp` `afterCounter` | Did not exist | Rejects any code whose step is at or before `afterCounter` | Store the last matched `counter` and pass it back |
+| `replay` without `replay.key` | Used the key `otp:used:undefined:…` | `INVALID_ARGUMENT` | Pass a per-user `replay.key` |
+| `replay.store` without `incr` | Failed later | `INVALID_ARGUMENT` | Give the store an `incr(key, ttlMs)` function |
+| Replay marker key | Hash of the secret's string spelling | Hash of the decoded key bytes | Markers written by 1.1.5 are not seen by 2.0.0. A code used in the last window before the switch can be accepted once more |
+| Hashed backup codes | Not supported. `verifyBackupCode` compares plaintext only | New `hashBackupCode`, `hashBackupCodes`, `verifyHashedBackupCode`, `consumeBackupCode`, and `enroll({ backupCodeSecret })` returning `backupCodeHashes` | Move stored backup codes to hashes. The server secret must be at least 32 bytes |
+| New backup codes | 32-character alphabet with `0` and `1` | 30 characters, no `0` or `1`. Default, `crockford`, `long` and `short` presets. 10 characters is about 49 bits | Nothing. Existing codes still verify |
+| `normalizeBackupCode`, `compareBackupCode`, `verifyBackupCode` | Only removed spaces and dashes, upper-cased | Also read `O` as `0` and `I` / `L` as `1` | Pass `{ crockford: false }` for a custom alphabet that uses `O`, `I` or `L` |
+| `backupCodes` with a custom alphabet | Any alphabet | Refuses whitespace, `-` and lower-case letters | Use upper-case letters and digits |
+
+## Code changes
+
+### Short secrets
+
+```diff
+- const ok = await verifyTotp(code, user.totpSecret);
++ // 2.0.0 throws INVALID_SECRET when the secret is under 10 bytes.
++ // Find those users and enrol them again with generateSecret().
++ const ok = await verifyTotp(code, user.totpSecret);
+```
+
+Only lower the floor if you cannot re-enrol yet:
+
+```diff
+- const ok = await verifyTotp(code, legacySecret);
++ const ok = await verifyTotp(code, legacySecret, { minSecretBytes: 8 });
+```
+
+### Hex secrets
+
+```diff
+- const ok = await verifyTotp(code, hexSecret);
++ const ok = await verifyTotp(code, hexSecret, { encoding: 'hex' });
+```
+
+### Raw secrets
+
+```diff
+- const secret = generateSecret({ encoding: 'raw' }); // latin1 string
+- await db.save(Buffer.from(secret, 'latin1'));
++ const secret = generateSecret({ encoding: 'raw' }); // Buffer
++ await db.save(secret);
+```
+
+### Replay protection without a store
+
+```diff
+- const ok = await verifyTotp(code, secret);
+- if (!ok) return unauthorized();
++ const res = await verifyTotpDetailed(code, secret, { afterCounter: user.lastTotpStep });
++ if (!res.valid) return unauthorized();
++ await db.users.update(user.id, { lastTotpStep: res.counter });
+```
+
+<Callout type="info">
+  Replay protection is opt-in. Without `afterCounter` or `replay`, a code stays valid for its whole window.
+</Callout>
+
+### Provisioning URIs
+
+```diff
+- provisioningUri({ secret, label: 'Acme:alice@example.com', issuer: 'Acme' });
++ provisioningUri({ secret, label: 'alice@example.com', issuer: 'Acme' });
+```
+
+### Hashed backup codes
+
+```diff
+- const { secret, uri, backupCodes } = enroll({ label, issuer });
+- await db.save({ secret, backupCodes });
++ const { secret, uri, backupCodes, backupCodeHashes } = enroll({ label, issuer, backupCodeSecret });
++ await db.save({ secret, backupCodeHashes }); // show backupCodes to the user once
+```
+
+To redeem a code once and only once, call `consumeBackupCode(input, { store, key, secret })`. `store.remove` must
+delete atomically. See [backup](/otp/backup) for complete Redis and SQL stores.
+
+The full list of changes is in the [CHANGELOG](https://github.com/ExorTek/auth/blob/master/packages/otp/CHANGELOG.md).

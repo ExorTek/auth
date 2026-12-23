@@ -222,6 +222,8 @@ All codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `INVALID_KEY`,
 `INVALID_ISSUER`, `INVALID_AUDIENCE`, `INVALID_SUBJECT`,
 `REVOKED`, `REFRESH_REUSED`, `STORE_ERROR`.
 
+Renamed in 3.0.0: `SIGNATURE_INVALID` → `INVALID_SIGNATURE` and `NOT_YET_VALID` → `TOKEN_NOT_YET_VALID`; `ErrorCode.SIGNATURE_INVALID` and `ErrorCode.NOT_YET_VALID` remain as deprecated aliases with the new values.
+
 ## Why not
 
 Deliberate omissions — these will **not** be added:
