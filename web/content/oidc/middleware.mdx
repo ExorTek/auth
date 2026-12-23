@@ -23,9 +23,10 @@ import { mountOidcLogin } from '@exortek/oidc/client/express';
 
 mountOidcLogin(app, {
   client,
+  cookie: { secret: process.env.OIDC_FLOW_SECRET }, // required, at least 32 bytes
   loginPath: '/login',
   callbackPath: '/callback',
-  onSuccess: ({ res, claims }) => {
+  onSuccess: ({ req, res, claims }) => {
     req.session.user = claims.sub;
     res.redirect('/');
   },
@@ -38,9 +39,28 @@ import { oidcLoginPlugin } from '@exortek/oidc/client/fastify';
 
 await app.register(oidcLoginPlugin, {
   client,
+  cookie: { secret: process.env.OIDC_FLOW_SECRET }, // required, at least 32 bytes
   onSuccess: ({ reply, claims }) => reply.redirect('/'),
 });
 ```
+
+### Options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `client` | — | **Required.** The relying party from `createClient`. |
+| `cookie.secret` | — | **Required**, at least 32 bytes. Seals the flow cookie (state, PKCE verifier, nonce) so the browser cannot rewrite it. The adapter throws at start-up without it. |
+| `cookie.seal` | `'sign'` | `'jwe'` also encrypts the flow cookie. |
+| `cookie.name` | `__Host-oidc_flow` | `oidc_flow` when `secure: false` or `path` is not `/` (the `__Host-` prefix needs both). |
+| `cookie.path` / `secure` / `sameSite` / `maxAge` | `/` / `true` / `'lax'` / `600` s | Flow-cookie attributes. |
+| `loginPath` | `/login` | Route that starts the login. |
+| `callbackPath` | `/callback` | Route the OP redirects back to. |
+| `authorizeOptions(req)` | — | Per-request options passed to `client.authorize`. |
+| `onSuccess(ctx)` | answers `204` | Express: `{ req, res, idToken, claims, userinfo, user, tokens, warnings }`; Fastify: `{ request, reply, … }`. |
+| `onError(ctx)` | `next(error)` / Fastify error handler | Express: `{ req, res, error }`; Fastify: `{ request, reply, error }`. |
+
+`oidcLogin(config)` from `@exortek/oidc/client/express` returns the two
+handlers `{ start, callback }` when you mount the routes yourself.
 
 A failed login (bad or missing flow cookie, rejected callback) goes to
 `onError` when you set it. Without it, Express receives `next(error)` and
@@ -50,6 +70,7 @@ Fastify its error handler.
 // Express: ({ req, res, error }) · Fastify: ({ request, reply, error })
 await app.register(oidcLoginPlugin, {
   client,
+  cookie: { secret: process.env.OIDC_FLOW_SECRET },
   onError: ({ reply }) => reply.redirect('/login-failed'),
 });
 ```

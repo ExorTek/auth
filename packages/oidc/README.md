@@ -88,12 +88,17 @@ import { mountOidcLogin } from '@exortek/oidc/client/express';
 
 mountOidcLogin(app, {
   client,
-  onSuccess: ({ res, claims }) => {
+  // Required: seals the flow cookie (state, PKCE verifier, nonce). At least 32 bytes.
+  cookie: { secret: process.env.OIDC_FLOW_SECRET },
+  onSuccess: ({ req, res, claims }) => {
     req.session.user = claims.sub;
     res.redirect('/');
   },
 });
 ```
+
+`cookie.secret` is required (at least 32 bytes); the adapter refuses to start without it. Add `seal: 'jwe'` to
+encrypt the flow cookie as well as sign it.
 
 Pass `onError` to handle a failed login yourself: `({ req, res, error })` with
 Express, `({ request, reply, error })` with `oidcLoginPlugin`.
