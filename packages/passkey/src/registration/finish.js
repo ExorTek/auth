@@ -155,8 +155,10 @@ function assertRegistrationConfig(options) {
  *   Extra critical-extension OIDs an attestation certificate may carry. A
  *   critical extension that is neither well known nor listed here is refused.
  * @param {boolean} [params.allowWeakCertAlgorithms=false]
- *   Accept attestation certificates signed with SHA-1 / MD5 or holding an
- *   RSA key under 2048 bits (refused by default).
+ *   Accept attestation certificates refused by default: signed with SHA-1,
+ *   MD5, MD4 or MD2 (RSASSA-PSS included, whose hash is in the algorithm
+ *   parameters), holding an RSA or RSA-PSS key under 2048 bits, an EC key
+ *   off P-256 / P-384 / P-521, or a DSA key.
  * @param {string} [params.challengePrefix]
  * @returns {Promise<{
  *   credential: {
@@ -184,6 +186,7 @@ function assertRegistrationConfig(options) {
  *     trustPath: string,
  *     verified: boolean,
  *     aaguidExtensionOk?: boolean,
+ *     metadata?: { name: string, status?: string },
  *     tpm?: { manufacturer?: string, model?: string, firmwareVersion?: string },
  *     certChain?: import('node:crypto').X509Certificate[],
  *   },
