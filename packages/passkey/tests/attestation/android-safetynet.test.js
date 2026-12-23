@@ -250,3 +250,20 @@ describe('android-safetynet attestation — rejections', { skip: !HAS_OPENSSL ? 
     );
   });
 });
+
+describe('android-safetynet attestation — header.x5c element shapes', () => {
+  test('an x5c element {"length": N} is refused before any allocation', () => {
+    const inputs = makeInputs('example.com', hex('03'));
+    const compact = `${encodeJsonB64u({ alg: 'RS256', x5c: [{ length: 1e8 }] })}.${encodeJsonB64u({})}.AA`;
+    const attStmt = new Map([
+      ['ver', '14799021'],
+      ['response', new TextEncoder().encode(compact)],
+    ]);
+    const start = performance.now();
+    assert.throws(
+      () => verifyAndroidSafetynet({ attStmt, ...inputs }),
+      err => err.code === ErrorCode.ATTESTATION_INVALID && /header\.x5c\[0\] must be a base64 string/.test(err.message),
+    );
+    assert.ok(performance.now() - start < 20);
+  });
+});

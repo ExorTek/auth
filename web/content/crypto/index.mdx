@@ -70,7 +70,7 @@ yarn add     @exortek/crypto
 pnpm add     @exortek/crypto
 ```
 
-Requires **Node.js 22 or newer**.
+Requires **Node.js 22.10 or newer**.
 
 ## Setup — ESM, CJS, or TypeScript
 
@@ -227,7 +227,7 @@ try {
 
 ## Node version, platforms, ESM/CJS
 
-- **Node 22 LTS or newer.** Uses `crypto.hkdfSync`, `crypto.scrypt`, `Buffer.readBigUInt64BE`, and BLAKE2 / SHA-3 hashes
+- **Node 22.10 or newer.** Uses `crypto.hkdfSync`, `crypto.scrypt`, `Buffer.readBigUInt64BE`, and BLAKE2 / SHA-3 hashes
   — all stable on 22+.
 - **Pure ESM source with a matching CJS output.** `import { hmac } from '@exortek/crypto'` works; so does
   `const { hmac } = require('@exortek/crypto')`.

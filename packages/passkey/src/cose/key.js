@@ -53,6 +53,9 @@ export const COSE_RSA = /** @type {const} */ ({
 // smaller is a red flag we reject at import time so a malformed or
 // downgrade-attack COSE key never reaches Node's JWK importer.
 export const MIN_RSA_MODULUS_BYTES = 256;
+// 8192 bits. Larger moduli exist in no authenticator and make every
+// signature check needlessly expensive.
+const MAX_RSA_MODULUS_BYTES = 1024;
 
 // EC curves (RFC 8152 §13.1)
 export const EC_CURVE = /** @type {const} */ ({
@@ -333,14 +336,26 @@ function rsaToJwk(coseKey) {
       `cose RSA: modulus is ${modulus.byteLength * 8} bits, minimum ${MIN_RSA_MODULUS_BYTES * 8}`,
     );
   }
+  if (modulus.byteLength > MAX_RSA_MODULUS_BYTES) {
+    throw new PasskeyError(
+      ErrorCode.PUBLIC_KEY_UNSUPPORTED,
+      `cose RSA: modulus is over ${MAX_RSA_MODULUS_BYTES * 8} bits`,
+    );
+  }
+  // The exponent is attacker-sized (only the CBOR limit bounds it) and is
+  // read again on every login: cap it before any per-byte work. A wider
+  // exponent also makes each signature check far slower.
+  if (exponent.byteLength > 4) {
+    throw new PasskeyError(ErrorCode.PUBLIC_KEY_UNSUPPORTED, 'cose RSA: public exponent is wider than 32 bits');
+  }
   // e = 1 makes verification trivial and e = 3 invites signature-forgery
   // attacks on lax verifiers; authenticators use 65537. An even exponent
   // is never a valid RSA public exponent.
-  let exponentValue = 0n;
+  let exponentValue = 0;
   for (const byte of exponent) {
-    exponentValue = (exponentValue << 8n) | BigInt(byte);
+    exponentValue = exponentValue * 256 + byte;
   }
-  if (exponentValue < 65537n || exponentValue % 2n === 0n) {
+  if (exponentValue < 65537 || exponentValue % 2 === 0) {
     throw new PasskeyError(
       ErrorCode.PUBLIC_KEY_UNSUPPORTED,
       'cose RSA: public exponent must be odd and at least 65537',

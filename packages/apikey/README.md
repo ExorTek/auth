@@ -23,7 +23,7 @@ npm i @exortek/apikey
 yarn add @exortek/apikey
 ```
 
-Node.js 22 LTS or newer. Optional: `express` or `fastify` peer deps for the shipped middleware.
+Node.js 22.10 or newer. Optional: `express` or `fastify` peer deps for the shipped middleware.
 
 ## Token format
 

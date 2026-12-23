@@ -147,6 +147,38 @@ describe('packed attestation — full mode (x5c)', { skip: !HAS_OPENSSL ? 'opens
     assert.equal(out.aaguidExtensionOk, true);
   });
 
+  test('an x5c entry must be exactly one DER certificate (no PEM or trailing bytes)', () => {
+    // Certificate A signs; skeleton B carries the AAGUID extension A lacks.
+    // OpenSSL reads the PEM of A after B, the extension walker reads B.
+    const certA = mintPackedLeaf({ tag: 'smuggle-a', subject: SUBJECT });
+    const certB = mintPackedLeaf({ tag: 'smuggle-b', subject: SUBJECT, aaguidExt: aaguid });
+    const inputs = buildPackedInputs({ rpId: 'example.com', credentialId, cert: certA, aaguid });
+    const sig = signPackedAttestation({ ...inputs, cert: certA });
+    const entries = {
+      'skeleton + PEM': Buffer.concat([certB.der, Buffer.from('\n'), Buffer.from(certA.pem)]),
+      'DER + one trailing byte': Buffer.concat([certA.der, Buffer.from([0])]),
+      'PEM text as bytes': Buffer.from(certA.pem),
+    };
+    for (const [name, entry] of Object.entries(entries)) {
+      const attStmt = new Map([
+        ['alg', -7],
+        ['sig', sig],
+        ['x5c', [new Uint8Array(entry)]],
+      ]);
+      assert.throws(
+        () => verifyPacked({ attStmt, ...inputs }),
+        err => err.code === ErrorCode.ATTESTATION_INVALID,
+        name,
+      );
+    }
+    const plain = new Map([
+      ['alg', -7],
+      ['sig', sig],
+      ['x5c', [new Uint8Array(certA.der)]],
+    ]);
+    assert.equal(verifyPacked({ attStmt: plain, ...inputs }).format, 'packed');
+  });
+
   test('rejects when leaf subject is missing OU=Authenticator Attestation', () => {
     const cert = mintPackedLeaf({
       tag: 'no-ou',

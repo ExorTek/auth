@@ -37,7 +37,7 @@ yarn add     @exortek/crypto
 pnpm add     @exortek/crypto
 ```
 
-Requires **Node.js 22 or newer**.
+Requires **Node.js 22.10 or newer**.
 
 ## Quick start
 

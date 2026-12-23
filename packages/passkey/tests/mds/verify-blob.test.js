@@ -316,3 +316,16 @@ describe('mds — status from the latest report, and compromise flag', () => {
     assert.equal(buildAaguidIndex({ entries: [entry([])] })['aa-1'].compromised, false);
   });
 });
+
+describe('verifyMdsBlob — header.x5c element shapes', () => {
+  test('an x5c element {"length": N} is refused before any allocation', () => {
+    const b64u = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const blob = `${b64u({ alg: 'RS256', x5c: [{ length: 1e8 }] })}.${b64u({ no: 1 })}.AA`;
+    const start = performance.now();
+    assert.throws(
+      () => verifyMdsBlob(blob, { rootAnchors: ['unused'] }),
+      err => err.code === ErrorCode.MDS_BLOB_INVALID && /header\.x5c\[0\] must be a base64 string/.test(err.message),
+    );
+    assert.ok(performance.now() - start < 20);
+  });
+});

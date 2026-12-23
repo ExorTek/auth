@@ -70,6 +70,24 @@ function assertCredentialSource({ envelope, credential, resolveCredential, expec
   return presentedId;
 }
 
+/**
+ * @param {any} stored  the stored credential record
+ * @param {string} challengeUserId  the user the challenge was issued for
+ */
+function assertCredentialOwner(stored, challengeUserId) {
+  if (!isString(stored.userId)) {
+    throw invalidArgument(
+      `${CALLER}: credential.userId (the owner) is required when the challenge was issued for a user (begin({ userId }))`,
+    );
+  }
+  if (stored.userId !== challengeUserId) {
+    throw new PasskeyError(
+      ErrorCode.CREDENTIAL_MISMATCH,
+      `${CALLER}: the credential does not belong to the user the challenge was issued for`,
+    );
+  }
+}
+
 /** @param {Record<string, unknown>} fields  `response.response` */
 function decodeResponseFields(fields) {
   return {
@@ -145,7 +163,7 @@ function checkCounter(received, stored, onCounterRollback) {
  *   The stored credential the assertion claims to be. `id` (base64url, as
  *   returned by registration) is required and must equal the assertion's
  *   credential id. `userId` — your user id for the owner — is required
- *   with `expectedUserId`; `userHandle` (the WebAuthn user.id, returned by
+ *   with `expectedUserId` and when the challenge names a user; `userHandle` (the WebAuthn user.id, returned by
  *   registration.finish) is compared with the assertion's userHandle when
  *   both are present.
  * @param {(credentialId: string, userHandle: string | undefined) => unknown} [params.resolveCredential]
@@ -154,7 +172,9 @@ function checkCounter(received, stored, onCounterRollback) {
  *   same checks as `credential`; without `expectedUserId` the assertion's
  *   userHandle must also be present and match its `userHandle`. The record is
  *   returned as `result.credential`.
- * @param {string} [params.expectedUserId]  the user this ceremony is for; the credential must belong to them
+ * @param {string} [params.expectedUserId]  the user this ceremony is for; the credential must belong to them.
+ *   When the challenge was issued with `begin({ userId })`, that user applies without it: the credential's
+ *   `userId` must then equal it.
  * @param {boolean} [params.requireUserVerification=true]
  * @param {boolean} [params.requireBackupEligible=false]
  * @param {boolean} [params.requireBackedUp=false]
@@ -184,6 +204,7 @@ function checkCounter(received, stored, onCounterRollback) {
  *   credentialId: string,
  *   userHandle: Uint8Array | null,
  *   userHandleVerified: boolean,
+ *   userId: string | undefined,
  *   deviceType: 'singleDevice' | 'multiDevice',
  *   backedUp: boolean,
  *   extensionResults: { client: object, authenticator: object },
@@ -250,7 +271,7 @@ export async function finish(params) {
     userHandleVerified = matchUserHandle(userHandle, stored.userHandle);
   }
 
-  await consumePasskeyChallenge({
+  const { userId: challengeUserId } = await consumePasskeyChallenge({
     challengeToken,
     challengeBase64UrlFromClient: clientData.challengeBase64Url,
     secret: challengeSecret,
@@ -259,6 +280,13 @@ export async function finish(params) {
     userId: expectedUserId,
     prefix: challengePrefix,
   });
+  // begin({ userId }) bound the challenge to a user. expectedUserId was
+  // already compared with it; without expectedUserId the credential must
+  // still belong to that user, or a ceremony started for one user would
+  // complete with anyone's passkey.
+  if (expectedUserId === undefined && challengeUserId !== undefined) {
+    assertCredentialOwner(stored, challengeUserId);
+  }
 
   const authData = parseAuthData(authDataBytes);
 
@@ -280,6 +308,7 @@ export async function finish(params) {
     credentialId: /** @type {string} */ (envelope.id ?? envelope.rawId),
     userHandle: userHandleVerified || returnUnverifiedUserHandle ? userHandle : null,
     userHandleVerified,
+    userId: expectedUserId ?? challengeUserId,
     ...ceremonyResult({ authData, clientData, clientExtensionResults: envelope.clientExtensionResults, rpId }),
     ...(resolveCredential === undefined ? {} : { credential: stored }),
   };

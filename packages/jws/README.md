@@ -46,7 +46,7 @@ yarn add     @exortek/jws
 pnpm add     @exortek/jws
 ```
 
-Requires **Node.js 22 or newer**. Zero runtime dependencies.
+Requires **Node.js 22.10 or newer**. Zero runtime dependencies.
 
 ## Quick start
 

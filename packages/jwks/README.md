@@ -26,7 +26,7 @@ npm i @exortek/jwks
 yarn add @exortek/jwks
 ```
 
-Node.js 22 LTS or newer.
+Node.js 22.10 or newer.
 
 ## Quick start
 

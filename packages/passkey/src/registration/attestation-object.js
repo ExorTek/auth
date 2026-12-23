@@ -4,10 +4,10 @@
  */
 
 import { decode } from '../cbor/decode.js';
-import { normaliseFmtKey, KNOWN_FORMATS } from '../attestation/index.js';
+import { canonicalFormat, KNOWN_FORMATS } from '../attestation/index.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
-import { attestationInvalid } from '../internal/guards.js';
-import { isString, isArray } from '@exortek/shared/predicates';
+import { attestationInvalid, invalidArgument } from '../internal/guards.js';
+import { isString, isArray, isObject } from '@exortek/shared/predicates';
 
 /**
  * @param {Uint8Array} bytes  CBOR `{ fmt, authData, attStmt }`
@@ -58,19 +58,45 @@ export function decodeAttestationObject(bytes) {
  */
 function resolveAllowedFormats(explicit, trustAnchors, attestationOptions) {
   if (isArray(explicit)) {
-    return new Set(explicit);
+    return new Set(explicit.map(entry => (isString(entry) ? (canonicalFormat(entry) ?? entry) : entry)));
   }
-  const allowed = new Set(['none']);
-  for (const key of [...Object.keys(trustAnchors ?? {}), ...Object.keys(attestationOptions ?? {})]) {
-    allowed.add(key);
-    // Config keys may drop the dash (`fidou2f`); the wire fmt keeps it.
-    for (const fmt of KNOWN_FORMATS) {
-      if (normaliseFmtKey(fmt) === key) {
-        allowed.add(fmt);
-      }
+  // `trustAnchors` and `attestationOptions` are keyed by wire fmt already
+  // (see normaliseFormatConfig).
+  return new Set(['none', ...Object.keys(trustAnchors ?? {}), ...Object.keys(attestationOptions ?? {})]);
+}
+
+/**
+ * Re-key a per-format config object (`trustAnchors`, `attestationOptions`)
+ * by wire fmt. A key may use any case and drop the dashes (`fidoU2f`,
+ * `fidou2f`, `fido-u2f`). A key that names no known format would otherwise
+ * be ignored without a word, leaving the format unverified, so it is refused.
+ *
+ * @param {unknown} config
+ * @param {'trustAnchors' | 'attestationOptions'} name
+ * @returns {Record<string, any>}
+ */
+export function normaliseFormatConfig(config, name) {
+  if (!isObject(config)) {
+    throw invalidArgument(`registration.finish: ${name} must be an object keyed by attestation format`);
+  }
+  /** @type {Record<string, any>} */
+  const byFormat = {};
+  for (const [key, value] of Object.entries(config)) {
+    const fmt = canonicalFormat(key);
+    if (fmt === undefined) {
+      throw invalidArgument(
+        `registration.finish: ${name} key "${key}" names no attestation format (known: ${KNOWN_FORMATS.join(', ')})`,
+      );
     }
+    if (Object.hasOwn(byFormat, fmt)) {
+      throw invalidArgument(`registration.finish: ${name} names the "${fmt}" format twice`);
+    }
+    if (name === 'trustAnchors' && !isArray(value)) {
+      throw invalidArgument(`registration.finish: trustAnchors["${key}"] must be an array of certificates`);
+    }
+    byFormat[fmt] = value;
   }
-  return allowed;
+  return byFormat;
 }
 
 /**

@@ -38,7 +38,7 @@ yarn add     @exortek/security
 pnpm add     @exortek/security
 ```
 
-Requires **Node.js 22 or newer**.
+Requires **Node.js 22.10 or newer**.
 
 ## Quick start
 

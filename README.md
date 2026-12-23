@@ -42,7 +42,7 @@ const encrypted = await jwe.encrypt(payload, recipientPublicKey, { alg: 'ECDH-ES
 
 ## Install
 
-Requires **Node.js 22+**. Install only the packages you need — each is published independently:
+Requires **Node.js 22.10+**. Install only the packages you need — each is published independently:
 
 ```bash
 npm install @exortek/jwt        # …or any package from the table below

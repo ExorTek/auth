@@ -33,6 +33,7 @@ import { PasskeyError, ErrorCode } from '../errors.js';
 import { findExtension, listExtensions, readChildren, readTlv, signatureAlgorithmOid, TAG } from '../asn1/der.js';
 import { isString, isArray, isBoolean } from '@exortek/shared/predicates';
 import { invalidArgument, attestationInvalid } from '../internal/guards.js';
+import { bytesEqual } from '../internal/bytes.js';
 
 /**
  * Parse a DER certificate taken from an attestation statement. Malformed
@@ -44,13 +45,39 @@ import { invalidArgument, attestationInvalid } from '../internal/guards.js';
  * @returns {X509Certificate}
  */
 export function parseCert(der, fmt) {
+  let cert;
   try {
-    return new X509Certificate(der);
+    cert = parseExactDer(der);
   } catch (err) {
     throw attestationInvalid(`${fmt} attestation: x5c certificate is not valid DER`, {
       cause: err,
     });
   }
+  if (cert === undefined) {
+    throw attestationInvalid(`${fmt} attestation: x5c entry is not exactly one DER certificate`);
+  }
+  return cert;
+}
+
+/**
+ * Parse bytes that must be exactly one DER certificate. OpenSSL also reads
+ * PEM, skips anything before the PEM header and ignores bytes after a DER
+ * certificate, while the extension walkers in this package read the first
+ * TLV of the same bytes. Without this check one x5c entry could be one
+ * certificate for the signature and the chain, and another for the
+ * extension checks.
+ *
+ * @param {unknown} der
+ * @returns {X509Certificate | undefined}  undefined when the bytes hold more
+ *   or other than the certificate OpenSSL parsed
+ * @throws {Error} when OpenSSL cannot parse the bytes
+ */
+export function parseExactDer(der) {
+  if (!(der instanceof Uint8Array) || der[0] !== 0x30) {
+    return undefined;
+  }
+  const cert = new X509Certificate(der);
+  return bytesEqual(new Uint8Array(cert.raw), der) ? cert : undefined;
 }
 
 /**
@@ -343,12 +370,34 @@ function locateSigner(chain, i, anchors, now) {
   assertIssuerIsCa(anchor, i);
   // An anchor located by issuer lookup is not in x5c, so the loop never
   // sees it: its own validity window has to be checked here.
-  if (now < anchor.validFromDate || now > anchor.validToDate) {
+  assertWithinValidity(anchor, now, 'trust anchor');
+  return anchor;
+}
+
+/**
+ * Refuse a certificate outside its validity window. `validFromDate` /
+ * `validToDate` exist only from Node 22.10; before that they read
+ * `undefined` and a plain comparison with them is always false, so the
+ * window would silently go unchecked. Fall back to parsing the
+ * `validFrom` / `validTo` strings, and refuse a window neither can read.
+ *
+ * @param {X509Certificate} cert
+ * @param {Date} now
+ * @param {string} label  e.g. `certificate 0`, `trust anchor`
+ */
+function assertWithinValidity(cert, now, label) {
+  const notBefore = cert.validFromDate ?? new Date(cert.validFrom);
+  const notAfter = cert.validToDate ?? new Date(cert.validTo);
+  if (Number.isNaN(notBefore.getTime()) || Number.isNaN(notAfter.getTime())) {
     throw attestationInvalid(
-      `x509.verifyChain: trust anchor outside validity window at ${now.toISOString()} (${anchor.validFrom} – ${anchor.validTo})`,
+      `x509.verifyChain: ${label} has an unreadable validity window (${cert.validFrom} – ${cert.validTo})`,
     );
   }
-  return anchor;
+  if (now < notBefore || now > notAfter) {
+    throw attestationInvalid(
+      `x509.verifyChain: ${label} outside validity window at ${now.toISOString()} (${cert.validFrom} – ${cert.validTo})`,
+    );
+  }
 }
 
 /**
@@ -402,14 +451,7 @@ export function verifyChain({
   for (let i = 0; i < chain.length; i += 1) {
     const current = chain[i];
 
-    // `validFromDate` / `validToDate` are Node ≥ 21 getters that
-    // parse the certificate's ASN.1 GeneralizedTime / UTCTime for
-    // us. We target Node 22+, so they're always available.
-    if (now < current.validFromDate || now > current.validToDate) {
-      throw attestationInvalid(
-        `x509.verifyChain: certificate ${i} outside validity window at ${now.toISOString()} (${current.validFrom} – ${current.validTo})`,
-      );
-    }
+    assertWithinValidity(current, now, `certificate ${i}`);
 
     // Chain terminates as soon as we reach a certificate the RP
     // trusts. Everything below has already been signature-verified.

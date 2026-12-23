@@ -69,7 +69,7 @@ yarn add     @exortek/security
 pnpm add     @exortek/security
 ```
 
-Requires **Node.js 22 or newer**.
+Requires **Node.js 22.10 or newer**.
 
 ## Quick start
 
@@ -213,7 +213,7 @@ try {
 
 ## Node version, platforms, ESM/CJS
 
-- **Node 22 LTS or newer.** Uses the native test runner internally, and WHATWG `URL`, `Buffer`, `crypto` throughout.
+- **Node 22.10 or newer.** Uses the native test runner internally, and WHATWG `URL`, `Buffer`, `crypto` throughout.
 - **Pure ESM source with a matching CJS output.** Both work.
 - **Types.** `.d.ts` generated from JSDoc at build. Strict TypeScript projects consume it cleanly.
 - **Runtime footprint.** `node:crypto` + `node:path` + (only under `/fastify`) `fastify-plugin` (~3 KB). Every framework

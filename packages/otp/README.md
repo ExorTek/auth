@@ -41,7 +41,7 @@ yarn add     @exortek/otp
 pnpm add     @exortek/otp
 ```
 
-Requires **Node.js 22 or newer**. Zero runtime dependencies.
+Requires **Node.js 22.10 or newer**. Zero runtime dependencies.
 
 ## Quick start
 

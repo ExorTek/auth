@@ -231,6 +231,36 @@ describe('COSE — weak RSA keys', () => {
       assert.equal(importCoseKey(m).algorithm, -257);
     }
   });
+
+  test('accepts the widest 32-bit odd exponent', () => {
+    const m = jwkToCoseMap({ ...rsaJwk(), e: base64url.encode(Uint8Array.of(0xff, 0xff, 0xff, 0xff)) }, -257);
+    assert.equal(importCoseKey(m).algorithm, -257);
+  });
+
+  test('rejects an exponent wider than 32 bits', () => {
+    const m = jwkToCoseMap({ ...rsaJwk(), e: base64url.encode(Uint8Array.of(1, 0, 1, 0, 1)) }, -257);
+    assert.throws(
+      () => importCoseKey(m),
+      err => err.code === ErrorCode.PUBLIC_KEY_UNSUPPORTED && /wider than 32 bits/.test(err.message),
+    );
+  });
+
+  test('rejects a 64,000-byte exponent without folding it', () => {
+    const e = new Uint8Array(64_000).fill(0xff);
+    const m = jwkToCoseMap({ ...rsaJwk(), e: base64url.encode(e) }, -257);
+    const start = performance.now();
+    assert.throws(() => importCoseKey(m), { code: ErrorCode.PUBLIC_KEY_UNSUPPORTED });
+    assert.ok(performance.now() - start < 20, 'a wide exponent must be refused before any per-byte work');
+  });
+
+  test('rejects a modulus over 8192 bits', () => {
+    const n = new Uint8Array(1025).fill(0xff);
+    const m = jwkToCoseMap({ kty: 'RSA', n: base64url.encode(n), e: 'AQAB' }, -257);
+    assert.throws(
+      () => importCoseKey(m),
+      err => err.code === ErrorCode.PUBLIC_KEY_UNSUPPORTED && /over 8192 bits/.test(err.message),
+    );
+  });
 });
 
 describe('COSE — argument shape guards', () => {

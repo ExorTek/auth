@@ -57,7 +57,7 @@ Add the algorithms you need — each is an **optional peer**, only install what 
 | **Bcrypt** (legacy migration, or newer)  | `yarn add bcryptjs` — pure JS, no build step |
 | **Everything**                           | `yarn add argon2 bcryptjs`                   |
 
-Requires **Node.js 22 or newer**. Base package has zero runtime dependencies.
+Requires **Node.js 22.10 or newer**. Base package has zero runtime dependencies.
 
 ## Quick start
 

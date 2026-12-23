@@ -42,6 +42,18 @@ export function normaliseFmtKey(fmt) {
 }
 
 /**
+ * The wire `fmt` a config key names, ignoring case and dashes: `fido-u2f`,
+ * `fidou2f` and `fidoU2f` all name `fido-u2f`.
+ *
+ * @param {string} key
+ * @returns {string | undefined}  undefined when the key names no known format
+ */
+export function canonicalFormat(key) {
+  const folded = normaliseFmtKey(key.toLowerCase());
+  return KNOWN_FORMATS.find(fmt => normaliseFmtKey(fmt) === folded);
+}
+
+/**
  * @param {string} fmt
  * @returns {(input: any) => { format: string, trustPath: string, certChain?: import('node:crypto').X509Certificate[], aaguidExtensionOk?: boolean }}
  */
