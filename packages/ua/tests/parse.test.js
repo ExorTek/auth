@@ -412,3 +412,30 @@ describe('parse() cached result', () => {
     }
   });
 });
+
+describe('parse() cache key with client hints', () => {
+  const UA =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0';
+  const BRANDS = '"Chromium";v="130", "Microsoft Edge";v="130", "Not?A_Brand";v="99"';
+
+  it('keeps hint values apart by header name', () => {
+    // The same three values under different names must not share a cache slot.
+    const victim = { 'sec-ch-ua': BRANDS, 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': '"Windows"' };
+    const attacker = {
+      'sec-ch-ua-model': BRANDS,
+      'sec-ch-ua-platform': '?0',
+      'sec-ch-ua-platform-version': '"Windows"',
+    };
+    const first = parse(UA, { headers: attacker });
+    const second = parse(UA, { headers: victim });
+    assert.notEqual(first, second);
+    assert.equal(second.os.name, 'Windows');
+    assert.equal(second.device.model, undefined);
+    assert.equal(parse(UA, { headers: victim }).os.name, 'Windows');
+  });
+
+  it('does not cache a result for an oversized hint value', () => {
+    const headers = { 'sec-ch-ua-model': 'x'.repeat(5000) };
+    assert.notEqual(parse(UA, { headers }), parse(UA, { headers }));
+  });
+});

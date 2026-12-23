@@ -107,8 +107,12 @@ describe('ua client-hint values are capped', () => {
     });
   }
 
-  it('the cache key ignores everything past the cap', () => {
-    const first = withHeaders({ 'sec-ch-ua-model': `${capped}one` });
-    assert.equal(withHeaders({ 'sec-ch-ua-model': `${capped}two` }), first);
+  it('the cache key keeps apart values whose parsed results differ past the cap', () => {
+    // Quotes are removed before the cap applies, so the characters that end
+    // up in the result can lie past the raw cap.
+    const quoted = `"${'x'.repeat(UA_MAX_LENGTH - 1)}`;
+    const first = withHeaders({ 'sec-ch-ua-model': `${quoted}AAA` });
+    const second = withHeaders({ 'sec-ch-ua-model': `${quoted}BBB` });
+    assert.notEqual(first.device.model, second.device.model);
   });
 });

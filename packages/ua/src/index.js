@@ -36,12 +36,31 @@ const CH_KEYS = [
   CH_UA_FORM_FACTORS,
 ];
 
-function buildCacheKey(/** @type {string} */ ua, /** @type {Record<string, string>} */ headers) {
+// A hint value longer than this is never cached (the parsers read at most
+// UA_MAX_LENGTH characters of it once quoting is removed).
+const CH_CACHE_MAX_VALUE = UA_MAX_LENGTH * 2;
+
+/**
+ * Cache key for a parse with client hints. Each hint is keyed by its slot and
+ * the length of its value, so two header sets can only share a key when every
+ * hint value is the same under the same name. A value too long to be worth
+ * caching yields `null`: the result is then computed and not cached.
+ *
+ * @param {string} ua
+ * @param {Record<string, string>} headers
+ * @returns {string | null}
+ */
+function buildCacheKey(ua, headers) {
   let key = ua;
-  for (const k of CH_KEYS) {
+  for (let i = 0; i < CH_KEYS.length; i++) {
+    const k = CH_KEYS[i];
     const v = headers[k] ?? headers[k.toLowerCase()];
     if (v) {
-      key += '\0' + (v.length > UA_MAX_LENGTH ? v.substring(0, UA_MAX_LENGTH) : v);
+      const value = String(v);
+      if (value.length > CH_CACHE_MAX_VALUE) {
+        return null;
+      }
+      key += '\0' + i + ':' + value.length + ':' + value;
     }
   }
   return key;
@@ -128,7 +147,7 @@ export function parse(ua, options) {
   const hasHints = useHints && options?.headers;
   const cacheKey = hasHints ? buildCacheKey(safe, /** @type {Record<string, string>} */ (options?.headers)) : safe;
 
-  const cached = parseCache.get(cacheKey);
+  const cached = cacheKey === null ? undefined : parseCache.get(cacheKey);
   if (cached) {
     return cached;
   }
@@ -187,7 +206,9 @@ export function parse(ua, options) {
     },
   };
 
-  parseCache.set(cacheKey, result);
+  if (cacheKey !== null) {
+    parseCache.set(cacheKey, result);
+  }
   return result;
 }
 
