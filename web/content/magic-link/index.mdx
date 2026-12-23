@@ -56,6 +56,20 @@ path unless you list its origin in `allowedRedirectOrigins`, `baseUrl`
 must be `https:` outside `localhost`, and `expiresIn` is capped at 24 h
 by default: see [the rules](/magic-link/create#redirect-base-url-and-expiry-rules).
 
+## Install
+
+```bash
+npm  install @exortek/magic-link
+yarn add     @exortek/magic-link
+pnpm add     @exortek/magic-link
+```
+
+Requires **Node.js 22.10 or newer**. Install a Redis client only if you use `redisStore`: `ioredis` (5 or 6) or `redis` (4.6, 5 or 6). They are optional peer dependencies.
+
+Runnable [Express](https://github.com/ExorTek/auth/tree/master/packages/magic-link/examples/express-server.js) and
+[Fastify](https://github.com/ExorTek/auth/tree/master/packages/magic-link/examples/fastify-server.js) servers are in the
+repository; they are not part of the npm package.
+
 ## Quick start
 
 ```js

@@ -49,6 +49,24 @@ Optional **peppers** (a server-side secret separate from the DB) turn
 a stolen database into a non-crackable artifact. Rotate them via a
 newest-first array; verify tries every pepper, mint uses the newest.
 
+## Install
+
+```bash
+npm  install @exortek/apikey
+yarn add     @exortek/apikey
+pnpm add     @exortek/apikey
+```
+
+Requires **Node.js 22.10 or newer**. Optional peer dependencies, installed only for the
+part that needs them:
+
+- `ioredis` (5 or 6) or `redis` (4.6, 5 or 6) for `redisStore`.
+- `express` (4.21+ or 5) for `@exortek/apikey/express`, `fastify` (4.28+ or 5) for `@exortek/apikey/fastify`.
+
+Runnable [Express](https://github.com/ExorTek/auth/tree/master/packages/apikey/examples/express-server.js) and
+[Fastify](https://github.com/ExorTek/auth/tree/master/packages/apikey/examples/fastify-server.js) servers are in the
+repository; they are not part of the npm package.
+
 ## Quick start
 
 ```js

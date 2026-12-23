@@ -34,6 +34,21 @@ on top: introspection (RFC 7662) so a resource server can ask "is this
 still good?", and revocation (RFC 7009) so a client can hand a token
 back.
 
+## Install
+
+```bash
+npm  install @exortek/opaque
+yarn add     @exortek/opaque
+pnpm add     @exortek/opaque
+```
+
+Requires **Node.js 22.10 or newer**. It depends on `@exortek/crypto`, which
+installs with it. Install a Redis client only if you use `redisStore`: `ioredis` (5 or 6) or `redis` (4.6, 5 or 6). They are optional peer dependencies.
+
+Runnable [Express](https://github.com/ExorTek/auth/tree/master/packages/opaque/examples/express-server.js) and
+[Fastify](https://github.com/ExorTek/auth/tree/master/packages/opaque/examples/fastify-server.js) servers are in the
+repository; they are not part of the npm package.
+
 ## Quick start
 
 ```js

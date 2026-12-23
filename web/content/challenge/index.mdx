@@ -63,6 +63,16 @@ that the user must not see.
   non-positive TTLs, and missing `store` on `singleUse: true` all
   raise `ChallengeError` with a stable `code`.
 
+## Install
+
+```bash
+npm  install @exortek/challenge
+yarn add     @exortek/challenge
+pnpm add     @exortek/challenge
+```
+
+Requires **Node.js 22.10 or newer**. Install a Redis client only if you use `redisStore`: `ioredis` (5 or 6) or `redis` (4.6, 5 or 6). They are optional peer dependencies.
+
 ## Quick start
 
 ```js

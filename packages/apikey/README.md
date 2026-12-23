@@ -280,7 +280,7 @@ app.post('/keys', mintLimiter, async (req, res) => {
 });
 ```
 
-See `@exortek/apikey/examples/express-server.js` and `fastify-server.js` for a runnable version.
+See [`examples/express-server.js`](https://github.com/ExorTek/auth/tree/master/packages/apikey/examples/express-server.js) and [`examples/fastify-server.js`](https://github.com/ExorTek/auth/tree/master/packages/apikey/examples/fastify-server.js) in the repository for a runnable version (they are not in the npm package).
 
 ## Stores
 
