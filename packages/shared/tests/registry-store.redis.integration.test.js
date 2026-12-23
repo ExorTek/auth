@@ -116,8 +116,23 @@ forEachRedisDriver('registry store over redis', ({ test, client, ns, raw }) => {
     assert.equal(await store.has('b'), true);
   });
 
-  test('a family with no index (pre-upgrade records) falls back to the scan', async () => {
-    const store = mkStore('fam-legacy');
+  test('a family with no index is not scanned for by default', async () => {
+    const store = mkStore('fam-noscan');
+    await raw.setWithTTL(
+      `${ns('fam-noscan')}old`,
+      JSON.stringify({ expiresAt: future(), metadata: { familyId: 'x' } }),
+      600_000,
+    );
+    assert.equal(await store.deleteAll({ familyId: 'x' }), 0);
+    assert.equal(await store.has('old'), true);
+  });
+
+  test('scanLegacyFamilies finds a family with no index (pre-upgrade records)', async () => {
+    const store = createRedisRegistryStore(binding, {
+      client: client(),
+      keyPrefix: ns('fam-legacy'),
+      scanLegacyFamilies: true,
+    });
     await raw.setWithTTL(
       `${ns('fam-legacy')}old`,
       JSON.stringify({ expiresAt: future(), metadata: { familyId: 'x' } }),
@@ -125,5 +140,66 @@ forEachRedisDriver('registry store over redis', ({ test, client, ns, raw }) => {
     );
     assert.equal(await store.deleteAll({ familyId: 'x' }), 1);
     assert.equal(await store.has('old'), false);
+  });
+
+  const child = (key, familyId = 'f') => ({
+    key,
+    expiresAt: future(),
+    metadata: { familyId, payload: { roles: [] }, usedAt: null },
+  });
+
+  test('rotate stamps the parent and stores the indexed successor in one step', async () => {
+    const store = mkStore('rot');
+    const payload = { roles: [], id: 12345678901234567, ratio: 0.1 };
+    await store.add('p', future(), { familyId: 'f', payload, usedAt: null });
+    const result = await store.rotate('p', 1000, child('c'), { revokedKey: 'rev:f', successor: 'abc_-1' });
+    assert.equal(result.outcome, 'rotated');
+    const parent = await store.get('p');
+    assert.equal(parent.metadata.usedAt, 1000);
+    assert.equal(parent.metadata.successor, 'abc_-1');
+    assert.deepEqual(parent.metadata.payload, payload);
+    assert.equal((await store.get('c')).metadata.usedAt, null);
+    assert.ok(Number(await raw.pttl(`${ns('rot')}c`)) > 500_000);
+    assert.deepEqual((await raw.smembers(`${ns('rot')}~fam~f`)).sort(), [`${ns('rot')}c`, `${ns('rot')}p`]);
+    assert.equal((await store.markUsed('p', 2)).swapped, false);
+  });
+
+  test('rotate changes nothing for a used, revoked or missing parent', async () => {
+    const store = mkStore('rot-no');
+    await store.add('p', future(), { familyId: 'f', payload: {}, usedAt: null });
+    await store.markUsed('p', 5);
+    assert.equal((await store.rotate('p', 6, child('c1'))).outcome, 'used');
+    assert.equal(await store.has('c1'), false);
+
+    await store.add('q', future(), { familyId: 'g', payload: {}, usedAt: null });
+    await store.add('rev:g', future(), { revoked: true });
+    assert.equal((await store.rotate('q', 6, child('c2', 'g'), { revokedKey: 'rev:g' })).outcome, 'revoked');
+    assert.equal(await store.has('c2'), false);
+    assert.equal((await store.markUsed('q', 7)).swapped, true);
+
+    assert.equal(await store.rotate('nope', 6, child('c3')), null);
+    assert.equal(await store.has('c3'), false);
+  });
+
+  test('rotate treats a parent stamped by an earlier version as used', async () => {
+    const store = mkStore('rot-legacy');
+    await raw.setWithTTL(
+      `${ns('rot-legacy')}p`,
+      JSON.stringify({ expiresAt: future(), metadata: { familyId: 'f', usedAt: 7 } }),
+      600_000,
+    );
+    const result = await store.rotate('p', 9, child('c'));
+    assert.equal(result.outcome, 'used');
+    assert.equal(result.record.metadata.usedAt, 7);
+    assert.equal(await store.has('c'), false);
+  });
+
+  test('of concurrent rotations of one parent exactly one stores a successor', async () => {
+    const store = mkStore('rot-race');
+    await store.add('p', future(), { familyId: 'f', payload: {}, usedAt: null });
+    const results = await Promise.all([1, 2, 3, 4].map(n => store.rotate('p', n, child(`c${n}`))));
+    assert.equal(results.filter(r => r.outcome === 'rotated').length, 1);
+    const stored = await Promise.all([1, 2, 3, 4].map(n => store.has(`c${n}`)));
+    assert.equal(stored.filter(Boolean).length, 1);
   });
 });

@@ -79,19 +79,25 @@ The client is auto-detected — `ioredis` uses positional `EX` args,
 `redis@4` uses an options object. Both work without config.
 
 <Callout type="info">
-  Redis TTL is native (`SET … PX ttl`), so no interval GC is needed. The
-  `keyPrefix` also enables safe `deleteAll` via `SCAN` + prefix
-  matching.
+  Redis TTL is native (`SET … PX ttl`), so no interval GC is needed. A
+  refresh rotation is one `GET` plus one Lua script that marks the old
+  token used and stores its successor atomically.
 </Callout>
 
 <Callout type="warning">
-  **Redis `deleteAll` cost.** The Redis adapter implements
-  metadata-filter `deleteAll` as `SCAN` + one `GET` per matching-prefix
-  key, so cost is proportional to the store's key population — not to
-  the number of records that end up matching. On the `tokenPair` reuse
-  path this runs on every family-revocation event; sized deployments
-  will want a secondary index (Redis SET per `familyId`) rather than
-  scanning. That index is a 1.1 target.
+  **Redis `deleteAll` cost.** `deleteAll({ familyId })` uses the
+  per-family index set and costs the size of the family. Any other filter
+  is a `SCAN` + `MGET` over every key under the prefix, so its cost grows
+  with the store, not with the number of matches. Refresh records written
+  by 2.0.0 or earlier are not indexed; see `scanLegacyFamilies` below.
+</Callout>
+
+<Callout type="warning">
+  **Redis Cluster.** The rotation script touches the old token, its
+  successor, the family index and the family tombstone, which live in
+  different hash slots, so Redis Cluster refuses it with `CROSSSLOT`. Use
+  a single Redis instance (or a primary with replicas) for the token
+  registry.
 </Callout>
 
 ## `custom` — bring your own KV
@@ -117,8 +123,12 @@ store.
 `impl` is validated at construction: `add` / `has` / `get` / `delete` /
 `deleteAll` are required and a missing one raises `INVALID_ARGUMENT`
 immediately (instead of failing later inside a token operation).
-`markUsed` (refresh-token rotation) and `size` are optional — a
-blacklist-only store may omit them.
+`rotate`, `markUsed` (refresh-token rotation) and `size` are optional — a
+blacklist-only store may omit them. With `rotate`, a rotation is atomic:
+the old token is marked used and its successor stored in one step, and
+nothing changes when the step fails. Without it, rotation uses `markUsed`
+(or `get` + `add` under an in-process lock) and puts the old token back to
+unused when no successor could be stored.
 
 ## `Store` shape
 
@@ -129,6 +139,13 @@ interface Store {
   get(key: string): Promise<{ expiresAt: number, metadata?: object } | null>
   delete(key: string): Promise<void>
   deleteAll(filter: Record<string, unknown>): Promise<number>
+  markUsed?(key: string, nowSec: number): Promise<{ swapped: boolean, record: object } | null>
+  rotate?(
+    key: string,
+    nowSec: number,
+    child: { key: string, expiresAt: number, metadata: object },
+    guard?: { revokedKey?: string, startedAt?: number, successor?: string },
+  ): Promise<{ outcome: 'rotated' | 'used' | 'revoked', record: object } | null>
   size(): number                       // memory only; redis throws
   _stop(): void
 }
@@ -156,4 +173,4 @@ try {
 }
 ```
 
-> **Memory store capacity.** Without `strategy: 'lru'` the memory store holds at most `maxSize` records (default `1_000_000`). Expired records are swept first (at most once a second); if it is still full, `add()` throws `STORE_ERROR` instead of evicting an older record. Revoking a refresh family (`deleteAll({ familyId })`) is indexed: it costs the size of the family, not of the store. The Redis store keeps a `<prefix>~fam~<familyId>` set per family for the same reason; families written before the index existed fall back to a keyspace scan once.
+> **Memory store capacity.** Without `strategy: 'lru'` the memory store holds at most `maxSize` records (default `1_000_000`). Expired records are swept first (at most once a second); if it is still full, `add()` throws `STORE_ERROR` instead of evicting an older record. Revoking a refresh family (`deleteAll({ familyId })`) is indexed: it costs the size of the family, not of the store. The Redis store keeps a `<prefix>~fam~<familyId>` set per family for the same reason and never scans the keyspace for a family by default. Refresh records written by version 2.0.0 or earlier are not in that index: they stay refused by the family tombstone that `revokeAll` writes and expire on their own. Set `scanLegacyFamilies: true` on the Redis store to delete them by scanning the key prefix instead (one round trip per hundred keys); turn it off again once the refresh lifetime has passed.

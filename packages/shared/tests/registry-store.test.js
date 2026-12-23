@@ -263,3 +263,70 @@ test('redis: the dialect override also applies to the family index expiry', asyn
   assert.equal(calls[0][0], 1); // ioredis form: numkeys, key, arg
   assert.equal(calls[0][1], 'test:~fam~x');
 });
+
+const rotateChild = (key, familyId = 'f') => ({ key, expiresAt: future(), metadata: unused(familyId) });
+
+test('memory: rotate stamps the parent and stores the successor, once', async () => {
+  const store = createMemoryRegistryStore(binding, { gc: { strategy: 'lazy' } });
+  await store.add('p', future(), unused('f'));
+  const first = await store.rotate('p', 10, rotateChild('c1'), { successor: 'abc' });
+  assert.equal(first.outcome, 'rotated');
+  assert.equal((await store.get('p')).metadata.usedAt, 10);
+  assert.equal((await store.get('p')).metadata.successor, 'abc');
+  assert.equal(await store.has('c1'), true);
+  assert.equal((await store.rotate('p', 11, rotateChild('c2'))).outcome, 'used');
+  assert.equal(await store.has('c2'), false);
+  assert.equal(await store.rotate('missing', 11, rotateChild('c3')), null);
+  assert.equal(await store.deleteAll({ familyId: 'f' }), 2);
+});
+
+test('memory: rotate refuses a revoked family and changes nothing', async () => {
+  const store = createMemoryRegistryStore(binding, { gc: { strategy: 'lazy' } });
+  await store.add('p', future(), unused('f'));
+  await store.add('rev:f', future(), { revokedAt: Date.now() });
+  const result = await store.rotate('p', 10, rotateChild('c'), { revokedKey: 'rev:f', startedAt: Date.now() - 1000 });
+  assert.equal(result.outcome, 'revoked');
+  assert.equal(await store.has('c'), false);
+  assert.equal((await store.get('p')).metadata.usedAt, null);
+});
+
+test('memory: a full store refuses the successor before the parent is spent', async () => {
+  const store = createMemoryRegistryStore(binding, { maxSize: 1, gc: { strategy: 'lazy' } });
+  await store.add('p', future(), unused('f'));
+  await assert.rejects(() => store.rotate('p', 10, rotateChild('c')), { code: CODE });
+  assert.equal((await store.get('p')).metadata.usedAt, null);
+});
+
+test('memory: rotate validates its arguments', async () => {
+  const store = createMemoryRegistryStore(binding, { gc: { strategy: 'lazy' } });
+  await assert.rejects(() => store.rotate('p', 1, { key: '' }), { code: CODE });
+  await assert.rejects(() => store.rotate('p', 1, rotateChild('c'), { successor: 'not base64url!' }), { code: CODE });
+});
+
+test('redis: deleteAll({ familyId }) for a family with no index does not scan the keyspace', async () => {
+  let scans = 0;
+  const client = Object.assign(createFakeRedis({ dialect: 'node-redis', eval: () => null }), {
+    scan: async () => {
+      scans++;
+      return { cursor: '0', keys: [] };
+    },
+  });
+  const store = createRedisRegistryStore(redisBinding, { client, dialect: 'node-redis' });
+  assert.equal(await store.deleteAll({ familyId: 'gone' }), 0);
+  assert.equal(scans, 0);
+
+  const legacy = createRedisRegistryStore(redisBinding, { client, dialect: 'node-redis', scanLegacyFamilies: true });
+  assert.equal(await legacy.deleteAll({ familyId: 'gone' }), 0);
+  assert.equal(scans, 1);
+
+  // Filters without a familyId have no index to use.
+  await store.deleteAll({ userId: 'u1' });
+  assert.equal(scans, 2);
+});
+
+test('redis: scanLegacyFamilies must be a boolean', () => {
+  assert.throws(
+    () => createRedisRegistryStore(redisBinding, { client: fakeNodeRedis(), scanLegacyFamilies: 'yes' }),
+    err => err instanceof StoreError && err.code === CODE,
+  );
+});

@@ -91,7 +91,7 @@ function mintToken(payload, secret, access) {
 
 const pair = createTokenPair({
   ErrorClass: PasetoError,
-  codes: { REVOKED: ErrorCode.REVOKED, REFRESH_REUSED: ErrorCode.REFRESH_REUSED },
+  codes: { REVOKED: ErrorCode.REVOKED, REFRESH_REUSED: ErrorCode.REFRESH_REUSED, STORE_ERROR: ErrorCode.STORE_ERROR },
   guards: { assertObject, assertNonEmptyString, invalidArgument },
   graceLabel: 'exortek-paseto-grace-successor',
   assertFormatOptions: _assertCreateOptions,
@@ -122,8 +122,11 @@ export const create = pair.create;
  * Rotate a refresh token — issue a fresh pair and consume the old
  * refresh. A second use of the same refresh (outside the grace window)
  * revokes the whole family and raises `REFRESH_REUSED` (RFC 6749 §10.4).
- * Concurrent rotations of the same token are serialised — via the store's
- * atomic `markUsed` (CAS / Lua) when available, else an in-process mutex.
+ * Built-in stores rotate atomically: the successor is minted first, then
+ * one store step (a Lua script on Redis) stamps the old token used and
+ * stores the successor, unless the token was already used or its family
+ * revoked. A failure leaves the old token usable. Custom stores without
+ * `rotate()` use `markUsed()` (or an in-process per-key mutex).
  *
  * @param {string} oldRefreshToken
  * @param {RotateOptions} options
@@ -132,15 +135,24 @@ export const create = pair.create;
 export const rotate = pair.rotate;
 
 /**
+ * Revoke one refresh token. A token that was already rotated revokes its
+ * whole family, since its successor is still live. `expiresIn` is the
+ * lifetime of that family tombstone (set it to `refresh.expiresIn`; default
+ * 30 days).
+ *
  * @param {string} refreshToken
- * @param {{ store: Store, hashAlgo?: string, hashFn?: (pt: string) => string | Promise<string> }} options
+ * @param {{ store: Store, hashAlgo?: string, hashFn?: (pt: string) => string | Promise<string>, expiresIn?: string | number }} options
  * @returns {Promise<void>}
  */
 export const revoke = pair.revoke;
 
 /**
+ * Revoke every refresh token of a family. A tombstone written first also
+ * stops a rotation of the family that is in flight. `expiresIn` is its
+ * lifetime (set it to `refresh.expiresIn`; default 30 days).
+ *
  * @param {string} familyId
- * @param {{ store: Store }} options
+ * @param {{ store: Store, expiresIn?: string | number }} options
  * @returns {Promise<number>} count of revoked records
  */
 export const revokeAll = pair.revokeAll;

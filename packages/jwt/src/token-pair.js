@@ -66,11 +66,16 @@ const REFRESH_TYP = 'refresh+jwt';
  * @property {Store} store
  * @property {string} [hashAlgo]
  * @property {(pt: string) => string | Promise<string>} [hashFn]
+ * @property {string | number} [expiresIn]   lifetime of the family tombstone when a rotated token's family is revoked; set it to `refresh.expiresIn`. Default 30 days.
+ *
+ * @typedef {Object} RevokeAllOptions
+ * @property {Store} store
+ * @property {string | number} [expiresIn]   lifetime of the family tombstone; set it to `refresh.expiresIn`. Default 30 days.
  */
 
 const pair = createTokenPair({
   ErrorClass: JwtError,
-  codes: { REVOKED: ErrorCode.REVOKED, REFRESH_REUSED: ErrorCode.REFRESH_REUSED },
+  codes: { REVOKED: ErrorCode.REVOKED, REFRESH_REUSED: ErrorCode.REFRESH_REUSED, STORE_ERROR: ErrorCode.STORE_ERROR },
   guards: { assertObject, assertNonEmptyString, invalidArgument },
   graceLabel: 'exortek-jwt-grace-successor',
   assertFormatOptions: _assertCreateOptions,
@@ -106,11 +111,12 @@ export const create = pair.create;
  * the entire family (every refresh with the same `familyId`) is
  * revoked and `REFRESH_REUSED` raised.
  *
- * Concurrent rotations of the *same* refresh token are serialised.
- * Built-in stores (memory + redis) expose an atomic `markUsed()`
- * that stamps `usedAt` via compare-and-swap (Lua script on Redis),
- * making this safe across processes. Custom stores without `markUsed`
- * fall back to the in-process per-key mutex.
+ * Built-in stores (memory + redis) rotate atomically: the successor is
+ * minted first, then one store step (a Lua script on Redis) stamps the old
+ * token used and stores the successor, unless the token was already used
+ * or its family revoked. A failure leaves the old token usable. Custom
+ * stores without `rotate()` use `markUsed()` (or an in-process per-key
+ * mutex) and put the old token back to unused when no successor was stored.
  *
  * @param {string} oldRefreshToken
  * @param {RotateOptions} options
@@ -119,6 +125,9 @@ export const create = pair.create;
 export const rotate = pair.rotate;
 
 /**
+ * Revoke one refresh token. A token that was already rotated revokes its
+ * whole family, since its successor is still live.
+ *
  * @param {string} refreshToken
  * @param {RevokeOptions} options
  * @returns {Promise<void>}
@@ -126,8 +135,11 @@ export const rotate = pair.rotate;
 export const revoke = pair.revoke;
 
 /**
+ * Revoke every refresh token of a family. A tombstone written first also
+ * stops a rotation of the family that is in flight.
+ *
  * @param {string} familyId
- * @param {{ store: Store }} options
+ * @param {RevokeAllOptions} options
  * @returns {Promise<number>}   count of revoked records
  */
 export const revokeAll = pair.revokeAll;

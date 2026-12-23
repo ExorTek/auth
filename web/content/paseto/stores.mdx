@@ -46,10 +46,12 @@ const store = createStore('redis', { client, keyPrefix: 'paseto:rt:' });
 Both `ioredis` (`set(k, v, 'PX', ttl)`) and `redis@4`
 (`set(k, v, { PX: ttl })`) are supported; the dialect is detected at
 runtime and can be forced with `dialect: 'ioredis' | 'node-redis'`. TTL
-is native (`PX`), so no interval GC. Rotation is atomic via a Lua
-compare-and-swap `markUsed`, making cross-process reuse detection safe.
-`deleteAll(filter)` uses `SCAN` — large deployments should track family
-membership out of band.
+is native (`PX`), so no interval GC. A rotation is one `GET` plus one Lua
+script that marks the old token used and stores its successor
+atomically. `deleteAll({ familyId })` uses a per-family index set; any
+other filter scans the key prefix. The rotation script touches keys in
+several hash slots, so Redis Cluster refuses it (`CROSSSLOT`): use a
+single Redis instance for the token registry.
 
 ## `custom` — your own backend
 
@@ -60,9 +62,11 @@ const store = createStore('custom', { impl: myStore });
 `impl` must implement `add` / `has` / `get` / `delete` / `deleteAll` —
 this is validated at construction, so a missing method raises
 `INVALID_ARGUMENT` immediately rather than failing later inside a token
-operation. `markUsed` (atomic compare-and-swap) is optional — without it, rotation
-falls back to an in-process per-key mutex, safe in a single process but
-not across processes. `size` and `_stop` are lifecycle helpers the
+operation. `rotate` (atomic rotation) and `markUsed` (atomic compare-and-swap) are
+optional. Without `rotate`, rotation uses `markUsed`, or falls back to an
+in-process per-key mutex, safe in a single process but not across
+processes; either way the old token is put back to unused when no
+successor could be stored. `size` and `_stop` are lifecycle helpers the
 built-in stores expose for introspection and timer cleanup; `tokenPair`
 never calls them, so a custom store may omit them.
 
@@ -76,7 +80,8 @@ never calls them, so a custom store may omit them.
 | `delete(key)`                | `Promise<void>`                      | required       |
 | `deleteAll(filter)`          | `Promise<number>` (count revoked)    | required       |
 | `markUsed(key, nowSec)`      | `Promise<{ swapped, record } \| null>` | optional (CAS) |
+| `rotate(key, nowSec, child, guard)` | `Promise<{ outcome, record } \| null>` | optional (atomic rotation) |
 | `size()`                     | `number`                             | optional (built-in) |
 | `_stop()`                    | `void`                               | optional (built-in) |
 
-> **Memory store capacity.** Without `strategy: 'lru'` the memory store holds at most `maxSize` records (default `1_000_000`). Expired records are swept first (at most once a second); if it is still full, `add()` throws `STORE_ERROR` instead of evicting an older record. Revoking a refresh family (`deleteAll({ familyId })`) is indexed: it costs the size of the family, not of the store. The Redis store keeps a `<prefix>~fam~<familyId>` set per family for the same reason; families written before the index existed fall back to a keyspace scan once.
+> **Memory store capacity.** Without `strategy: 'lru'` the memory store holds at most `maxSize` records (default `1_000_000`). Expired records are swept first (at most once a second); if it is still full, `add()` throws `STORE_ERROR` instead of evicting an older record. Revoking a refresh family (`deleteAll({ familyId })`) is indexed: it costs the size of the family, not of the store. The Redis store keeps a `<prefix>~fam~<familyId>` set per family for the same reason and never scans the keyspace for a family by default. Refresh records written by version 2.0.0 or earlier are not in that index: they stay refused by the family tombstone that `revokeAll` writes and expire on their own. Set `scanLegacyFamilies: true` on the Redis store to delete them by scanning the key prefix instead (one round trip per hundred keys); turn it off again once the refresh lifetime has passed.
