@@ -31,7 +31,7 @@ import {
  * @property {Record<string, string>} [headers]      extra headers sent on the fetch request
  * @property {(header: { kid: string, alg?: string }, error: Error) => void} [onInvalidKey] called when a key cannot be resolved (kid not found or alg mismatch)
  * @property {number}         [maxResponseSize=1048576] max bytes accepted from the JWKS endpoint (default 1 MB)
- * @property {(hostname: string, url: URL) => boolean} [allowHost] gate on the destination host; return false to refuse the URI
+ * @property {(hostname: string, url: URL) => boolean | Promise<boolean>} [allowHost] gate on the destination host, awaited before every fetch; only `true` lets the request through. A host name check cannot see what the name resolves to at connect time: put an address check in a custom agent or egress proxy
  */
 
 /**
@@ -90,14 +90,41 @@ export function createRemoteJWKS(uri, options = {}) {
 
   // Where the URI is chosen by someone other than the operator — a client
   // registering its own `jwks_uri`, for instance — the destination is worth
-  // constraining. The URI is fixed for the lifetime of the resolver, so one
-  // check here covers every fetch it will make.
+  // constraining. The gate is awaited before every fetch (a DNS-based check
+  // is naturally async, and its answer can change); a synchronous answer is
+  // also checked here so a refused URI fails at creation. Only `true` passes.
+  const hostRefused = () =>
+    invalidArgument(`createRemoteJWKS.uri host ${JSON.stringify(parsed.hostname)} is not allowed`);
   if (allowHost !== undefined) {
     if (!isFunction(allowHost)) {
       throw invalidArgument('createRemoteJWKS.options.allowHost must be a function');
     }
-    if (!allowHost(parsed.hostname, parsed)) {
-      throw invalidArgument(`createRemoteJWKS.uri host ${JSON.stringify(parsed.hostname)} is not allowed`);
+    const early = allowHost(parsed.hostname, parsed);
+    if (isObject(early) && isFunction(/** @type {any} */ (early).then)) {
+      // Decided before the first fetch; never an unhandled rejection here.
+      /** @type {Promise<unknown>} */ (early).then(undefined, () => {});
+    } else if (early !== true) {
+      throw hostRefused();
+    }
+  }
+
+  /**
+   * Await the host gate, refusing anything but `true`.
+   *
+   * @returns {Promise<void>}
+   */
+  async function assertHostAllowed() {
+    if (allowHost === undefined) {
+      return;
+    }
+    let allowed;
+    try {
+      allowed = await allowHost(parsed.hostname, parsed);
+    } catch (cause) {
+      throw invalidArgument(`createRemoteJWKS.uri host ${JSON.stringify(parsed.hostname)} check failed`, { cause });
+    }
+    if (allowed !== true) {
+      throw hostRefused();
     }
   }
 
@@ -142,6 +169,7 @@ export function createRemoteJWKS(uri, options = {}) {
     }
 
     async function doFetch() {
+      await assertHostAllowed();
       const {
         response: res,
         body,

@@ -766,3 +766,58 @@ describe('createRemoteJWKS — numeric options are type-checked', () => {
     });
   }
 });
+
+describe('createRemoteJWKS — allowHost is awaited and checked before every fetch', () => {
+  afterEach(() => mock.restoreAll());
+
+  test('an async allowHost that resolves to false blocks the fetch', async () => {
+    const fn = mockFetch(async () => okResponse(fakeJwksResponse()));
+    const resolver = createRemoteJWKS('https://internal.example/jwks', { allowHost: async () => false });
+    await assert.rejects(
+      resolver({ kid: 'k1', alg: 'ES256' }),
+      err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT && /not allowed/.test(err.message),
+    );
+    assert.equal(fn.mock.callCount(), 0);
+  });
+
+  test('an async allowHost that resolves to true lets the fetch through', async () => {
+    mockFetch(async () => okResponse(fakeJwksResponse()));
+    const resolver = createRemoteJWKS('https://idp.example/jwks', { allowHost: async () => true });
+    assert.equal((await resolver({ kid: 'k1', alg: 'ES256' })).type, 'public');
+  });
+
+  test('only true passes: a truthy non-boolean is refused', () => {
+    for (const value of [1, 'yes', {}]) {
+      assert.throws(
+        () => createRemoteJWKS('https://idp.example/jwks', { allowHost: () => value }),
+        err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT,
+        String(value),
+      );
+    }
+  });
+
+  test('the decision is re-checked before a later fetch', async () => {
+    const fn = mockFetch(async () => okResponse(fakeJwksResponse()));
+    let allowed = true;
+    const resolver = createRemoteJWKS('https://idp.example/jwks', { allowHost: () => allowed, cooldownMs: 0 });
+    await resolver({ kid: 'k1', alg: 'ES256' });
+    allowed = false;
+    await assert.rejects(resolver.reload(), err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT);
+    assert.equal(fn.mock.callCount(), 1);
+  });
+
+  test('an allowHost that throws refuses the fetch with a JwksError', async () => {
+    const fn = mockFetch(async () => okResponse(fakeJwksResponse()));
+    const boom = new Error('dns down');
+    const resolver = createRemoteJWKS('https://idp.example/jwks', {
+      allowHost: async () => {
+        throw boom;
+      },
+    });
+    const err = await resolver({ kid: 'k1', alg: 'ES256' }).catch(e => e);
+    assert.ok(err instanceof JwksError);
+    assert.equal(err.code, ErrorCode.INVALID_ARGUMENT);
+    assert.equal(err.cause, boom);
+    assert.equal(fn.mock.callCount(), 0);
+  });
+});
