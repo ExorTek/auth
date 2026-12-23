@@ -25,6 +25,7 @@ import {
   assertStore,
   parseDuration,
 } from './internal/guards.js';
+import { canonicalIp } from './internal/ip.js';
 import { ChallengeError, ErrorCode } from './errors.js';
 import { DEFAULT_PREFIX, assertPrefix, decodeVersioned, newJti, signVersioned } from './token.js';
 
@@ -125,7 +126,10 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
  *   token minted without `ua` fails too.
  * @property {string} [ip]
  *   The current request's IP. Required to verify a token that was
- *   created with `ipBinding: true`; ignored otherwise.
+ *   created with `ipBinding: true`; ignored otherwise. Both addresses are
+ *   compared in canonical form: `::1` equals `0:0:0:0:0:0:0:1`, and
+ *   `::ffff:192.0.2.7` equals `192.0.2.7`. A value that is not an IP
+ *   address is compared as given.
  * @property {string} [prefix='chall_v2']
  *   Wire-format prefix. Must match the value passed to
  *   `createChallenge` — a token minted with a different prefix will
@@ -306,7 +310,7 @@ export async function verifyChallenge(token, options) {
     if (!isString(options.ip)) {
       return { valid: false, reason: 'ip_missing' };
     }
-    if (options.ip !== payload.ip) {
+    if (!isString(payload.ip) || canonicalIp(options.ip) !== canonicalIp(payload.ip)) {
       return { valid: false, reason: 'ip_mismatch' };
     }
   }

@@ -30,3 +30,36 @@ test('expectedUa: a non-string throws INVALID_ARGUMENT', async () => {
     code: 'INVALID_ARGUMENT',
   });
 });
+
+test('ipBinding: two spellings of one address match', async () => {
+  const pairs = [
+    ['::1', '0:0:0:0:0:0:0:1'],
+    ['2001:DB8::1', '2001:db8:0:0:0:0:0:1'],
+    ['2001:db8::1', '2001:0db8:0000:0000:0000:0000:0000:0001'],
+    ['::ffff:192.0.2.7', '192.0.2.7'],
+    ['192.0.2.7', '::FFFF:c000:207'],
+    ['fe80::1%eth0', 'fe80::1'],
+  ];
+  for (const [minted, seen] of pairs) {
+    const token = await createChallenge({ secret: SECRET, expiresIn: '5m', ipBinding: true, ip: minted });
+    assert.equal((await verifyChallenge(token, { secret: SECRET, ip: seen })).valid, true, `${minted} vs ${seen}`);
+  }
+});
+
+test('ipBinding: different addresses still mismatch', async () => {
+  const pairs = [
+    ['::1', '::2'],
+    ['192.0.2.7', '192.0.2.8'],
+    ['192.0.2.7', '::192.0.2.7'],
+    ['2001:db8::1', '2001:db8::1:0'],
+    ['not-an-ip', 'NOT-AN-IP'],
+  ];
+  for (const [minted, seen] of pairs) {
+    const token = await createChallenge({ secret: SECRET, expiresIn: '5m', ipBinding: true, ip: minted });
+    assert.deepEqual(
+      await verifyChallenge(token, { secret: SECRET, ip: seen }),
+      { valid: false, reason: 'ip_mismatch' },
+      `${minted} vs ${seen}`,
+    );
+  }
+});
