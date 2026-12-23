@@ -2,6 +2,7 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse, clearCache } from '../src/index.js';
 import { UA_MAX_LENGTH } from '../src/internal/constants.js';
+import { detectBot } from '../src/bots.js';
 
 // Some rule regexes are polynomial (recheck flags the Samsung TV, `droid.+aft`,
 // `droid .+?; ... safari` and `mozilla/... rv:... gecko` tables). They are
@@ -52,6 +53,13 @@ describe('ua input cap keeps polynomial rules cheap', () => {
       const result = parse(ua);
       const longest = longestExecInput(() => readAll(result));
       assert.equal(longest, UA_MAX_LENGTH);
+    });
+
+    it(`no bot rule regex sees more than the cap: ${name}`, () => {
+      // A suffix per case keeps the bot cache from answering without a run.
+      const longest = longestExecInput(() => detectBot(`${ua} ${name}`));
+      assert.ok(longest > 0, 'the bot rules ran');
+      assert.ok(longest <= UA_MAX_LENGTH, `longest exec input ${longest}`);
     });
 
     it(`parses the same as its capped prefix: ${name}`, () => {

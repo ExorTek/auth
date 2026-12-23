@@ -15,7 +15,7 @@ export function lower(str) {
  * @returns {string}
  */
 export function trim(str, maxLen) {
-  const s = String(str).replace(/^\s+/, '');
+  const s = String(str).trimStart();
   return maxLen === undefined ? s : s.substring(0, maxLen);
 }
 
