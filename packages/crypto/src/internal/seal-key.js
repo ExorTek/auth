@@ -5,7 +5,7 @@
 import crypto from 'node:crypto';
 import { assertBytesOrString, invalidArgument } from './guards.js';
 import { hkdf } from '../kdf/hkdf.js';
-import { toBuffer } from './bytes.js';
+import { byteLength, toBuffer } from './bytes.js';
 import { describeValue } from './describe.js';
 import { isString, isUndefined } from '@exortek/shared/predicates';
 
@@ -25,7 +25,7 @@ const MIN_SECRET_BYTES = 32;
  */
 export function assertSealSecret(secret) {
   assertBytesOrString(secret, 'secret');
-  const length = isString(secret) ? Buffer.byteLength(secret, 'utf8') : /** @type {Uint8Array} */ (secret).length;
+  const length = byteLength(/** @type {string | Uint8Array} */ (secret));
   if (length < MIN_SECRET_BYTES) {
     throw invalidArgument(
       `secret must be at least ${MIN_SECRET_BYTES} bytes; got ${length}. Generate one with crypto.randomBytes(32).`,

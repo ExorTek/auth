@@ -23,8 +23,12 @@ const CALLS = [
   ['hash', 'algo', o => hash('data', o)],
   ['hmac', 'algo', o => hmac('data', 'secret', o)],
   ['verifyHmac', 'algo', o => verifyHmac('data', hmac('data', 'secret', { hash: 'sha512' }), 'secret', o)],
-  ['signValue', 'algo', o => signValue('value', 'secret', o)],
-  ['unsignValue', 'algo', o => unsignValue(signValue('value', 'secret', { hash: 'sha512' }), 'secret', o)],
+  ['signValue', 'algo', o => signValue('value', 'secret'.repeat(4), o)],
+  [
+    'unsignValue',
+    'algo',
+    o => unsignValue(signValue('value', 'secret'.repeat(4), { hash: 'sha512' }), 'secret'.repeat(4), o),
+  ],
   ['fingerprint', 'algo', o => fingerprint({ a: 1 }, o)],
   ['pbkdf2', 'digest', o => pbkdf2('pw', { salt: SALT, iterations: 1000, encoding: 'hex', ...o })],
 ];

@@ -9,6 +9,7 @@ import {
 } from '../internal/guards.js';
 import { isSha2Digest } from '../internal/digests.js';
 import { hashName } from '../internal/hash-name.js';
+import { byteLength } from '../internal/bytes.js';
 
 /**
  * @typedef {object} SignedValueOptions
@@ -16,9 +17,34 @@ import { hashName } from '../internal/hash-name.js';
  * @property {'sha256' | 'sha384' | 'sha512'} [hash='sha256']
  *   HMAC hash. `sha256` is the sensible default; `sha512` gives a longer MAC
  *   at negligible speed cost on 64-bit CPUs.
+ * @property {boolean} [allowShortSecret=false]
+ *   Accept a secret shorter than 16 bytes (an empty one is never accepted).
+ *   Only for interop with values already signed under a short secret; rotate
+ *   to a 32-byte random secret instead.
  */
 
 const SEPARATOR = '.';
+const MIN_SECRET_BYTES = 16;
+
+/**
+ * A signing secret anyone can guess makes every signed value forgeable, and
+ * an empty one (an unset environment variable read as `''`) is the common
+ * way to get there. Require 16 bytes unless the caller opts out.
+ *
+ * @param {string | Uint8Array} secret
+ * @param {SignedValueOptions | undefined} options
+ */
+function assertSigningSecret(secret, options) {
+  const length = byteLength(secret);
+  if (length === 0 || (length < MIN_SECRET_BYTES && options?.allowShortSecret !== true)) {
+    throw invalidArgument(
+      `secret must be at least ${MIN_SECRET_BYTES} bytes (32 recommended); got ${length}. Generate one with crypto.randomBytes(32).` +
+        (length === 0
+          ? ' Check that the secret is actually loaded (e.g. the environment variable is set).'
+          : ' Pass { allowShortSecret: true } only to read values signed under an existing short secret.'),
+    );
+  }
+}
 
 /**
  * Sign an opaque string value with a secret, producing a self-verifying string
@@ -44,7 +70,8 @@ const SEPARATOR = '.';
  * @param {SignedValueOptions}           [options]
  * @returns {string}                      `<value>.<mac>`
  * @throws {CryptoError} With code:
- *   - `INVALID_ARGUMENT` if `value` is not a string or contains `.`
+ *   - `INVALID_ARGUMENT` if `value` is not a string or contains `.`, or
+ *     `secret` is shorter than 16 bytes (see `options.allowShortSecret`)
  *   - `UNSUPPORTED_ALGORITHM` if `options.hash` is not one of sha256/384/512
  *
  * @example
@@ -61,6 +88,7 @@ export function signValue(value, secret, options) {
   assertString(value, 'value');
   assertBytesOrString(secret, 'secret');
   assertOptionalObject(options, 'options');
+  assertSigningSecret(secret, options);
   if (value.includes(SEPARATOR)) {
     throw invalidArgument(
       "value must not contain '.' (used as the value/mac separator). If value is arbitrary binary or contains dots, encode as base64url first: signValue(base64url.encode(v), secret).",
@@ -90,6 +118,8 @@ export function signValue(value, secret, options) {
  * @param {string | Buffer | Uint8Array} secret   Same HMAC key used to sign.
  * @param {SignedValueOptions}           [options]  Must match the sign-time hash.
  * @returns {string | null}
+ * @throws {CryptoError} `INVALID_ARGUMENT` if `secret` is shorter than 16 bytes
+ *   (see `options.allowShortSecret`) — a configuration error, not a bad value.
  *
  * @example
  * const value = unsignValue(cookie, process.env.COOKIE_SECRET)
@@ -99,6 +129,7 @@ export function unsignValue(signed, secret, options) {
   assertString(signed, 'signed');
   assertBytesOrString(secret, 'secret');
   assertOptionalObject(options, 'options');
+  assertSigningSecret(secret, options);
   const hash = hashName(options, 'algo') ?? 'sha256';
   if (!isSha2Digest(hash)) {
     return null;
