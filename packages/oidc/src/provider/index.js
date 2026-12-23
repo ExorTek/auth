@@ -444,15 +444,35 @@ function toAbsolute(value, issuer) {
   return new URL(value, issuer.endsWith('/') ? issuer : `${issuer}/`).toString();
 }
 
-/** @param {object[] | { keys: object[] } | undefined} jwks */
+// JWK members that only a private or symmetric key carries (RFC 7518 §6).
+const PRIVATE_JWK_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
+
+/**
+ * The keys to publish at `jwks_uri`: public keys only. The same config takes
+ * the private `signing.key`, and a slip here would publish it to everyone.
+ *
+ * @param {object[] | { keys: object[] } | undefined} jwks
+ * @returns {object[]}
+ */
 function normalizeJwks(jwks) {
-  if (isArray(jwks)) {
-    return jwks;
+  if (jwks === undefined) {
+    return [];
   }
-  if (isObject(jwks) && isArray(jwks.keys)) {
-    return jwks.keys;
+  const keys = isArray(jwks) ? jwks : isObject(jwks) && isArray(jwks.keys) ? jwks.keys : undefined;
+  if (keys === undefined) {
+    throw invalidArgument('createProvider(config): `jwks` must be an array of JWKs or { keys: [...] }.');
   }
-  return [];
+  for (const key of keys) {
+    if (!isObject(key)) {
+      throw invalidArgument('createProvider(config): every `jwks` entry must be a JWK object.');
+    }
+    if (key.kty === 'oct' || PRIVATE_JWK_MEMBERS.some(member => member in key)) {
+      throw invalidArgument(
+        'createProvider(config): `jwks` must contain public keys only; it is published at jwks_uri.',
+      );
+    }
+  }
+  return keys;
 }
 
 /**

@@ -353,3 +353,24 @@ describe('provider over a server', () => {
     );
   });
 });
+
+describe('published JWKS', () => {
+  it('refuses private or symmetric keys in jwks', async () => {
+    const signer = await makeSigner();
+    for (const jwk of [
+      signer.privateJwk,
+      { ...signer.publicJwk, d: 'AAAA' },
+      { kty: 'RSA', n: 'AQAB', e: 'AQAB', p: 'AA' },
+      { kty: 'oct', k: 'c2VjcmV0' },
+      { kty: 'oct' },
+    ]) {
+      await assert.rejects(
+        () => makeProvider({ jwks: [jwk] }),
+        err => err.code === ErrorCode.INVALID_ARGUMENT && /public keys only/.test(err.message),
+      );
+    }
+    for (const jwks of ['nope', [null], { keys: 'x' }]) {
+      await assert.rejects(() => makeProvider({ jwks }), { code: ErrorCode.INVALID_ARGUMENT });
+    }
+  });
+});
