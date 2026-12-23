@@ -13,6 +13,8 @@
 
 import { timingSafeEqual as nodeTimingSafeEqual } from 'node:crypto';
 
+import { isString } from './predicates.js';
+
 /**
  * @param {Buffer | Uint8Array} a
  * @param {Buffer | Uint8Array} b
@@ -32,12 +34,18 @@ export function timingSafeEqual(a, b) {
 }
 
 /**
- * {@link timingSafeEqual} over the UTF-8 bytes of two strings.
+ * {@link timingSafeEqual} over the UTF-16 code units of two strings. UTF-8
+ * would map every lone surrogate to U+FFFD and make distinct strings equal;
+ * `Buffer.from` would also accept an array or a `{ type: 'Buffer', data }`
+ * object in place of a string. Anything that is not a string is unequal.
  *
  * @param {string} a
  * @param {string} b
  * @returns {boolean}
  */
 export function timingSafeEqualString(a, b) {
-  return timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+  if (!isString(a) || !isString(b)) {
+    return false;
+  }
+  return timingSafeEqual(Buffer.from(a, 'utf16le'), Buffer.from(b, 'utf16le'));
 }
