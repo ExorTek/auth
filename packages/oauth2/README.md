@@ -193,8 +193,13 @@ Apple requires an `https` callback on a registered domain; `localhost` does not 
 core, mounted through the `./server/express` or `./server/fastify` adapter.
 
 ```js
+import express from 'express';
 import { createServer, jwtIssuer } from '@exortek/oauth2/server';
 import { mountOAuth2Server } from '@exortek/oauth2/server/express';
+
+const app = express();
+app.use(express.urlencoded({ extended: false })); // token, revoke, introspect, PAR and device take form bodies
+app.use(express.json()); // only for dynamic registration (JSON body)
 
 const server = createServer({
   issuer: 'https://as.example.com',
@@ -203,8 +208,13 @@ const server = createServer({
   authenticateUser: req => resolveLoggedInUser(req), // your login + consent UI → { subject, consent: true }
 });
 
-mountOAuth2Server(app, server); // GET+POST /authorize, /token /revoke /introspect /par /device_authorization + metadata
+mountOAuth2Server(app, server); // GET+POST /authorize, /token /revoke /introspect /par + metadata (/device_authorization with the device grant)
 ```
+
+On Fastify, `await app.register(oauth2ServerPlugin, { server })` from
+`@exortek/oauth2/server/fastify`. Fastify parses no form bodies on its own;
+when the app has no `application/x-www-form-urlencoded` parser (such as
+`@fastify/formbody`), the plugin adds one for its own POST routes only.
 
 The hook decides each authorization request. The consent screen is yours: the
 server tells the hook what is being asked for, and issues a code only when the
@@ -220,6 +230,12 @@ authenticateUser: async (req, { clientId, redirectUri, scope, resource, authoriz
   return { subject: user.id, consent: true };
 },
 ```
+
+The hook's second argument carries the OIDC request parameters as sent:
+`idTokenHint` in particular is **not verified** by the server, so treat it as a
+hint about which user to expect, never as proof of who is signed in. The
+result may grant less than was asked for: `scope` and `authorizationDetails`
+in the result must be a subset of the request and are what the tokens carry.
 
 A result with a `subject` but without `consent: true` is `access_denied`
 (`consent_required` when an `openid` request carries `prompt=none`; a `{ response }`
@@ -316,6 +332,35 @@ present, holds the precise reason. Messages can contain text from your database
 or Redis driver, so treat the log as sensitive. The hook cannot change the
 response: its return value and anything it throws are ignored. Expected
 answers such as `authorization_pending` during device-flow polling also reach it.
+
+### Operational limits
+
+The server bounds what one caller can make it hold or do. Most limits are on by
+default; tune them to your traffic.
+
+- **`security.rateLimit: (req, endpoint) => boolean | { allowed, retryAfter? }`**
+  gates every endpoint but metadata. Return `false` (or `{ allowed: false,
+  retryAfter }`) to answer `429`. Off by default: put your rate limiter here,
+  keyed on `req.ip` or the client. Any other return value throws
+  `INVALID_ARGUMENT`.
+- **`device.attemptLimit: { max = 5, window = '15m' }`** counts failed
+  `user_code` lookups per caller. While it is on, `server.device.getByUserCode`,
+  `approve` and `deny` require `{ key }` (the caller's IP or session) and throw
+  `INVALID_ARGUMENT` without one. `attemptLimit: false` turns it off.
+- **`introspection: { allowPublicClients, allowCrossClient }`** — introspection
+  is for authenticated clients, each reading its own tokens. Both switches are
+  off by default; `allowCrossClient` lets any authenticated client read every
+  client's tokens, refresh tokens included. `/revoke` accepts public clients,
+  which must be able to revoke their own tokens; the metadata lists `none` for
+  it then.
+- **`security.replay: { maxPerClient = 10000, maxEntries = 100000 }`** caps the
+  in-memory DPoP proof and client-assertion ids, per client and in all.
+- **Memory stores** hold at most `maxKeys` records (100 000 by default),
+  refresh tokens included; `createClientRegistry([], { maxDynamicClients })`
+  holds at most 10 000 registered clients. A full store or registry answers
+  `503 temporarily_unavailable`.
+- **`stores.revocation`** is the access-token and token-family deny-list. It
+  must be shared once codes or refresh tokens are (see Storage).
 
 ### Storage (read this before you run two instances)
 
@@ -449,9 +494,9 @@ consent page.
 | `@exortek/oauth2/express`        | ✅     | `oauthLogin` / `mountOAuthLogin` — Express login + callback (web + api modes) |
 | `@exortek/oauth2/fastify`        | ✅     | `oauthLogin` / `oauthLoginPlugin` — Fastify login + callback plugin           |
 | `@exortek/oauth2/providers/*`    | ✅     | Pre-wired presets (google, github, microsoft, apple, okta, …)                 |
-| `@exortek/oauth2/server`         | ✅     | `createServer`, `oauth2Handlers`, `jwtIssuer` / `pasetoIssuer`, `defineClient` / `createClientRegistry`, `createIdTokenSigner`, `verifyDpopForResource`, the Redis stores, `ServerError` |
-| `@exortek/oauth2/server/express` | ✅     | `mountOAuth2Server` — mount the AS on Express                                 |
-| `@exortek/oauth2/server/fastify` | ✅     | `oauth2ServerPlugin` — mount the AS on Fastify                                |
+| `@exortek/oauth2/server`         | ✅     | `createServer`, `jwtIssuer` / `pasetoIssuer`, `defineClient` / `createClientRegistry`, `createIdTokenSigner`, `verifyDpopForResource`, the Redis stores, `ServerError` |
+| `@exortek/oauth2/server/express` | ✅     | `mountOAuth2Server` / `oauth2Handlers` — mount the AS on Express              |
+| `@exortek/oauth2/server/fastify` | ✅     | `oauth2ServerPlugin` / `oauth2Handlers` — mount the AS on Fastify             |
 
 ## Error handling
 

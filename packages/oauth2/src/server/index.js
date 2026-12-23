@@ -117,7 +117,7 @@ export {
  * @property {number} [maxAge]                     OIDC `max_age` in seconds; the server rejects an older `authTime`
  * @property {string[]} acrValues                  OIDC `acr_values`, in preference order
  * @property {string} [loginHint]
- * @property {string} [idTokenHint]
+ * @property {string} [idTokenHint]               OIDC `id_token_hint` as sent: NOT verified, a hint about the expected user only
  * @property {string[]} uiLocales                    OIDC `ui_locales`, in preference order
  * @property {string[]} claimsLocales              OIDC `claims_locales`, in preference order
  * @property {'page' | 'popup' | 'touch' | 'wap'} [display]  OIDC `display`
