@@ -42,6 +42,24 @@ import {
  * @returns {import('./core.js').AdapterContext}
  */
 function makeFastifyContext(request, reply) {
+  // `reply.sent` turns true only once the response has ended, which slow
+  // `onSend` hooks delay. Record a send as soon as it starts, including one
+  // made by a caller's `onDenied` on the raw reply, so the runner never
+  // answers a second time.
+  let answered = false;
+  let tracking = false;
+  const trackSend = () => {
+    if (!tracking) {
+      tracking = true;
+      const send = reply.send;
+      /** @this {any} */
+      reply.send = function trackedSend(/** @type {unknown[]} */ ...args) {
+        answered = true;
+        return send.apply(this, args);
+      };
+    }
+    return reply;
+  };
   // `Vary` accumulates: an earlier hook's value must survive.
   const put = (/** @type {string} */ name, /** @type {string} */ value) => {
     reply.header(name, name.toLowerCase() === 'vary' ? mergeVary(reply.getHeader('Vary'), value) : value);
@@ -75,6 +93,7 @@ function makeFastifyContext(request, reply) {
           put(k, v);
         }
       }
+      answered = true;
       reply.code(status).send(body);
       return true;
     },
@@ -84,13 +103,14 @@ function makeFastifyContext(request, reply) {
           put(k, v);
         }
       }
+      answered = true;
       reply.code(status).send();
       return true;
     },
-    responded: () => reply.sent,
+    responded: () => answered || reply.sent,
     ip: () => request.ip,
     rawReq: () => request,
-    rawRes: () => reply,
+    rawRes: trackSend,
     decorate: (key, value) => {
       request[key] = value;
     },
@@ -105,7 +125,14 @@ function makeFastifyContext(request, reply) {
 function attachRunner(fastify, runner, hookName = 'onRequest') {
   fastify.addHook(hookName, async (request, reply) => {
     const ctx = makeFastifyContext(request, reply);
-    await runner(ctx);
+    // A runner returns a truthy value once it has answered. An async hook
+    // that answers must return the reply: otherwise Fastify goes on to the
+    // next hook and the route handler while `onSend` hooks still hold the
+    // response, and `reply.sent` stays false until the response has ended.
+    if (await runner(ctx)) {
+      return reply;
+    }
+    return undefined;
   });
 }
 

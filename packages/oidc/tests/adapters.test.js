@@ -518,3 +518,32 @@ describe('client express async onSuccess', () => {
     assert.equal(writes.length, 1);
   });
 });
+
+describe('provider fastify plugin with a slow onSend hook', () => {
+  it('sends each response once', async () => {
+    // An async route handler that sends without returning the reply makes
+    // Fastify send a second time while `onSend` hooks still hold the first
+    // response (reply.sent is false until it has ended).
+    const { setImmediate: tick } = await import('node:timers/promises');
+    const app = Fastify({ logger: false });
+    cleanups.push(() => app.close());
+    await app.register(oidcProviderPlugin, { provider: await providerFor() });
+    let sends = 0;
+    let errors = 0;
+    app.addHook('onSend', async (_req, _reply, payload) => {
+      sends++;
+      await tick();
+      return payload;
+    });
+    app.addHook('onError', async () => {
+      errors++;
+    });
+    await app.ready();
+    const res = await app.inject({ method: 'GET', url: '/.well-known/openid-configuration' });
+    await tick();
+    assert.equal(res.statusCode, 200);
+    assert.equal(JSON.parse(res.body).issuer, ISSUER);
+    assert.equal(sends, 1, 'one response only');
+    assert.equal(errors, 0);
+  });
+});

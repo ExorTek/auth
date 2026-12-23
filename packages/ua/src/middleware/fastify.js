@@ -45,10 +45,13 @@ export const uaPlugin = definePlugin(async function uaPluginFn(
     const { result, bot, denied } = runUa(request.headers, opts, request);
     if (denied) {
       reply.code(403).send(botDeniedBody(/** @type {import('../bots.js').BotInfo} */ (bot)));
-      return;
+      // Returning the reply stops the lifecycle; `reply.sent` stays false
+      // until slow `onSend` hooks let the response end.
+      return reply;
     }
 
     request[opts.attach] = result;
+    return undefined;
   });
 }, '@exortek/ua');
 
