@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createPrivateKey, createSign, generateKeyPairSync, X509Certificate } from 'node:crypto';
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../../src/internal/base64url.js';
 import { verifyFidoU2f } from '../../src/attestation/fido-u2f.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 import { coseEs256, hex } from '../_helpers/webauthnFixture.js';

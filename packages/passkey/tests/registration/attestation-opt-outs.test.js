@@ -4,7 +4,7 @@ import { execSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, createPrivateKey, createSign, generateKeyPairSync, X509Certificate } from 'node:crypto';
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../../src/internal/base64url.js';
 import { begin } from '../../src/registration/begin.js';
 import { finish } from '../../src/registration/finish.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';

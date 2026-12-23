@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync } from 'node:crypto';
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../../src/internal/base64url.js';
 import { formatAaguid, parseAuthData } from '../../src/webauthn/auth-data.js';
 import { concat, hex as h } from '../_helpers/webauthnFixture.js';
 

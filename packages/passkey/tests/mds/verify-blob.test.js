@@ -4,7 +4,7 @@ import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPrivateKey, createSign, sign, X509Certificate } from 'node:crypto';
-import { base64url } from '@exortek/crypto/encode';
+import * as base64url from '../../src/internal/base64url.js';
 import { verifyMdsBlob, buildAaguidIndex } from '../../src/mds.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
 import { HAS_OPENSSL, makeWorkDir } from '../_helpers/openssl.js';
