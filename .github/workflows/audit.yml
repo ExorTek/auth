@@ -1,0 +1,29 @@
+name: Audit
+
+# Weekly `yarn npm audit` over the whole dependency tree, the docs site's
+# included. It is not part of the PR checks, so an advisory never blocks a
+# merge: a failed run is the notice to look at it (fix with an upgrade, or a
+# `resolutions` entry noted in package.json's `//resolutions`).
+
+on:
+  schedule:
+    - cron: '23 5 * * 1' # Mondays 05:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: yarn npm audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: corepack enable
+      # Reads yarn.lock; no install needed.
+      - run: yarn npm audit --all --recursive
