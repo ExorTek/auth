@@ -7,7 +7,12 @@
 import { createVerify, X509Certificate } from 'node:crypto';
 import * as base64url from './base64url.js';
 import { PasskeyError } from '../errors.js';
-import { isArray, isObject } from '@exortek/shared/predicates';
+import { isArray, isObject, isString } from '@exortek/shared/predicates';
+
+// Real chains are two or three certificates of one to two kilobytes each.
+const MAX_X5C_ENTRIES = 5;
+const MAX_X5C_ENTRY_CHARS = 8192;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 /**
  * Split and decode a compact JWS. Does NOT verify the signature or the
@@ -70,7 +75,18 @@ export function parseCompactJwsWithX5c(compact, { code, label, algs }) {
   if (!isArray(header.x5c) || header.x5c.length === 0) {
     throw fail('header.x5c must be a non-empty array');
   }
+  if (header.x5c.length > MAX_X5C_ENTRIES) {
+    throw fail(`header.x5c has ${header.x5c.length} entries, over the limit of ${MAX_X5C_ENTRIES}`);
+  }
   // header.x5c is an array of base64-encoded DER certs (RFC 7515 §4.1.6).
+  // The header is attacker JSON: an element that is not a string reaches
+  // Buffer.from as an array-like (`{ "length": 1e9 }` allocates a gigabyte),
+  // so check the type and size of every element before decoding any.
+  header.x5c.forEach((b64, i) => {
+    if (!isString(b64) || b64.length > MAX_X5C_ENTRY_CHARS || !BASE64.test(b64)) {
+      throw fail(`header.x5c[${i}] must be a base64 string of at most ${MAX_X5C_ENTRY_CHARS} characters`);
+    }
+  });
   const chain = header.x5c.map((b64, i) => {
     try {
       return new X509Certificate(Buffer.from(b64, 'base64'));
