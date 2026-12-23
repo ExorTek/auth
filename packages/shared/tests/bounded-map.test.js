@@ -153,4 +153,57 @@ describe('createBoundedMap', () => {
       ['b', 'c'],
     );
   });
+
+  describe('a store full of protected entries', () => {
+    const fill = (maxKeys, isProtected) => {
+      const m = createBoundedMap({ maxKeys, isExpired, isProtected });
+      for (let i = 0; i < maxKeys; i += 1) {
+        m.set(`k${i}`, { expiresAt: Date.now() + 60_000, blocking: true });
+      }
+      return m;
+    };
+
+    test('refuses further keys without scanning every entry each time', () => {
+      const maxKeys = 1000;
+      let calls = 0;
+      const m = fill(maxKeys, entry => {
+        calls += 1;
+        return entry.blocking === true;
+      });
+      for (let i = 0; i < 1000; i += 1) {
+        assert.throws(() => m.set(`new${i}`, { expiresAt: Date.now() + 60_000 }), isStoreFull);
+      }
+      // One scan finds nothing to evict; a scan per refused key would be 1,000,000
+      // calls. A second scan may follow the once-a-second expiry sweep on slow CI.
+      assert.ok(calls <= 3 * maxKeys, `isProtected ran ${calls} times`);
+    });
+
+    test('accepts a new key again right after a delete', () => {
+      const m = fill(3, entry => entry.blocking === true);
+      assert.throws(() => m.set('x', { expiresAt: Date.now() + 60_000 }), isStoreFull);
+      m.delete('k1');
+      m.set('x', { expiresAt: Date.now() + 60_000 });
+      assert.ok(m.get('x'));
+    });
+
+    test('evicts again once an entry is overwritten as unprotected', () => {
+      const m = fill(3, entry => entry.blocking === true);
+      assert.throws(() => m.set('x', { expiresAt: Date.now() + 60_000 }), isStoreFull);
+      m.set('k1', { expiresAt: Date.now() + 60_000, blocking: false });
+      m.set('x', { expiresAt: Date.now() + 60_000, blocking: true });
+      assert.equal(m.get('k1'), undefined);
+      assert.ok(m.get('x'));
+    });
+
+    test('evicts again after a sweep, when protection may have lapsed with time', () => {
+      let protect = true;
+      const m = fill(3, () => protect);
+      assert.throws(() => m.set('x', { expiresAt: Date.now() + 60_000 }), isStoreFull);
+      protect = false;
+      m.sweep();
+      m.set('x', { expiresAt: Date.now() + 60_000 });
+      assert.equal(m.get('k0'), undefined);
+      assert.ok(m.get('x'));
+    });
+  });
 });
