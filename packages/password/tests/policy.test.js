@@ -100,3 +100,16 @@ test('policy: anything policy() accepts, hash() accepts', async () => {
     await assert.doesNotReject(pbkdf2.hash(pw, { iterations: 1000 }));
   }
 });
+
+test('policy: oversized input stops at too-long without normalising or scoring', () => {
+  const started = performance.now();
+  const r = policy('a'.repeat(1e6), { requireMinScore: 3, userInfo: ['alice'], denyList: ['acme'] });
+  assert.ok(performance.now() - started < 5, `took ${performance.now() - started}ms`);
+  assert.deepEqual(r, { valid: false, violations: ['too-long'] });
+});
+
+test('policy: too-long skips the strength estimate', () => {
+  const r = policy('Xy7!'.repeat(300), { requireMinScore: 3 });
+  assert.deepEqual(r.violations, ['too-long']);
+  assert.equal(r.strength, undefined);
+});

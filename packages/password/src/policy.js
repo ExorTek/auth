@@ -70,11 +70,16 @@ export function policy(password, rules = {}) {
   if (!isString(password)) {
     return { valid: false, violations: ['too-short'] };
   }
+  const minLength = rules.minLength ?? 12;
+  const maxLength = rules.maxLength ?? MAX_PASSWORD_BYTES;
+  // UTF-8 is never shorter than the UTF-16 length, so this only rejects what
+  // the byte check below would, before paying to normalise and scan it.
+  if (password.length > maxLength) {
+    return { valid: false, violations: ['too-long'] };
+  }
   const normalized = password.normalize('NFKC');
   /** @type {PolicyViolation[]} */
   const violations = [];
-  const minLength = rules.minLength ?? 12;
-  const maxLength = rules.maxLength ?? MAX_PASSWORD_BYTES;
 
   if (normalized.length < minLength) {
     violations.push('too-short');
@@ -114,7 +119,7 @@ export function policy(password, rules = {}) {
     violations.push('contains-user-info');
   }
   let strengthResult;
-  if (isNumber(rules.requireMinScore)) {
+  if (isNumber(rules.requireMinScore) && !violations.includes('too-long')) {
     strengthResult = strength(normalized, { userInfo: rules.userInfo });
     if (strengthResult.score < rules.requireMinScore) {
       violations.push('below-min-strength');

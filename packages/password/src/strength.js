@@ -1,12 +1,13 @@
 /**
- * @typedef {'too-short' | 'single-class' | 'repetition' | 'sequential' | 'keyboard-walk' | 'common-password' | 'common-password-substitution' | 'common-password-suffix' | 'contains-user-info'} Weakness
+ * @typedef {'too-short' | 'too-long' | 'single-class' | 'repetition' | 'sequential' | 'keyboard-walk' | 'common-password' | 'common-password-substitution' | 'common-password-suffix' | 'contains-user-info'} Weakness
  */
 
 /**
  * @typedef {object} StrengthResult
  * @property {0 | 1 | 2 | 3 | 4} score
  *   Coarse strength bucket:
- *     0 — trivially crackable (common password, or under 6 characters).
+ *     0 — trivially crackable (common password, or under 6 characters),
+ *         or longer than `hash()` accepts (`too-long`, not scanned).
  *     1 — cracked in seconds on a laptop.
  *     2 — cracked in hours to days on a small GPU cluster.
  *     3 — cracked in years on modest hardware.
@@ -38,6 +39,7 @@ import {
   markSequentialRuns,
 } from './internal/patterns.js';
 import { CHAR_CLASSES, containsAny } from './internal/text.js';
+import { MAX_PASSWORD_BYTES } from './internal/normalize.js';
 
 /**
  * @typedef {object} StrengthOptions
@@ -67,6 +69,11 @@ export function strength(password, options = {}) {
       weaknesses: ['too-short'],
       lengthAfterNormalize: 0,
     };
+  }
+  // Longer than hash() accepts: never a usable password, and normalising and
+  // scanning it is synchronous work proportional to its length.
+  if (password.length > MAX_PASSWORD_BYTES) {
+    return { score: 0, entropyBits: 0, weaknesses: ['too-long'], lengthAfterNormalize: password.length };
   }
   const normalized = password.normalize('NFKC');
   /** @type {Weakness[]} */

@@ -126,3 +126,11 @@ test('very long input is scored quickly', () => {
   strength('1'.repeat(100_000) + 'a' + '!'.repeat(100_000));
   assert.ok(performance.now() - started < 1000);
 });
+
+test('input longer than hash() accepts is reported too-long without a scan', () => {
+  const started = performance.now();
+  const r = strength('a'.repeat(1e6));
+  assert.ok(performance.now() - started < 5, `took ${performance.now() - started}ms`);
+  assert.deepEqual(r, { score: 0, entropyBits: 0, weaknesses: ['too-long'], lengthAfterNormalize: 1e6 });
+  assert.equal(strength('a'.repeat(1024)).weaknesses.includes('too-long'), false);
+});
