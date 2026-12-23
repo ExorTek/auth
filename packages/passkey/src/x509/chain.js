@@ -128,23 +128,20 @@ export function toCertificates(inputs) {
 }
 
 /**
- * Look for the certificate in `anchors` that issued `cert`. We use
+ * The certificates in `anchors` that may have issued `cert`. We use
  * `X509Certificate#checkIssued`, which compares issuer / subject DN
  * per Node's built-in DN normaliser — safer than comparing the DN
  * strings Node exposes on `.subject` / `.issuer` (their format has
- * changed between Node versions).
+ * changed between Node versions). Several anchors can match: a vendor
+ * that re-keys a root keeps its name, and a certificate without an
+ * authorityKeyIdentifier matches both.
  *
  * @param {X509Certificate} cert
  * @param {X509Certificate[]} anchors
- * @returns {X509Certificate | null}
+ * @returns {X509Certificate[]}
  */
-function findIssuerAnchor(cert, anchors) {
-  for (const anchor of anchors) {
-    if (cert.checkIssued(anchor)) {
-      return anchor;
-    }
-  }
-  return null;
+function findIssuerAnchors(cert, anchors) {
+  return anchors.filter(anchor => cert.checkIssued(anchor));
 }
 
 // keyUsage keyCertSign needs no check of its own: X509Certificate#checkIssued
@@ -419,20 +416,23 @@ function assertChainOptions({ chain, anchors, now, allowCriticalExtensions, allo
   }
 }
 
+const signatureMismatch = (/** @type {number} */ i) =>
+  attestationInvalid(`x509.verifyChain: certificate ${i} signature does not verify against its issuer`);
+
 /**
- * The certificate that must have signed `chain[i]`. Preference: the next
- * certificate in the supplied chain. Falling back to an anchor whose subject DN
- * matches the current certificate's issuer DN is what makes termination
- * possible when the RP pinned a root/intermediate that the authenticator did
- * not embed in x5c.
+ * Find the certificate that signed `chain[i]` and check its signature.
+ * Preference: the next certificate in the supplied chain. Falling back to an
+ * anchor whose subject DN matches the current certificate's issuer DN is
+ * what makes termination possible when the RP pinned a root/intermediate
+ * that the authenticator did not embed in x5c. Every such anchor is tried;
+ * the first that is an acceptable CA and whose key verifies wins.
  *
  * @param {X509Certificate[]} chain
  * @param {number} i
  * @param {X509Certificate[]} anchors
  * @param {Date} now
- * @returns {X509Certificate}
  */
-function locateSigner(chain, i, anchors, now) {
+function verifySignedByIssuer(chain, i, anchors, now) {
   const current = chain[i];
   if (i + 1 < chain.length) {
     const next = chain[i + 1];
@@ -440,24 +440,41 @@ function locateSigner(chain, i, anchors, now) {
       throw attestationInvalid(`x509.verifyChain: certificate ${i} not issued by certificate ${i + 1} (DN mismatch)`);
     }
     assertIssuerIsCa(next, i);
-    return next;
+    if (!current.verify(next.publicKey)) {
+      throw signatureMismatch(i);
+    }
+    return;
   }
-  const anchor = findIssuerAnchor(current, anchors);
-  if (!anchor) {
+  const candidates = findIssuerAnchors(current, anchors);
+  if (candidates.length === 0) {
     // This is the branch that stops a self-signed x5c leaf/root
     // from bypassing the anchor set — the CVE fix. If the
     // certificate is self-signed and not itself in `anchors`,
-    // `findIssuerAnchor` cannot find any candidate (its issuer
+    // `findIssuerAnchors` cannot find any candidate (its issuer
     // DN only ever matches its own subject), and we throw here.
     throw attestationInvalid(
       `x509.verifyChain: no trust anchor terminates chain (leaf-most orphan subject: ${current.subject.replace(/\n/g, ' ')})`,
     );
   }
-  assertIssuerIsCa(anchor, i);
-  // An anchor located by issuer lookup is not in x5c, so the loop never
-  // sees it: its own validity window has to be checked here.
-  assertWithinValidity(anchor, now, 'trust anchor');
-  return anchor;
+  /** @type {unknown} */
+  let firstFailure;
+  for (const anchor of candidates) {
+    try {
+      assertIssuerIsCa(anchor, i);
+      // An anchor located by issuer lookup is not in x5c, so the loop never
+      // sees it: its own validity window has to be checked here.
+      assertWithinValidity(anchor, now, 'trust anchor');
+    } catch (err) {
+      firstFailure ??= err;
+      continue;
+    }
+    if (current.verify(anchor.publicKey)) {
+      return;
+    }
+  }
+  // Report why an anchor that matched by name was unusable; a plain
+  // signature mismatch only when every candidate was a usable CA.
+  throw firstFailure ?? signatureMismatch(i);
 }
 
 /**
@@ -554,16 +571,12 @@ export function verifyChain({
       assertStrongAlgorithms(current, i);
     }
 
-    const signer = locateSigner(chain, i, anchors, now);
-
-    if (!current.verify(signer.publicKey)) {
-      throw attestationInvalid(`x509.verifyChain: certificate ${i} signature does not verify against its issuer`);
-    }
+    verifySignedByIssuer(chain, i, anchors, now);
   }
 
   // Reaching this point means the last certificate in `chain`
   // wasn't itself an anchor but WAS signature-verified against an
-  // anchor found via `findIssuerAnchor`. Chain accepted.
+  // anchor found via `findIssuerAnchors`. Chain accepted.
 }
 
 /**

@@ -257,6 +257,37 @@ describe(
   },
 );
 
+describe(
+  'x509 — two trust anchors with the same subject',
+  { skip: !HAS_OPENSSL ? 'openssl not installed' : false },
+  () => {
+    // A re-keyed root keeps its name. Both roots below are "CN=Hardening CA";
+    // the leaf carries no authorityKeyIdentifier, so the name alone cannot
+    // tell them apart.
+    const root1 = mintCa('same-name-1');
+    const root2 = mintCa('same-name-2');
+    const other = mintCa('same-name-3');
+    const noAki = ['subjectKeyIdentifier=none', 'authorityKeyIdentifier=none'];
+    const leaf = issueLeaf(root2, 'same-name-leaf', { ext: noAki });
+    const stranger = issueLeaf(other, 'same-name-stranger', { ext: noAki });
+
+    test('the anchor whose key verifies is used, in either order', () => {
+      verifyChain({ x5c: [leaf], trustAnchors: [root2.text, root1.text] });
+      verifyChain({ x5c: [leaf], trustAnchors: [root1.text, root2.text] });
+    });
+
+    test('a leaf signed by neither is still refused', () => {
+      assert.throws(
+        () => verifyChain({ x5c: [stranger], trustAnchors: [root1.text, root2.text] }),
+        err =>
+          err instanceof PasskeyError &&
+          err.code === ErrorCode.ATTESTATION_INVALID &&
+          /does not verify/.test(err.message),
+      );
+    });
+  },
+);
+
 describe('der — extension and algorithm readers', { skip: !HAS_OPENSSL ? 'openssl not installed' : false }, () => {
   test('listExtensions reports each OID with its critical flag', () => {
     const ca = mintCa('der');
