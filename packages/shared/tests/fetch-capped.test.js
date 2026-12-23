@@ -121,3 +121,28 @@ test('fetchCapped: a network failure keeps the URL secrets out of the message an
   assert.match(err.message, /https:\/\/jwks\.example\/keys/);
   assert.equal(err.cause, original);
 });
+
+test('fetchCapped: a maxBytes or timeoutMs that would switch a guard off throws before any request', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return new Response('{}');
+  };
+  for (const maxBytes of [NaN, undefined, '1mb', '1000', 0, -1, 1.5, Infinity, 2 ** 53]) {
+    await assert.rejects(
+      fetchCapped(`${base}/ok`, {}, { timeoutMs: 1000, maxBytes: /** @type {any} */ (maxBytes), fetchImpl, fail }),
+      err => err instanceof TypeError && /maxBytes/.test(err.message),
+      `maxBytes ${String(maxBytes)}`,
+    );
+  }
+  for (const timeoutMs of [NaN, undefined, '1000', 0, -1, Infinity, 2_147_483_648]) {
+    await assert.rejects(
+      fetchCapped(`${base}/ok`, {}, { timeoutMs: /** @type {any} */ (timeoutMs), maxBytes: 1000, fetchImpl, fail }),
+      err => err instanceof TypeError && /timeoutMs/.test(err.message),
+      `timeoutMs ${String(timeoutMs)}`,
+    );
+  }
+  assert.equal(calls, 0);
+  const { text } = await fetchCapped(`${base}/ok`, {}, { timeoutMs: 2_147_483_647, maxBytes: 1000, fetchImpl, fail });
+  assert.equal(text, '{}');
+});

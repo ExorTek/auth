@@ -30,6 +30,9 @@ import { isString } from './predicates.js';
  * @property {(reason: FetchFailure, message: string, cause?: unknown) => Error} fail
  */
 
+/** The largest delay `setTimeout` honours; a longer one fires at once. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 /**
  * A URL safe to put in an error message or log line: origin and path only.
  * Credentials (`user:pass@`), the query string and the fragment — where
@@ -73,6 +76,16 @@ function errorCodeHint(err) {
  */
 export async function fetchCapped(url, init, options) {
   const { timeoutMs, maxBytes, signal: externalSignal, fetchImpl = fetch, fail } = options;
+  // Both comparisons below are false for NaN, undefined or a string, which
+  // would switch the cap off; `setTimeout` fires at once for a NaN or an
+  // out-of-range delay. Callers validate their public options, so a bad
+  // value here is a programming error.
+  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
+    throw new TypeError(`fetchCapped: maxBytes must be a positive safe integer; got ${String(maxBytes)}`);
+  }
+  if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMEOUT_MS) {
+    throw new TypeError(`fetchCapped: timeoutMs must be a number in (0, ${MAX_TIMEOUT_MS}]; got ${String(timeoutMs)}`);
+  }
   const shown = redactUrl(url);
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(), timeoutMs);
