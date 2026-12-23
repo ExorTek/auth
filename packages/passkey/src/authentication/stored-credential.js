@@ -167,8 +167,13 @@ export function matchUserHandle(userHandle, storedHandle) {
  * @param {string | undefined} expectedUserId
  */
 export function assertStoredCredential(credential, presentedId, expectedUserId) {
-  if (!isObject(credential) || typeof credential.counter !== 'number') {
-    throw invalidArgument('authentication.finish: credential must include the stored counter (number)');
+  if (!isObject(credential)) {
+    throw invalidArgument('authentication.finish: credential must be the stored credential record');
+  }
+  // The signature counter is a uint32 (WebAuthn L3 §6.1). NaN would compare
+  // false against every received counter and hide a cloned authenticator.
+  if (!isInteger(credential.counter) || credential.counter < 0 || credential.counter > 0xffffffff) {
+    throw invalidArgument('authentication.finish: credential.counter must be an integer from 0 to 4294967295');
   }
   if (!isString(credential.id)) {
     throw invalidArgument('authentication.finish: credential.id (base64url, as returned by registration) is required');

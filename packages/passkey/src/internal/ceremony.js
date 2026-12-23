@@ -15,7 +15,7 @@ import { assertTopOrigin, matchesOrigin } from '../webauthn/origin-check.js';
 import { matchRpId } from '../webauthn/rp-id-match.js';
 import { enforceFlags, deviceTypeFromFlags } from '../webauthn/flags.js';
 import { readClientExtensionResults, readAuthenticatorExtensions } from '../webauthn/extensions.js';
-import { isString, isArray, isObject, isFunction, isInteger } from '@exortek/shared/predicates';
+import { isString, isArray, isObject, isFunction, isInteger, isBoolean } from '@exortek/shared/predicates';
 
 const HINT_VALUES = new Set(['security-key', 'client-device', 'hybrid']);
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -64,23 +64,70 @@ export function assertCredentialEnvelope(response, caller) {
   }
 }
 
+const CEREMONY_FLAGS = [
+  'requireUserVerification',
+  'requireBackupEligible',
+  'requireBackedUp',
+  'allowCrossOriginCeremony',
+  'allowAnyTopOrigin',
+];
+
 /**
- * Server configuration every `finish` needs. Checked before the single-use
- * challenge is consumed.
- *
- * @param {{ challengeToken: unknown, expectedRpId: unknown, expectedOrigin: unknown }} config
- * @param {string} caller
+ * @param {unknown} value
+ * @returns {boolean} a non-empty string, or a non-empty array of non-empty strings
  */
-export function assertCeremonyConfig({ challengeToken, expectedRpId, expectedOrigin }, caller) {
+function isStringOrList(value) {
+  if (isArray(value)) {
+    return value.length > 0 && value.every(entry => isString(entry) && entry.length > 0);
+  }
+  return isString(value) && value.length > 0;
+}
+
+/**
+ * Server configuration every `finish` needs, checked before anything is
+ * decoded or the single-use challenge is consumed. A policy flag that is not
+ * a boolean (a `"false"` from an environment variable, a `null` from JSON
+ * config) is refused rather than read by truthiness, which would turn a check
+ * off; a configuration error found after the challenge was spent would turn
+ * every retry into `CHALLENGE_ALREADY_USED`.
+ *
+ * @param {Record<string, unknown>} params  the `finish` options
+ * @param {string} caller
+ * @param {readonly string[]} [extraFlags]  boolean options only this ceremony takes
+ */
+export function assertCeremonyConfig(params, caller, extraFlags = []) {
+  const { challengeToken, expectedRpId, expectedOrigin, expectedTopOrigin } = params;
   if (!isString(challengeToken) || challengeToken.length === 0) {
     throw invalidArgument(`${caller}: challengeToken is required`);
   }
   if (!expectedRpId) {
     throw invalidArgument(`${caller}: expectedRpId is required`);
   }
+  if (!isStringOrList(expectedRpId)) {
+    throw invalidArgument(`${caller}: expectedRpId must be a non-empty string or a non-empty array of them`);
+  }
   if (!expectedOrigin) {
     throw invalidArgument(`${caller}: expectedOrigin is required`);
   }
+  if (!(expectedOrigin instanceof RegExp) && !isStringOrList(expectedOrigin)) {
+    throw invalidArgument(`${caller}: expectedOrigin must be a non-empty string, a non-empty string array or a RegExp`);
+  }
+  if (expectedTopOrigin !== undefined && !isStringOrList(expectedTopOrigin)) {
+    throw invalidArgument(`${caller}: expectedTopOrigin must be a non-empty string or a non-empty array of them`);
+  }
+  for (const flag of [...CEREMONY_FLAGS, ...extraFlags]) {
+    if (params[flag] !== undefined && !isBoolean(params[flag])) {
+      throw invalidArgument(`${caller}: ${flag} must be a boolean`);
+    }
+  }
+}
+
+/**
+ * @param {unknown} value
+ * @returns {boolean} a positive integer a byte or entry limit can be
+ */
+export function isPositiveLimit(value) {
+  return isInteger(value) && value > 0;
 }
 
 /**

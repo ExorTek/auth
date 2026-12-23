@@ -239,7 +239,7 @@ export async function finish(params) {
   } = params;
 
   assertCredentialEnvelope(response, CALLER);
-  assertCeremonyConfig({ challengeToken, expectedRpId, expectedOrigin }, CALLER);
+  assertCeremonyConfig(params, CALLER, ['returnUnverifiedUserHandle']);
   if (onCounterRollback !== 'throw' && onCounterRollback !== 'report') {
     throw invalidArgument(`${CALLER}: onCounterRollback must be 'throw' or 'report'`);
   }

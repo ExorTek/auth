@@ -13,12 +13,13 @@
  *   8. compile the credential record for storage
  */
 
-import { DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
+import { ALGORITHMS, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
 import { consumePasskeyChallenge } from '../internal/challenge.js';
 import {
   assertCeremonyConfig,
   assertCredentialEnvelope,
   ceremonyResult,
+  isPositiveLimit,
   sha256,
   verifyClientData,
   verifyRpAndFlags,
@@ -29,13 +30,44 @@ import { decodeAttestationObject, assertAttestationAllowed, normaliseFormatConfi
 import { verifyAttestation } from './attestation-verify.js';
 import { toCredentialRecord, toRegistrationResult } from './credential-record.js';
 import { CALLER, decodeResponseFields, parseAttestedAuthData, assertSupportedAlgorithm } from './response.js';
-import { isObject } from '@exortek/shared/predicates';
+import { isObject, isArray, isString, isInteger } from '@exortek/shared/predicates';
 
 export { resolveAttestationOptions } from './attestation-verify.js';
 
 const DEFAULT_MAX_ATTESTATION_OBJECT_BYTES = 64 * 1024;
 const DEFAULT_MAX_X5C = 5;
 const DEFAULT_MAX_X5C_CERT_BYTES = 4096;
+
+/**
+ * Registration-only options, checked before the challenge is consumed.
+ *
+ * @param {Record<string, unknown>} options
+ */
+function assertRegistrationConfig(options) {
+  const { supportedAlgorithms, allowedAttestationFormats, allowCriticalExtensions } = options;
+  if (
+    !isArray(supportedAlgorithms) ||
+    supportedAlgorithms.length === 0 ||
+    !supportedAlgorithms.every(alg => isInteger(alg) && String(alg) in ALGORITHMS)
+  ) {
+    throw invalidArgument(
+      `${CALLER}: supportedAlgorithms must be a non-empty array of supported COSE algorithm ids (${Object.keys(ALGORITHMS).join(', ')})`,
+    );
+  }
+  for (const [name, list] of [
+    ['allowedAttestationFormats', allowedAttestationFormats],
+    ['allowCriticalExtensions', allowCriticalExtensions],
+  ]) {
+    if (list !== undefined && !(isArray(list) && list.every(entry => isString(entry) && entry.length > 0))) {
+      throw invalidArgument(`${CALLER}: ${name} must be an array of non-empty strings`);
+    }
+  }
+  for (const name of ['maxAttestationObjectBytes', 'maxX5c', 'maxX5cCertBytes']) {
+    if (!isPositiveLimit(options[name])) {
+      throw invalidArgument(`${CALLER}: ${name} must be a positive integer`);
+    }
+  }
+}
 
 /**
  * @param {object} params
@@ -177,7 +209,15 @@ export async function finish(params) {
   const attestationOptions = normaliseFormatConfig(attestationOptionsOption, 'attestationOptions');
 
   assertCredentialEnvelope(response, CALLER);
-  assertCeremonyConfig({ challengeToken, expectedRpId, expectedOrigin }, CALLER);
+  assertCeremonyConfig(params, CALLER, ['requireTrustAnchor', 'allowWeakCertAlgorithms']);
+  assertRegistrationConfig({
+    supportedAlgorithms,
+    allowedAttestationFormats,
+    allowCriticalExtensions,
+    maxAttestationObjectBytes,
+    maxX5c,
+    maxX5cCertBytes,
+  });
 
   const envelope = /** @type {{ response: Record<string, unknown>, clientExtensionResults?: unknown }} */ (response);
   const { clientDataJSON, attestationObjectBytes } = decodeResponseFields(envelope.response, maxAttestationObjectBytes);
