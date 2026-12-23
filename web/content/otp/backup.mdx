@@ -15,16 +15,16 @@ and verified in constant time.
   <Tabs.Tab>
     ```js
     import {
-      backupCodes, backupPresets, verifyBackupCode,
-      compareBackupCode, normalizeBackupCode,
+      backupCodes, backupPresets, hashBackupCodes, consumeBackupCode,
+      verifyBackupCode, compareBackupCode, normalizeBackupCode,
     } from '@exortek/otp'
     ```
   </Tabs.Tab>
   <Tabs.Tab>
     ```js
     const {
-      backupCodes, backupPresets, verifyBackupCode,
-      compareBackupCode, normalizeBackupCode,
+      backupCodes, backupPresets, hashBackupCodes, consumeBackupCode,
+      verifyBackupCode, compareBackupCode, normalizeBackupCode,
     } = require('@exortek/otp')
     ```
   </Tabs.Tab>
@@ -49,10 +49,9 @@ const codes = backupCodes()
 // [ 'A3F49-K2MWD', 'X7QP5-NB2RT', ... 10 codes ]
 ```
 
-**You** hash them before storage — bcrypt, argon2id, or a strong
-server-secret-keyed HMAC. This package does not touch persistence, so
-the return value is the human-readable form; hash on the way in, store
-the digests.
+The return value is the human-readable form. Hash the codes with
+[`hashBackupCodes`](#hashed-single-use-codes) before you store them and
+keep only the digests. This package does not touch persistence.
 
 ## `backupPresets`
 
@@ -108,10 +107,11 @@ await db.users.markBackupCodeUsed(userId, idx)
 ```
 
 <Callout type="info">
-  **`storedList` should be the *hashed* codes.** This helper hands off
-  the compare to [`compareBackupCode`](#comparebackupcode) — pass raw
-  strings for plain compare, or wrap in your hash routine if you're
-  storing digests (recommended).
+  **`verifyBackupCode` compares plaintext codes.** A list of hashes never
+  matches. For stored hashes use
+  [`verifyHashedBackupCode` / `consumeBackupCode`](#hashed-single-use-codes).
+  The read, check, mark-used sequence above also lets concurrent
+  requests spend one code more than once; `consumeBackupCode` does not.
 </Callout>
 
 ## `compareBackupCode`
@@ -129,9 +129,9 @@ case fold away, and `O` / `I` / `L` read as `0` / `1` / `1`. Length mismatch doe
 if (!compareBackupCode(userInput, storedCode)) return res.status(401).end()
 ```
 
-Use this to walk a list of hashed codes yourself when you need custom
-logic (rate-limit per code, log which slot was consumed, etc.).
-`verifyBackupCode` is the sugar that does the walk for you.
+It compares plaintext codes, like `verifyBackupCode`, which is the sugar
+that walks a list for you. For stored hashes use
+[`consumeBackupCode`](#hashed-single-use-codes).
 
 ## `normalizeBackupCode`
 
@@ -141,61 +141,13 @@ normalizeBackupCode(input, options?: { crockford?: boolean }): string
 
 Strip whitespace and dashes, upper-case the input, and map `O` to `0` and `I` / `L` to `1`
 (Crockford reading; pass `{ crockford: false }` to skip the mapping for a custom alphabet
-that uses those letters). Handy when you're
-about to hash the code — always normalise first so the user's typing
-noise doesn't produce different digests than what you saved.
+that uses those letters). `hashBackupCode`, `verifyHashedBackupCode` and
+`consumeBackupCode` call it for you, so the user's typing noise does not
+change the digest.
 
 ```js
 const clean = normalizeBackupCode('  abcd 1234 ')   // 'ABCD1234'
-const digest = await bcrypt.hash(clean, 12)
 ```
-
-## A complete backup-code flow
-
-**Enrollment:**
-
-```js
-import { backupCodes, normalizeBackupCode } from '@exortek/otp'
-import bcrypt from 'bcrypt'
-
-// User just confirmed TOTP setup — issue backup codes.
-const codes = backupCodes(10)
-const digests = await Promise.all(
-  codes.map(code => bcrypt.hash(normalizeBackupCode(code), 12)),
-)
-await db.users.update(userId, { backupCodes: digests })
-
-// Show the *plaintext* codes to the user ONCE, on the confirmation
-// screen. Force them to acknowledge they've saved them.
-return res.render('backup-codes', { codes })
-```
-
-**Verification (user lost their phone):**
-
-```js
-import { normalizeBackupCode } from '@exortek/otp'
-import bcrypt from 'bcrypt'
-
-const clean = normalizeBackupCode(req.body.code)
-const user  = await db.users.findById(req.user.id)
-
-let matchedIdx = null
-for (let i = 0; i < user.backupCodes.length; i++) {
-  // bcrypt.compare is already timing-safe.
-  if (user.backupCodes[i] && await bcrypt.compare(clean, user.backupCodes[i])) {
-    matchedIdx = i
-    break
-  }
-}
-if (matchedIdx === null) return res.status(401).end('invalid code')
-
-// One-time use — null out this slot so it can't be reused.
-user.backupCodes[matchedIdx] = null
-await db.users.update(user.id, { backupCodes: user.backupCodes })
-```
-
-(The above walks the list itself because `verifyBackupCode` compares
-strings — bcrypt hashes need a per-entry `bcrypt.compare` call.)
 
 ## Hashed, single-use codes
 
@@ -252,10 +204,69 @@ const ok2 = await consumeBackupCode(input, { store: sqlStore, key: String(userId
   guessable online without a rate limit. Always rate-limit verification.
 </Callout>
 
+## A complete backup-code flow
+
+Hash the codes at enrolment with `hashBackupCodes`, and redeem them with
+`consumeBackupCode` behind a rate limit. The store below is Redis
+([ioredis](https://github.com/redis/ioredis)); the SQL store above works
+the same way.
+
+**Enrollment:**
+
+```js
+import { backupCodes, hashBackupCodes } from '@exortek/otp'
+
+// User just confirmed TOTP setup — issue backup codes.
+const codes = backupCodes(10)
+const hashes = hashBackupCodes(codes, process.env.BACKUP_CODE_SECRET)
+
+// Replace any earlier set and store only the hashes.
+await redis.multi().del(`backup:${userId}`).sadd(`backup:${userId}`, ...hashes).exec()
+
+// Show the *plaintext* codes to the user ONCE, on the confirmation
+// screen. Force them to acknowledge they've saved them.
+return res.render('backup-codes', { codes })
+```
+
+`enroll({ backupCodeSecret })` gives you `backupCodeHashes` in the same
+call, if you enrol with it.
+
+**Redemption (user lost their phone):**
+
+```js
+import { consumeBackupCode } from '@exortek/otp'
+import { rateLimit } from '@exortek/security'
+
+const throttle = rateLimit.sliding({
+  requests: 5, window: '10m',
+  store: rateLimit.stores.memory(),   // Redis in multi-worker deploys
+})
+// SREM deletes atomically and resolves 1 / 0, so its reply is returned as is.
+const store = { remove: (key, hash) => redis.srem(key, hash) }
+
+const rl = await throttle.check({ key: `backup:${req.user.id}` })
+if (!rl.allowed) return res.status(429).end()
+
+const ok = await consumeBackupCode(req.body.code, {
+  store,
+  key: `backup:${req.user.id}`,
+  secret: process.env.BACKUP_CODE_SECRET,
+})
+if (!ok) return res.status(401).end('invalid code')
+// The code is spent: a second request with it fails, even a concurrent one.
+```
+
+Each attempt costs one HMAC and one `SREM`, whatever the number of
+codes left.
+
 ## Errors
 
 - `INVALID_ARGUMENT` — out-of-range `n` / `length` / `groups`, or an
-  alphabet smaller than 8 characters.
+  alphabet smaller than 8 characters; a backup-code secret under 32
+  bytes; a `consumeBackupCode` call without a `store.remove` function
+  or a non-empty string `key`, or whose `remove` resolves something
+  other than a boolean or a count. An error thrown by `store.remove`
+  itself is passed through as is.
 
 `compareBackupCode` and `verifyBackupCode` never throw — they return
 `false` / `null` for anything that doesn't match. See

@@ -61,19 +61,18 @@ database that holds the hashes. A secret under 32 bytes throws
 One call, three things you save server-side:
 
 ```js
-const { secret, uri, backupCodes } = enroll({
+const { secret, uri, backupCodes, backupCodeHashes } = enroll({
   label:  'alice@example.com',
   issuer: 'MyApp',
+  backupCodeSecret: process.env.BACKUP_CODE_SECRET, // 32+ bytes, kept outside the DB
 })
 
 // 1. Save the secret to your users table (encrypted or in a KMS).
 await db.users.update(userId, { totpSecret: secret })
 
-// 2. Hash the backup codes with bcrypt / argon2 / a strong keyed HMAC.
-//    Save the *hashes* — never plaintext.
-await db.users.update(userId, {
-  backupCodes: await Promise.all(backupCodes.map(hashCode)),
-})
+// 2. Save the backup code *hashes* — never plaintext. Redeem them with
+//    consumeBackupCode (see backup).
+await db.backupCodes.replace(userId, backupCodeHashes)
 
 // 3. Render `uri` as a QR code on the enrollment page.
 //    Use any QR library — `qrcode` on npm is fine.
@@ -212,7 +211,7 @@ without re-implementing the grammar.
 
 ```js
 import Fastify from 'fastify'
-import { enroll, verifyTotp } from '@exortek/otp'
+import { enroll, verifyTotpDetailed } from '@exortek/otp'
 import qrcode from 'qrcode'
 
 const app = Fastify()
@@ -222,9 +221,12 @@ app.post('/2fa/setup', async (req, reply) => {
   const bundle = enroll({
     label:  req.user.email,
     issuer: 'MyApp',
+    backupCodeSecret: process.env.BACKUP_CODE_SECRET,
   })
-  // Persist the pending enrollment (not yet confirmed).
-  await redis.setex(`totp:pending:${req.user.id}`, 600, JSON.stringify(bundle))
+  // Persist the pending enrollment (not yet confirmed) — without the
+  // plaintext backup codes, which are only shown below.
+  const pending = { secret: bundle.secret, backupCodeHashes: bundle.backupCodeHashes }
+  await redis.setex(`totp:pending:${req.user.id}`, 600, JSON.stringify(pending))
   return {
     qrDataUrl:   await qrcode.toDataURL(bundle.uri),
     manualEntry: bundle.secret,        // in case the QR won't scan
@@ -237,15 +239,17 @@ app.post('/2fa/confirm', async (req, reply) => {
   const pending = JSON.parse(await redis.get(`totp:pending:${req.user.id}`) ?? 'null')
   if (!pending) return reply.code(400).send({ error: 'no pending enrollment' })
 
-  const ok = await verifyTotp(req.body.code, pending.secret, { window: 1 })
-  if (!ok) return reply.code(401).send({ error: 'code mismatch' })
+  const result = await verifyTotpDetailed(req.body.code, pending.secret, { window: 1 })
+  if (!result.valid) return reply.code(401).send({ error: 'code mismatch' })
 
-  // Finalise — commit secret + hashed backup codes.
+  // Finalise — commit secret + hashed backup codes. Store the matched
+  // step so this code cannot be used again to log in.
   await db.users.update(req.user.id, {
     totpSecret:    pending.secret,
-    backupCodes:   await Promise.all(pending.backupCodes.map(hashCode)),
+    lastTotpStep:  result.counter,
     twoFactorEnabled: true,
   })
+  await db.backupCodes.replace(req.user.id, pending.backupCodeHashes)
   await redis.del(`totp:pending:${req.user.id}`)
   return { ok: true }
 })
