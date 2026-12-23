@@ -1,8 +1,9 @@
 import Script from 'next/script';
 import { Footer, Layout, Navbar } from 'nextra-theme-docs';
-import { Head } from 'nextra/components';
+import { Banner, Head } from 'nextra/components';
 import { getPageMap } from 'nextra/page-map';
 import 'nextra-theme-docs/style.css';
+import { versionsKey } from '../lib/package-versions.js';
 import './home.css';
 
 const SITE_URL = 'https://auth.memet.dev';
@@ -68,6 +69,15 @@ const logo = (
   </span>
 );
 
+// Names the versions the site documents. The storage key follows the versions,
+// so a reader who dismissed it sees it again after the next release.
+const banner = (
+  <Banner storageKey={`versions-${versionsKey()}`}>
+    These docs describe the current major of every package. On an older version? See <a href="/versions">versions</a>{' '}
+    and the package's upgrade notes.
+  </Banner>
+);
+
 const navbar = <Navbar logo={logo} projectLink="https://github.com/ExorTek/auth" />;
 
 const footer = (
@@ -94,6 +104,7 @@ export default async function RootLayout({ children }) {
       <Head color={{ hue: 152, saturation: 58 }} />
       <body>
         <Layout
+          banner={banner}
           navbar={navbar}
           footer={footer}
           pageMap={await getPageMap()}
