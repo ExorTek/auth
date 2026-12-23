@@ -125,3 +125,63 @@ for (const [label, onSend] of /** @type {const} */ ([
     }
   });
 }
+
+/*
+ * A custom `onDenied` that answers itself must not get a second, default
+ * answer from the adapter. `reply.sent` is still false while slow `onSend`
+ * hooks hold the first response, so the two sends raced and the loser threw
+ * outside any promise chain, which took the process down.
+ */
+describe('fastify: a custom onDenied that responds is the only response', () => {
+  for (const [name, register] of /** @type {const} */ ([
+    ['rateLimitPlugin', (/** @type {any} */ app, /** @type {any} */ rl) => app.register(rateLimitPlugin, rl)],
+    [
+      'securityPlugin',
+      (/** @type {any} */ app, /** @type {any} */ rl) => app.register(securityPlugin, { csrf: false, rateLimit: rl }),
+    ],
+  ])) {
+    test(name, async () => {
+      /** @type {unknown[]} */
+      const uncaught = [];
+      const trap = (/** @type {unknown} */ err) => uncaught.push(err);
+      process.on('uncaughtException', trap);
+      cleanups.push(async () => {
+        process.off('uncaughtException', trap);
+      });
+
+      let sends = 0;
+      const { app, runs } = await build(
+        app =>
+          register(app, {
+            limiter: limiter(),
+            onDenied: (/** @type {any} */ _req, /** @type {any} */ reply) => {
+              reply.code(429).send({ error: 'slow down' });
+            },
+          }),
+        app => {
+          app.addHook(
+            'onSend',
+            async (/** @type {any} */ _req, /** @type {any} */ _reply, /** @type {unknown} */ payload) => {
+              sends++;
+              await tick();
+              return payload;
+            },
+          );
+        },
+      );
+      // A real socket: the crash needs the response to reach the network.
+      await app.listen({ port: 0, host: '127.0.0.1' });
+      const url = `http://127.0.0.1:${app.server.address().port}/act`;
+      assert.equal((await fetch(url)).status, 200);
+      sends = 0;
+      const res = await fetch(url);
+      const body = await res.json();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      assert.deepEqual(uncaught, []);
+      assert.equal(res.status, 429);
+      assert.deepEqual(body, { error: 'slow down' });
+      assert.equal(sends, 1, 'one response only');
+      assert.equal(runs.count, 1, 'the route handler ran for the first request only');
+    });
+  }
+});
