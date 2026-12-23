@@ -1,6 +1,6 @@
 ---
 title: 'Guide — API key gateway'
-description: 'Issue and verify Stripe-style prefixed API keys with @exortek/apikey: show the raw key once, store only its HMAC hash, and gate routes by scope.'
+description: 'Issue and verify Stripe-style prefixed API keys with @exortek/apikey: show the raw key once, store only its hash, and gate routes by scope.'
 sidebarTitle: API key gateway
 ---
 
@@ -9,8 +9,8 @@ import { Callout, Steps } from 'nextra/components';
 # API key gateway
 
 Give programmatic clients Stripe-style keys (`sk_live_…`) with
-[`@exortek/apikey`](/apikey). The raw key is shown **once**; only its HMAC hash
-is stored, so a database leak never exposes usable credentials. Routes are
+[`@exortek/apikey`](/apikey). The raw key is shown **once**; only a hash is
+stored (SHA-256, or HMAC-SHA256 when you configure `peppers`), so a database leak never exposes usable credentials. Routes are
 gated by scope.
 
 <Steps>
@@ -22,10 +22,13 @@ import { createApiKey } from '@exortek/apikey';
 import { memoryStore } from '@exortek/apikey/stores';
 
 const store = memoryStore(); // or redisStore(client)
+// Server-side secret (at least 16 bytes), kept outside the database. Newest first.
+const peppers = [process.env.APIKEY_PEPPER];
 
 app.post('/api-keys', async (req, res) => {
   const { key, id } = await createApiKey({
     store,
+    peppers,
     prefix: 'sk_live',
     userId: req.user.id,
     scopes: ['read', 'write:posts'],
@@ -48,7 +51,7 @@ function requireKey(scopes) {
     const header = req.get('authorization') ?? '';
     const key = header.replace(/^Bearer\s+/i, '');
 
-    const result = await verifyApiKey(key, { store, requiredScopes: scopes });
+    const result = await verifyApiKey(key, { store, peppers, requiredScopes: scopes });
     if (!result.valid) return res.status(401).json({ error: result.reason });
 
     req.apiKey = result; // { id, userId, scopes, ... }
@@ -72,7 +75,9 @@ app.post('/api/posts', requireKey(['write:posts']), handler);
 
 An API key is a bearer credential: whoever holds it is authenticated. Storing
 raw keys means a leaked backup is a full compromise. `@exortek/apikey` keeps
-only an HMAC-SHA256 hash (optionally peppered), so the store can be dumped
-without yielding a single usable key — the same reason you hash passwords.
+only a hash — plain SHA-256, or HMAC-SHA256 keyed by the pepper when you pass
+`peppers` — so the store can be dumped without yielding a single usable key, the
+same reason you hash passwords. With a pepper, a leaked store alone is not even
+enough to check a guessed key.
 
-Next: back to the [Guides overview](/guides)
+Next: [Opaque tokens + introspection →](/guides/opaque-tokens)

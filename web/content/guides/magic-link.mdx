@@ -22,23 +22,31 @@ does the crypto and the one-time consume.
 ### Request — email the link
 
 ```js
-import { createMagicLink } from '@exortek/magic-link';
+import { createMagicLink, ErrorCode } from '@exortek/magic-link';
 import { memoryStore } from '@exortek/magic-link/stores';
 
 const SECRET = process.env.MAGIC_LINK_SECRET;
 const store = memoryStore(); // or redisStore(client) across workers
 
 app.post('/auth/magic', async (req, res) => {
-  const { url } = await createMagicLink({
-    secret: SECRET,
-    email: req.body.email,
-    baseUrl: 'https://myapp.com/auth/verify',
-    expiresIn: '15m',
-    redirectTo: '/dashboard',
-    store,
-  });
+  let url;
+  try {
+    ({ url } = await createMagicLink({
+      secret: SECRET,
+      email: req.body.email,
+      baseUrl: 'https://myapp.com/auth/verify',
+      expiresIn: '15m',
+      redirectTo: '/dashboard',
+      store,
+      // At most 3 emails per address per 15 minutes: no one can make the site
+      // flood an inbox. Above it, createMagicLink throws RATE_LIMITED.
+      maxPerEmail: { count: 3, window: '15m' },
+    }));
+  } catch (err) {
+    if (err.code !== ErrorCode.RATE_LIMITED) throw err;
+  }
 
-  await mailer.send(req.body.email, `Sign in: ${url}`); // YOUR mailer
+  if (url) await mailer.send(req.body.email, `Sign in: ${url}`); // YOUR mailer
 
   // Always answer the same way, whether or not the email exists — don't leak
   // which addresses have accounts.
@@ -69,8 +77,16 @@ app.get('/auth/verify', async (req, res) => {
 
 The token is consumed on first verify, so a link that leaks (email forwarding,
 browser history, a shared inbox) can't be replayed. Combine it with
-`expiresIn` for a tight window, and opt into the per-email rate limit to blunt
-enumeration and spam — see the [package reference](/magic-link).
+`expiresIn` for a tight window, and `maxPerEmail` (as above) to blunt spam.
+`maxPendingPerEmail` (default 5 with the memory and Redis stores) revokes the oldest
+pending links beyond the cap — see the [package reference](/magic-link).
+
+<Callout type="warning">
+  The sample consumes the link on `GET`. Mail scanners and link previews also
+  fetch links, and can spend the token before the user clicks. If your users'
+  mail is scanned, serve a confirmation page on `GET` and call `verifyMagicLink`
+  on the `POST` it submits.
+</Callout>
 
 <Callout type="info">
   Pass `metadata` to `createMagicLink` to carry intent through the round-trip —
