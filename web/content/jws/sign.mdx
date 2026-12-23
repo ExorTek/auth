@@ -34,9 +34,9 @@ signDetached(payloadBytes, key, options) → Promise<{ token, detached }>
 | Field    | Type                              | Notes                                                                                                     |
 | -------- | --------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `alg`    | `string`                          | **REQUIRED.** One of `HS256/384/512`, `RS256/384/512`, `PS256/384/512`, `ES256/384/512/256K`, `EdDSA`.     |
-| `kid`    | `string`                          | Shortcut for adding `kid` to the protected header.                                                        |
-| `header` | `Record<string, unknown>`          | Extra protected header parameters. Merged after `alg` / `kid`. `alg` here is ignored (top-level wins).    |
-| `crit`   | `string[]`                        | Critical header list per RFC 7515 §4.1.11. Every entry must appear as a header member.                     |
+| `kid`    | `string`                          | Shortcut for adding `kid` to the protected header. Wins over `header.kid`. A non-string raises `INVALID_HEADER`. |
+| `header` | `Record<string, unknown>`          | Extra protected header parameters (own members only). Must be an object (`INVALID_ARGUMENT` otherwise). `alg`, `crit`, `b64` and an own `__proto__` member are refused, and `typ` / `kid` / `cty` must be strings (`INVALID_HEADER`). |
+| `crit`   | `string[]`                        | Critical header list per RFC 7515 §4.1.11. Every entry must appear as a header member; names RFC 7515 §4.1 defines (`alg`, `kid`, `typ`, …) are refused. |
 | `b64`    | `boolean`                         | RFC 7797 unencoded-payload switch. Default `true`. See below.                                              |
 
 ## Payload types
@@ -148,6 +148,6 @@ const token = await sign('opaque protocol frame', secret, {
 | `INVALID_ARGUMENT`         | Missing options object, missing `alg`, or malformed input shape.             |
 | `ALGORITHM_NONE_FORBIDDEN` | `alg: 'none'` — refused unconditionally.                                     |
 | `UNSUPPORTED_ALGORITHM`    | `alg` outside the algorithm matrix above.                                    |
-| `INVALID_KEY`              | Key/alg mismatch, short HMAC secret, or public key supplied for signing.     |
-| `INVALID_PAYLOAD`          | `signDetached` given non-bytes, or `b64: false` payload contains `.`.        |
+| `INVALID_KEY`              | Key/alg mismatch, short HMAC secret, public key supplied for signing, or a key node:crypto cannot sign with for the alg (an `rsa-pss` key under `RS256`; the original error is `cause`). |
+| `INVALID_PAYLOAD`          | `signDetached` given non-bytes, `b64: false` payload contains `.`, or a payload JSON cannot serialise (a `BigInt`, a cycle, a function). |
 | `INVALID_HEADER`           | `crit` is malformed (empty, listing itself, references a missing member).    |

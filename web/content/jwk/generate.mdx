@@ -22,8 +22,12 @@ const { publicJwk, privateJwk } = await jwk.generate('EC', {
 })
 ```
 
-Decoration fields (`kid`, `use`, `alg`, `key_ops`) are copied verbatim
-onto both projections when provided — one call, no post-processing.
+Decoration fields (`kid`, `use`, `alg`, `key_ops`) are copied onto both
+projections when provided — one call, no post-processing. `key_ops` on the
+public JWK names what the public key can do: `sign` becomes `verify`,
+`decrypt` becomes `encrypt`, `unwrapKey` becomes `wrapKey`, and
+`deriveKey` / `deriveBits` are dropped (the member is omitted when nothing
+is left). [`toPublic`](/jwk/export) maps it the same way.
 
 ## Signature
 

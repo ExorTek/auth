@@ -26,8 +26,10 @@ const { matchedSignatureIndex, header, payload } = await verifyJson(jws, jwks, {
 ```
 
 `verifyJson` bounds the work before decoding: `maxTokenSize` (default
-64 KiB, the serialized JSON) and `maxSignatures` (default 8) — a JWS with
-more is rejected rather than verified signature by signature.
+64 KiB, the summed size of the payload and of each signature's protected
+header and signature) and `maxSignatures` (default 8) — a JWS with more
+is rejected rather than verified signature by signature. Both must be
+positive integers; anything else throws `INVALID_ARGUMENT`.
 
 ## Forms
 
@@ -92,7 +94,10 @@ Multi-signature verification returns the **first** signature that
 resolves + verifies. Signatures whose keys are unavailable
 (`KEY_NOT_FOUND`) or whose bytes are tampered with (`INVALID_SIGNATURE`)
 are skipped so a JWS with one valid + one tampered signature still
-authenticates.
+authenticates. A resolver error with code `KEY_NOT_FOUND` from another
+package (what `createRemoteJWKS` and `createLocalKeySet` throw for an
+unknown `kid`) also skips the signature; any other resolver error, such
+as a database outage, aborts the call.
 
 <Callout type="info">
   `matchedSignatureIndex` tells the caller which signer landed the token
