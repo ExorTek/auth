@@ -8,8 +8,9 @@
  *     onSuccess: ({ reply, idToken, claims }) => reply.redirect('/'),
  *   });
  *
- * `fastify-plugin` is an OPTIONAL peer — pulled from `@exortek/shared`'s
- * bundled `definePlugin` so the routes register at the app's top level.
+ * No `fastify-plugin` dependency: `definePlugin`, inlined from
+ * `@exortek/shared`, stamps the plugin metadata so the routes register at
+ * the app's top level.
  * A failed login goes to `onError({ request, reply, error })`; without it
  * the error reaches Fastify's error handler.
  *

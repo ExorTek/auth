@@ -8,9 +8,9 @@
  *   const app = Fastify();
  *   await app.register(oidcProviderPlugin, { provider: createProvider({ ... }) });
  *
- * `fastify-plugin` is an OPTIONAL peer — pulled from `@exortek/shared`'s
- * bundled `definePlugin` so the routes register at the app's top level
- * without a hard dependency on the npm package.
+ * No `fastify-plugin` dependency: `definePlugin`, inlined from
+ * `@exortek/shared`, stamps the plugin metadata so the routes register at
+ * the app's top level.
  */
 import { definePlugin, toRawRequest } from '@exortek/shared/fastify-adapter';
 import { isFunction, isObject } from '@exortek/shared/predicates';
