@@ -415,7 +415,7 @@ Codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `EXPIRED`, `SESSION_NOT_FOUND`, `FOR
   rolling-touch writes overwriting it (the old lost-revoke class of bug)
 - **Redis pub/sub** — cross-worker revocation propagation
 - **Framework adapters** — Fastify, Express (both with cookie append)
-- **163 unit tests** — token roundtrip, rotation (incl. concurrent-rotate race),
+- **Tests** — token roundtrip, rotation (incl. concurrent-rotate race),
   concurrent-limit convergence, revoke variants, fresh-auth, fingerprint binding
   (both strictness modes), impersonation (TTL, nest-refusal), events, CSRF (masking too),
   trusted-device (claim-clobber regression), both adapters, and a live Redis
