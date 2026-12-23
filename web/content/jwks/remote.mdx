@@ -21,7 +21,7 @@ required: `verify` throws `MISSING_ALG_ALLOWLIST` without it.
 createRemoteJWKS(
   uri: string,
   options?: RemoteJWKSOptions,
-): Resolver & { reload, cachedKids }
+): RemoteResolver // async ({ kid?, alg? }) => KeyObject, plus reload() and cachedKids()
 ```
 
 **`uri`** must use `https://` by default. Pass `allowInsecure: true` for `http://` (dev/test only).

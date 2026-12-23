@@ -40,6 +40,13 @@ const MAX_TIMER_MS = 2_147_483_647;
  */
 
 /**
+ * The resolver `createRemoteJWKS` returns: pass it as the key of
+ * `jwt.verify` / `jws.verify`. A header without `kid` selects by `alg`.
+ *
+ * @typedef {((header: { kid?: string, alg?: string }) => Promise<import('node:crypto').KeyObject>) & { reload: () => Promise<void>, cachedKids: () => string[] }} RemoteResolver
+ */
+
+/**
  * Create a remote JWKS resolver that fetches and caches keys from `uri`.
  *
  * The returned function has the `async (header) => KeyObject` signature
@@ -47,7 +54,7 @@ const MAX_TIMER_MS = 2_147_483_647;
  *
  * @param {string} uri  The JWKS endpoint URL.
  * @param {RemoteJWKSOptions} [options]
- * @returns {((header: { kid?: string, alg?: string }) => Promise<import('node:crypto').KeyObject>) & { reload: () => Promise<void>, cachedKids: () => string[] }}
+ * @returns {RemoteResolver}
  */
 export function createRemoteJWKS(uri, options = {}) {
   assertNonEmptyString(uri, 'createRemoteJWKS.uri');

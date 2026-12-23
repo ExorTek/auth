@@ -101,6 +101,33 @@ const done = await client.handleCallback({});
 done.user.sub satisfies string;
 done.claims satisfies Record<string, unknown>;
 oidcLogin({ client, cookie: { secret }, onSuccess: ({ res, user }) => res.redirect(user.email ?? '/') });
+
+// Type names the JOSE docs use resolve from each package root.
+import { sign, type SignResultMeta } from '@exortek/jwt';
+import type { GeneratedKeyPair, GeneratedSecretKey } from '@exortek/jwk';
+import {
+  createRemoteJWKS,
+  type KeySpec,
+  type LocalKeySet,
+  type LocalKeySetOptions,
+  type KeyEntry,
+  type RotateOptions,
+  type HandlerOptions,
+  type RemoteJWKSOptions,
+  type RemoteResolver,
+} from '@exortek/jwks';
+
+declare const meta: SignResultMeta;
+meta.token satisfies string;
+declare const pair: GeneratedKeyPair;
+declare const secretKey: GeneratedSecretKey;
+pair.publicJwk satisfies object;
+secretKey.secretJwk satisfies object;
+// @ts-expect-error jwtId: false throws at runtime, so the type refuses it
+sign({}, secret, { alg: 'HS256', jwtId: false });
+const jwksResolver: RemoteResolver = createRemoteJWKS('https://issuer.example/jwks');
+jwksResolver({ alg: 'ES256' });
+export type JoseTypes = [KeySpec, LocalKeySet, LocalKeySetOptions, KeyEntry, RotateOptions, HandlerOptions, RemoteJWKSOptions];
 export {};
 `;
 

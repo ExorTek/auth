@@ -82,6 +82,7 @@ export const jwk = Object.freeze({
  * @typedef {import('./generate.js').EcCurve} EcCurve
  * @typedef {import('./generate.js').OkpCurve} OkpCurve
  * @typedef {import('./generate.js').GeneratedKeyPair} GeneratedKeyPair
+ * @typedef {import('./generate.js').GeneratedSecretKey} GeneratedSecretKey
  * @typedef {import('./thumbprint.js').ThumbprintDigest} ThumbprintDigest
  * @typedef {import('./validate.js').ValidateOptions} ValidateOptions
  * @typedef {import('./import.js').ImportJWKOptions} ImportJWKOptions

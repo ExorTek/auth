@@ -31,6 +31,7 @@ export const jwt = Object.freeze({
 
 /**
  * @typedef {import('./sign.js').SignOptions} SignOptions
+ * @typedef {import('./sign.js').SignResultMeta} SignResultMeta
  * @typedef {import('./verify.js').VerifyOptions} VerifyOptions
  * @typedef {import('./verify.js').VerifyResult} VerifyResult
  * @typedef {import('./decode.js').DecodedJwt} DecodedJwt
