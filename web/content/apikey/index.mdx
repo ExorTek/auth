@@ -81,6 +81,7 @@ if (!res.valid) return reply.code(401).send({ error: res.reason });
 - [Scopes](/apikey/scopes) — `covers` / `hasAll` / `hasAny` with wildcard support
 - [Stores](/apikey/stores) — memory + Redis + interface
 - [Middleware](/apikey/middleware) — Express + Fastify
+- [Revoke, list, rotate, mask](/apikey/manage) — `revokeApiKey`, `listApiKeys`, `rehashApiKey`, `mask`
 - [Errors](/apikey/errors) — `ApiKeyError` code catalogue
 
 <Callout type="info">

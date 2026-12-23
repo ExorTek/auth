@@ -89,6 +89,9 @@ Throws [`ApiKeyError`](/apikey/errors):
 
 <Callout type="warn">
   **Save the record's `id` in your DB alongside your own user record**
-  so a "Manage API keys" UI can render `mask(key)`-style hints without
-  ever needing the raw wire key again.
+  so a "Manage API keys" UI can list it with
+  [`listApiKeys`](/apikey/manage#listapikeysuserid-options) and revoke
+  it without ever needing the raw wire key again. For a recognisable
+  hint, keep the [`mask(key)`](/apikey/manage#maskkey) value you compute
+  while you still hold the key.
 </Callout>
