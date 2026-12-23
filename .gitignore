@@ -4,6 +4,8 @@ node_modules/
 # Build artifacts
 dist/
 *.tsbuildinfo
+# tsc declaration emit; the build bundles it into dist/ and deletes it
+packages/*/.types/
 **.next/
 web/public/_pagefind/
 

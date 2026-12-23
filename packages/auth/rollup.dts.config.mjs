@@ -13,7 +13,7 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { dts } from 'rollup-plugin-dts';
-import { declarationOutputs } from '../../rollup.config.base.js';
+import { TYPES_DIR, declarationOutputs } from '../../rollup.config.base.js';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
@@ -30,7 +30,7 @@ for (const condition of Object.values(pkg.exports)) {
 const external = id => !id.startsWith('.') && !isAbsolute(id);
 
 export default entries.map(name => ({
-  input: `dist/${name}.d.ts`,
+  input: `${TYPES_DIR}/${name}.d.ts`,
   output: declarationOutputs(name),
   external,
   plugins: [dts({ respectExternal: true })],

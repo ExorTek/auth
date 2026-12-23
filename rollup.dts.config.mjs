@@ -1,13 +1,13 @@
 /**
  * Declaration-bundling pass, shared by every package. Run from a package
- * directory *after* `tsc` has emitted per-file `.d.ts` into `dist/`:
+ * directory *after* `tsc` has emitted per-file `.d.ts` into `.types/`:
  *
  *   rollup -c ../../rollup.dts.config.mjs
  *
  * It derives the entry list from the package's own `exports` map (each
- * subpath's `import.types` target names a `dist/<name>.d.ts`) and rewrites each
- * entry's declaration file in place as a self-contained bundle — see
- * `createDtsConfig` in `rollup.config.base.js`.
+ * subpath's `import.types` target names a `dist/<name>.d.ts`) and writes each
+ * entry's declaration file as a self-contained bundle from `.types/<name>.d.ts`
+ * — see `createDtsConfig` in `rollup.config.base.js`.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -32,7 +32,7 @@ const entries = {};
 for (const condition of Object.values(pkg.exports || {})) {
   // Derive from `import.types`, not `import.default`: tsc mirrors the source
   // tree, so a directory subpath (`src/stores/index.js`) emits
-  // `dist/stores/index.d.ts` even though its bundled runtime output is the flat
+  // `.types/stores/index.d.ts` even though its bundled runtime output is the flat
   // `dist/stores.mjs`. The `types` field already points at the real declaration
   // file; its `.d.cts` twin (`require.types`) is written next to it.
   const target = condition && typeof condition === 'object' ? condition.import?.types : undefined;
