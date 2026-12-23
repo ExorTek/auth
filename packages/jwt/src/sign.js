@@ -8,7 +8,8 @@
  */
 
 import { assertSignSide as assertCritSign } from './internal/crit.js';
-import { isNumber, isObject, isString } from '@exortek/shared/predicates';
+import { makeAssertHeaderString, makeMergeHeaderBag } from '@exortek/shared/header-bag';
+import { isArray, isNumber, isObject, isString } from '@exortek/shared/predicates';
 
 import { JwtError, ErrorCode } from './internal/errors.js';
 import { assertNonEmptyString, assertObject } from './internal/guards.js';
@@ -16,6 +17,15 @@ import { lookup as lookupAlg } from './internal/algorithms.js';
 import { normalizeKey } from './internal/keys.js';
 import { encode as b64uEncode, encodeJson as b64uEncodeJson } from './internal/base64url.js';
 import { injectClaims } from './claims.js';
+
+/**
+ * `alg` and `crit` have dedicated sign options, and `b64` (RFC 7797) would
+ * switch to an unencoded payload that JWT does not use; the free-form
+ * `header` bag may not carry them.
+ */
+const mergeHeaderBag = makeMergeHeaderBag(JwtError, ErrorCode, ['alg', 'crit', 'b64']);
+
+const assertHeaderStringOption = makeAssertHeaderString(JwtError, ErrorCode);
 
 /**
  * @typedef {import('./internal/keys.js').KeyInput} KeyInput
@@ -31,7 +41,8 @@ import { injectClaims } from './claims.js';
  * @property {string} [nonce]
  * @property {string} [typ]                                  Header `typ`. Default `'JWT'`. `'at+jwt'` for RFC 9068.
  * @property {string} [kid]
- * @property {Record<string, unknown>} [header]
+ * @property {Record<string, unknown> | null} [header]       Extra protected header members. `alg`, `crit` and `b64` are refused; `typ` / `kid` / `cty` must be strings.
+ * @property {string[]} [crit]                               Critical header names (RFC 7515 §4.1.11); each must be a member of the header.
  * @property {boolean} [noTimestamp]
  * @property {boolean} [returnMetadata]
  *
@@ -132,25 +143,18 @@ function _encodeJson(value, code, part) {
  * @returns {Record<string, unknown>}
  */
 function _buildHeader(alg, options) {
-  if (options.typ !== undefined && typeof options.typ !== 'string') {
-    throw new JwtError(ErrorCode.INVALID_HEADER, 'sign: `typ` must be a string when set');
-  }
-  /** @type {Record<string, unknown>} */
-  const header = { alg, typ: 'JWT' };
-  if (isObject(options.header)) {
-    for (const [k, v] of Object.entries(options.header)) {
-      if (k === 'alg') {
-        continue;
-      }
-      header[k] = v;
-    }
-  }
+  assertHeaderStringOption('typ', options.typ, 'sign');
+  assertHeaderStringOption('kid', options.kid, 'sign');
+  const header = mergeHeaderBag({ alg, typ: 'JWT' }, options.header, 'sign');
   // The top-level options win over the same members of `options.header`.
   if (options.typ !== undefined) {
     header.typ = options.typ;
   }
   if (options.kid !== undefined) {
     header.kid = options.kid;
+  }
+  if (options.crit !== undefined) {
+    header.crit = isArray(options.crit) ? [...options.crit] : options.crit;
   }
   return header;
 }

@@ -164,12 +164,12 @@ test('shape: non-base64url signature segment stays INVALID_TOKEN', async () => {
 test('sign: crit must be well formed and name present headers', async () => {
   for (const crit of [[], ['x', 'x'], ['missing'], ['crit']]) {
     await assert.rejects(
-      () => sign({ a: 1 }, SECRET, { alg: 'HS256', header: { x: 1, crit } }),
+      () => sign({ a: 1 }, SECRET, { alg: 'HS256', header: { x: 1 }, crit }),
       err => err.code === ErrorCode.INVALID_HEADER,
       JSON.stringify(crit),
     );
   }
-  const ok = await sign({ a: 1 }, SECRET, { alg: 'HS256', header: { x: 1, crit: ['x'] } });
+  const ok = await sign({ a: 1 }, SECRET, { alg: 'HS256', header: { x: 1 }, crit: ['x'] });
   assert.equal(typeof ok, 'string');
 });
 
@@ -236,7 +236,7 @@ test('HS256 with a public-key PEM fails with INVALID_KEY, not a TypeError', asyn
 });
 
 test('verify: an unknown critical header is CRIT_UNSUPPORTED until knownCriticalHeaders opts it in', async () => {
-  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256', header: { x: 1, crit: ['x'] } });
+  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256', header: { x: 1 }, crit: ['x'] });
   await assert.rejects(
     () => verify(token, SECRET, { alg: ['HS256'] }),
     err => err instanceof JwtError && err.code === ErrorCode.CRIT_UNSUPPORTED,
