@@ -26,8 +26,8 @@ concatenation.
   This package tracks that draft.
 </Callout>
 
-Server-only, **zero runtime dependencies**, built on `node:crypto` and
-the `@exortek/*` JOSE stack.
+Server-only, **no runtime dependencies outside `@exortek/*`**, built on
+`node:crypto` and the `@exortek/*` JOSE stack.
 
 ## Install
 
@@ -66,13 +66,21 @@ const { user } = await oauth.callback('google', req.query, { session }); // on t
 
 | Subpath                          | Purpose                                                                 |
 | -------------------------------- | ----------------------------------------------------------------------- |
-| `@exortek/oauth2`                | `createOAuth` RP flow, PKCE, `state` / `nonce`, `OAuth2Error`            |
+| `@exortek/oauth2`                | `createOAuth` RP flow, `defineProvider` / `mapStandardClaims`, `discover`, PKCE (`createPkcePair`, `verifyChallenge`, `challengeFromVerifier`, `CODE_CHALLENGE_METHOD`), `randomState` / `randomNonce`, `sealFlowSession` / `openFlowSession`, `OAuth2Error` / `ErrorCode` / `WarningCode` |
 | `@exortek/oauth2/providers/*`    | Pre-wired presets (google, github, microsoft, apple, okta, …)           |
-| `@exortek/oauth2/express`        | `mountOAuthLogin` — Express login + callback middleware                  |
-| `@exortek/oauth2/fastify`        | `oauthLoginPlugin` — Fastify login + callback plugin                     |
-| `@exortek/oauth2/server`         | `createServer` + `jwtIssuer` / `pasetoIssuer` + `verifyDpopForResource`  |
-| `@exortek/oauth2/server/express` | `mountOAuth2Server` — mount the AS on Express                            |
-| `@exortek/oauth2/server/fastify` | `oauth2ServerPlugin` — mount the AS on Fastify                           |
+| `@exortek/oauth2/express`        | `oauthLogin` / `mountOAuthLogin` — Express login + callback middleware   |
+| `@exortek/oauth2/fastify`        | `oauthLogin` / `oauthLoginPlugin` — Fastify login + callback plugin      |
+| `@exortek/oauth2/server`         | `createServer`, `jwtIssuer` / `pasetoIssuer`, `defineClient` / `createClientRegistry`, `AUTH_METHODS`, `createIdTokenSigner`, `verifyDpopForResource`, the Redis stores, `ServerError` / `ProtocolError` |
+| `@exortek/oauth2/server/express` | `mountOAuth2Server` / `oauth2Handlers` / `expressHandler` / `endpointPaths` — mount the AS on Express |
+| `@exortek/oauth2/server/fastify` | `oauth2ServerPlugin` / `oauth2Handlers` — mount the AS on Fastify        |
+
+`sealFlowSession(value, { secret, seal })` protects a flow session for a
+cookie that a login adapter outside this package carries, and
+`openFlowSession(raw, { secret, seal })` resolves it, or `undefined` when it
+was tampered with. `WarningCode` lists the codes of the non-fatal `warnings`
+that `authorize` and `callback` return. `AUTH_METHODS` lists the
+token-endpoint authentication methods a client may use
+(see [clients](/oauth2/clients#authentication-methods)).
 
 ## Secure by default
 

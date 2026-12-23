@@ -29,10 +29,10 @@ google({ clientId, clientSecret, scope: ['email', 'profile'] });
 | Okta              | `@exortek/oauth2/providers/okta`        | OIDC  | `openid email profile`          |
 | Discord           | `@exortek/oauth2/providers/discord`     | OAuth | `identify email`                |
 | Facebook          | `@exortek/oauth2/providers/facebook`    | OAuth | `email public_profile`          |
-| LinkedIn          | `@exortek/oauth2/providers/linkedin`    | OIDC  | `openid email profile`          |
-| Spotify           | `@exortek/oauth2/providers/spotify`     | OAuth | `user-read-email`               |
+| LinkedIn          | `@exortek/oauth2/providers/linkedin`    | OIDC  | `openid profile email`          |
+| Spotify           | `@exortek/oauth2/providers/spotify`     | OAuth | `user-read-email user-read-private` |
 | Twitch            | `@exortek/oauth2/providers/twitch`      | OIDC  | `openid user:read:email`        |
-| Twitter / X       | `@exortek/oauth2/providers/twitter`     | OAuth | `users.read tweet.read`         |
+| Twitter / X       | `@exortek/oauth2/providers/twitter`     | OAuth | `users.read tweet.read offline.access` |
 | GitLab            | `@exortek/oauth2/providers/gitlab`      | OIDC  | `openid email profile`          |
 | Bitbucket         | `@exortek/oauth2/providers/bitbucket`   | OAuth | `account email`                 |
 | Slack             | `@exortek/oauth2/providers/slack`       | OIDC  | `openid email profile`          |
@@ -92,14 +92,28 @@ Every preset takes the same shape:
 | `scope`        | override the preset's `defaultScopes`                        |
 | `redirectUri`  | override the URI derived from `baseUrl` + `callback`         |
 | `id`           | register the same provider twice under a distinct id         |
-| `tenant`       | Entra / Okta only — pin the directory (or `common`, …)       |
+| `tenant`       | Microsoft / Azure only: the directory (tenant) id as a GUID, or `common` (default) / `organizations` / `consumers`; a domain is refused |
+| `allowedTenants` | Microsoft / Azure only: the tenant GUIDs accepted when `tenant` is a multi-tenant keyword |
+| `issuer`       | Okta only, required: your authorization-server URL, e.g. `https://your-org.okta.com/oauth2/default` |
+
+```js
+import { okta } from '@exortek/oauth2/providers/okta';
+
+okta({ clientId, clientSecret, issuer: 'https://your-org.okta.com/oauth2/default' });
+```
+
+Okta's endpoints are resolved from the discovery document of that issuer, and
+the `id_token` issuer must equal it exactly. The Microsoft presets put the
+token's tenant id on `user.tenantId`.
 
 ## Multi-tenant
 
-Entra `common` / `organizations` / `consumers` (and Okta org domains)
-have a per-directory issuer, so the `iss` is validated with a tenant-aware
-matcher — **never left unchecked** (RFC 9207). Register the same provider
-for two tenants with an `{ id }` override:
+Entra `common` / `organizations` / `consumers` have a per-directory issuer,
+so the `iss` is validated with a matcher that requires a Microsoft login
+issuer naming the token's own `tid` — **never left unchecked**. Pin the
+directories you accept with `allowedTenants`; any other tenant fails the login
+with `ID_TOKEN_INVALID`. Register the same provider for two tenants with an
+`{ id }` override:
 
 ```js
 import { microsoft } from '@exortek/oauth2/providers/microsoft';
@@ -166,7 +180,29 @@ A provider that returns the standard OIDC claims can use
 
 An OIDC provider must declare its `issuer` (a string, or a validator
 function for multi-tenant issuers) — without one the id_token's `iss` could
-not be checked, so `defineProvider` refuses it.
+not be checked, so `defineProvider` refuses it. An `http://` issuer or JWKS URI
+is accepted only on a loopback host (a local Keycloak, a test double).
+
+### Definition options
+
+Besides the fields above, a definition may set:
+
+| Field                 | Notes |
+| --------------------- | ----- |
+| `revocationEndpoint`  | RFC 7009 endpoint used by `oauth.revoke` |
+| `supportsPkce`        | default `true`; set `false` only for a provider that rejects PKCE |
+| `autoOpenidScope`     | OIDC: prepend `openid` to the scopes (default `true`) |
+| `idTokenAlgs`         | the `id_token` signing algorithms accepted |
+| `requireAtHash`       | refuse an `id_token` without `at_hash` when an access token was issued (default `false`) |
+| `idTokenMaxAge`       | refuse an `id_token` whose `iat` is older than this (default unbounded) |
+| `requireIssParam`     | require the RFC 9207 `iss` callback parameter, for a provider known to send it |
+| `expectedIssuer`      | the value the RFC 9207 `iss` parameter must equal, in place of `issuer` |
+| `jwksOptions`         | forwarded to `createRemoteJWKS` of `@exortek/jwks` |
+| `clientAuth`          | `'post'` (default) or `'basic'` client authentication at the token endpoint |
+| `authorizationParams` | extra static authorization-request parameters |
+| `tokenHeaders`        | extra headers on the token, refresh and revoke calls |
+| `userinfoHeaders`     | extra headers on the userinfo and email calls (default: `tokenHeaders`) |
+| `mapCallbackParams`   | profile fields the provider sends on the callback itself (Apple's first-login `user`); only `name` and `picture` are taken, where `mapUser` left them empty |
 
 This is exactly how the shipped presets are written — nothing is
 special-cased for the built-ins. If a provider we don't ship is common,

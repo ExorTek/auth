@@ -7,9 +7,11 @@ import { Callout } from 'nextra/components';
 
 # Stores
 
-The authorization server keeps four kinds of short-lived state:
-authorization codes, the refresh-token family, PAR request objects, and
-device-flow records. Each is a swappable store behind a small contract.
+The authorization server keeps short-lived state: authorization codes, the
+refresh-token family, PAR request objects, device-flow records, the
+access-token deny-list (`revocation`), attempt counters (`attempts`) and the
+jti replay checks (`replay`). Each is a swappable store behind a small
+contract.
 
 ## Defaults — in-memory
 
@@ -42,6 +44,7 @@ import {
   createRedisDeviceStore,
   createRedisRevocationStore,
   createRedisAttemptStore,
+  createRedisReplayStore,
 } from '@exortek/oauth2/server';
 import { createClient } from 'redis';
 
@@ -57,6 +60,7 @@ createServer({
     device: createRedisDeviceStore(redis),
     revocation: createRedisRevocationStore(redis),
     attempts: createRedisAttemptStore(redis),
+    replay: createRedisReplayStore(redis), // DPoP proof, client assertion and request object jti
   },
 });
 ```
@@ -64,7 +68,9 @@ createServer({
 `revocation` is required once `authCode` or `refresh` is shared (`createServer` throws
 `INVALID_ARGUMENT` otherwise): a per-process deny-list refuses a revoked access token or
 token family only on the node that handled the revocation. `attempts` makes the user_code
-attempt limit and the per-client PAR cap count across nodes.
+attempt limit and the per-client PAR cap count across nodes. `replay` makes a DPoP
+proof, client assertion or request object replayed against another node count as a
+replay.
 
 Takes an `ioredis` (5, 6) or `node-redis` (4.6, 5, 6) client on Redis 6.2 or later; any other client is refused
 at construction. Pass `{ keyPrefix }` to namespace the keys.
@@ -80,8 +86,8 @@ request. The contracts:
 | ---------- | -------------------------------------------------------- |
 | `authCode` | `save(code, record, ttl)` · `consume(code)` · `peek?` · `redeem?` |
 | `refresh`  | `save(record)` · `get(token)` · `rotate(old, next)` · `revokeFamily(familyId, ttlMs?)` |
-| `par`      | `save(uri, params, ttl)` · `consume(uri)`                |
-| `device`   | `save(record, ttl)` · `getByDeviceCode` · `getByUserCode` · `update` · `redeem?` |
+| `par`      | `save(uri, params, ttl)` · `consume(uri)` · `peek?`      |
+| `device`   | `save(record, ttl)` · `getByDeviceCode` · `getByUserCode` · `update` · `redeem?` · `delete?` |
 | `revocation` | `revoke(key, ttl)` · `isRevoked(key)` (optional; access-token and token-family deny-list) |
 | `attempts` | `incr(key, windowMs)` · `peek(key)` (optional; device `user_code` failures, PAR pushes per client) |
 | `replay`   | `incr(key, ttl)` → `{ count }` (optional; shares jti replay checks) |
@@ -89,7 +95,10 @@ request. The contracts:
 `rotate(old, next)` must be a compare-and-set: resolve `false` when `old`
 was already rotated or revoked, and the grant treats it as reuse. `update`
 must not extend a device record's lifetime; the optional `redeem(deviceCode)`
-flips `approved` → `redeemed` atomically. The built-in memory and Redis
+flips `approved` → `redeemed` atomically, and the optional
+`delete(deviceCode)` removes a spent record and its `user_code` index. The
+optional `par.peek(uri)` reads a pushed request without consuming it, so its
+`client_id` is checked before the `request_uri` is spent. The built-in memory and Redis
 stores do all of this; `createRedisReplayStore(redis)` is the Redis
 `replay` store and `createRedisRevocationStore(redis)` the Redis `revocation`
 store.

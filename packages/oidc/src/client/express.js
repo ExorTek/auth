@@ -5,6 +5,7 @@
  *
  *   mountOidcLogin(app, {
  *     client,                       // from createClient(...)
+ *     cookie: { secret: process.env.OIDC_COOKIE_SECRET }, // required: seals the flow cookie
  *     onSuccess: ({ res, idToken, claims, userinfo }) => { ... res.redirect('/'); },
  *   });
  *

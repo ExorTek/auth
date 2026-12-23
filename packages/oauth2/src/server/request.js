@@ -33,6 +33,7 @@ import { ProtocolError, ServerError } from './errors.js';
  * @property {Record<string, string>} headers                lower-cased names
  * @property {Record<string, string>} query
  * @property {Record<string, string>} form                   parsed POST body params
+ * @property {boolean} bodyMissing                          the adapter passed no body at all (no body parser ran)
  * @property {(name: string) => string | undefined} header
  * @property {(name: string) => string | undefined} param    query ∪ form (form wins)
  * @property {object | undefined} clientCertificate
@@ -60,6 +61,7 @@ export function normalizeRequest(raw) {
     headers,
     query,
     form,
+    bodyMissing: isNullish(raw.body),
     clientCertificate: isObject(raw.clientCertificate) ? raw.clientCertificate : undefined,
     clientCertificateAuthorized: raw.clientCertificateAuthorized === true,
     header(name) {

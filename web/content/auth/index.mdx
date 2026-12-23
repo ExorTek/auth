@@ -1,6 +1,6 @@
 ---
 title: '@exortek/auth — Overview'
-description: 'Umbrella package re-exporting all 20 @exortek authentication packages — install one dependency, get the whole toolkit.'
+description: 'Umbrella package re-exporting the other 19 @exortek authentication packages — install one dependency, get the whole toolkit.'
 sidebarTitle: Overview
 ---
 
@@ -16,8 +16,8 @@ detection.
 
 <Callout type="info">
   The umbrella is pure re-export glue. Every export is a thin
-  `export * from '@exortek/<pkg>'` shim — the same module objects the leaf
-  packages expose, byte-for-byte. There is **no** aggregating `createAuth()`
+  `export * from '@exortek/<pkg>'` shim — the same bindings and values the leaf
+  packages expose. There is **no** aggregating `createAuth()`
   API, no renamed bindings, and nothing inlined. Your bundler still tree-shakes
   each subpath independently.
 </Callout>
@@ -110,5 +110,5 @@ API and subpath list.
 | `security`  | [`@exortek/security`](/security)   | CSRF, rate limiting, headers, CORS, redirect safety             |
 | `ua`        | [`@exortek/ua`](/ua)               | User-Agent parsing, bot detection, fingerprinting               |
 | `apiKey`    | [`@exortek/apikey`](/apikey)       | Stripe-style prefixed API keys                                  |
-| `oauth2`    | [`@exortek/oauth2`](/oauth2)       | OAuth 2.1 RP + authorization server, 24 provider presets        |
+| `oauth2`    | [`@exortek/oauth2`](/oauth2)       | OAuth 2.1 RP + authorization server, 18 provider presets        |
 | `oidc`      | [`@exortek/oidc`](/oidc)           | OpenID Connect Core 1.0 — client + provider                     |

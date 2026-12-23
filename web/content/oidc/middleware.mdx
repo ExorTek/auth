@@ -8,8 +8,9 @@ import { Callout } from 'nextra/components';
 # Framework adapters
 
 Both halves ship Express and Fastify adapters. `express` / `fastify` are
-**optional peers** — installed only if you use them; the Fastify plugins are
-`fastify-plugin`-wrapped so their routes register at the app's top level.
+**optional peers** — installed only if you use them; the Fastify plugins
+skip encapsulation (as `fastify-plugin` would, without depending on it) so their routes register at
+the app's top level.
 
 ## Relying party — login routes
 
@@ -114,4 +115,23 @@ own discovery route.
 
 Prefer your own routes? `oidcProviderHandlers(provider)` (Express) returns
 `{ [name]: { path, handler } }` so you can mount each endpoint with your own
-middleware and paths.
+middleware and paths. `expressHandler(handler)` from the same subpath wraps a
+single provider handler as an Express `(req, res)` handler, e.g.
+`app.get('/me', expressHandler(provider.userinfoHandler()))`.
+
+On Fastify, register `oidcProviderPlugin` (with `basePath` if needed), or call a
+handler yourself for a single custom route:
+
+```js
+// Fastify
+fastify.get('/userinfo', async (request, reply) => {
+  const out = await provider.userinfoHandler()({
+    method: request.method,
+    url: request.url,
+    headers: request.headers,
+    query: request.query,
+    body: request.body,
+  });
+  return reply.status(out.status).headers(out.headers).send(out.body);
+});
+```

@@ -23,10 +23,11 @@ small, standards-based primitives with secure defaults, built on `node:crypto`.*
 | | `@exortek/auth` | [`jose`](https://github.com/panva/jose) | [`jsonwebtoken`](https://github.com/auth0/node-jsonwebtoken) | [`passport`](https://www.passportjs.org/) |
 | --- | :---: | :---: | :---: | :---: |
 | Scope | full suite | JOSE only | JWT only | strategy framework |
-| Runtime dependencies | none | none | several | several (+ per-strategy) |
-| Built on `node:crypto` | ✅ | ✅ | partial | varies |
-| Mandatory JWT `alg` allowlist | ✅ | ✅ | opt-in | strategy-dependent |
-| `alg:none` / `RSA1_5` refused | ✅ | ✅ | historically footgun | n/a |
+| Runtime dependencies | none outside `@exortek/*` | none | 10 | 3 (+ per-strategy) |
+| Crypto backend | `node:crypto` | Web Crypto API | `node:crypto` (via `jws` / `jwa`) | none (per-strategy) |
+| Mandatory JWT `alg` allowlist | ✅ | optional (`algorithms`; defaults to the algorithms the key fits) | optional (`algorithms`; defaults by key type) | strategy-dependent |
+| `alg:none` refused on verify | ✅ | ✅ (unsecured JWTs only through the separate `UnsecuredJWT` API) | only if `none` is not listed in `algorithms` | n/a |
+| `RSA1_5` (JWE) refused | ✅ | ✅ (not implemented) | n/a (no JWE) | n/a |
 | Refresh **reuse detection** | ✅ built in | — | — | — |
 | Password hashing (Argon2id…) | ✅ | — | — | — |
 | TOTP / OTP | ✅ | — | — | via strategies |
@@ -35,23 +36,28 @@ small, standards-based primitives with secure defaults, built on `node:crypto`.*
 | API keys, magic links | ✅ | — | — | — |
 | First-class types | ✅ (JSDoc → `.d.ts`) | ✅ | `@types/*` | `@types/*` |
 
+Third-party cells checked against `jose` 6.3.1, `jsonwebtoken` 9.0.3 and
+`passport` 0.7.0 (published packages, December 2026).
+
 ## Where each one fits
 
 **[`jose`](https://github.com/panva/jose)** — the reference JOSE implementation.
-Focused, zero-dependency, and strict about algorithms. If your problem is purely
+Focused, zero-dependency, runs on any runtime with the Web Crypto API, and never
+accepts `alg: none` on verify. If your problem is purely
 JWK/JWS/JWT/JWE and you're happy assembling the surrounding auth yourself, it's
 an excellent pick. `@exortek/auth`'s JOSE packages cover the same specs and add
 turn-key helpers (e.g. [`tokenPair`](/jwt/token-pair) reuse detection) plus the
 rest of the auth stack in the same house style.
 
 **[`jsonwebtoken`](https://github.com/auth0/node-jsonwebtoken)** — battle-tested
-and everywhere, but it predates a lot of modern secure defaults: the algorithm
-allowlist is opt-in, which has produced a decade of `alg` confusion incidents.
+and everywhere. Version 9.0.3 picks the accepted algorithms from the key
+type when `algorithms` is omitted and refuses unsigned tokens unless `none` is
+listed, but the allowlist stays optional and `none` can still be enabled.
 [`@exortek/jwt`](/jwt) makes the allowlist mandatory and refuses `alg:none`
 outright.
 
 **[`passport`](https://www.passportjs.org/)** — not a primitives library but a
-middleware framework with 500+ strategies. Great when you're wiring up OAuth
+middleware framework with 480+ strategies. Great when you're wiring up OAuth
 providers and want the strategy ecosystem, but each strategy's quality (PKCE,
 `state`, issuer checks) varies. [`@exortek/oauth2`](/oauth2) is the direct
 alternative: one `createOAuth` flow with ready-made provider presets where mandatory

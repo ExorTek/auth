@@ -44,7 +44,11 @@ import { verify } from '@exortek/opaque';
 async function requireToken(req, res, next) {
   const token = (req.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
   const result = await verify(token, { store });
-  if (!result.valid) return res.status(401).json({ error: result.reason }); // not_found | expired | revoked
+  if (!result.valid) {
+    // not_found (unknown, expired or revoked) | store_unavailable (the store failed)
+    const status = result.reason === 'store_unavailable' ? 503 : 401;
+    return res.status(status).json({ error: result.reason });
+  }
   req.tokenRaw = token;
   req.user = result.metadata; // { userId, scope }
   next();
@@ -58,7 +62,7 @@ import { revoke } from '@exortek/opaque';
 
 app.post('/logout', requireToken, async (req, res) => {
   await revoke(req.tokenRaw, { store });
-  res.json({ ok: true }); // the next verify returns { valid: false, reason: 'revoked' }
+  res.json({ ok: true }); // the next verify returns { valid: false, reason: 'not_found' }
 });
 ```
 
@@ -83,4 +87,4 @@ app.post('/logout', requireToken, async (req, res) => {
 Reach for opaque when **revocability and privacy** matter more than avoiding a
 store lookup. Need stateless instead? See [JWT access + refresh](/guides/jwt-access-refresh).
 
-Next: [CSRF + security headers →](/guides/security-hardening)
+Next: [Nested JWT — sign then encrypt →](/guides/nested-jwt)

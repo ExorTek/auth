@@ -97,21 +97,21 @@ const { url } = await oauth.authorize('google', { sessionBinding: binding });
 const { user } = await oauth.callback('google', req.query, { sessionBinding: cookies.oauth_bind });
 ```
 
+The store is any object with `set(state, value, ttlMs)`, `get(state)` and
+`delete(state)`; each may return a promise. It must drop an entry after
+`ttlMs` itself, because every anonymous request to the login route writes
+one: Redis `SET key value PX ttlMs` does, a `Map` does not and is refused.
+
 ## Providers
 
 Every preset pre-wires the endpoints, default scopes, and userinfo
-mapping. Import the ones you use from their subpath:
+mapping. Import the ones you use from their subpath,
+`@exortek/oauth2/providers/<name>`; the [providers page](/oauth2/providers)
+lists all 18 with their default scopes and options.
 
-| Preset                              | Import                                    |
-| ----------------------------------- | ----------------------------------------- |
-| Google, GitHub, Discord, Facebook   | `@exortek/oauth2/providers/<name>`        |
-| LinkedIn, Spotify, Twitch, Twitter  | `@exortek/oauth2/providers/<name>`        |
-| Microsoft / Azure Entra, Apple, Okta | `@exortek/oauth2/providers/<name>`       |
-
-Multi-tenant providers (Entra `common` / `organizations` / `consumers`,
-Okta domains) validate the `iss` with a tenant-aware matcher, never left
-unchecked. Pass an `{ id }` override to register the same provider twice
-for different tenants.
+The Entra multi-tenant keywords (`common` / `organizations` / `consumers`)
+validate the `iss` with a matcher, never left unchecked. Pass an `{ id }`
+override to register the same provider twice for different tenants.
 
 ## Refresh & revoke
 

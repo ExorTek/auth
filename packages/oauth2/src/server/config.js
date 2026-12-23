@@ -222,6 +222,12 @@ export function resolveServerConfig(config, sweepers) {
     );
   }
 
+  // JARM signs authorization responses; without a key nothing can be signed
+  // or advertised, and dropping the option silently hid the mistake.
+  if (config.jarm !== undefined && (!isObject(config.jarm) || config.jarm.signingKey === undefined)) {
+    throw invalidArgument('jarm requires a signingKey: the private key that signs JARM responses');
+  }
+
   const registrationEnabled = isObject(config.registration) && isFunction(registry.register);
   // Open registration lets anyone name a client's scope ceiling; without a
   // server list to check it against, a registrant would name its own.
@@ -283,10 +289,8 @@ export function resolveServerConfig(config, sweepers) {
     authorizationDetailsTypes: config.authorizationDetailsTypes,
     introspection: isObject(config.introspection) ? config.introspection : {},
     tokenExchange: isObject(config.tokenExchange) ? config.tokenExchange : {},
-    // JARM is enabled only when fully configured: without a signing key
-    // `signJarmResponse` can't sign, so advertising / accepting jwt mode would
-    // fail at runtime. An under-configured `jarm` is treated as absent.
-    jarm: isObject(config.jarm) && config.jarm.signingKey !== undefined ? config.jarm : undefined,
+    // checked above: a `jarm` object always carries its signing key
+    jarm: isObject(config.jarm) ? config.jarm : undefined,
     deviceCodeTtlMs: config.device?.ttl !== undefined ? parseDuration(config.device.ttl) : undefined,
     deviceInterval: config.device?.interval,
     deviceAttemptLimit: resolveAttemptLimit(config.device?.attemptLimit),

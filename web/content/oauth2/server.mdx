@@ -13,8 +13,13 @@ mounted through a thin Express or Fastify adapter. Secure by default —
 PKCE required, `iss` always returned, redirect URIs exact-matched.
 
 ```js
+import express from 'express';
 import { createServer, jwtIssuer } from '@exortek/oauth2/server';
 import { mountOAuth2Server } from '@exortek/oauth2/server/express';
+
+const app = express();
+app.use(express.urlencoded({ extended: false })); // /token, /revoke, /introspect, /par, /device_authorization
+app.use(express.json()); // /register, only with dynamic registration
 
 const server = createServer({
   issuer: 'https://as.example.com',
@@ -27,6 +32,12 @@ const server = createServer({
 
 mountOAuth2Server(app, server);
 ```
+
+The Express adapter reads the body your parsers produced. Without
+`express.urlencoded()`, a token request answers `400 invalid_request` with a
+description that names the missing body parser. The Fastify plugin needs no
+parser: when the app has no `application/x-www-form-urlencoded` parser (such
+as `@fastify/formbody`), it adds one for its own POST routes.
 
 `authenticateUser` decides the request: return `{ subject, consent: true }` to allow, `null`
 to deny, or `{ response }` to answer with a ready response — typically a
@@ -119,6 +130,12 @@ import { oauth2ServerPlugin } from '@exortek/oauth2/server/fastify';
 await app.register(oauth2ServerPlugin, { server });
 ```
 
+`mountOAuth2Server(app, server, options)` and the plugin take the same two
+options: `basePath` (default `''`) is put in front of every route, and
+`openidConfiguration` forces (`true`) or suppresses (`false`) the
+`/.well-known/openid-configuration` route, which an OpenID Provider serves by
+default unless an `@exortek/oidc` provider owns it.
+
 ### Your own routes — `oauth2Handlers`
 
 Want route-level control (custom paths, per-endpoint middleware like a
@@ -139,8 +156,18 @@ app.post('/par', oauth2.par);
 app.post('/device_authorization', oauth2.deviceAuthorization);
 app.post('/register', oauth2.register); // only if registration is enabled
 app.get('/.well-known/oauth-authorization-server', oauth2.metadata);
-// app.get('/.well-known/openid-configuration', oauth2.metadata); // OpenID Provider only
+// app.get('/.well-known/openid-configuration', oauth2.openidConfiguration); // OpenID Provider only
 ```
+
+`@exortek/oauth2/server/express` also exports the two pieces `oauth2Handlers`
+is built from:
+
+- `expressHandler(handler)` wraps one server method (such as `server.token`)
+  as an Express `(req, res)` handler. An unexpected throw is answered as
+  `server_error`.
+- `endpointPaths(server)` returns the path of each configured endpoint URL,
+  keyed by endpoint name (`{ authorization: '/authorize', token: '/token', … }`).
+  An endpoint switched off with `''` is left out.
 
 ## Endpoints
 
@@ -168,6 +195,33 @@ paths of their URLs. Set an optional endpoint to `''` in `endpoints` to
 switch it off: it is neither advertised nor mounted (`authorization` and
 `token` cannot be switched off).
 
+## `createServer` options
+
+| Option                      | Default                                  | Notes |
+| --------------------------- | ---------------------------------------- | ----- |
+| `issuer`                    | —                                        | required; https, no trailing slash |
+| `clients`                   | —                                        | required; an array of client configs or a registry, see [clients](/oauth2/clients) |
+| `tokens`                    | —                                        | required; `jwtIssuer(…)` or `pasetoIssuer(…)` |
+| `authenticateUser`          | —                                        | required; `(req, ctx) => { subject, consent: true } \| { response } \| null` |
+| `grants`                    | code + `refresh_token` + `client_credentials` | the grant types the token endpoint accepts; the device and token-exchange grants are opt-in |
+| `scopes`                    | —                                        | supported scopes, advertised; also the scope ceiling |
+| `resources`                 | —                                        | RFC 8707 resources a token may be issued for; without it every `resource` is `invalid_target` |
+| `endpoints`                 | `${issuer}/authorize`, `/token`, …       | override the endpoint URLs; `''` switches an optional endpoint off |
+| `jwksUri`                   | —                                        | advertised as `jwks_uri`; required with `oidc` |
+| `stores`                    | in memory                                | see [stores](/oauth2/stores) |
+| `security`                  | —                                        | `authorizationCodeTtl` (`'1m'`), `refreshTokenTtl` (`'30d'`), `dpop`, `par`, `fapi`, `requireSignedRequestObject`, `allowUntypedRequestObject`, `rateLimit`, `replay`, `allowJwksHost` |
+| `oidc`                      | —                                        | makes the server an OpenID Provider |
+| `registration`              | —                                        | enables `/register` (RFC 7591) |
+| `tokenExchange`             | —                                        | `{ audiences }` a token may be exchanged for |
+| `jarm`                      | —                                        | `{ signingKey, alg }`; `signingKey` is required |
+| `device`                    | —                                        | `{ ttl, interval, verificationUri, attemptLimit }` for the device grant |
+| `introspection`             | —                                        | `{ allowPublicClients, allowCrossClient }`, both `false` by default |
+| `authorizationDetailsTypes` | —                                        | accepted RFC 9396 types, or `'*'` |
+| `onError`                   | —                                        | `(err, { endpoint })`, see below |
+
+`server.metadataDocument()` returns the RFC 8414 metadata document as a plain
+object, for a layer that extends it.
+
 ## Token backends
 
 `jwtIssuer` mints RFC 9068 `at+jwt` access tokens (the blessed default);
@@ -175,10 +229,17 @@ switch it off: it is neither advertised nor mounted (`authorization` and
 `{ issue, introspect }` contract, so `createServer` is backend-agnostic.
 
 ```js
+import { generateKeyPair } from '@exortek/paseto';
 import { pasetoIssuer } from '@exortek/oauth2/server';
 
+const { secretKey, publicKey } = generateKeyPair(); // v4.public; or keys.secret(…) / keys.public(…) for stored keys
 createServer({ /* … */, tokens: pasetoIssuer({ secretKey, publicKey }) });
 ```
+
+Both take `expiresIn`, the access-token lifetime (default `'10m'`).
+`jwtIssuer` also takes `verificationKey`, the key used to verify the tokens on
+introspection (default: `signingKey`), and `kid`, written into the token
+header so a resource server can pick the key.
 
 ## OpenID Connect — become an OpenID Provider
 
@@ -395,6 +456,7 @@ import {
   createRedisDeviceStore,
   createRedisRevocationStore,
   createRedisAttemptStore,
+  createRedisReplayStore,
 } from '@exortek/oauth2/server';
 
 createServer({
@@ -406,6 +468,7 @@ createServer({
     device: createRedisDeviceStore(redis),
     revocation: createRedisRevocationStore(redis),
     attempts: createRedisAttemptStore(redis),
+    replay: createRedisReplayStore(redis), // DPoP proof, client assertion and request object jti
   },
 });
 ```
@@ -413,4 +476,6 @@ createServer({
 `revocation` is required once `authCode` or `refresh` is shared (`createServer` throws
 `INVALID_ARGUMENT` otherwise): a per-process deny-list refuses a revoked access token or
 token family only on the node that handled the revocation. `attempts` makes the user_code
-attempt limit and the per-client PAR cap count across nodes.
+attempt limit and the per-client PAR cap count across nodes. Without `replay`, a DPoP
+proof, client assertion or request object replayed against another node is not seen
+as a replay. See [stores](/oauth2/stores) for the contracts.

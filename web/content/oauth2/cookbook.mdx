@@ -44,6 +44,7 @@ app.get('/auth/:provider/callback', login.callback);
 The client holds the flow session — no cookie.
 
 ```js
+app.use(express.json()); // the api callback is a JSON POST
 const login = oauthLogin({ oauth, mode: 'api', secret: process.env.SESSION_SECRET });
 app.post('/auth/:provider', login.start);        // → { authorizeUrl, session }
 app.post('/auth/:provider/callback', login.callback); // body { session, ...query } → { user }
@@ -57,6 +58,8 @@ The app opens `authorizeUrl` in a system browser (RFC 8252), keeps
 ```js
 import { createServer, jwtIssuer } from '@exortek/oauth2/server';
 import { mountOAuth2Server } from '@exortek/oauth2/server/express';
+
+app.use(express.urlencoded({ extended: false })); // /token, /revoke, /introspect, /par, /device_authorization
 
 const server = createServer({
   issuer: 'https://as.example.com',
@@ -120,6 +123,7 @@ import {
   createRedisDeviceStore,
   createRedisRevocationStore,
   createRedisAttemptStore,
+  createRedisReplayStore,
 } from '@exortek/oauth2/server';
 
 createServer({
@@ -131,6 +135,7 @@ createServer({
     device: createRedisDeviceStore(redis),
     revocation: createRedisRevocationStore(redis),
     attempts: createRedisAttemptStore(redis),
+    replay: createRedisReplayStore(redis), // DPoP proof, client assertion and request object jti
   },
 });
 ```
@@ -138,7 +143,8 @@ createServer({
 `revocation` is required once `authCode` or `refresh` is shared (`createServer` throws
 `INVALID_ARGUMENT` otherwise): a per-process deny-list refuses a revoked access token or
 token family only on the node that handled the revocation. `attempts` makes the user_code
-attempt limit and the per-client PAR cap count across nodes.
+attempt limit and the per-client PAR cap count across nodes, and `replay` the jti replay
+checks.
 
 <Callout type="info">
   Every recipe keeps the security defaults — PKCE, `state` / `nonce`,

@@ -6,7 +6,7 @@
 [![tests](https://github.com/ExorTek/auth/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ExorTek/auth/actions/workflows/ci.yml)
 [![node](https://img.shields.io/node/v/@exortek/oidc.svg?color=339933)](https://nodejs.org)
 [![install size](https://packagephobia.com/badge?p=@exortek/oidc)](https://packagephobia.com/result?p=@exortek/oidc)
-[![types](https://img.shields.io/badge/types-included-3178C6)](./dist/index.d.ts)
+[![types](https://img.shields.io/badge/types-included-3178C6)](https://www.npmjs.com/package/@exortek/oidc?activeTab=code)
 [![license](https://img.shields.io/npm/l/@exortek/oidc.svg?color=blue)](https://github.com/ExorTek/auth/blob/master/LICENSE)
 
 `@exortek/oauth2` already speaks OAuth 2.1 and can issue an `id_token`.
@@ -45,6 +45,8 @@ management beside your `@exortek/oauth2/server` authorization server.
 ```bash
 npm install @exortek/oidc
 ```
+
+Requires **Node.js 22.10 or newer**. Server-side only.
 
 ## Relying party (SSO)
 
@@ -107,20 +109,30 @@ Express, `({ request, reply, error })` with `oidcLoginPlugin`.
 
 `createProvider` supplies the OIDC endpoints to mount **beside** your
 `@exortek/oauth2/server` `createServer` (which already issues the
-`id_token` off the `openid` scope):
+`id_token` off the `openid` scope). Pass it that server:
 
 ```js
+import { createServer } from '@exortek/oauth2/server';
+import { mountOAuth2Server } from '@exortek/oauth2/server/express';
 import { createProvider } from '@exortek/oidc/provider';
 import { mountOidcProvider } from '@exortek/oidc/provider/express';
 
+const issuer = 'https://auth.myapp.com';
+
+const server = createServer({
+  issuer,
+  clients,
+  tokens,
+  authenticateUser, // see @exortek/oauth2
+  jwksUri: `${issuer}/.well-known/jwks.json`, // served by the provider
+  oidc: { idToken: { signingKey: signingPrivateJwk, alg: 'ES256', kid: 'key-1' } },
+});
+
 const provider = createProvider({
-  issuer: 'https://auth.myapp.com',
-  signing: { key: signingPrivateJwk, alg: 'ES256', kid: 'key-1' },
-  jwks: [publicJwk],                       // published at jwks_uri
-  endpoints: { authorization: '/authorize', token: '/token' },
-  // without `server`: what your token endpoint accepts (with `server`, taken from it)
-  grantTypes: ['authorization_code', 'refresh_token'],
-  authMethods: ['client_secret_basic'],
+  issuer,
+  server, // endpoints, grant types and auth methods come from it
+  // no `signing`: the server's id_token signer is reused
+  jwks: [publicJwk], // its public key (kid 'key-1'), published at jwks_uri
   claims: {
     supported: ['sub', 'email', 'email_verified', 'name', 'picture'],
     userinfo: ['email', 'name', 'picture'],
@@ -134,9 +146,11 @@ const provider = createProvider({
   session: { cookieName: 'op_browser_state' },
 });
 
+mountOAuth2Server(app, server);
 mountOidcProvider(app, provider);
-// → /.well-known/openid-configuration, /.well-known/jwks.json,
-//   /userinfo, /end_session, /check_session
+// → /.well-known/openid-configuration (one document, the provider's, in
+//   either mount order), /.well-known/jwks.json, /userinfo, /end_session,
+//   /check_session
 ```
 
 `/userinfo` accepts the `Bearer` and `DPoP` schemes. A DPoP-bound access
@@ -153,12 +167,36 @@ Handlers are framework-agnostic (`{ method, url, headers, query, body } →
 fastify adapters.
 
 One key signs every id_token. Either configure it on the server
-(`oidc: { idToken: { signingKey, alg } }`) and pass that server as
-`createProvider({ server, jwks })` without `signing`: the provider reuses the
-server's signer. Or build the provider first, without `server`, and hand
-`oidc: { idToken: provider.idTokenSigner }` to `createServer`. With `server`,
-a `signing` given to the provider must use the server's algorithm, and a
-server that issues no id_token is refused.
+(`oidc: { idToken: { signingKey, alg, kid } }`) and pass that server as
+`createProvider({ server, jwks })` without `signing`, as above: the provider
+reuses the server's signer. Or build the provider first, without `server`
+(then give it `endpoints`, `grantTypes` and `authMethods`), hand
+`oidc: { idToken: provider.idTokenSigner }` to `createServer`, and mount the
+server with `openidConfiguration: false` so only the provider serves
+`/.well-known/openid-configuration`. With `server`, a `signing` given to the
+provider must use the server's algorithm, and a server that issues no id_token
+is refused.
+
+## Error handling
+
+`@exortek/oidc` throws `OidcError` with a stable `ErrorCode` for its own
+failures (`INVALID_ARGUMENT`, `DISCOVERY_FAILED`,
+`AUTHENTICATION_REQUIREMENTS_NOT_MET`). Branch on `code`, never on the
+message. Callback validation (`state`, `nonce`, the `id_token` signature,
+`iss`, `aud`) is done by `@exortek/oauth2` and throws its `OAuth2Error`.
+
+```js
+import { OidcError, ErrorCode } from '@exortek/oidc';
+
+try {
+  await client.handleCallback(req.query, { session, maxAge: 300 });
+} catch (err) {
+  if (err instanceof OidcError && err.code === ErrorCode.AUTHENTICATION_REQUIREMENTS_NOT_MET) {
+    // auth_time older than max_age, or an acr outside acr_values: ask again with prompt=login
+  }
+  throw err;
+}
+```
 
 ## Why not just `@exortek/oauth2`?
 
@@ -173,6 +211,13 @@ than reassembled per app.
 - OpenID Connect Core 1.0 · Discovery 1.0 · RP-Initiated Logout 1.0 ·
   Session Management 1.0
 - Builds on OAuth 2.1 (`@exortek/oauth2`), RFC 7519 (JWT), RFC 7517 (JWK).
+
+## Links
+
+- **Docs:** [auth.memet.dev/oidc](https://auth.memet.dev/oidc)
+- **Source:** [github.com/ExorTek/auth](https://github.com/ExorTek/auth)
+- **Issues:** [github.com/ExorTek/auth/issues](https://github.com/ExorTek/auth/issues)
+- **Changelog:** [CHANGELOG.md](https://github.com/ExorTek/auth/blob/master/packages/oidc/CHANGELOG.md)
 
 ## License
 

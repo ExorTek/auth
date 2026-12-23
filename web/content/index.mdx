@@ -1,6 +1,6 @@
 ---
 title: '@exortek/auth — authentication toolkit for Node.js'
-description: 'Framework-agnostic, zero-dependency authentication primitives for Node.js 22+ — password hashing, OTP, sessions, passkeys, API keys, and the full RFC-compliant JOSE stack (JWK/JWS/JWT/JWE/JWKS). Built on node:crypto.'
+description: 'Framework-agnostic authentication primitives for Node.js 22+, with no runtime dependencies outside @exortek/* — password hashing, OTP, sessions, passkeys, API keys, and the full RFC-compliant JOSE stack (JWK/JWS/JWT/JWE/JWKS). Built on node:crypto.'
 sidebarTitle: Introduction
 ---
 
@@ -18,8 +18,8 @@ sidebarTitle: Introduction
 </div>
 
 <div className="home-stats">
-  <div className="home-stat"><b>16</b><span>packages on npm</span></div>
-  <div className="home-stat"><b>0</b><span>required runtime deps</span></div>
+  <div className="home-stat"><b>20</b><span>packages on npm</span></div>
+  <div className="home-stat"><b>0</b><span>runtime deps outside <code>@exortek/*</code></span></div>
   <div className="home-stat"><b>22+</b><span>Node.js LTS</span></div>
   <div className="home-stat"><b>RFC</b><span>-backed throughout</span></div>
 </div>
@@ -56,7 +56,8 @@ import { argon2 } from '@exortek/password';
 import { sign, verify } from '@exortek/jwt';
 import { jwe } from '@exortek/jwe';
 
-// Hash a password — Argon2id with OWASP defaults.
+// Hash a password — Argon2id with OWASP defaults (needs the optional `argon2` peer:
+// npm install @exortek/password argon2).
 const phc = await argon2.hash('correct horse battery staple');
 
 // Mint and check a signed token — the alg allowlist is mandatory.

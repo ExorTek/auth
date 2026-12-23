@@ -62,33 +62,42 @@ two-route browser login (`mountOidcLogin` / `oidcLoginPlugin`).
 ## OpenID Provider
 
 `createProvider` supplies the OIDC endpoints to mount **beside** your
-`@exortek/oauth2/server` `createServer`:
+`@exortek/oauth2/server` `createServer`. Pass it that server:
 
 ```js
+import { createServer } from '@exortek/oauth2/server';
+import { mountOAuth2Server } from '@exortek/oauth2/server/express';
 import { createProvider } from '@exortek/oidc/provider';
 import { mountOidcProvider } from '@exortek/oidc/provider/express';
 
+const server = createServer({
+  issuer: 'https://auth.myapp.com',
+  clients,
+  tokens,
+  authenticateUser,
+  jwksUri: 'https://auth.myapp.com/.well-known/jwks.json',
+  oidc: { idToken: { signingKey: signingPrivateJwk, alg: 'ES256', kid: 'key-1' } },
+});
+
 const provider = createProvider({
   issuer: 'https://auth.myapp.com',
-  signing: { key: signingPrivateJwk, alg: 'ES256', kid: 'key-1' },
-  jwks: [publicJwk],
-  endpoints: { authorization: '/authorize', token: '/token' },
-  grantTypes: ['authorization_code', 'refresh_token'],
-  authMethods: ['client_secret_basic'],
+  server,              // endpoints, grant types and auth methods come from it
+  jwks: [publicJwk],   // the public half of the server's id_token key
   claims: { supported: ['sub', 'email', 'name'], userinfo: ['email', 'name'] },
   userinfo: { resolve: accessToken => introspect(accessToken) },
   logout: { postLogoutRedirectUris: ['https://myapp.com/'] },
   session: { cookieName: 'op_browser_state' },
 });
 
+mountOAuth2Server(app, server);
 mountOidcProvider(app, provider);
 // → /.well-known/openid-configuration · /.well-known/jwks.json ·
 //   /userinfo · /end_session · /check_session
 ```
 
-One key signs every id_token: pass `oidc: { idToken: provider.idTokenSigner }`
-to `createServer`, or give the provider `server` and leave `signing` out to
-reuse the server's signer.
+One key signs every id_token: without `signing`, the provider reuses the
+server's signer. See [OpenID Provider](/oidc/provider) for the form without
+`server`.
 
 ## Continue
 

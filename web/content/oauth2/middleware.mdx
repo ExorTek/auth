@@ -119,6 +119,7 @@ as JSON and the client hands it back on the callback (over POST).
 
 ```js
 // Express
+app.use(express.json()); // the callback body is JSON; without a parser it is refused
 const login = oauthLogin({ oauth, mode: 'api', secret: process.env.SESSION_SECRET });
 app.post('/auth/:provider', login.start);       // → { authorizeUrl, session }
 app.post('/auth/:provider/callback', login.callback); // body: { session, ...query } → { user }
@@ -138,11 +139,12 @@ app.post('/auth/:provider/callback', login.callback); // body: { session, ...que
 | `mode`         | `'web'`                     | `'web'` (cookie / store) or `'api'` (client-held)        |
 | `loginPath`    | `/auth/:provider`           | default start route (used by `mountOAuthLogin`)          |
 | `callbackPath` | `/auth/:provider/callback`  | must sit at the `callback` template of `createOAuth`     |
-| `cookie`       | —                           | `{ secret, name, path, secure, sameSite, maxAge }` (web) |
+| `cookie`       | —                           | `{ secret, name, path, secure, sameSite, maxAge }` (web). `maxAge` defaults to the hub's `security.maxAuthAge` (10 minutes) |
 | `secret`       | —                           | protects the client-held session; **required** in `api` mode, ≥ 32 bytes (as is `cookie.secret`) |
 | `seal`         | `'sign'`                    | `'sign'` (HMAC) or `'jwe'` (also encrypts the session)   |
+| `scope`        | the provider's scopes       | scopes every login asks for, in place of the provider's `scope` or default scopes |
 | `onSuccess`    | web: **required** · api: JSON | `({ req, res, user, tokens })` — Fastify: `{ request, reply, … }`. The default api body is `{ user, warnings, provider }`, without the tokens and without `user.raw` |
-| `attach`       | —                           | Express web mode only: instead of `onSuccess`, set `req[attach]` to the result and call `next()` |
+| `attach`       | `'oauth'`                   | Express web mode only: without `onSuccess`, set `req[attach]` to the result and call `next()`; web mode needs `onSuccess` or an explicit `attach` |
 | `onError`      | web: Express `next(err)`, Fastify JSON · api: JSON | `({ req, res, error })`. The JSON is `{ error, error_description }` with the error's status; server-side failures say only `server_error` |
 
 Every response of the login routes carries `Cache-Control: no-store` and

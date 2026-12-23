@@ -45,7 +45,7 @@ browser state from `cookieName`) and replies `unchanged` / `changed` /
 discovery.
 
 <Callout type="info">
-  `computeSessionState` and the iframe are server/browser primitives — the OP
+  `provider.sessionState()` and the iframe are server/browser primitives — the OP
   browser-state cookie itself (setting it on login, rotating it on logout) is
   yours to manage, since only you know when the session materially changes.
 </Callout>

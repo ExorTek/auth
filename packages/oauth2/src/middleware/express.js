@@ -9,13 +9,16 @@
  *   import { oauthLogin, mountOAuthLogin } from '@exortek/oauth2/express';
  *
  *   // (a) Handlers you drop into your OWN routes (passport-style):
- *   const login = oauthLogin({ oauth, cookie: { secret } });
+ *   const login = oauthLogin({ oauth, cookie: { secret }, onSuccess });
  *   app.get('/auth/:provider', login.start);
  *   app.get('/auth/:provider/callback', login.callback);
  *   app.post('/auth/:provider/callback', login.callback); // form_post providers (Apple)
  *
  *   // (b) One call that registers both routes for you (batteries included):
- *   mountOAuthLogin(app, { oauth, cookie: { secret } });
+ *   mountOAuthLogin(app, { oauth, cookie: { secret }, onSuccess });
+ *
+ * Web mode needs `onSuccess` (or `attach` plus a handler after it): without
+ * either the constructor throws, since the callback would end in a 404.
  *
  * `mountOAuthLogin` is just sugar over `oauthLogin` + `app.get/post`. Both
  * take the same config; `mode: 'api'` swaps the browser redirect for a
