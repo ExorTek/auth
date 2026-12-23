@@ -107,7 +107,7 @@ Runtime restriction to FIPS-approved primitives is available via
 |-----------------------|:---------------------:|:-------------------------:|-------------------------------------|
 | **Password hashing**  |                       |                           |                                     |
 | PBKDF2-HMAC-SHA-256   |           ✅           |             ✅             | `presets.fips.pbkdf2`               |
-| PBKDF2-HMAC-SHA-512   |           ✅           |             ✅             | `presets.fips.pbkdf2`               |
+| PBKDF2-HMAC-SHA-512   |           ✅           |             ✅             | `hash: 'sha512'` (the preset is SHA-256) |
 | Argon2id              |           ❌           |             ✅             | Rejected in FIPS mode               |
 | scrypt                |           ❌           |             ✅             | Rejected in FIPS mode               |
 | bcrypt                |           ❌           |             ✅             | Rejected in FIPS mode               |
