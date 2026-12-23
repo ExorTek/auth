@@ -47,3 +47,16 @@ for (const [sent, expected] of [
     assert.equal(res.authenticatorAttachment, expected);
   });
 }
+
+for (const [credProps, expected] of [
+  [{}, undefined],
+  [{ rk: false }, false],
+  [{ rk: true }, true],
+  [undefined, undefined],
+]) {
+  test(`registration residentKey for credProps ${JSON.stringify(credProps)} → ${String(expected)}`, async () => {
+    const clientExtensionResults = credProps === undefined ? undefined : { credProps };
+    const { res } = await register(memoryIncrStore(), { clientExtensionResults });
+    assert.equal(res.residentKey, expected);
+  });
+}
