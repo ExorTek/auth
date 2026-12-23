@@ -28,7 +28,7 @@ async function setup() {
       return reply;
     },
   };
-  return { key, hooks, reply };
+  return { key, hooks, reply, store };
 }
 
 test('fastify plugin attaches the verify result for a valid key', async () => {
@@ -49,5 +49,19 @@ test('fastify plugin answers 401 and stops the request for a bad key', async () 
   assert.equal(reply.sent.statusCode, 401);
   assert.deepEqual(reply.sent.body, { error: 'invalid_api_key' });
   assert.equal(reply.sent.headers['www-authenticate'], 'Bearer error="invalid_token"');
+  assert.equal(req.apiKey, undefined);
+});
+
+test('fastify plugin answers a store outage with 503 service_unavailable and no challenge', async () => {
+  const { key, hooks, reply, store } = await setup();
+  store.getById = async () => {
+    throw new Error('connection refused');
+  };
+  const req = { headers: { authorization: `Bearer ${key}` }, query: {} };
+
+  assert.equal(await hooks.preHandler(req, reply), reply);
+  assert.equal(reply.sent.statusCode, 503);
+  assert.deepEqual(reply.sent.body, { error: 'service_unavailable', reason: 'store_unavailable' });
+  assert.equal(reply.sent.headers?.['www-authenticate'], undefined);
   assert.equal(req.apiKey, undefined);
 });
