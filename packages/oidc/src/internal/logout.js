@@ -53,7 +53,7 @@ export function buildEndSessionUrl(endpoint, params) {
  *
  * @param {string | undefined} idTokenHint
  * @param {{ issuer: string, keys: unknown, alg: string, maxAge: string | number }} options
- * @returns {Promise<{ sub?: string, aud?: string | string[] } | null>}  null when the hint is absent or not genuinely ours
+ * @returns {Promise<{ sub?: string, sid?: string, aud?: string | string[] } | null>}  null when the hint is absent or not genuinely ours
  */
 export async function verifyIdTokenHint(idTokenHint, { issuer, keys, alg, maxAge }) {
   if (!isNonEmptyString(idTokenHint)) {
@@ -79,6 +79,7 @@ export async function verifyIdTokenHint(idTokenHint, { issuer, keys, alg, maxAge
     }
     return {
       sub: /** @type {string|undefined} */ (payload.sub),
+      sid: isNonEmptyString(payload.sid) ? payload.sid : undefined,
       aud: /** @type {string|string[]|undefined} */ (payload.aud),
     };
   } catch {

@@ -316,3 +316,48 @@ describe('provider.endSessionHandler — only an id_token is a hint', () => {
     assert.equal(seen.length, 1);
   });
 });
+
+describe('provider.endSessionHandler — the onLogout hook', () => {
+  async function setup(onLogout) {
+    const signer = await makeSigner();
+    const provider = createProvider({
+      issuer: ISSUER,
+      signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
+      jwks: [signer.publicJwk],
+      endpoints: { authorization: '/authorize', token: '/token' },
+      logout: { onLogout, postLogoutRedirectUris: [POST_LOGOUT] },
+    });
+    const hint = await signer.mint({ iss: ISSUER, sub: 'alice', aud: CLIENT_ID, sid: 'session-1' });
+    return { handler: provider.endSessionHandler(), hint };
+  }
+
+  it('a failing hook answers 500 instead of redirecting to the post-logout page', async () => {
+    const { handler, hint } = await setup(() => {
+      throw new Error('session store down');
+    });
+    const res = await handler({ query: { id_token_hint: hint, post_logout_redirect_uri: POST_LOGOUT } });
+    assert.equal(res.status, 500);
+    assert.equal(JSON.parse(res.body).error, 'server_error');
+    assert.doesNotMatch(res.body, /session store down/);
+  });
+
+  it('an unregistered post_logout_redirect_uri is refused before the hook runs', async () => {
+    const seen = [];
+    const { handler, hint } = await setup(ctx => seen.push(ctx));
+    const res = await handler({ query: { id_token_hint: hint, post_logout_redirect_uri: 'https://evil.example/' } });
+    assert.equal(res.status, 400);
+    assert.equal(seen.length, 0);
+  });
+
+  it('the hook gets sid and may answer with its own response', async () => {
+    const seen = [];
+    const page = { status: 200, headers: { 'content-type': 'text/html' }, body: '<p>Sign out?</p>' };
+    const { handler, hint } = await setup(ctx => {
+      seen.push(ctx);
+      return { response: page };
+    });
+    const res = await handler({ query: { id_token_hint: hint, post_logout_redirect_uri: POST_LOGOUT } });
+    assert.equal(seen[0].sid, 'session-1');
+    assert.deepEqual(res, page);
+  });
+});

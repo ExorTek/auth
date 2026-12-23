@@ -44,11 +44,13 @@ const DEFAULT_HINT_MAX_AGE = '1d';
  *   access-token resolver for the UserInfo endpoint; `cors` lists the exact browser origins allowed to call it from a SPA.
  *   When the resolver returns `cnf.jkt` (as introspection does for a DPoP-bound token), or the token is a JWT that carries
  *   one, the token is accepted only with the `DPoP` scheme and a valid proof for this endpoint; `dpop.replayStore` shares the proof replay check across nodes.
- * @property {{ postLogoutRedirectUris?: string[] | Record<string, string[]>, idTokenHintMaxAge?: string | number, allowUnauthenticated?: boolean, onLogout?: (ctx: { sub?: string, clientId?: string, idTokenHint?: string, hintVerified: boolean, req: object }) => unknown }} [logout]
+ * @property {{ postLogoutRedirectUris?: string[] | Record<string, string[]>, idTokenHintMaxAge?: string | number, allowUnauthenticated?: boolean, onLogout?: (ctx: { sub?: string, sid?: string, clientId?: string, idTokenHint?: string, hintVerified: boolean, req: object }) => unknown }} [logout]
  *   RP-Initiated Logout policy. `postLogoutRedirectUris` is one list for every client, or a map
- *   client_id → URIs (the client is identified by the verified hint's `aud`). `onLogout` receives a
- *   `sub` only from a hint that verifies against the OP's keys; expired hints are accepted for
- *   `idTokenHintMaxAge` (default `'30d'`) past `exp`.
+ *   client_id → URIs (the client is identified by the verified hint's `aud`). `onLogout` runs after
+ *   `post_logout_redirect_uri` is accepted and receives `sub` and `sid` only from a hint that verifies
+ *   against the OP's keys; expired hints are accepted for `idTokenHintMaxAge` (default `'1d'`) past
+ *   `exp`. A hook that throws makes the endpoint answer 500 `server_error` instead of redirecting; a
+ *   hook that returns `{ response }` has that response sent instead.
  * @property {{ cookieName?: string }} [session]  enable Session Management; `cookieName` names the OP browser-state cookie.
  */
 
@@ -357,23 +359,8 @@ export function createProvider(config) {
             ? audiences[0]
             : undefined;
 
-        // A request without a verified hint proves nothing about whose
-        // session to end, so it cannot trigger the hook (logout CSRF) unless
-        // the host opts in with `logout.allowUnauthenticated`.
-        if (onLogout && (hint || logout.allowUnauthenticated === true)) {
-          try {
-            await onLogout({
-              sub: hint ? hint.sub : undefined,
-              clientId,
-              idTokenHint,
-              hintVerified: Boolean(hint),
-              req,
-            });
-          } catch {
-            // Session teardown is best-effort — never block the logout redirect.
-          }
-        }
-
+        // The redirect target is checked first: a request that will be
+        // refused must not have ended the session already.
         if (isNonEmptyString(postLogout)) {
           const registered = isArray(uris)
             ? uris
@@ -387,6 +374,38 @@ export function createProvider(config) {
               { 'cache-control': 'no-store' },
             );
           }
+        }
+
+        // A request without a verified hint proves nothing about whose
+        // session to end, so it cannot trigger the hook (logout CSRF) unless
+        // the host opts in with `logout.allowUnauthenticated`.
+        if (onLogout && (hint || logout.allowUnauthenticated === true)) {
+          let outcome;
+          try {
+            outcome = await onLogout({
+              sub: hint ? hint.sub : undefined,
+              sid: hint ? hint.sid : undefined,
+              clientId,
+              idTokenHint,
+              hintVerified: Boolean(hint),
+              req,
+            });
+          } catch {
+            // The session may still be alive: never tell the user, or the
+            // relying party, that the logout succeeded.
+            return jsonResponse(
+              500,
+              { error: 'server_error', error_description: 'the session could not be ended' },
+              { 'cache-control': 'no-store' },
+            );
+          }
+          // `{ response }` takes over, e.g. a confirmation page.
+          if (isObject(outcome) && isObject(outcome.response)) {
+            return /** @type {import('../internal/http-io.js').OidcResponse} */ (outcome.response);
+          }
+        }
+
+        if (isNonEmptyString(postLogout)) {
           const target = new URL(postLogout);
           if (isNonEmptyString(state)) {
             target.searchParams.set('state', state);
