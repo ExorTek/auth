@@ -267,6 +267,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Full history: every page's "Last updated" date is its file's last
+          # commit, and the site check compares the two.
+          fetch-depth: 0
 
       # Runs on docs changes and on package changes (a renamed export breaks
       # documented imports). Always reports, so it can be a required check.
@@ -310,3 +313,8 @@ jobs:
       - name: Build the docs site
         if: steps.changes.outputs.docs == 'true'
         run: yarn web:build
+
+      # Checks the built pages: each "Last updated" date is the page's own.
+      - name: Check the built site
+        if: steps.changes.outputs.docs == 'true'
+        run: node scripts/docs/site-check.mjs
