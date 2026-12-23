@@ -15,7 +15,7 @@ exceptions listed below.
 
 - **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0`. Package managers that enforce `engines` refuse the
   install on Node 22.0 to 22.9.
-- **No dependencies.** The package has no runtime or peer dependencies.
+- **No runtime dependencies.** The only peer is an optional `@types/node` (`>=22.7.4 <27`), for TypeScript users.
 - **Check stored secrets.** Find any secret that decodes to fewer than 10 bytes. 2.0.0 refuses it. See below.
 
 ## What changed
@@ -31,13 +31,13 @@ exceptions listed below.
 | `provisioningUri` `digits`, `period`, `counter` | Not range-checked | `digits` 6 to 10, `period` 1 to 3600, `counter` 0 or more, or `INVALID_ARGUMENT` | Use values in range |
 | `provisioningUri` issuer encoding | Spaces as `+` | Spaces as `%20` | Nothing. New QR codes show the issuer correctly |
 | `parseProvisioningUri` with values the package refuses | Returned them, for example `algorithm: 'MD5'`, `digits: 99` | Returns `null` | Handle `null` |
-| `@exortek/otp/hotp` `_verifyHotpForward` | Exported | Removed | Use `verifyHotp` or `resynchronize` |
+| `@exortek/otp/hotp` `_hotpFromKey` and `_verifyHotpForward` | Exported | Removed | Use `hotp`, `verifyHotp` or `resynchronize` |
 | `verifyTotpDetailed` | Did not exist | Returns `{ valid, counter, delta }` | Use it for replay protection without a store |
 | `verifyTotp` `afterCounter` | Did not exist | Rejects any code whose step is at or before `afterCounter` | Store the last matched `counter` and pass it back |
 | `replay` without `replay.key` | Used the key `otp:used:undefined:…` | `INVALID_ARGUMENT` | Pass a per-user `replay.key` |
 | `replay.store` without `incr` | Failed later | `INVALID_ARGUMENT` | Give the store an `incr(key, ttlMs)` function |
 | `replay.store.incr` reply that is not `{ count: <positive integer> }` (a bare number, `{ value }`, `[count, ttl]`, a raw Redis client's answer) | Every replay accepted, no error | `INVALID_ARGUMENT`. A count other than 1 is a replay | Make `incr` resolve to `{ count }`, or use a `@exortek/security` rate-limit store |
-| `timestamp` in `totp`, `verifyTotp`, `verifyTotpDetailed`, `remainingSeconds` | A numeric string was coerced; `1e300` threw a raw `RangeError`; `NaN` gave `NaN` from `remainingSeconds` | A finite number of ms in `[0, 2^53 - 1]`, else `INVALID_ARGUMENT` | Pass a number, or leave it out |
+| `timestamp` in `totp`, `verifyTotp`, `verifyTotpDetailed`, `remainingSeconds` | A numeric string was coerced; `1e300` threw a raw `RangeError`; `NaN` gave `NaN` from `remainingSeconds` | A finite number of ms in `[0, 2^53 - 1]`, else `INVALID_ARGUMENT`. `verifyTotp` / `verifyTotpDetailed` also throw `INVALID_ARGUMENT` when `timestamp` and `t0` give a time step past 2^53 - 1 | Pass a number, or leave it out. Keep `t0` within range of real timestamps |
 | Replay marker key | Hash of the secret's string spelling | Hash of the decoded key bytes | Markers written by 1.1.5 are not seen by 2.0.0. A code used in the last window before the switch can be accepted once more |
 | Hashed backup codes | Not supported. `verifyBackupCode` compares plaintext only | New `hashBackupCode`, `hashBackupCodes`, `verifyHashedBackupCode`, `consumeBackupCode`, and `enroll({ backupCodeSecret })` returning `backupCodeHashes` | Move stored backup codes to hashes. The server secret must be at least 32 bytes |
 | New backup codes | 32-character alphabet with `0` and `1` | 30 characters, no `0` or `1`. Default, `crockford`, `long` and `short` presets. 10 characters is about 49 bits | Nothing. Existing codes still verify |

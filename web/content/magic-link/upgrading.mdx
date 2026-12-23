@@ -15,9 +15,9 @@ Links issued by 4.0.0 do not verify on 3.0.0.
 
 - **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0`. Package managers that enforce `engines` refuse the
   install on Node 22.0 to 22.9.
-- **Redis 6.0 or later** for the Redis store. `consume` and `revokeByEmail` use `SET … KEEPTTL`.
-- **Optional peers.** `ioredis` (`>=5.0.0`) and `redis` (`>=4.0.0`) are declared as optional peer dependencies.
-  Install the one you use.
+- **Redis 6.2 or later** for the Redis store. `consume` and `revokeByEmail` use `SET … KEEPTTL`.
+- **Optional peers.** `ioredis` (`^5.0.0 || ^6.0.0`), `redis` (`^4.6.0 || ^5.0.0 || ^6.0.0`) and `@types/node`
+  (`>=22.7.4 <27`) are declared as optional peer dependencies. Install the ones you use.
 - **Rolling deploys.** Finish the rollout to 4.0.0 on every instance before you rely on new links. See below.
 
 ## What changed
@@ -45,7 +45,7 @@ Links issued by 4.0.0 do not verify on 3.0.0.
 | `memoryStore` `maxRateKeys` default | 10,000 | `maxRecords` (100,000 by default). When full, the least used counter under its cap is evicted first | Nothing, or pass `maxRateKeys` |
 | `email` with control characters, `<`, `>` or `"` | Accepted (only the shape was checked) | `INVALID_ARGUMENT`, also for quoted local parts such as `"a"@b.co` | Pass the bare address |
 | `store.consume` reply | Any truthy value meant "consumed by this call" | Only `true` or `1`. `false`, `0` and `null` mean already consumed. Anything else throws `STORE_ERROR` | Return a boolean from a custom store |
-| `store.getAndConsume` | Did not exist | Optional one-step read and consume. `verifyMagicLink` uses it when present, so a consuming verify is one store call. The memory and Redis stores implement it | Optional for custom stores. A custom store spread from a built-in one and overriding `consume` must also override or drop `getAndConsume` |
+| `store.getAndConsume` | Did not exist | Optional one-step read and consume. `verifyMagicLink` uses it when present, so a consuming verify is one store call. The memory and Redis stores implement it. On this path a row whose email no longer matches the token's email hash is consumed and reported as `email_binding_mismatch` | Optional for custom stores. A custom store spread from a built-in one and overriding `consume` must also override or drop `getAndConsume` |
 | `verifyMagicLink` `acceptLegacy` | Did not exist; `mlink_v1` links always verified | Default `true`. `false` never tries the raw secret. The default becomes `false` in the next major | Set `false` once `maxExpiresIn` has passed since the upgrade |
 | Redis store round trips | `put`: 3 commands. Verify: `GET` + script. Trim and `revokeByEmail`: one script per link | `put`: 1 script. Verify: 1 script. `revokeByEmail`: 2 `SMEMBERS` + 1 script | Nothing |
 | Redis Cluster | `put` worked; `listByEmail` failed with `CROSSSLOT` (ioredis `Cluster`) | Supported with an ioredis `Cluster` or node-redis `createCluster` client: `put`, `listByEmail` and `revokeByEmail` send their keys apart, at more round trips than on a single instance | Nothing |

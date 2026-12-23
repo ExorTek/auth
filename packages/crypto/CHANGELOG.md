@@ -7,35 +7,35 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 ### Major Changes
 
 - af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
-  
+
   The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - 49caa94: The digest is now selected by `options.hash` in every function. Before, it was
   `algo` (`hash`, `hmac`, `verifyHmac`, `signValue`, `unsignValue`,
   `fingerprint`), `digest` (`pbkdf2`) or `kdf` (`encryptWithPassphrase`,
   `decryptWithPassphrase`).
-  
+
   Migration: rename the option to `hash`.
-  
+
   ```js
   hmac(data, secret, { hash: 'sha512' }); // was { algo: 'sha512' }
   await pbkdf2(password, { salt, hash: 'sha256' }); // was { digest: 'sha256' }
   await encryptWithPassphrase(data, pass, { hash: 'sha256' }); // was { kdf: 'sha256' }
   ```
-  
+
   The old names still work as deprecated aliases for this major. Passing `hash`
   together with an old name that says something else now throws
   `INVALID_ARGUMENT`. Error messages name `options.hash`. `options.algo` on
   `sign`, `verify` and the ciphers is unchanged.
 - 578922d: PBKDF2 and scrypt parameters now come from one table shared with
   `@exortek/password`.
-  
+
   `pbkdf2(pw, { salt, digest: 'sha384' })` without explicit `iterations` now runs
   600,000 iterations instead of 250,000 and derives a different key. Keys derived
   before used 250,000; pass `iterations: 250_000` to reproduce them. Other
   digests, and `encryptWithPassphrase` / `decryptWithPassphrase`, are unchanged.
-  
+
   `scrypt`:
-  
+
   - A non-power-of-two `N` now fails with an error that says so.
   - `maxmem` defaults to `128 * N * r` + 16 MiB instead of Node's 32 MiB, so
     larger `N` values work without it. Set `maxmem` if you need to cap memory.
@@ -44,28 +44,28 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 - 49caa94: The package root no longer exports `hex`, `base64`, `base64url`, `crockford`
   or `base58` as flat names. They were the random generators, while
   `@exortek/crypto/encode` uses the same five names for the codecs.
-  
+
   Migration:
-  
+
   ```js
   // before
   import { base64url } from '@exortek/crypto';
   base64url(32);
-  
+
   // after
   import { random } from '@exortek/crypto';
   random.base64url(32);
   // or: import { base64url } from '@exortek/crypto/random';
   ```
-  
+
   `@exortek/crypto/random` is unchanged. In `@exortek/auth`, `crypto.hex` and
   the other four become `crypto.random.hex`.
 - a7cf5cf: `seal()` no longer takes a bare number as `ttl`. It meant seconds here and
   milliseconds in every other duration option, so `{ ttl: 60000 }` silently made
   a 16-hour token.
-  
+
   Migration:
-  
+
   - `seal(x, secret, { ttl: 900 })` → `seal(x, secret, { ttlSeconds: 900 })`
     (or `{ ttl: '15m' }`)
   - `ttlMs` is available for millisecond values.
@@ -73,15 +73,40 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
   - `ttl` strings now accept the same units as the rest of the stack
     (`'15 minutes'`, `'2 hours'`, `'1y'`). A unit is required, and fractional or
     negative values are refused.
-  
+
   Tokens already issued still open: the token format did not change.
+- 3cb5602: Refuse weak keys and secrets, accept only the canonical spelling of MACs and encodings, and keep every bad-input failure typed.
+
+  - **Breaking:** `encryptAsymmetric`, `decryptAsymmetric`, `encryptHybrid` and `decryptHybrid` require an RSA key of at least 2048 bits, the same floor `sign` / `verify` already enforced. A 512- or 1024-bit RSA key, an `rsa-pss` key, or an EC / Ed25519 / X25519 key throws `INVALID_KEY` (before, small RSA keys encrypted and the others leaked raw OpenSSL errors). A plaintext too long for the key throws `INVALID_ARGUMENT` naming the maximum; any other `publicEncrypt` failure is `INVALID_KEY`.
+  - **Breaking:** the polymorphic `encrypt` / `decrypt` throw `INVALID_ARGUMENT` for `options.aad` with a public or private key. RSA-OAEP has no associated data and the option used to be dropped silently.
+  - **Breaking:** `signValue` / `unsignValue` require a secret of at least 16 bytes (32 recommended) and throw `INVALID_ARGUMENT` otherwise, so an unset `COOKIE_SECRET` read as `''` no longer signs forgeable values. `allowShortSecret: true` keeps a short, non-empty secret working during a rotation. `hmac` / `verifyHmac` refuse a zero-length key.
+  - **Breaking:** `verify` and `verifyHmac` accept a string MAC or signature only in the spelling this library emits: lower-case hex, unpadded base64url, base64 padded to a multiple of 4. Upper-case hex, unpadded or over-padded base64 and padded base64url now return `false`. `decryptWithPassphrase` reads a hex token in lower case only.
+  - **Breaking:** `encode.hex.decode`, `encode.base64.decode` and `encode.base64url.decode` are canonical by default and throw `INVALID_ENCODING` for other spellings. Pass `{ loose: true }` to read third-party input as before.
+  - **Behaviour change:** `encryptWithPassphrase` refuses an empty passphrase (`INVALID_ARGUMENT`) and checks `hash` against `sha256` / `sha384` / `sha512` before anything else, so `{ kdf: 5 }` or `{ hash: 'constructor' }` give `UNSUPPORTED_ALGORITHM` instead of a raw `TypeError` or a message read from the object prototype.
+  - **Behaviour change:** `pbkdf2` caps `keyLength` at 255 × the digest length (8160 bytes for `sha256`) with `INVALID_ARGUMENT`; `2 ** 31` used to surface as a raw `RangeError`.
+  - The `seal` / `unseal` key cache holds 64 entries in least-recently-used order instead of 8 in insertion order, so several secrets × contexts no longer miss on every call, and it is keyed by a SHA-256 of the secret, so a string secret is no longer held as a map key. New export `clearSealKeyCache()` drops every derived key, for secret retirement and tests.
+  - `aes-256-cbc` derives its encryption and MAC sub-keys once per `KeyObject` instead of on every call.
+
+  `@exortek/session` and `@exortek/opaque` depend on `@exortek/crypto` and need this new major; an application that imports an older `@exortek/crypto` major directly ends up with two copies, and `instanceof CryptoError` checks fail across them.
+- c7599f3: Durations outside the Date range are refused.
+
+  **Breaking changes**
+
+  - **Breaking:** a duration option whose value lies outside the range of a JavaScript `Date` (more than 8.64e15 ms, for example `'99999999999999999999y'` or a string of 400 digits) is refused with `INVALID_ARGUMENT`. It used to give an expiry of `Infinity` or a meaningless timestamp.
+
+  **Fixes**
+
+  - The published `dist` no longer carries the per-file declaration files that no export points to; some of them imported the unpublished `@exortek/shared`. The declaration entry points are unchanged apart from removed duplicates.
+- 52c3a1d: `unsignValue` returns `null` for a missing or non-string value.
+
+  - **Behaviour change:** `unsignValue(signed, secret)` returns `null` when `signed` is not a string, for example `req.cookies.sid` when the cookie is absent, or an array from a repeated query parameter. It used to throw `INVALID_ARGUMENT`, so code that matched on `null` as the documentation says answered every request without the cookie with a 500. A bad `secret` or bad `options` still throw, because they are configuration errors.
 
 ### Minor Changes
 
 - 452df30: `aes-256-cbc` is now authenticated (encrypt-then-MAC). The key is split with HKDF-SHA256 into an encryption key and a MAC key, and `encryptSymmetric` returns a 32-byte `tag`, an HMAC-SHA256 over the algorithm id, IV and ciphertext. `decryptSymmetric` verifies it in constant time before the cipher sees any data, so every failure is the same `DECRYPT_FAILED`. `encryptToString` / `decryptFromString` pack `iv || tag || ciphertext` as for the AEAD algorithms.
-  
+
   Security: the old `aes-256-cbc` had no MAC, so ciphertext was malleable (flipping an IV bit flipped the same plaintext bit) and padding errors formed a padding oracle for anyone who could submit tokens.
-  
+
   Behaviour change: `aes-256-cbc` ciphertext written by earlier versions no longer decrypts, because the tag is required. Migrate it with `decryptSymmetric(ct, key, { algo: 'aes-256-cbc', iv, unsafeNoAuth: true })` and re-encrypt. `unsafeNoAuth` is refused for AEAD algorithms and is never honoured by `decryptFromString`. The documented `Auth` column for CBC is now a 256-bit tag.
 - a17b596: `random.crockford(size)` now aligns with `encode.crockford`: it is `encode.crockford(random.bytes(size))`, so
   `encode.crockford.decode(random.crockford(n))` returns exactly `n` bytes. Previously it used a right-aligned BigInt
@@ -114,6 +139,11 @@ First release of the 3.x line. It collects every change since 2.0.0; upgrade not
 - 53d477f: `sign` now throws a `CryptoError` with code `INVALID_KEY` when OpenSSL refuses a key that passed the type and size checks, such as an RSA-PSS key restricted to one digest used with another. Before, the raw OpenSSL `Error` escaped, so `err instanceof CryptoError` was false. The original error is on `cause`.
 - 33065ab: Fix: `unseal` validates `options.now`. A `NaN`, string or `-Infinity` made `now > expiresAt` false for every token, silently disabling expiry; it now throws `INVALID_ARGUMENT` unless `now` is a finite number of milliseconds (as `clockSkew` already was).
 - 80350ab: The subpaths of a package now share code through chunk files in `dist/chunks/`, so `instanceof` works across subpaths: an error thrown from one subpath matches the error class imported from another, and module state exists once. Subpaths of dependencies (for example `@exortek/jwk/import` or `@exortek/crypto/encode`) are no longer copied into the package and are imported from the installed dependency. Import paths are unchanged.
+- 5a85f55: `uuid7()` stays strictly ordered when a process loads both the ESM and the CommonJS build of the package, for example an ESM application with a CommonJS dependency that requires it. Each build kept its own counter, so ids from the two interleaved out of order within a millisecond. The counter now lives in one process-wide slot that both builds share.
+- b497978: Type the `require` side of every subpath for CommonJS TypeScript projects. One ESM-flavoured `.d.ts` was served to both `import` and `require`; since the packages are `"type": "module"`, TypeScript read it as an ES module, so a CommonJS project compiled with `module: node16` or `node18` (or `nodenext` before TypeScript 5.8) got TS1471 / TS1479 on every import, although `require()` works at runtime. Each entry now ships a `.d.cts` next to its `.d.ts`, and every `exports` entry nests its types under the condition they belong to: `import: { types: …d.ts, default: …mjs }`, `require: { types: …d.cts, default: …cjs }`. The files that load at runtime are unchanged; the top-level `types` field stays for older tooling.
+- b497978: The type declarations now pull in the Node.js types they use. They name the global `Buffer` (and `node:crypto` types) but did not reference `@types/node`, and TypeScript 6 no longer includes installed `@types/*` packages by default: a project with `@types/node` installed but not listed in `compilerOptions.types` got a `Cannot find name 'Buffer'` error at each use, or, with `skipLibCheck`, `any` in place of `Buffer` in every signature that returns bytes. Each declaration file that uses a Node.js type now starts with `/// <reference types="node" />`.
+
+  `@types/node` is declared as an optional peer dependency (`>=22.7.4 <27`: 22.7.4 is the first release whose `Buffer` type is generic, which the declarations use, and 26 the newest Node major the packages support). The declarations also need TypeScript 5.7 or later.
 
 ## 2.0.0
 

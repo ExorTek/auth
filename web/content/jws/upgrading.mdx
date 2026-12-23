@@ -47,6 +47,18 @@ no more 1.x releases, including security fixes.
 | ES256 / ES384 / ES512 / ES256K with a `KeyObject` or PEM key on another curve | Accepted; ES256 and ES256K could cross over | `INVALID_KEY` | Use a key on the curve the algorithm names |
 | `EdDSA` with an X25519 or X448 JWK | Raw OpenSSL error | `INVALID_KEY` | Use an Ed25519 or Ed448 key |
 | Key array entries | JWK objects only; a `KeyObject` in an array never matched a token with a `kid` | `{ kid, key }` entries are accepted, and a lone key without its own `kid` is used even when the token has one | Optional: wrap `KeyObject`s as `{ kid, key }` |
+| Protected header `kid` that is not a string | Passed to the key resolver unchanged | `INVALID_HEADER` before the resolver runs | Re-issue such tokens with a string `kid`. Resolvers no longer see a `kid` such as `{ "$ne": null }` taken from the token |
+| `kid` option that is not a string in `sign`, `signDetached`, `signJson` | Copied into the header | `INVALID_HEADER` | Pass `kid` as a string |
+| `crit` that lists a parameter RFC 7515 §4.1 defines (`alg`, `kid`, `typ`, …), or a name that is not an own member of the header | Accepted | `INVALID_HEADER` on sign and on verify | List only extension parameters in `crit`, and set each one in the header |
+| `options.header` that is not an object, carries an own `__proto__` member, or has a non-string `typ`, `kid` or `cty` | Copied or ignored | Not an object: `INVALID_ARGUMENT`. `__proto__` or non-string `typ` / `kid` / `cty`: `INVALID_HEADER` | Pass a plain object with string `typ`, `kid` and `cty` |
+| `maxTokenSize`, `maxSignatures`, `knownCriticalHeaders` | Not checked; a string limit switched the cap off | `maxTokenSize` and `maxSignatures` must be positive integers, `knownCriticalHeaders` an iterable of strings that is not a string; else `INVALID_ARGUMENT` | Pass numbers, not strings, and an array or `Set` of names |
+| RSA key with a modulus above 8192 bits or a public exponent above 32 bits | Accepted | `INVALID_KEY` | Use an RSA key of 2048 to 8192 bits with a standard exponent such as 65537 |
+| Small-order Ed25519 public JWK | Accepted | `INVALID_KEY` | Replace the key. One fixed signature verifies every message under it |
+| `decode` with a header that is not a JSON object | Raw `TypeError` or returned as is | `INVALID_HEADER` | Branch on `err.code` |
+| `sign` with a key `node:crypto` cannot use for the `alg` | Raw `TypeError` / OpenSSL error | `INVALID_KEY`, with the original error as `cause` | Branch on `err.code` |
+| `sign` with a payload JSON cannot serialise (a `BigInt`, a cycle, a function) | Raw `TypeError` | `INVALID_PAYLOAD` | Serialise such values yourself, or leave them out |
+| Resolver that throws an error with code `KEY_NOT_FOUND` in `verifyJson` | The whole call aborted | `verifyJson` moves on to the next signature; any other resolver error still aborts | No action. A `@exortek/jwks` resolver now works with multi-signature JWS |
+| `verifyJson` size guard (`maxTokenSize`) | Length of the whole serialised object | Payload plus each signature's `protected` and `signature` members | Unprotected `header` members no longer count. Check a custom `maxTokenSize` that was tuned to the old measure |
 | `_splitCompact` / `_decodePayload` exports of `@exortek/jws/decode` | Exported (undocumented) | Removed | Use `decode` |
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node.js |
 

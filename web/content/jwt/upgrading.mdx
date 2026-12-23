@@ -10,8 +10,10 @@ import { Callout } from 'nextra/components';
 This page covers the move from `@exortek/jwt` 2.0.0 to 3.0.0. Every older
 line, 2.x included, is end of life and deprecated on npm. 3.0.0 closes an
 HS256 forgery with a public key passed as a `Buffer`, tightens claim checks,
-and makes refresh-token rotation atomic. Most callers need no code change.
-Read the table to find the ones that do.
+and makes refresh-token rotation atomic. `verify` now refuses a token without
+`exp` by default, so check that your issuers set it, or pass
+`requireExp: false`. Most other callers need no code change. Read the table
+to find the ones that do.
 
 <Callout type="warning">
   If you verify with an allowlist that holds both an HMAC algorithm (`HS256`,
@@ -28,6 +30,9 @@ Read the table to find the ones that do.
   `>=22.0.0`). Package managers that enforce `engines` refuse the install on
   an older Node.
 - **No new dependencies.** `@exortek/jwt` still has no runtime dependencies.
+- **Tokens without `exp`.** `verify` refuses them with `MISSING_CLAIM` unless
+  you pass `requireExp: false`. Find the issuers and verifiers that rely on
+  tokens that never expire before you deploy.
 - **Redis Cluster.** Refresh rotation now runs one Lua script over keys in
   several hash slots. Redis Cluster refuses it with `CROSSSLOT`. Run the token
   registry on a single Redis instance, or a primary with replicas. Other
@@ -45,15 +50,30 @@ Read the table to find the ones that do.
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Run Node 22.10 or later. |
 | PEM or DER bytes as an HMAC key | A `Buffer` or `Uint8Array` key was always an HMAC secret, PEM text included | PEM bytes, and bytes that parse as an SPKI, PKCS#1, PKCS#8 or SEC1 DER key, are refused for `HS256` / `HS384` / `HS512` with `INVALID_KEY` | Pass an asymmetric key as a PEM string, a `KeyObject` or a JWK. Use random bytes for HMAC secrets. |
 | Top-level `typ` / `kid` in `sign` | `header.typ` / `header.kid` overrode them | The top-level `typ` / `kid` win | Only calls that pass both with different values change. Drop the top-level option to keep the `header` value. |
-| `crit` in `sign` | Not checked | Must be a non-empty array of unique names, must not list `crit`, and each name must be a header member. Otherwise `INVALID_HEADER` | Fix the header you pass. |
+| `crit` in `sign` | Not checked | Must be a non-empty array of unique names, must not list `crit`, and each name must be a header member. Otherwise `INVALID_HEADER` | Fix the header you pass. Set `crit` with the new `options.crit`, not `options.header`. |
 | Malformed header or payload segment | `INVALID_TOKEN` | `INVALID_HEADER` for the header, `INVALID_PAYLOAD` for the payload, with the decode error as `cause` | Handle the two codes where you branch on `err.code`. `INVALID_TOKEN` stays for a wrong segment count and a bad signature segment. |
 | `exp`, `nbf`, `iat` that are not finite | `{"exp":1e400}` parsed to `Infinity` and never expired | `INVALID_PAYLOAD` | None, unless you mint such tokens. |
-| `iat` in the future with `maxAge` | Passed `maxAge` | `INVALID_PAYLOAD`, unless within `clockTolerance` | Fix the issuer's clock, or set `clockTolerance`. |
+| `iat` in the future | Accepted, with or without `maxAge` | `INVALID_PAYLOAD` when `iat` is later than now + `clockTolerance`, whether or not `maxAge` is set | Fix the issuer's clock, or set `clockTolerance`. |
+| Expiry at the `exp` second | Valid through the `exp` second; expired only when `now > exp + clockTolerance` | Expired from the `exp` second on: `now >= exp + clockTolerance` (RFC 7519 §4.1.4) | None. A token is valid one second less. |
+| `currentDate` that is not a valid `Date` | An Invalid Date switched every time check off; a number or string was ignored | `INVALID_ARGUMENT` | Pass a `Date` object, or leave the option out. |
 | Negative `clockTolerance` | Accepted | `INVALID_ARGUMENT` | Pass zero or more. |
 | Non-string `iss` with `issuer` set | Coerced to a string by a RegExp matcher | `INVALID_ISSUER` | None. |
 | `g` / `y` RegExp in `issuer`, `audience`, `subject` | Alternated between accept and reject | Every test starts at index 0 | None. |
 | `requiredClaims` | Inherited names such as `toString` counted as present | Only own payload members count | None. |
-| `requireExp` | Did not exist | New opt-in. `true` refuses a token without `exp` with `MISSING_CLAIM` | Set it where every token must expire. |
+| Token without `exp` (`requireExp`) | Accepted; the option did not exist | Refused with `MISSING_CLAIM` by default. `requireExp: false` accepts it | Issue tokens with `exp`, or pass `requireExp: false` where tokens that never expire are expected. See below. |
+| Verify option shapes | Not checked; `requiredClaims: 'sub'` checked the claims `s`, `u` and `b` | `requiredClaims` / `requiredScopes` arrays of strings, `typ` a string or an array of strings, `knownCriticalHeaders` an iterable of strings that is not a string, `maxTokenSize` a non-negative integer. Otherwise `INVALID_ARGUMENT` | Pass arrays, not strings, and a number for `maxTokenSize`. |
+| Protected header `kid` that is not a string | Passed to the key resolver unchanged | `INVALID_HEADER` before the resolver runs | Re-issue such tokens with a string `kid`. |
+| `crit` in `verify` that lists a parameter RFC 7515 §4.1 defines (`alg`, `kid`, `typ`, …) | Accepted | `INVALID_HEADER` | Fix the issuer. List only extension parameters in `crit`. |
+| `alg`, `crit` or `b64` in `options.header` of `sign` | `alg` dropped silently; `crit` / `b64` copied into a header `verify` then refused | `INVALID_HEADER` | Use the `alg` and `crit` options. For `b64: false`, sign with `@exortek/jws`. |
+| Other `options.header` checks in `sign` | Copied as given | An own `__proto__` member or a non-string `typ` / `kid` / `cty`: `INVALID_HEADER`. A bag that is not an object: `INVALID_ARGUMENT` | Pass a plain object with string `typ`, `kid` and `cty`. |
+| `header: { typ: undefined }` in `sign` | Dropped `typ` from the header | `typ` stays (`'JWT'` by default) | Sign with `@exortek/jws` for an untyped token. |
+| RSA key with a modulus above 8192 bits or a public exponent above 32 bits, small-order Ed25519 public JWK | Accepted | `INVALID_KEY` | Use an RSA key of 2048 to 8192 bits with a standard exponent such as 65537. Replace a small-order Ed25519 key. |
+| `typ` comparison in `verify` | Exact string match | Compared as a media type: case-insensitive, a leading `application/` ignored. `typ: 'at+jwt'` accepts `application/at+jwt` | None, unless you relied on the exact match to tell such values apart. |
+| Top-level `typ` in `verifyAccess` | Dropped | Pinned when `options.access.typ` is unset | Check the `typ` you pass. `access.typ` still wins when set. |
+| `sign` with a key `node:crypto` cannot use for the `alg` | Raw `TypeError` or OpenSSL error | `INVALID_KEY`, with the original error as `cause` | Branch on `err.code`. |
+| `sign` with a payload or header JSON cannot serialise (a `BigInt`, a cycle) | Raw `TypeError` | `INVALID_PAYLOAD` for the payload, `INVALID_HEADER` for the header | Serialise such values yourself, or leave them out. |
+| `decode` with a header that is not a JSON object | Returned or failed with a raw error | `INVALID_HEADER` | Branch on `err.code`. |
+| `jwtId.size` in `sign` | Not checked | A positive integer, else `INVALID_ARGUMENT` | Pass a whole number of bytes, or leave it out for 16. |
 | ES curve check on `KeyObject` / PEM keys | `ES256` accepted a P-384 or secp256k1 key (and the same for `ES384`, `ES512`, `ES256K`) | A key on the wrong curve fails with `INVALID_KEY` | Use the curve the algorithm names. |
 | Verify key arrays | An array of `KeyObject`s never matched a token with a `kid` | Arrays may hold `{ kid, key }` entries. A lone key without its own `kid` is used even when the token has one | Optional. Wrap keys as `{ kid, key }` to pick by `kid`. |
 | `tokenPair` without `access.expiresIn` | Signed an access token with no `exp`; `accessExpiresAt` was the current time | `create()` and `rotate()` throw `INVALID_ARGUMENT` | Set `access.expiresIn`. There is no opt-out. |
@@ -114,6 +134,25 @@ itself.
 
 `createPublicKey(fs.readFileSync('public.pem'))` works too. Keep HMAC and
 asymmetric algorithms in separate allowlists.
+
+### Issue tokens with `exp`, or opt out of `requireExp`
+
+`verify` now refuses a token without `exp` with `MISSING_CLAIM`. Set an
+expiry when you sign:
+
+```diff
+- const token = await sign(payload, key, { alg: 'ES256' })
++ const token = await sign(payload, key, { alg: 'ES256', expiresIn: '15m' })
+```
+
+Where tokens that never expire are expected, opt out on the verify side:
+
+```diff
+  const { payload } = await verify(token, key, {
+    alg: ['ES256'],
++   requireExp: false,
+  })
+```
 
 ### Set `access.expiresIn` on every token pair
 
