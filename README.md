@@ -52,9 +52,10 @@ Some packages pull in **optional peers** only when you use a feature that needs 
 
 | Peer | Needed for | Packages |
 |------|------------|----------|
-| `ioredis` **or** `redis` | multi-process stores | apikey · magic-link · opaque · passkey · paseto · session · jwt · oauth2 · security |
-| `express` **or** `fastify` | middleware adapters | apikey · opaque · passkey · ua · security · session · oauth2 · oidc |
-| `argon2` / `bcrypt` | those hash algorithms | password |
+| `ioredis` **or** `redis` | multi-process stores | apikey · auth · challenge · jwt · magic-link · oauth2 · opaque · paseto · security · session |
+| `express` **or** `fastify` | middleware adapters | apikey · auth · oauth2 · oidc · security · session · ua |
+| `argon2` / `bcryptjs` | those hash algorithms | auth · password |
+| `@fastify/cookie` | optional: the Fastify CSRF plugin sets its cookie through it when registered | auth · security |
 
 **TypeScript.** Types are included. They need **TypeScript 5.7+** and **`@types/node` 22.7.4 to 26.x** (an optional peer of
 every package whose types use `Buffer` or `node:crypto`). The declarations reference `@types/node` themselves, so it
