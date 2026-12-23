@@ -187,6 +187,31 @@ describe('assertObject / assertOptionalObject', () => {
   });
 });
 
+describe('assertKnownOptions', () => {
+  const known = ['keyPrefix', 'maxKeys'];
+
+  test('accepts undefined, an empty object and known keys', () => {
+    assert.doesNotThrow(() => g.assertKnownOptions(undefined, 'store.options', known));
+    assert.doesNotThrow(() => g.assertKnownOptions({}, 'store.options', known));
+    assert.doesNotThrow(() => g.assertKnownOptions({ keyPrefix: 'a:', maxKeys: 1 }, 'store.options', known));
+  });
+
+  test('refuses an unknown key, naming it and the valid ones', () => {
+    assert.throws(
+      () => g.assertKnownOptions({ prefix: 'a:' }, 'store.options', known),
+      err =>
+        err instanceof FakePackageError &&
+        err.message === "store.options has an unknown option 'prefix'; expected one of: keyPrefix, maxKeys",
+    );
+  });
+
+  test('refuses a non-object', () => {
+    for (const value of [null, 'a:', 1, ['keyPrefix']]) {
+      assert.throws(() => g.assertKnownOptions(value, 'store.options', known), /store\.options must be an object/);
+    }
+  });
+});
+
 describe('assertBytes / assertBytesOrString', () => {
   test('assertBytes accepts Buffer / Uint8Array only — no strings', () => {
     assert.doesNotThrow(() => g.assertBytes(Buffer.from('hi'), 'x'));
