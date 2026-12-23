@@ -17,9 +17,11 @@ import { resolveKey } from './internal/resolver.js';
 import { contentDecrypt } from './internal/content.js';
 import {
   assertHeaderObject,
+  assertKnownCriticalHeaders,
   checkCrit,
   decodePlaintext,
   enforceExpiry,
+  readLimit,
   resolveClockTolerance,
 } from './internal/common.js';
 import { splitCompact } from './internal/compact.js';
@@ -72,12 +74,14 @@ import { JweError, ErrorCode } from './internal/errors.js';
 export async function decrypt(token, key, options) {
   assertObject(options, 'decrypt.options');
   resolveClockTolerance(options);
+  const maxTokenSize = readLimit(options, 'maxTokenSize', DEFAULT_MAX_TOKEN_SIZE, 'decrypt');
+  assertKnownCriticalHeaders(options.knownCriticalHeaders, 'decrypt');
   const algAllowlist = requireAllowlist(options.alg, ErrorCode.MISSING_ALG_ALLOWLIST, 'alg', 'decrypt');
   const encAllowlist = requireAllowlist(options.enc, ErrorCode.MISSING_ENC_ALLOWLIST, 'enc', 'decrypt');
 
   assertTokenSize(
     token,
-    options.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE,
+    maxTokenSize,
     (bytes, max) => new JweError(ErrorCode.TOKEN_TOO_LARGE, `token is ${bytes} bytes, over the ${max} limit.`),
   );
 

@@ -21,10 +21,12 @@ import { contentEncrypt, contentDecrypt } from './internal/content.js';
 import {
   assertCritForEncrypt,
   assertHeaderObject,
+  assertKnownCriticalHeaders,
   checkCrit,
   decodePlaintext,
   encodePlaintext,
   enforceExpiry,
+  readLimit,
   resolveClockTolerance,
 } from './internal/common.js';
 import {
@@ -169,6 +171,9 @@ const DEFAULT_MAX_RECIPIENTS = 8;
 export async function decryptJson(jwe, key, options) {
   assertObject(options, 'decryptJson.options');
   resolveClockTolerance(options);
+  const maxTokenSize = readLimit(options, 'maxTokenSize', DEFAULT_MAX_JSON_SIZE, 'decryptJson');
+  const maxRecipients = readLimit(options, 'maxRecipients', DEFAULT_MAX_RECIPIENTS, 'decryptJson');
+  assertKnownCriticalHeaders(options.knownCriticalHeaders, 'decryptJson');
   const algAllowlist = requireAllowlist(options.alg, ErrorCode.MISSING_ALG_ALLOWLIST, 'alg', 'decryptJson');
   const encAllowlist = requireAllowlist(options.enc, ErrorCode.MISSING_ENC_ALLOWLIST, 'enc', 'decryptJson');
   if (!isObject(jwe) || !isString(jwe.protected)) {
@@ -179,7 +184,7 @@ export async function decryptJson(jwe, key, options) {
   // unwrap attempt (potentially an ECDH / RSA operation).
   assertTokenSize(
     JSON.stringify(jwe),
-    options.maxTokenSize ?? DEFAULT_MAX_JSON_SIZE,
+    maxTokenSize,
     (bytes, max) =>
       new JweError(ErrorCode.TOKEN_TOO_LARGE, `decryptJson: JWE is ${bytes} bytes, over the ${max} limit.`),
   );
@@ -189,7 +194,6 @@ export async function decryptJson(jwe, key, options) {
       throw new JweError(ErrorCode.INVALID_TOKEN, 'decryptJson: every recipient must be an object.');
     }
   }
-  const maxRecipients = options.maxRecipients ?? DEFAULT_MAX_RECIPIENTS;
   if (recipientList.length > maxRecipients) {
     throw new JweError(
       ErrorCode.INVALID_TOKEN,

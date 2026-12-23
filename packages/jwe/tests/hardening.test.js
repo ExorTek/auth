@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, generateKeyPairSync } from 'node:crypto';
 
-import { encrypt, decrypt, decryptJson, JweError, ErrorCode } from '../src/index.js';
+import { encrypt, encryptJson, decrypt, decryptJson, JweError, ErrorCode } from '../src/index.js';
 import { contentEncrypt } from '../src/internal/content.js';
 import { lookup as lookupEnc } from '../src/internal/encryptions.js';
 
@@ -179,4 +179,45 @@ test('alg / enc names from Object.prototype are unsupported, not looked up', asy
       name,
     );
   }
+});
+
+// Option types: a limit or list given with the wrong type must not switch the check off
+
+test('numeric limits must be non-negative safe integers', async () => {
+  const key = randomBytes(32);
+  const opts = { alg: ['dir', 'A256KW'], enc: ['A256GCM'] };
+  const token = await encrypt({ a: 'x'.repeat(20000) }, key, { alg: 'dir', enc: 'A256GCM' });
+  const json = await encryptJson({ a: 1 }, [{ key, alg: 'A256KW' }], { enc: 'A256GCM' });
+  for (const bad of ['8kb', '2', Number.NaN, -1, 1.5, Infinity, null]) {
+    await assert.rejects(
+      decrypt(token, key, { ...opts, maxTokenSize: bad }),
+      isCode(ErrorCode.INVALID_ARGUMENT),
+      `decrypt maxTokenSize ${String(bad)}`,
+    );
+    await assert.rejects(
+      decryptJson(json, key, { ...opts, maxTokenSize: bad }),
+      isCode(ErrorCode.INVALID_ARGUMENT),
+      `decryptJson maxTokenSize ${String(bad)}`,
+    );
+    await assert.rejects(
+      decryptJson(json, key, { ...opts, maxRecipients: bad }),
+      isCode(ErrorCode.INVALID_ARGUMENT),
+      `decryptJson maxRecipients ${String(bad)}`,
+    );
+  }
+});
+
+test('knownCriticalHeaders refuses a string instead of iterating its characters', async () => {
+  const key = randomBytes(32);
+  const token = await encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', header: { e: 1, crit: ['e'] } });
+  const opts = { alg: ['dir'], enc: ['A256GCM'] };
+  for (const knownCriticalHeaders of ['exp', 5, [1], {}]) {
+    await assert.rejects(
+      decrypt(token, key, { ...opts, knownCriticalHeaders }),
+      isCode(ErrorCode.INVALID_ARGUMENT),
+      JSON.stringify(knownCriticalHeaders),
+    );
+  }
+  assert.equal((await decrypt(token, key, { ...opts, knownCriticalHeaders: ['e'] })).payload.a, 1);
+  assert.equal((await decrypt(token, key, { ...opts, knownCriticalHeaders: new Set(['e']) })).payload.a, 1);
 });

@@ -4,11 +4,11 @@
  * and `crit` (RFC 7516 §4.1.13) validation.
  */
 
-import { isObject, isBytes, isArray, isString, isNumber } from '@exortek/shared/predicates';
+import { isObject, isBytes, isArray, isString, isNumber, isFunction } from '@exortek/shared/predicates';
 import * as sc from '@exortek/shared/crit';
 import { parseDuration, isAmbiguousBareMs } from '@exortek/shared/duration';
 import { JweError, ErrorCode } from './errors.js';
-import { invalidArgument } from './guards.js';
+import { invalidArgument, assertNonNegativeInt } from './guards.js';
 
 const BARE_NUMBER_RE = /^\s*\d+(?:\.\d+)?\s*$/;
 
@@ -226,4 +226,41 @@ export function assertHeaderObject(header) {
     throw new JweError(ErrorCode.INVALID_HEADER, 'protected header is not a JSON object.');
   }
   return /** @type {Record<string, unknown>} */ (header);
+}
+
+/**
+ * Read a numeric limit option: the fallback when unset, else a
+ * non-negative safe integer. A string such as `'8kb'` would compare as
+ * `NaN` and switch the limit off, so it is refused.
+ *
+ * @param {Record<string, unknown>} options
+ * @param {string} name
+ * @param {number} fallback
+ * @param {string} fnName
+ * @returns {number}
+ */
+export function readLimit(options, name, fallback, fnName) {
+  const value = options[name];
+  if (value === undefined) {
+    return fallback;
+  }
+  assertNonNegativeInt(value, `${fnName}.options.${name}`);
+  return /** @type {number} */ (value);
+}
+
+/**
+ * `knownCriticalHeaders` must be an iterable of strings. A string is
+ * refused: iterating it would opt in to each of its characters.
+ *
+ * @param {unknown} value
+ * @param {string} fnName
+ */
+export function assertKnownCriticalHeaders(value, fnName) {
+  if (value === undefined) {
+    return;
+  }
+  const iterable = isArray(value) || (isObject(value) && isFunction(/** @type {any} */ (value)[Symbol.iterator]));
+  if (!iterable || ![.../** @type {Iterable<unknown>} */ (value)].every(isString)) {
+    throw invalidArgument(`${fnName}.options.knownCriticalHeaders must be an array of strings.`);
+  }
 }

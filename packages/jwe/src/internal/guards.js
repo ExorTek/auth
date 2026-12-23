@@ -6,7 +6,12 @@
  * error class for the whole package.
  */
 
-import { makeInvalidArgument, makeAssertObject, makeAssertNonEmptyString } from '@exortek/shared/asserts';
+import {
+  makeInvalidArgument,
+  makeAssertObject,
+  makeAssertNonEmptyString,
+  makeAssertNonNegativeInt,
+} from '@exortek/shared/asserts';
 import { JweError, ErrorCode } from './errors.js';
 
 /**
@@ -20,3 +25,4 @@ const wrap = (message, extra) => new JweError(ErrorCode.INVALID_ARGUMENT, messag
 export const invalidArgument = makeInvalidArgument(wrap);
 export const assertObject = makeAssertObject(wrap);
 export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
+export const assertNonNegativeInt = makeAssertNonNegativeInt(wrap);
