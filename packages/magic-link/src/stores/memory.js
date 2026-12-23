@@ -93,6 +93,16 @@ export function memoryStore(options = {}) {
     listByEmail: email => /** @type {Promise<import('../index.js').MagicLinkRecord[]>} */ (store.listByIndex(email)),
     consume: id => store.mutate(id, record => markConsumed(record, Date.now())),
 
+    async getAndConsume(id) {
+      /** @type {import('../index.js').MagicLinkRecord | null} */
+      let before = null;
+      const consumed = await store.mutate(id, record => {
+        before = structuredClone(record);
+        return markConsumed(record, Date.now());
+      });
+      return before && { record: before, consumed };
+    },
+
     async revokeByEmail(email) {
       const now = Date.now();
       return store.mutateByIndex(email, record => !isExpired(record, now) && markConsumed(record, now));

@@ -641,7 +641,7 @@ test('a consume reply other than true/1/false/0/null is a STORE_ERROR, never a s
   try {
     for (const reply of ['OK', { ok: 1 }, 2, undefined]) {
       const { token } = await mint(store, 'reply@example.com', { maxPendingPerEmail: Infinity });
-      const odd = { ...store, consume: async () => reply };
+      const odd = { ...store, getAndConsume: undefined, consume: async () => reply };
       await assert.rejects(
         verifyMagicLink(token, { secret: SECRET, store: odd }),
         err => err instanceof MagicLinkError && err.code === ErrorCode.STORE_ERROR,
@@ -656,7 +656,10 @@ test('a consume reply other than true/1/false/0/null is a STORE_ERROR, never a s
       [null, false],
     ]) {
       const { token } = await mint(store, 'reply@example.com', { maxPendingPerEmail: Infinity });
-      const res = await verifyMagicLink(token, { secret: SECRET, store: { ...store, consume: async () => reply } });
+      const res = await verifyMagicLink(token, {
+        secret: SECRET,
+        store: { ...store, getAndConsume: undefined, consume: async () => reply },
+      });
       assert.equal(res.valid, valid, String(reply));
       if (!valid) assert.equal(res.reason, 'consumed');
     }
@@ -683,6 +686,57 @@ test('addresses with control characters, angle brackets or quotes are refused', 
       );
       await assert.rejects(listPendingForEmail(email, { store }), err => err.code === ErrorCode.INVALID_ARGUMENT);
     }
+  } finally {
+    store._stop();
+  }
+});
+
+test('a consuming verify reads and consumes in one store call when the store can', async () => {
+  const store = memoryStore();
+  try {
+    const { token } = await mint(store, 'one@example.com');
+    const calls = [];
+    const spy = new Proxy(store, {
+      get: (target, prop) =>
+        typeof target[prop] === 'function'
+          ? (...args) => {
+              calls.push(prop);
+              return target[prop](...args);
+            }
+          : target[prop],
+    });
+    assert.equal((await verifyMagicLink(token, { secret: SECRET, store: spy })).valid, true);
+    assert.deepEqual(calls, ['getAndConsume']);
+    assert.equal((await verifyMagicLink(token, { secret: SECRET, store: spy })).reason, 'consumed');
+  } finally {
+    store._stop();
+  }
+});
+
+test('without an email hash, a wrong expectedEmail never consumes the link', async () => {
+  const store = memoryStore();
+  try {
+    const { token } = await mint(store, 'owner@example.com', { hashEmail: false });
+    const wrong = await verifyMagicLink(token, { secret: SECRET, store, expectedEmail: 'other@example.com' });
+    assert.equal(wrong.reason, 'email_mismatch');
+    assert.equal((await verifyMagicLink(token, { secret: SECRET, store })).valid, true);
+  } finally {
+    store._stop();
+  }
+});
+
+test('a getAndConsume reply of the wrong shape is a STORE_ERROR', async () => {
+  const store = memoryStore();
+  try {
+    const { token } = await mint(store, 'shape@example.com');
+    for (const reply of ['OK', true, { record: {} }, { consumed: true }]) {
+      await assert.rejects(
+        verifyMagicLink(token, { secret: SECRET, store: { ...store, getAndConsume: async () => reply } }),
+        err => err instanceof MagicLinkError && err.code === ErrorCode.STORE_ERROR,
+      );
+    }
+    const missing = { ...store, getAndConsume: async () => null };
+    assert.equal((await verifyMagicLink(token, { secret: SECRET, store: missing })).reason, 'not_found');
   } finally {
     store._stop();
   }

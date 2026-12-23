@@ -19,6 +19,38 @@ import { forEachRedisDriver } from '@exortek/shared/test-helpers/redis-drivers';
 import { assertStoreIsolation } from '@exortek/shared/test-helpers/store-contract';
 
 import { redisStore } from '../../src/stores/redis.js';
+import { createMagicLink, revokeAllForEmail, verifyMagicLink } from '../../src/index.js';
+
+// Records the Redis commands a store sends, in either driver's spelling.
+function counting(client) {
+  const sent = [];
+  const COMMANDS = new Set([
+    'get',
+    'set',
+    'del',
+    'eval',
+    'mget',
+    'sadd',
+    'srem',
+    'smembers',
+    'scard',
+    'pexpire',
+    'pttl',
+  ]);
+  const proxy = new Proxy(client, {
+    get(target, prop) {
+      const value = target[prop];
+      if (typeof prop === 'string' && typeof value === 'function' && COMMANDS.has(prop.toLowerCase())) {
+        return (...args) => {
+          sent.push(prop.toLowerCase());
+          return value.apply(target, args);
+        };
+      }
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return { client: proxy, sent };
+}
 
 function newRecord(id, email, extras = {}) {
   return {
@@ -137,5 +169,67 @@ forEachRedisDriver('magic-link redis store — consume keeps the record intact',
     const old = JSON.stringify({ ...newRecord('id1', 'a@x.com'), consumedAt: 1 });
     await raw.setWithTTL(`${prefix}id1`, old, 60_000);
     assert.equal(await store.consume('id1'), false);
+  });
+});
+
+forEachRedisDriver('magic-link redis store — round trips', ({ test, client, ns, raw }) => {
+  const SECRET = 'thirty-two-byte-secret-for-magic-tests!';
+
+  test('create, verify + consume and revoke send a fixed number of commands', async () => {
+    const { client: proxied, sent } = counting(client());
+    const store = redisStore(proxied, { keyPrefix: ns('rt') });
+    const base = { secret: SECRET, baseUrl: 'https://app.example/v', expiresIn: '15m', store };
+
+    const plain = await createMagicLink({ ...base, email: 'a@x.com', maxPendingPerEmail: Infinity });
+    assert.deepEqual(sent.splice(0), ['eval']);
+    const res = await verifyMagicLink(plain.token, { secret: SECRET, store });
+    assert.equal(res.valid, true);
+    assert.equal(res.email, 'a@x.com');
+    assert.deepEqual(sent.splice(0), ['eval']);
+    assert.equal((await verifyMagicLink(plain.token, { secret: SECRET, store })).reason, 'consumed');
+    sent.length = 0;
+
+    const now = Date.now();
+    for (let i = 0; i < 6; i++) {
+      await createMagicLink({ ...base, email: 'b@x.com', now: now + i });
+    }
+    assert.equal((await store.listByEmail('b@x.com')).filter(r => !r.consumedAt).length, 5, 'default cap');
+    sent.length = 0;
+    assert.equal(await revokeAllForEmail('b@x.com', { store }), 5);
+    assert.deepEqual(sent.splice(0).sort(), ['eval', 'smembers', 'smembers']);
+  });
+
+  test('put indexes the link and gives the index set a bounded TTL in one script', async () => {
+    const keyPrefix = ns('p');
+    const store = redisStore(client(), { keyPrefix });
+    await store.put(newRecord('a', 'u@x.com'));
+    assert.deepEqual(await raw.smembers(`${keyPrefix}e:mlink:u@x.com`), ['a']);
+    const pttl = await raw.pttl(`${keyPrefix}a`);
+    assert.ok(pttl > 0 && pttl <= 60_000, `record TTL ${pttl}`);
+  });
+
+  test('getAndConsume returns the stored record once as consumed by this call', async () => {
+    const store = redisStore(client(), { keyPrefix: ns('g') });
+    const metadata = { tags: [], nothing: null, nested: { list: [] } };
+    await store.put(newRecord('id1', 'a@x.com', { metadata, consumedAt: null }));
+    const first = await store.getAndConsume('id1');
+    assert.equal(first.consumed, true);
+    assert.deepEqual(first.record.metadata, metadata);
+    assert.equal((await store.getAndConsume('id1')).consumed, false);
+    assert.ok((await store.getById('id1')).consumedAt > 0);
+    assert.equal(await store.getAndConsume('missing'), null);
+  });
+
+  test('revokeByEmail prunes gone and moved ids from both index sets', async () => {
+    const keyPrefix = ns('v');
+    const store = redisStore(client(), { keyPrefix });
+    await store.put(newRecord('a', 'u@x.com'));
+    await store.put(newRecord('moved', 'other@x.com'));
+    await raw.sadd(`${keyPrefix}e:mlink:u@x.com`, 'ghost');
+    await raw.sadd(`${keyPrefix}e:u@x.com`, 'moved');
+    assert.equal(await store.revokeByEmail('u@x.com'), 1);
+    assert.deepEqual(await raw.smembers(`${keyPrefix}e:mlink:u@x.com`), ['a']);
+    assert.deepEqual(await raw.smembers(`${keyPrefix}e:u@x.com`), []);
+    assert.equal((await store.getById('moved')).consumedAt, undefined);
   });
 });
