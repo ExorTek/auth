@@ -14,6 +14,7 @@
  */
 
 import { isFunction, isString } from './predicates.js';
+import { attemptId } from './random.js';
 
 /**
  * A TTL as Redis takes it: whole milliseconds, at least 1.
@@ -127,6 +128,7 @@ return 1
  *   setPlain: (key: string, value: string) => Promise<void>,
  *   setKeepTTL: (key: string, value: string) => Promise<void>,
  *   setIfAbsent: (key: string, value: string, ttlMs: number) => Promise<boolean>,
+ *   claimOnce: (key: string, ttlMs: number) => Promise<boolean>,
  *   parseRecord: (raw: string|object|null) => Record<string, any>|null,
  * }}
  */
@@ -245,6 +247,23 @@ export function createRedisHelpers(client, dialect = detectDialect(client)) {
           ? await client.set(key, value, 'PX', px, 'NX')
           : await client.set(key, value, { PX: px, NX: true });
       return reply === 'OK';
+    },
+
+    // A single-use claim that survives a resend: `SET key <attempt id> PX
+    // ttl NX`. A client that loses the reply to a dropped connection resends
+    // the SET (ioredis does by default); the resent copy finds the key this
+    // call already created and gets no reply, which a plain `setIfAbsent`
+    // reads as a claim someone else won. One GET then tells this call's own
+    // attempt id from another caller's. Use `setIfAbsent` when the value
+    // itself matters and two callers may write the same one.
+    async claimOnce(key, ttlMs) {
+      const px = toPx(ttlMs);
+      const id = attemptId();
+      const reply =
+        dialect === 'ioredis'
+          ? await client.set(key, id, 'PX', px, 'NX')
+          : await client.set(key, id, { PX: px, NX: true });
+      return reply === 'OK' || (await client.get(key)) === id;
     },
 
     parseRecord(raw) {

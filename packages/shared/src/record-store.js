@@ -343,6 +343,7 @@ export function createRedisRecordStore(client, config) {
     setPlain: guard('setPlain', raw.setPlain),
     setKeepTTL: guard('setKeepTTL', raw.setKeepTTL),
     setIfAbsent: guard('setIfAbsent', raw.setIfAbsent),
+    claimOnce: guard('claimOnce', raw.claimOnce),
   };
   const get = guard('get', (/** @type {string} */ key) => client.get(key));
   // `SET key value NX` with no expiry, for stores whose records never expire.

@@ -141,6 +141,41 @@ forEachRedisDriver('oauth2 server stores', ({ test, client, ns, raw }) => {
     assert.deepEqual(outcomes.sort(), [false, true]);
   });
 
+  test('a claim resent after a lost reply still wins, and only once', async () => {
+    // ioredis resends a command whose reply was lost to a dropped connection:
+    // the first SET NX ran on the server, only the resent copy answers.
+    const resending = new Proxy(client(), {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target);
+        if (prop === 'set') {
+          return async (...args) => {
+            await value.apply(target, args);
+            return value.apply(target, args);
+          };
+        }
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const refresh = createRedisRefreshStore(resending, { keyPrefix: ns('g1') });
+    const base = { familyId: 'f1', clientId: 'app', scope: [], expiresAt: Date.now() + 60_000 };
+    await refresh.save({ ...base, token: 't1' });
+    assert.equal(await refresh.rotate('t1', { ...base, token: 't2' }), true);
+    assert.equal(await refresh.rotate('t1', { ...base, token: 't3' }), false);
+
+    const devices = createRedisDeviceStore(resending, { keyPrefix: ns('g2') });
+    await devices.save(
+      { deviceCode: 'd1', userCode: 'BCDF-6789', clientId: 'app', scope: [], status: 'pending' },
+      60_000,
+    );
+    await devices.update('d1', { status: 'approved', subject: 'u' });
+    assert.equal(await devices.redeem('d1'), true);
+
+    const codes = createRedisAuthCodeStore(resending, { keyPrefix: ns('g3') });
+    await codes.save('c1', { clientId: 'app' }, 60_000);
+    assert.equal((await codes.redeem('c1')).replayed, false);
+    assert.equal((await codes.redeem('c1')).replayed, true);
+  });
+
   test('replay store: a jti is seen once across guards', async () => {
     const store = createRedisReplayStore(client(), { keyPrefix: ns('f') });
     const nodeA = createReplayGuard(store);

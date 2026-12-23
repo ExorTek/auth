@@ -108,9 +108,7 @@ function singleUseStore(client, prefix) {
         return undefined;
       }
       const ttl = await remainingTtlMs(client, prefix + key);
-      const first = await guard('single-use.redeem: SET NX', () =>
-        helpers.setIfAbsent(`${prefix}redeemed:${key}`, '1', ttl),
-      );
+      const first = await guard('single-use.redeem: SET NX', () => helpers.claimOnce(`${prefix}redeemed:${key}`, ttl));
       return { record, replayed: !first };
     },
   };
@@ -203,7 +201,7 @@ export function createRedisRefreshStore(client, options = {}) {
     // which the grant treats as reuse. The claim lives as long as the
     // family, so a late replay is still caught after the record is gone.
     async rotate(oldToken, next) {
-      const won = await store.helpers.setIfAbsent(claimKey(oldToken), '1', ttlOf(next) ?? CLAIM_FALLBACK_TTL_MS);
+      const won = await store.helpers.claimOnce(claimKey(oldToken), ttlOf(next) ?? CLAIM_FALLBACK_TTL_MS);
       if (!won) {
         return false;
       }
@@ -317,7 +315,7 @@ export function createRedisDeviceStore(client, options = {}) {
         return false;
       }
       const ttlMs = Math.max(1, (existing.expiresAt ?? Date.now() + 1000) - Date.now());
-      const claim = () => helpers.setIfAbsent(`${dk(deviceCode)}:redeemed`, '1', ttlMs);
+      const claim = () => helpers.claimOnce(`${dk(deviceCode)}:redeemed`, ttlMs);
       if (!(await guard('device: SET NX', claim))) {
         return false;
       }

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createRedisHelpers } from '../src/redis-helpers.js';
+import { createFakeRedis } from '../test-helpers/fake-redis.js';
 
 /** Records SET calls; `existing` keys make an NX set fail like Redis does. */
 function recorder(extra = {}, existing = new Set()) {
@@ -35,6 +36,22 @@ test('setIfAbsent dispatches NX per dialect and reports who won', async () => {
   assert.equal(await nrHelpers.setIfAbsent('k', '1', 1000), true);
   assert.equal(await nrHelpers.setIfAbsent('k', '1', 1000), false);
   assert.deepEqual(nr.calls[0], [{ PX: 1000, NX: true }]);
+});
+
+test('claimOnce still reports the win when a lost reply makes the client resend the SET', async () => {
+  for (const dialect of ['ioredis', 'node-redis']) {
+    const client = createFakeRedis({ dialect });
+    const set = client.set;
+    // The first SET ran on the server; only the resent copy's reply arrives.
+    client.set = async (...args) => {
+      await set(...args);
+      return set(...args);
+    };
+    const helpers = createRedisHelpers(client, dialect);
+    assert.equal(await helpers.claimOnce('k', 1000), true, dialect);
+    assert.equal(await helpers.claimOnce('k', 1000), false, dialect);
+    assert.ok(client.expiry.get('k') > Date.now(), `${dialect}: the claim keeps its TTL`);
+  }
 });
 
 test('setKeepTTL dispatches KEEPTTL per dialect', async () => {
