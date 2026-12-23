@@ -30,8 +30,8 @@ import {
 ### `deriveCsrfToken(sessionId, secret)`
 
 Returns a 32-character base64url string:
-`HMAC-SHA-256(secret, "session-csrf" || sessionId)` truncated to 24
-bytes. Deterministic — the same session id + secret always produces
+`HMAC-SHA-256(secret, "exortek/session/csrf/v1" || sessionId)` truncated
+to 24 bytes. `secret` must be at least 32 bytes. Deterministic — the same session id + secret always produces
 the same token.
 
 ### `verifyCsrfToken(candidate, sessionId, secret)`
@@ -149,16 +149,15 @@ Two implementations, both correct, different shapes:
 
 - **`session.csrf`** — this page. Token derives from `session.id +
   secret`. Zero server state, one-line to generate.
-- **`security.csrf`** — the double-submit-cookie flow in the
-  security package. Independent of session — issues its own opaque
-  token, stores in cookie, verifies on submit. Works even without a
-  session (guest form submissions).
+- **`security.csrf`** — the security package's signed-token flow.
+  Its middleware issues and checks the token cookie for you, and it
+  works without a session (guest form submissions); `verifyForSession`
+  binds a token to a session id when you have one (`generateForSession`).
 
 Pick session's when your app already has a session and you want a
-CSRF token per user with no extra state. Pick security's when you
-need a first-class double-submit implementation with cookie
-management built in, or when your endpoints don't have a session
-attached.
+CSRF token per session with no extra state. Pick security's when you
+want the middleware to manage the token cookie, or when your endpoints
+don't have a session attached.
 
 ## Compliance
 

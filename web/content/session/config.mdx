@@ -92,7 +92,8 @@ bindStrictness?:     'strict' | 'soft',   // default 'strict'
 impersonation?:      boolean,             // enable impersonate() API (needs impersonationAuthorize)
 impersonationTtl?:   string | number,     // default '30m'
 impersonationAuthorize?: (ctx) => boolean | Promise<boolean>, // required with impersonation: true
-deviceLabels?:       boolean,             // auto 'iPhone 14 · Chrome'
+deviceLabels?:       boolean,             // auto 'iPhone (iOS 17.5) · Safari'
+deviceLabel?:        (userAgent) => string | undefined, // your own labeller; implies deviceLabels
 maxClaimsBytes?:     number,              // default 16384: largest claims object, as JSON
 events?: {
   onIssue, onVerify, onRotate, onRevoke, onDeny, onSuspicious,
@@ -133,7 +134,7 @@ claims larger than `maxClaimsBytes` (16 KB as JSON by default) throw
 ### `events`
 
 Every lifecycle callback is invoked with structured payloads (see the
-[SessionEvents typedef](https://github.com/ExorTek/auth/blob/master/packages/session/src/manager.js)).
+[SessionEvents typedef](https://github.com/ExorTek/auth/blob/master/packages/session/src/manager/types.js)).
 Handlers that throw are silently swallowed — telemetry mishaps must
 never fail a login.
 

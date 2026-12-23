@@ -36,7 +36,7 @@ remaining 80% off to the user:
 - **Fingerprint binding.** IP + UA hash bound to the cookie — invalidate on mismatch. Everyone rolls it themselves.
 - **CSRF derivation.** Session-bound synchroniser tokens — the "double submit" variant that ties the CSRF value to the
   session it belongs to.
-- **Device labels.** "iPhone 14 · Safari" instead of a 300-character UA blob on the settings/sessions page. Trivial,
+- **Device labels.** "iPhone (iOS 17.5) · Safari" instead of a 300-character UA blob on the settings/sessions page. Trivial,
   never included.
 
 `@exortek/session` ships every one of these — enabled by config flags, disabled by default, so you pay only for what
@@ -127,7 +127,7 @@ createSessionManager({
                                                         // REQUIRED with impersonation: true;
                                                         // anything but true is FORBIDDEN (403)
   impersonationTtl?:     string | number,               // default '30m'
-  deviceLabels?:         boolean,                       // auto-generated 'iPhone 14 · Chrome'
+  deviceLabels?:         boolean,                       // auto-generated 'iPhone (iOS 17.5) · Safari'
   deviceLabel?:          (ua) => string,                // your own labeller, e.g. a full UA parser
   maxClaimsBytes?:       number,                        // default 16384; claims must be JSON data
   events?: {                                            // audit trail
@@ -325,7 +325,7 @@ return values in a Promise, so `impl` can be sync or async.
 
 ## Framework adapters
 
-Each adapter installs `req.session` (or `c.get('session')`) + a `sessions` handle to the manager for calling
+Each adapter (Express and Fastify) installs `req.session` + a `sessions` handle to the manager for calling
 `rotate`, `impersonate`, etc. `issue()`, and `rotate` / `upgrade` / `impersonate` / `revoke` called for the same
 request, also update `req.session`, so later code in the request sees the session the response sets.
 
@@ -418,7 +418,7 @@ Codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `EXPIRED`, `SESSION_NOT_FOUND`, `FOR
 - **163 unit tests** — token roundtrip, rotation (incl. concurrent-rotate race),
   concurrent-limit convergence, revoke variants, fresh-auth, fingerprint binding
   (both strictness modes), impersonation (TTL, nest-refusal), events, CSRF (masking too),
-  trusted-device (claim-clobber regression), all four adapter shapes, and a live Redis
+  trusted-device (claim-clobber regression), both adapters, and a live Redis
   integration suite that covers the tombstone lost-revoke scenario end-to-end
   (opt-in via `REDIS_URL`)
 
