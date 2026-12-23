@@ -19,7 +19,7 @@
  * (https://fidoalliance.org/specs/mds/fido-metadata-service-v3.0-ps-20210518.html).
  */
 
-import { chainFailure, verifyChain, toCertificates } from './x509/chain.js';
+import { chainFailure, verifyChain } from './x509/chain.js';
 import { PasskeyError, ErrorCode } from './errors.js';
 import { parseCompactJwsWithX5c, verifyJwsSignature } from './internal/jws-x5c.js';
 import { hasSubjectAttribute } from './x509/subject.js';
@@ -146,7 +146,7 @@ export function verifyMdsBlob(jwsCompact, options) {
   try {
     verifyChain({
       x5c: chain,
-      trustAnchors: toCertificates(options.rootAnchors),
+      trustAnchors: options.rootAnchors,
       now: options.now ? new Date(options.now) : undefined,
     });
   } catch (err) {

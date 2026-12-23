@@ -158,6 +158,11 @@ describe('applyMetadata — trust anchors from the statement', () => {
     assert.deepEqual(Buffer.from(anchors[1]), Buffer.from('root-der-2'));
   });
 
+  test('the roots of one statement are decoded once and reused', () => {
+    const metadata = indexWith([], { attestationRootCertificates: [root] });
+    assert.strictEqual(run(metadata, undefined).anchors, run(metadata, ['caller-anchor']).anchors);
+  });
+
   test('they stand alone when the caller supplied none', () => {
     assert.equal(run(indexWith([], { attestationRootCertificates: [root] }), undefined).anchors.length, 1);
   });

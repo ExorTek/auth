@@ -128,6 +128,37 @@ export function toCertificates(inputs) {
 }
 
 /**
+ * Parsed trust anchors per caller array. RPs pass the same anchor bundle to
+ * every ceremony; parsing and fingerprinting it each time costs one OpenSSL
+ * parse per anchor. Keyed by the array object, so a caller that replaces the
+ * array gets a fresh parse. An array whose length changed is parsed again;
+ * one mutated in place without a length change is not noticed, so callers
+ * must not edit anchor arrays in place.
+ *
+ * @type {WeakMap<object, { length: number, certificates: X509Certificate[], fingerprints: Set<string> }>}
+ */
+const anchorCache = new WeakMap();
+
+/**
+ * @param {Array<X509Certificate | Uint8Array | Buffer | string>} trustAnchors
+ * @returns {{ certificates: X509Certificate[], fingerprints: Set<string> }}
+ */
+function parseTrustAnchors(trustAnchors) {
+  const cached = isArray(trustAnchors) ? anchorCache.get(trustAnchors) : undefined;
+  if (cached !== undefined && cached.length === trustAnchors.length) {
+    return cached;
+  }
+  const certificates = toCertificates(trustAnchors);
+  const parsed = {
+    length: certificates.length,
+    certificates,
+    fingerprints: new Set(certificates.map(c => c.fingerprint256)),
+  };
+  anchorCache.set(trustAnchors, parsed);
+  return parsed;
+}
+
+/**
  * The certificates in `anchors` that may have issued `cert`. We use
  * `X509Certificate#checkIssued`, which compares issuer / subject DN
  * per Node's built-in DN normaliser — safer than comparing the DN
@@ -527,7 +558,8 @@ function assertWithinValidity(cert, now, label) {
  *   Root and/or intermediate certificates the RP trusts. Empty means
  *   the chain has no acceptable termination — the call will always
  *   throw. Callers that want to skip chain validation should not
- *   call this function.
+ *   call this function. The parsed anchors are cached per array: reuse
+ *   one array across calls, and replace it rather than edit it in place.
  * @param {Date} [params.now]  clock reference for validity checks
  * @param {string[]} [params.allowCriticalExtensions]
  *   Extra critical-extension OIDs to accept. A critical extension that is
@@ -546,12 +578,10 @@ export function verifyChain({
   allowWeakCertAlgorithms = false,
 }) {
   const chain = toCertificates(x5c);
-  const anchors = toCertificates(trustAnchors);
+  const { certificates: anchors, fingerprints: anchorFingerprints } = parseTrustAnchors(trustAnchors);
 
   assertChainOptions({ chain, anchors, now, allowCriticalExtensions, allowWeakCertAlgorithms });
   const allowedCritical = new Set(allowCriticalExtensions ?? []);
-
-  const anchorFingerprints = new Set(anchors.map(c => c.fingerprint256));
 
   for (let i = 0; i < chain.length; i += 1) {
     const current = chain[i];

@@ -6,7 +6,7 @@
 import { findExtension, readTlv, TAG } from '../asn1/der.js';
 import { COSE_EC2, COSE_KTY, COSE_LABEL, EC_CURVE, assertKeyMatchesAlgorithm } from '../cose/key.js';
 import { PasskeyError } from '../errors.js';
-import { chainFailure, verifyChain, toCertificates } from '../x509/chain.js';
+import { chainFailure, verifyChain } from '../x509/chain.js';
 import { bytesEqual } from '../internal/bytes.js';
 import { isArray } from '@exortek/shared/predicates';
 import { attestationInvalid } from '../internal/guards.js';
@@ -120,7 +120,8 @@ export function resolveTrustPath({ chain, trustAnchors, allowCriticalExtensions,
   try {
     verifyChain({
       x5c: chain,
-      trustAnchors: toCertificates(/** @type {any} */ (trustAnchors)),
+      // The caller's array as given: verifyChain caches its parse per array.
+      trustAnchors: /** @type {any} */ (trustAnchors),
       allowCriticalExtensions,
       allowWeakCertAlgorithms,
     });

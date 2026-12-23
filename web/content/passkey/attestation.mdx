@@ -55,6 +55,12 @@ If no anchor is supplied for a format, chain verification is skipped
 (signature still verifies but `attestation.trustPath = 'no-anchor'`).
 This lets you start permissively and tighten later.
 
+Anchors are parsed once per array and cached, so build the anchor arrays
+once at start-up and pass the same arrays to every call. To change the
+set, pass a new array: an array edited in place without a change in
+length is not noticed. `X509Certificate` objects skip the parse
+altogether.
+
 The client chooses the `fmt` it sends, so `registration.finish` only runs
 verifiers you opted into: `none`, `packed` self attestation (no `x5c`: a
 client may pass it through even when you asked for `attestation: 'none'`,
