@@ -10,16 +10,17 @@
  */
 
 import { isArray, isObject, isString } from '@exortek/shared/predicates';
-import { DEFAULT_MAX_JSON_SIZE, assertTokenSize } from '@exortek/shared/token-size';
+import { DEFAULT_MAX_JSON_SIZE } from '@exortek/shared/token-size';
 
 import { JwsError, ErrorCode } from './internal/errors.js';
-import { assertNonEmptyString } from './internal/guards.js';
+import { assertNonEmptyString, assertPositiveInt } from './internal/guards.js';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { normalizeKey } from './internal/keys.js';
 import { assertSignSide as assertCritSign, assertVerifySide as assertCritVerify, resolveB64 } from './internal/crit.js';
 import { encode as b64uEncode, decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
-import { buildProtectedHeader, payloadBytes } from './internal/signing.js';
+import { buildProtectedHeader, payloadBytes, signWith } from './internal/signing.js';
 import { requireAllowlist, assertHeaderShape } from './internal/allowlist.js';
+import { readVerifyLimits } from './internal/options.js';
 import { resolveKey } from './internal/resolver.js';
 
 const DEFAULT_MAX_SIGNATURES = 8;
@@ -119,34 +120,42 @@ export async function verifyJson(jwsJson, keyish, options) {
 
   // Bound the work before decoding anything: every signature is a
   // signature verification, and the payload is decoded up front.
-  assertTokenSize(
-    JSON.stringify(jwsJson),
-    options?.maxTokenSize ?? DEFAULT_MAX_JSON_SIZE,
-    (bytes, max) =>
-      new JwsError(ErrorCode.TOKEN_TOO_LARGE, `verifyJson: JWS is ${bytes} bytes, exceeds maxTokenSize=${max}`),
-  );
+  const maxTokenSize = readVerifyLimits(options, 'verifyJson', DEFAULT_MAX_JSON_SIZE);
+  const maxSignatures = options.maxSignatures ?? DEFAULT_MAX_SIGNATURES;
+  assertPositiveInt(maxSignatures, 'verifyJson.options.maxSignatures');
   const sigList = _extractSignatures(jwsJson);
   if (sigList.length === 0) {
     throw new JwsError(ErrorCode.INVALID_TOKEN, 'verifyJson: JWS carries no signatures');
   }
-  const maxSignatures = options?.maxSignatures ?? DEFAULT_MAX_SIGNATURES;
   if (sigList.length > maxSignatures) {
     throw new JwsError(
       ErrorCode.INVALID_TOKEN,
       `verifyJson: JWS carries ${sigList.length} signatures, exceeds maxSignatures=${maxSignatures}`,
     );
   }
+  // The size of the members that are decoded and verified; summing them
+  // costs nothing next to re-serialising the whole object to measure it.
+  const size = sigList.reduce(
+    (total, sig) => total + _byteLength(sig.protected) + _byteLength(sig.signature),
+    Buffer.byteLength(encPayload, 'utf8'),
+  );
+  if (size > maxTokenSize) {
+    throw new JwsError(
+      ErrorCode.TOKEN_TOO_LARGE,
+      `verifyJson: JWS is ${size} bytes, exceeds maxTokenSize=${maxTokenSize}`,
+    );
+  }
 
   const bytes = b64uDecode(encPayload);
-  /** @type {JwsError | null} */
+  /** @type {Error | null} */
   let lastError = null;
   for (let i = 0; i < sigList.length; i++) {
     try {
       const result = await _verifyOne(sigList[i], encPayload, bytes, keyish, allowlist, options);
       return { ...result, matchedSignatureIndex: i };
     } catch (err) {
-      if (err instanceof JwsError) {
-        lastError = err;
+      if (err instanceof JwsError || isKeyNotFound(err)) {
+        lastError = /** @type {Error} */ (err);
         continue;
       }
       throw err;
@@ -156,6 +165,26 @@ export async function verifyJson(jwsJson, keyish, options) {
     lastError ||
     new JwsError(ErrorCode.INVALID_SIGNATURE, `verifyJson: no signature verified (tried ${sigList.length})`)
   );
+}
+
+/**
+ * @param {unknown} value
+ * @returns {number} UTF-8 byte length of a string member, 0 for anything else
+ */
+function _byteLength(value) {
+  return isString(value) ? Buffer.byteLength(value, 'utf8') : 0;
+}
+
+/**
+ * A resolver's "no such key" (the bundled JWKS resolvers throw an error with
+ * code KEY_NOT_FOUND): this signature is not for the verifier, try the next.
+ * Any other resolver error, such as an outage, must not look like a wrong key.
+ *
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+function isKeyNotFound(err) {
+  return isObject(err) && (err.code === ErrorCode.KEY_NOT_FOUND || err.keyNotFound === true);
 }
 
 // sign helpers
@@ -196,7 +225,7 @@ async function _signOne(spec, encPayload, index) {
   const encProtected = Buffer.from(JSON.stringify(protectedHeader), 'utf8').toString('base64url');
 
   const signingInput = Buffer.from(`${encProtected}.${encPayload}`, 'utf8');
-  const signature = await meta.sign(keyObj, signingInput);
+  const signature = await signWith(meta, keyObj, signingInput, alg, 'signJson');
 
   /** @type {JsonSignature} */
   const out = {

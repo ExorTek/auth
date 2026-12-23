@@ -9,4 +9,5 @@ export {
   OKP_CURVES_INVERSE,
   EC_COORD_BYTES,
   OKP_KEY_BYTES,
+  isSmallOrderEd25519,
 } from '@exortek/shared/curves';

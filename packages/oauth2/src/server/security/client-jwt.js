@@ -47,7 +47,8 @@ export function decodeClientJwt(jwt, code, label) {
 export async function verifyClientSignature(jwt, { config, alg, keys, onFailure }) {
   try {
     const keyish = /** @type {any} */ (await keys());
-    return (await jwtVerify(jwt, keyish, { alg: [alg], audience: config.issuer })).payload;
+    // `exp` is required and bounded by boundClientJwt with its own message
+    return (await jwtVerify(jwt, keyish, { alg: [alg], audience: config.issuer, requireExp: false })).payload;
   } catch (err) {
     throw onFailure(err);
   }

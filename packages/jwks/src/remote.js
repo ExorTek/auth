@@ -7,11 +7,16 @@
 
 import { importJWK } from '@exortek/jwk/import';
 import { validate } from '@exortek/jwk/validate';
-import { parseDuration } from '@exortek/shared/duration';
 import { fetchJsonCapped, redactUrl } from '@exortek/shared/fetch-capped';
 import { isString, isFunction, isObject } from '@exortek/shared/predicates';
 import { JwksError, ErrorCode } from './errors.js';
-import { assertNonEmptyString, invalidArgument } from './internal/guards.js';
+import { isVerificationKey } from './internal/key-use.js';
+import {
+  assertNonEmptyString,
+  assertNonNegativeInt,
+  invalidArgument,
+  parseNonNegativeDuration,
+} from './internal/guards.js';
 
 /**
  * @typedef {object} RemoteJWKSOptions
@@ -25,9 +30,9 @@ import { assertNonEmptyString, invalidArgument } from './internal/guards.js';
  * @property {string|number}  [maxStale=Infinity]    with staleWhileError, how long past cacheTtl stale keys may still be served (ms or duration string)
  * @property {AbortSignal}    [signal]               caller-provided AbortSignal forwarded to fetch
  * @property {Record<string, string>} [headers]      extra headers sent on the fetch request
- * @property {(header: { kid: string, alg?: string }, error: Error) => void} [onInvalidKey] called when a key cannot be resolved (kid not found or alg mismatch)
+ * @property {(header: { kid: string, alg?: string }, error: Error) => void} [onInvalidKey] called when a key cannot be resolved (kid not found, alg mismatch, or a key that cannot be imported); an error it throws is ignored
  * @property {number}         [maxResponseSize=1048576] max bytes accepted from the JWKS endpoint (default 1 MB)
- * @property {(hostname: string, url: URL) => boolean} [allowHost] gate on the destination host; return false to refuse the URI
+ * @property {(hostname: string, url: URL) => boolean | Promise<boolean>} [allowHost] gate on the destination host, awaited before every fetch; only `true` lets the request through. A host name check cannot see what the name resolves to at connect time: put an address check in a custom agent or egress proxy
  */
 
 /**
@@ -50,7 +55,12 @@ export function createRemoteJWKS(uri, options = {}) {
   } catch (cause) {
     throw invalidArgument('createRemoteJWKS.uri is not a valid URL', { cause });
   }
-  // credentials and the query string must not reach error messages or logs
+  // fetch() refuses a URL with credentials and would put the whole URL,
+  // secret included, into its error on every resolve: refuse it up front.
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw invalidArgument('createRemoteJWKS.uri must not carry credentials; send them with options.headers');
+  }
+  // the query string must not reach error messages or logs
   const safeUri = redactUrl(uri);
   const {
     cache: cacheEnabled = true,
@@ -81,34 +91,85 @@ export function createRemoteJWKS(uri, options = {}) {
 
   // Where the URI is chosen by someone other than the operator — a client
   // registering its own `jwks_uri`, for instance — the destination is worth
-  // constraining. The URI is fixed for the lifetime of the resolver, so one
-  // check here covers every fetch it will make.
+  // constraining. The gate is awaited before every fetch (a DNS-based check
+  // is naturally async, and its answer can change); a synchronous answer is
+  // also checked here so a refused URI fails at creation. Only `true` passes.
+  const hostRefused = () =>
+    invalidArgument(`createRemoteJWKS.uri host ${JSON.stringify(parsed.hostname)} is not allowed`);
   if (allowHost !== undefined) {
     if (!isFunction(allowHost)) {
       throw invalidArgument('createRemoteJWKS.options.allowHost must be a function');
     }
-    if (!allowHost(parsed.hostname, parsed)) {
-      throw invalidArgument(`createRemoteJWKS.uri host ${JSON.stringify(parsed.hostname)} is not allowed`);
+    const early = allowHost(parsed.hostname, parsed);
+    if (isObject(early) && isFunction(/** @type {any} */ (early).then)) {
+      // Decided before the first fetch; never an unhandled rejection here.
+      /** @type {Promise<unknown>} */ (early).then(undefined, () => {});
+    } else if (early !== true) {
+      throw hostRefused();
     }
   }
 
-  const cacheTtl = parseDuration(cacheTtlInput);
-
-  /** @type {number} */
-  let maxStale = Infinity;
-  if (maxStaleInput !== Infinity) {
+  /**
+   * Await the host gate, refusing anything but `true`.
+   *
+   * @returns {Promise<void>}
+   */
+  async function assertHostAllowed() {
+    if (allowHost === undefined) {
+      return;
+    }
+    let allowed;
     try {
-      maxStale = parseDuration(maxStaleInput);
+      allowed = await allowHost(parsed.hostname, parsed);
     } catch (cause) {
-      throw invalidArgument('createRemoteJWKS.options.maxStale must be a duration', { cause });
+      throw invalidArgument(`createRemoteJWKS.uri host ${JSON.stringify(parsed.hostname)} check failed`, { cause });
     }
-    if (!(maxStale >= 0)) {
-      throw invalidArgument('createRemoteJWKS.options.maxStale must be non-negative');
+    if (allowed !== true) {
+      throw hostRefused();
     }
   }
+
+  // A string or NaN here would compare as NaN and switch the bound off.
+  for (const [name, value] of /** @type {const} */ ([
+    ['maxResponseSize', maxResponseSize],
+    ['timeout', timeout],
+    ['cooldownMs', cooldownMs],
+    ['maxCacheKeys', maxCacheKeys],
+  ])) {
+    assertNonNegativeInt(value, `createRemoteJWKS.options.${name}`);
+  }
+  const cacheTtl = parseNonNegativeDuration(cacheTtlInput, 'createRemoteJWKS.options.cacheTtl');
+  const maxStale =
+    maxStaleInput === Infinity
+      ? Infinity
+      : parseNonNegativeDuration(maxStaleInput, 'createRemoteJWKS.options.maxStale');
 
   /** @type {Record<string, unknown>[] | null} */
   let jwksCache = null;
+  /** @type {Map<string, Record<string, unknown>[]>} the cached keys by kid, rebuilt with the set */
+  let keysByKid = new Map();
+
+  /**
+   * Replace the cached key set and its kid index together.
+   *
+   * @param {Record<string, unknown>[]} list
+   */
+  function setKeys(list) {
+    /** @type {Map<string, Record<string, unknown>[]>} */
+    const index = new Map();
+    for (const jwk of list) {
+      if (isString(jwk.kid)) {
+        const bucket = index.get(jwk.kid);
+        if (bucket) {
+          bucket.push(jwk);
+        } else {
+          index.set(jwk.kid, [jwk]);
+        }
+      }
+    }
+    jwksCache = list;
+    keysByKid = index;
+  }
   /** @type {number} */
   let cachedAt = 0;
   /** @type {number} */
@@ -117,6 +178,8 @@ export function createRemoteJWKS(uri, options = {}) {
   let inflightFetch = null;
   /** @type {Error | null} outcome of the most recent fetch; null after a success */
   let lastFetchError = null;
+  /** a reload() failed: the cached set counts as stale until a fetch succeeds */
+  let reloadFailed = false;
 
   /**
    * Fetch the remote JWKS document. Concurrent callers coalesce onto a
@@ -133,6 +196,7 @@ export function createRemoteJWKS(uri, options = {}) {
     }
 
     async function doFetch() {
+      await assertHostAllowed();
       const {
         response: res,
         body,
@@ -174,10 +238,11 @@ export function createRemoteJWKS(uri, options = {}) {
         }
       }
 
-      jwksCache = keyList;
+      setKeys(keyList);
       keyObjectCache.clear();
       cachedAt = Date.now();
       lastFetchError = null;
+      reloadFailed = false;
     }
 
     inflightFetch = doFetch()
@@ -195,7 +260,7 @@ export function createRemoteJWKS(uri, options = {}) {
 
   /** @returns {boolean} */
   function isCacheStale() {
-    return !jwksCache || !cacheEnabled || Date.now() - cachedAt > cacheTtl;
+    return !jwksCache || !cacheEnabled || reloadFailed || Date.now() - cachedAt > cacheTtl;
   }
 
   /** @returns {boolean} */
@@ -213,6 +278,21 @@ export function createRemoteJWKS(uri, options = {}) {
     return staleWhileError && jwksCache !== null && Date.now() - cachedAt <= cacheTtl + maxStale;
   }
 
+  /**
+   * Refetch; a failure is swallowed only when stale keys may be served.
+   *
+   * @returns {Promise<void>}
+   */
+  async function refetch() {
+    try {
+      await fetchJWKS();
+    } catch (err) {
+      if (!mayServeStale()) {
+        throw err;
+      }
+    }
+  }
+
   /** @type {Map<Record<string, unknown>, import('node:crypto').KeyObject>} */
   const keyObjectCache = new Map();
 
@@ -220,10 +300,14 @@ export function createRemoteJWKS(uri, options = {}) {
    * Resolve a cached `KeyObject` for a JWK, importing it on first access
    * (LRU eviction when `maxCacheKeys` is reached).
    *
+   * A key that passes `validate` but cannot be imported (a point off its
+   * curve, say) is dropped from the set and reported as `KEY_NOT_FOUND`.
+   *
    * @param {Record<string, unknown>} jwk
+   * @param {{ kid?: string, alg?: string }} header
    * @returns {Promise<import('node:crypto').KeyObject>}
    */
-  async function getKeyObject(jwk) {
+  async function getKeyObject(jwk, header) {
     const cached = keyObjectCache.get(jwk);
     if (cached) {
       keyObjectCache.delete(jwk);
@@ -231,7 +315,20 @@ export function createRemoteJWKS(uri, options = {}) {
       return cached;
     }
 
-    const keyObject = await importJWK(jwk);
+    let keyObject;
+    try {
+      keyObject = await importJWK(jwk);
+    } catch (cause) {
+      if (jwksCache) {
+        setKeys(jwksCache.filter(k => k !== jwk));
+      }
+      throw selectionError(
+        header,
+        `key kid=${JSON.stringify(jwk.kid)} in the JWKS at ${safeUri} cannot be imported`,
+        ErrorCode.KEY_NOT_FOUND,
+        cause,
+      );
+    }
 
     if (keyObjectCache.size >= maxCacheKeys) {
       const first = keyObjectCache.keys().next().value;
@@ -246,12 +343,17 @@ export function createRemoteJWKS(uri, options = {}) {
    * @param {{ kid?: string, alg?: string }} header
    * @param {string} message
    * @param {string} [code]
+   * @param {unknown} [cause]
    * @returns {JwksError}
    */
-  function selectionError(header, message, code = ErrorCode.KEY_NOT_FOUND) {
-    const err = new JwksError(code, message);
+  function selectionError(header, message, code = ErrorCode.KEY_NOT_FOUND, cause = undefined) {
+    const err = new JwksError(code, message, { cause });
     if (onInvalidKey) {
-      onInvalidKey(/** @type {any} */ (header), err);
+      try {
+        onInvalidKey(/** @type {any} */ (header), err);
+      } catch {
+        // a failing notification hook must not replace the typed error
+      }
     }
     return err;
   }
@@ -272,7 +374,7 @@ export function createRemoteJWKS(uri, options = {}) {
       throw selectionError(header, 'token has no "kid" or "alg" header — cannot resolve key from remote JWKS');
     }
 
-    const pool = (jwksCache ?? []).filter(k => (kid === undefined ? true : k.kid === kid));
+    const pool = kid === undefined ? (jwksCache ?? []) : (keysByKid.get(kid) ?? []);
     if (pool.length === 0) {
       return null;
     }
@@ -317,13 +419,7 @@ export function createRemoteJWKS(uri, options = {}) {
   async function resolver(header) {
     if (isCacheStale()) {
       if (canRefetch()) {
-        try {
-          await fetchJWKS();
-        } catch (err) {
-          if (!mayServeStale()) {
-            throw err;
-          }
-        }
+        await refetch();
       } else if (!jwksCache) {
         throw new JwksError(
           ErrorCode.FETCH_FAILED,
@@ -338,21 +434,15 @@ export function createRemoteJWKS(uri, options = {}) {
 
     let jwk = selectJwk(header);
     if (jwk) {
-      return getKeyObject(jwk);
+      return getKeyObject(jwk, header);
     }
 
     // miss refetch — provider may have rotated keys
     if (canRefetch()) {
-      try {
-        await fetchJWKS();
-      } catch (err) {
-        if (!mayServeStale()) {
-          throw err;
-        }
-      }
+      await refetch();
       jwk = selectJwk(header);
       if (jwk) {
-        return getKeyObject(jwk);
+        return getKeyObject(jwk, header);
       }
     }
 
@@ -365,11 +455,25 @@ export function createRemoteJWKS(uri, options = {}) {
     );
   }
 
-  /** Force-clear the cache and re-fetch the remote JWKS endpoint. */
+  /**
+   * Re-fetch the remote JWKS endpoint now, ignoring `cacheTtl` and the
+   * cooldown. The working key set is replaced only when the fetch succeeds.
+   * When it fails the set counts as stale: it is served only under
+   * `staleWhileError` (within `maxStale`). A fetch already in flight is
+   * awaited first, then a new one starts.
+   *
+   * @returns {Promise<void>}
+   */
   resolver.reload = async function reload() {
-    keyObjectCache.clear();
-    jwksCache = null;
-    await fetchJWKS();
+    while (inflightFetch) {
+      await inflightFetch.catch(() => {});
+    }
+    try {
+      await fetchJWKS();
+    } catch (err) {
+      reloadFailed = true;
+      throw err;
+    }
   };
 
   /** @returns {string[]} The `kid` values currently held in cache. */
@@ -381,30 +485,15 @@ export function createRemoteJWKS(uri, options = {}) {
 }
 
 /**
- * RFC 7517 §4.2 / §4.3: `use` must be `sig` and `key_ops` must include
- * `verify` when present.
- *
- * @param {Record<string, unknown>} jwk
- * @returns {boolean}
- */
-function isVerificationKey(jwk) {
-  if (jwk.use !== undefined && jwk.use !== 'sig') {
-    return false;
-  }
-  if (jwk.key_ops !== undefined && !(Array.isArray(jwk.key_ops) && jwk.key_ops.includes('verify'))) {
-    return false;
-  }
-  return true;
-}
-
-/**
- * Map a transport failure from `fetchCapped` to the package error.
+ * Map a transport failure from `fetchCapped` to the package error, keeping
+ * the underlying error (connection refused, certificate) as `cause`.
  *
  * @param {import('@exortek/shared/fetch-capped').FetchFailure} reason
  * @param {string} message
+ * @param {unknown} [cause]
  * @returns {JwksError}
  */
-function fetchFailure(reason, message) {
+function fetchFailure(reason, message, cause) {
   const hint = reason === 'too_large' ? ' (maxResponseSize)' : '';
-  return new JwksError(ErrorCode.FETCH_FAILED, `JWKS ${message}${hint}`);
+  return new JwksError(ErrorCode.FETCH_FAILED, `JWKS ${message}${hint}`, { cause });
 }

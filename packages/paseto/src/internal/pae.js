@@ -29,9 +29,11 @@ function le64(n) {
  * @returns {Buffer}
  */
 export function pae(pieces) {
+  /** @type {Uint8Array[]} */
   const out = [le64(pieces.length)];
   for (const piece of pieces) {
-    out.push(le64(piece.length), Buffer.from(piece));
+    // Buffer.concat takes Uint8Array pieces as they are: no copy per piece.
+    out.push(le64(piece.length), piece);
   }
   return Buffer.concat(out);
 }

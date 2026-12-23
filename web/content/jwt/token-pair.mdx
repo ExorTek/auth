@@ -166,7 +166,9 @@ const { payload } = await tokenPair.verifyAccess(accessToken, { secret, access }
 Verifies an access token with `secret.access` and the `access.alg` allowlist, and
 refuses a signed refresh token (`typ: 'refresh+jwt'` or `kind: 'refresh'`) with
 `INVALID_TYP` even when the verifier holds the refresh key. `access.typ`, when set,
-is pinned.
+is pinned; when it is unset, a top-level `typ` option (the `jwt.verify` spelling)
+is pinned instead. The other `jwt.verify` options apply as given, including the
+`exp` requirement, which access tokens from `create` / `rotate` always meet.
 
 ## Errors
 

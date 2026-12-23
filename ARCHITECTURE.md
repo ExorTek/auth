@@ -314,6 +314,9 @@ choices: results read `{ header, payload, kid }`, top-level options win over
 | --- | --- | --- |
 | Verify / decrypt result shape | Unified | `jwe` also returns `protectedHeader`, which in JSON serialization differs from `header`. |
 | `options.header` vs top-level `kid` / `typ` | Unified | Top-level wins in `jws`, `jwt`, `jwe`. |
+| `options.header` bag rules | Unified | One shared merge (`@exortek/shared/header-bag`): an object, own members only, no `__proto__`, string `typ` / `kid` / `cty`. Reserved names: `jws` / `jwt` `alg`, `crit`, `b64`; `jwe` `alg`, `enc`, `zip`, `epk`, `apu`, `apv` (`crit` has no dedicated `jwe` option yet). |
+| Bare number as a duration | Open | Seconds in `jwt` and the token pair; milliseconds in `jwe`; `paseto` refuses a bare number for `clockTolerance`. |
+| Resolver errors in JSON forms | Unified | `jws.verifyJson` and `jwe.decryptJson` move past a resolver error with code `KEY_NOT_FOUND`; any other resolver error (a `JwksError` too) passes through unwrapped. |
 | Missing key | Unified | `KEY_NOT_FOUND`. `jwks` keeps `KID_NOT_FOUND` as a deprecated enum alias. |
 | Signature, `nbf`, `iss` / `aud` / `sub` codes | Unified | `paseto` keeps `SIGNATURE_INVALID` / `NOT_YET_VALID` as deprecated enum aliases. |
 | Missing claim, `maxAge` | Open | `jwt`: `MISSING_CLAIM`, `TOKEN_TOO_OLD`. `paseto`: `CLAIM_MISMATCH`. |

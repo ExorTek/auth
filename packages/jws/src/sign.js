@@ -14,7 +14,7 @@ import { assertNonEmptyString, assertObject } from './internal/guards.js';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { normalizeKey } from './internal/keys.js';
 import { assertSignSide as assertCritSign } from './internal/crit.js';
-import { buildProtectedHeader, payloadBytes } from './internal/signing.js';
+import { buildProtectedHeader, payloadBytes, signWith } from './internal/signing.js';
 import { encode as b64uEncode, encodeJson as b64uEncodeJson } from './internal/base64url.js';
 
 /**
@@ -63,7 +63,7 @@ export async function sign(payload, key, options) {
 
   const encHeader = b64uEncodeJson(header);
   const { segment, signingInput } = _prepareCompact(payload, encHeader, b64);
-  const signature = await meta.sign(keyObj, signingInput);
+  const signature = await signWith(meta, keyObj, signingInput, alg, 'sign');
   const encSig = b64uEncode(signature);
 
   return `${encHeader}.${segment}.${encSig}`;
@@ -118,7 +118,7 @@ export async function signDetached(payload, key, options) {
   const signingInput = b64
     ? Buffer.from(`${encHeader}.${payloadBuf.toString('base64url')}`, 'utf8')
     : Buffer.concat([Buffer.from(`${encHeader}.`, 'utf8'), payloadBuf]);
-  const signature = await meta.sign(keyObj, signingInput);
+  const signature = await signWith(meta, keyObj, signingInput, alg, 'signDetached');
   const encSig = b64uEncode(signature);
 
   return { token: `${encHeader}..${encSig}`, detached: payloadBuf };

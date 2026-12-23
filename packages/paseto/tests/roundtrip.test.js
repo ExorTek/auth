@@ -22,7 +22,7 @@ import {
 
 test('v4.local round-trips an object payload', () => {
   const key = generateKey();
-  const token = encrypt({ userId: 1, role: 'admin' }, key);
+  const token = encrypt({ userId: 1, role: 'admin' }, key, { expiresIn: '1h' });
   assert.ok(token.startsWith('v4.local.'));
   const data = decrypt(token, key);
   assert.equal(data.userId, 1);
@@ -45,7 +45,7 @@ test('v4.local string payloads pass through without claim injection', () => {
 
 test('v4.local footer is authenticated and returned with complete:true', () => {
   const key = generateKey();
-  const token = encrypt({ a: 1 }, key, { footer: { kid: 'k1' } });
+  const token = encrypt({ a: 1 }, key, { footer: { kid: 'k1' }, expiresIn: '1h' });
   const res = decrypt(token, key, { complete: true });
   assert.equal(res.footer, '{"kid":"k1"}');
   assert.equal(res.version, 'v4');
@@ -65,7 +65,7 @@ test('v4.public round-trips and verifies', () => {
 test('keys.secret accepts a 32-byte seed as the secret key', () => {
   const { secretKey, publicKey } = generateKeyPair();
   const seedOnly = keys.secret(secretKey.export().subarray(0, 32));
-  const token = sign({ ok: true }, seedOnly);
+  const token = sign({ ok: true }, seedOnly, { expiresIn: '1h' });
   assert.equal(verify(token, publicKey).ok, true);
 });
 
@@ -97,7 +97,7 @@ test('decode rejects malformed tokens', () => {
 
 test('implicit assertion must match on the way back', () => {
   const key = generateKey();
-  const token = encrypt({ a: 1 }, key, { assertion: 'tenant-42' });
+  const token = encrypt({ a: 1 }, key, { assertion: 'tenant-42', expiresIn: '1h' });
   assert.equal(decrypt(token, key, { assertion: 'tenant-42' }).a, 1);
   assert.throws(
     () => decrypt(token, key, { assertion: 'tenant-99' }),

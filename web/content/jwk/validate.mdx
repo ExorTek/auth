@@ -55,16 +55,23 @@ Any `key_ops` entry outside its `use`'s allowlist raises
 - **`EC`** — `crv` in the supported set; `x`, `y` decode to
   `EC_COORD_BYTES[crv]` bytes; `d` (private) same length.
 - **`RSA`** — `n`, `e` present and base64url; `n` at least `minModulusBits`
-  (default 2048) wide; `e` odd and ≥ 3; multi-prime `oth` rejected;
+  (default 2048) and at most `maxModulusBits` (default 8192) wide; `e`
+  minimally encoded (no leading zero byte), odd, ≥ 3 and at most 32 bits;
+  multi-prime `oth` rejected;
   `d` (private) present;
   CRT parameters `p / q / dp / dq / qi` all present or all absent
   (partial sets rejected — RFC 7518 §6.3.2).
 - **`oct`** — `k` present, base64url, non-empty.
 - **`OKP`** — `crv` in the RFC 8037 set; `x` decodes to
-  `OKP_KEY_BYTES[crv]` bytes; `d` (private) same length.
+  `OKP_KEY_BYTES[crv]` bytes; `d` (private) same length; an Ed25519 `x`
+  of small order (the identity point and the points of order 2, 4 and 8,
+  under which one fixed signature verifies every message) is rejected.
 
 Pass `{ minModulusBits }` to lower or raise the RSA floor (for example
-`{ minModulusBits: 1024 }` when reading legacy keys).
+`{ minModulusBits: 1024 }` when reading legacy keys), and
+`{ maxModulusBits }` to change the ceiling. The ceiling and the 32-bit
+exponent limit keep a key supplied by another party from making every
+verification against it expensive.
 
 ## `requirePublic` / `requirePrivate` guards
 

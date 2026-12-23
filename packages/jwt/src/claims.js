@@ -9,12 +9,13 @@
  * `_resolveJti` generates a random `jti` when the caller opts in.
  */
 
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 
+import { resolveEncoding } from '@exortek/shared/polymorphic';
 import { isArray, isFiniteNumber, isFunction, isObject, isString } from '@exortek/shared/predicates';
 
 import { JwtError, ErrorCode } from './internal/errors.js';
-import { assertString, invalidArgument } from './internal/guards.js';
+import { assertPositiveInt, assertString, assertStringList, invalidArgument } from './internal/guards.js';
 import { parseDurationSeconds } from './internal/duration.js';
 
 /**
@@ -27,7 +28,7 @@ import { parseDurationSeconds } from './internal/duration.js';
  * @property {string[]} [requiredClaims]
  * @property {string[]} [requiredScopes]
  * @property {number | string} [clockTolerance]  Non-negative; a duration string or seconds.
- * @property {boolean} [requireExp=false]  Refuse tokens that carry no `exp` claim.
+ * @property {boolean} [requireExp=true]  Refuse tokens that carry no `exp` claim. `false` accepts tokens that never expire.
  * @property {number | string} [maxAge]
  * @property {Date} [currentDate]
  */
@@ -44,21 +45,36 @@ import { parseDurationSeconds } from './internal/duration.js';
  */
 export async function validateClaims(payload, header, options) {
   const opts = options || {};
+  if (opts.currentDate !== undefined && !_isValidDate(opts.currentDate)) {
+    throw invalidArgument('verify.options.currentDate must be a valid Date');
+  }
+  if (opts.requiredClaims !== undefined) {
+    assertStringList(opts.requiredClaims, 'verify.options.requiredClaims');
+  }
+  if (opts.requiredScopes !== undefined) {
+    assertStringList(opts.requiredScopes, 'verify.options.requiredScopes');
+  }
   const now = _now(opts.currentDate);
   const tolerance = opts.clockTolerance !== undefined ? parseDurationSeconds(opts.clockTolerance) : 0;
   if (tolerance < 0) {
     throw invalidArgument(`verify.options.clockTolerance must not be negative; got ${opts.clockTolerance}`);
   }
 
-  if (opts.requireExp === true && payload.exp === undefined) {
-    throw new JwtError(ErrorCode.MISSING_CLAIM, 'verify: token has no `exp` claim and `requireExp` is set');
+  // A token without `exp` never expires; callers who issue such tokens
+  // on purpose opt out with `requireExp: false`.
+  if (opts.requireExp !== false && payload.exp === undefined) {
+    throw new JwtError(
+      ErrorCode.MISSING_CLAIM,
+      'verify: token has no `exp` claim; pass `requireExp: false` to accept tokens that never expire',
+    );
   }
 
   if (payload.exp !== undefined) {
     if (!isFiniteNumber(payload.exp)) {
       throw new JwtError(ErrorCode.INVALID_PAYLOAD, 'verify: `exp` claim must be a NumericDate');
     }
-    if (payload.exp + tolerance < now) {
+    // RFC 7519 §4.1.4: the current time must be before `exp`.
+    if (now >= payload.exp + tolerance) {
       throw new JwtError(
         ErrorCode.TOKEN_EXPIRED,
         `verify: token expired at ${new Date(payload.exp * 1000).toISOString()}`,
@@ -78,20 +94,23 @@ export async function validateClaims(payload, header, options) {
     }
   }
 
-  if (payload.iat !== undefined && !isFiniteNumber(payload.iat)) {
-    throw new JwtError(ErrorCode.INVALID_PAYLOAD, 'verify: `iat` claim must be a NumericDate');
-  }
-
-  if (opts.maxAge !== undefined) {
+  if (payload.iat !== undefined) {
     if (!isFiniteNumber(payload.iat)) {
-      throw new JwtError(ErrorCode.MISSING_CLAIM, 'verify: `maxAge` requires `iat` in the token; got none');
+      throw new JwtError(ErrorCode.INVALID_PAYLOAD, 'verify: `iat` claim must be a NumericDate');
     }
-    // An iat from the future would make any maxAge pass, so only the clock skew is forgiven.
+    // A token issued in the future is not one this issuer minted yet, and
+    // it would make any `maxAge` pass; only the clock skew is forgiven.
     if (payload.iat - tolerance > now) {
       throw new JwtError(
         ErrorCode.INVALID_PAYLOAD,
         `verify: \`iat\` is in the future (${new Date(payload.iat * 1000).toISOString()})`,
       );
+    }
+  }
+
+  if (opts.maxAge !== undefined) {
+    if (!isFiniteNumber(payload.iat)) {
+      throw new JwtError(ErrorCode.MISSING_CLAIM, 'verify: `maxAge` requires `iat` in the token; got none');
     }
     const maxAgeSec = parseDurationSeconds(opts.maxAge);
     if (payload.iat + maxAgeSec + tolerance < now) {
@@ -104,7 +123,11 @@ export async function validateClaims(payload, header, options) {
 
   if (opts.typ !== undefined) {
     const expected = isArray(opts.typ) ? opts.typ : [opts.typ];
-    if (typeof header.typ !== 'string' || !expected.includes(header.typ)) {
+    assertStringList(expected, 'verify.options.typ');
+    if (
+      !isString(header.typ) ||
+      !expected.some(t => _mediaType(t) === _mediaType(/** @type {string} */ (header.typ)))
+    ) {
       throw new JwtError(
         ErrorCode.INVALID_TYP,
         `verify: token typ ${JSON.stringify(header.typ)} not in expected [${expected.map(t => JSON.stringify(t)).join(', ')}]`,
@@ -183,7 +206,7 @@ export async function validateClaims(payload, header, options) {
     }
   }
 
-  if (opts.requiredClaims && opts.requiredClaims.length > 0) {
+  if (opts.requiredClaims !== undefined) {
     for (const name of opts.requiredClaims) {
       if (!Object.hasOwn(payload, name) || payload[name] === undefined) {
         throw new JwtError(
@@ -194,7 +217,7 @@ export async function validateClaims(payload, header, options) {
     }
   }
 
-  if (opts.requiredScopes && opts.requiredScopes.length > 0) {
+  if (opts.requiredScopes !== undefined) {
     const scopeSet = _extractScopes(payload);
     for (const required of opts.requiredScopes) {
       if (!scopeSet.has(required)) {
@@ -257,6 +280,23 @@ function _testRegExp(re, value) {
 }
 
 /**
+ * Canonical form of a `typ` value (RFC 7515 §4.1.9): media types compare
+ * case-insensitively, and `application/` may be left out when the rest
+ * has no other `/`, so `application/at+jwt`, `AT+JWT` and `at+jwt` are
+ * the same type.
+ *
+ * @param {string} typ
+ * @returns {string}
+ */
+function _mediaType(typ) {
+  const lower = typ.toLowerCase();
+  if (lower.startsWith('application/') && !lower.slice('application/'.length).includes('/')) {
+    return lower.slice('application/'.length);
+  }
+  return lower;
+}
+
+/**
  * Extract OAuth2 scopes from the payload. Standard OAuth2 encodes them
  * as space-separated `scope` (RFC 8693 §4.2), but some deployments use
  * an array `scp`. Support both.
@@ -279,8 +319,7 @@ function _extractScopes(payload) {
  * `noTimestamp`), `exp` (from `expiresIn`), `nbf` (from `notBefore`),
  * `jti` (boolean → random 16 bytes hex, object → configured size /
  * encoding, function → custom), and copies `iss` / `aud` / `sub` /
- * `nonce`. Full function-shaped `jti` + custom encoding lands in the
- * DX commit; boolean + hex works in phase 3.
+ * `nonce`.
  *
  * @param {Record<string, unknown>} payload
  * @param {import('./sign.js').SignOptions} options
@@ -354,24 +393,14 @@ async function _resolveJti(spec) {
     return generated;
   }
   if (isObject(spec)) {
-    const size = /** @type {any} */ (spec).size ?? 16;
-    if (typeof size !== 'number' || size < 1 || !Number.isFinite(size)) {
-      throw new JwtError(ErrorCode.INVALID_PAYLOAD, 'sign: jwtId.size must be a positive number');
+    const { size = 16, encoding: requested } = /** @type {{ size?: unknown, encoding?: unknown }} */ (spec);
+    assertPositiveInt(size, 'sign.options.jwtId.size');
+    const encoding = requested || 'hex';
+    if (!isString(encoding)) {
+      throw new JwtError(ErrorCode.INVALID_PAYLOAD, 'sign: jwtId.encoding must be a string');
     }
-    const encoding = /** @type {any} */ (spec).encoding || 'hex';
-    switch (encoding) {
-      case 'hex':
-        return randomBytes(size).toString('hex');
-      case 'base64url':
-        return randomBytes(size).toString('base64url');
-      case 'uuid':
-        return randomUUID();
-      default:
-        throw new JwtError(
-          ErrorCode.INVALID_PAYLOAD,
-          `sign: jwtId encoding ${JSON.stringify(encoding)} unsupported. Use 'hex' | 'base64url' | 'uuid' or a function.`,
-        );
-    }
+    const encode = resolveEncoding(encoding, message => new JwtError(ErrorCode.INVALID_PAYLOAD, `sign: ${message}`));
+    return encode(randomBytes(/** @type {number} */ (size)));
   }
   throw new JwtError(
     ErrorCode.INVALID_PAYLOAD,
@@ -386,4 +415,15 @@ async function _resolveJti(spec) {
 function _now(currentDate) {
   const ms = currentDate instanceof Date ? currentDate.getTime() : Date.now();
   return Math.floor(ms / 1000);
+}
+
+/**
+ * An Invalid Date would turn every time check into a comparison with NaN,
+ * which is always false, so expired tokens would pass.
+ *
+ * @param {unknown} value
+ * @returns {value is Date}
+ */
+function _isValidDate(value) {
+  return value instanceof Date && !Number.isNaN(value.getTime());
 }

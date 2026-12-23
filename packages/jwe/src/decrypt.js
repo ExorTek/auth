@@ -8,19 +8,21 @@
  * {@link ErrorCode.DECRYPTION_FAILED} so nothing leaks to an attacker.
  */
 
-import { isString } from '@exortek/shared/predicates';
 import { DEFAULT_MAX_TOKEN_SIZE, assertTokenSize } from '@exortek/shared/token-size';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { lookup as lookupEnc } from './internal/encryptions.js';
 import { unwrapCek } from './internal/keymgmt.js';
-import { requireAllowlist } from './internal/allowlist.js';
+import { assertAllowed, requireAllowlist } from './internal/allowlist.js';
 import { resolveKey } from './internal/resolver.js';
 import { contentDecrypt } from './internal/content.js';
 import {
+  assertHeaderKid,
   assertHeaderObject,
+  assertKnownCriticalHeaders,
   checkCrit,
   decodePlaintext,
   enforceExpiry,
+  readLimit,
   resolveClockTolerance,
 } from './internal/common.js';
 import { splitCompact } from './internal/compact.js';
@@ -42,7 +44,7 @@ import { JweError, ErrorCode } from './internal/errors.js';
  * @property {number} [maxTokenSize=8192]  Reject larger tokens with
  *   {@link ErrorCode.TOKEN_TOO_LARGE} before doing any crypto.
  * @property {string[]} [knownCriticalHeaders]  `crit` params this caller understands.
- * @property {number | string} [clockTolerance=0]  Leeway when enforcing `exp`: seconds, or a duration string like `"30s"`.
+ * @property {number | string} [clockTolerance=0]  Leeway when enforcing `exp` and `nbf`: seconds, or a duration string like `"30s"`.
  */
 
 /**
@@ -54,6 +56,8 @@ import { JweError, ErrorCode } from './internal/errors.js';
  * @property {string | undefined} kid  `header.kid`. In JSON serialization it may come from an unprotected
  *   header, so treat it as a hint.
  * @property {unknown} payload  Parsed JSON when the plaintext is JSON, else the raw `Buffer`.
+ * @property {Buffer} [aad]  JSON serialization only: the JWE AAD the tag authenticated, decoded. Read the
+ *   AAD from here, never from the `aad` member of the object you received.
  */
 
 /**
@@ -71,30 +75,22 @@ import { JweError, ErrorCode } from './internal/errors.js';
 export async function decrypt(token, key, options) {
   assertObject(options, 'decrypt.options');
   resolveClockTolerance(options);
+  const maxTokenSize = readLimit(options, 'maxTokenSize', DEFAULT_MAX_TOKEN_SIZE, 'decrypt');
+  assertKnownCriticalHeaders(options.knownCriticalHeaders, 'decrypt');
   const algAllowlist = requireAllowlist(options.alg, ErrorCode.MISSING_ALG_ALLOWLIST, 'alg', 'decrypt');
   const encAllowlist = requireAllowlist(options.enc, ErrorCode.MISSING_ENC_ALLOWLIST, 'enc', 'decrypt');
 
   assertTokenSize(
     token,
-    options.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE,
+    maxTokenSize,
     (bytes, max) => new JweError(ErrorCode.TOKEN_TOO_LARGE, `token is ${bytes} bytes, over the ${max} limit.`),
   );
 
   const { encHeader, encKey, encIv, encCiphertext, encTag } = splitCompact(token);
   const header = assertHeaderObject(b64uDecodeJson(encHeader));
+  assertHeaderKid(header);
 
-  if (!isString(header.alg) || !algAllowlist.includes(/** @type {string} */ (header.alg))) {
-    throw new JweError(
-      ErrorCode.ALGORITHM_MISMATCH,
-      `token "alg" ${JSON.stringify(header.alg)} is not in the allowlist [${algAllowlist.join(', ')}].`,
-    );
-  }
-  if (!isString(header.enc) || !encAllowlist.includes(/** @type {string} */ (header.enc))) {
-    throw new JweError(
-      ErrorCode.ENCRYPTION_MISMATCH,
-      `token "enc" ${JSON.stringify(header.enc)} is not in the allowlist [${encAllowlist.join(', ')}].`,
-    );
-  }
+  assertAllowed(header, algAllowlist, encAllowlist, 'token');
   checkCrit(header, options);
 
   const alg = lookupAlg(/** @type {string} */ (header.alg));
@@ -104,7 +100,8 @@ export async function decrypt(token, key, options) {
   const recipientKey = await resolveKey(key, header, alg.alg);
   const cek = unwrapCek(alg, enc, recipientKey, header, encryptedKey);
 
-  const aad = Buffer.from(encHeader, 'ascii');
+  // `encHeader` passed the strict base64url decoder above, so it is ASCII.
+  const aad = Buffer.from(encHeader, 'utf8');
   const plaintext = contentDecrypt(enc, cek, b64uDecode(encIv), b64uDecode(encCiphertext), b64uDecode(encTag), aad);
 
   const payload = decodePlaintext(plaintext);

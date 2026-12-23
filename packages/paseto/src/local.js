@@ -11,7 +11,7 @@
 import { encryptRaw, decryptRaw } from './internal/v4local.js';
 import { serializePayload, serializeFooter, finalize, toBuffer } from './internal/message.js';
 import { assertNonEmptyString } from './internal/guards.js';
-import { assertTokenSize, DEFAULT_MAX_TOKEN_SIZE } from './internal/size.js';
+import { assertTokenSize } from './internal/size.js';
 import { resolveKey } from './key.js';
 
 /**
@@ -30,14 +30,15 @@ import { resolveKey } from './key.js';
  * @property {string | number} [clockTolerance=0]
  * @property {boolean} [ignoreExp=false]
  * @property {boolean} [ignoreNbf=false]
- * @property {boolean} [requireExp=false]      reject a token without `exp`
- * @property {string | number} [maxAge]        require `iat` no older than this, never in the future
+ * @property {boolean} [requireExp=true]       reject a claims token without `exp`; `false` accepts one
+ * @property {string | number} [maxAge]        require `iat` no older than this (a present `iat` is never in the future)
  * @property {string} [issuer]                 required `iss`
  * @property {string} [subject]                required `sub`
  * @property {string} [audience]               required `aud`
  * @property {string | Uint8Array} [assertion]
  * @property {number} [maxTokenSize=8192]      reject larger tokens with `TOKEN_TOO_LARGE`
  * @property {boolean} [complete=false]        return `{ payload, footer, version, purpose }`; `footer` is the raw string (`''` when absent), unlike `decode`
+ * @property {boolean} [raw=false]             return the payload (and with `complete`, the footer) as the exact `Buffer`, not decoded text; claims are still validated
  */
 
 /**
@@ -64,12 +65,12 @@ export function encrypt(payload, key, options = {}) {
  * @param {string} token
  * @param {import('./key.js').PasetoKey} key   a v4 `local` key
  * @param {DecryptOptions} [options]
- * @returns {Record<string, unknown> | string | { payload: unknown, footer: string, version: string, purpose: string }}
+ * @returns {Record<string, unknown> | string | Buffer | { payload: unknown, footer: string | Buffer, version: string, purpose: string }}
  */
 export function decrypt(token, key, options = {}) {
   const k = /** @type {Buffer} */ (resolveKey(key, 'local', 'decrypt'));
   assertNonEmptyString(token, 'decrypt.token');
-  assertTokenSize(token, options.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE);
+  assertTokenSize(token, options.maxTokenSize, 'decrypt');
   const { message, footer } = decryptRaw({
     token,
     key: k,

@@ -72,21 +72,21 @@ HSHhwK5NEq/ovJToxiOTvfc=
 `;
 
 test('verify accepts an X.509 certificate PEM as the verification key', async () => {
-  const token = await sign({ sub: 'u1' }, EC_PKCS8, { alg: 'ES256' });
+  const token = await sign({ sub: 'u1' }, EC_PKCS8, { alg: 'ES256', expiresIn: '5m' });
   const { payload } = await verify(token, EC_CERT, { alg: ['ES256'] });
   assert.equal(payload.sub, 'u1');
 });
 
 test('verify accepts an RSA certificate for RS256 and PS256', async () => {
   for (const alg of ['RS256', 'PS256']) {
-    const token = await sign({ sub: 'u2' }, RSA_PKCS8, { alg });
+    const token = await sign({ sub: 'u2' }, RSA_PKCS8, { alg, expiresIn: '5m' });
     const { payload } = await verify(token, RSA_CERT, { alg: [alg] });
     assert.equal(payload.sub, 'u2');
   }
 });
 
 test('verify with a KeyObject taken from the certificate matches the PEM path', async () => {
-  const token = await sign({ sub: 'u3' }, EC_PKCS8, { alg: 'ES256' });
+  const token = await sign({ sub: 'u3' }, EC_PKCS8, { alg: 'ES256', expiresIn: '5m' });
   const key = new X509Certificate(EC_CERT).publicKey;
   const { payload } = await verify(token, key, { alg: ['ES256'] });
   assert.equal(payload.sub, 'u3');
@@ -94,13 +94,13 @@ test('verify with a KeyObject taken from the certificate matches the PEM path', 
 
 test('sign refuses a certificate: it carries no private key', async () => {
   await assert.rejects(
-    () => sign({ a: 1 }, EC_CERT, { alg: 'ES256' }),
+    () => sign({ a: 1 }, EC_CERT, { alg: 'ES256', expiresIn: '5m' }),
     err => err instanceof JwtError && err.code === ErrorCode.INVALID_KEY,
   );
 });
 
 test('a certificate for the wrong key family is rejected', async () => {
-  const token = await sign({ a: 1 }, RSA_PKCS8, { alg: 'RS256' });
+  const token = await sign({ a: 1 }, RSA_PKCS8, { alg: 'RS256', expiresIn: '5m' });
   await assert.rejects(
     () => verify(token, EC_CERT, { alg: ['RS256'] }),
     err => err instanceof JwtError && err.code === ErrorCode.INVALID_KEY,
@@ -108,7 +108,7 @@ test('a certificate for the wrong key family is rejected', async () => {
 });
 
 test('an HMAC alg never accepts a certificate (RS256 -> HS256 confusion)', async () => {
-  const token = await sign({ a: 1 }, 'x'.repeat(32), { alg: 'HS256' });
+  const token = await sign({ a: 1 }, 'x'.repeat(32), { alg: 'HS256', expiresIn: '5m' });
   await assert.rejects(
     () => verify(token, RSA_CERT, { alg: ['HS256'] }),
     err => err instanceof JwtError && err.code === ErrorCode.INVALID_KEY,
@@ -117,6 +117,6 @@ test('an HMAC alg never accepts a certificate (RS256 -> HS256 confusion)', async
 
 test('a certificate signature from another key fails verification', async () => {
   const other = createPrivateKey(RSA_PKCS8);
-  const token = await sign({ a: 1 }, other, { alg: 'RS256' });
+  const token = await sign({ a: 1 }, other, { alg: 'RS256', expiresIn: '5m' });
   await assert.rejects(() => verify(token, EC_CERT, { alg: ['ES256'] }), JwtError);
 });

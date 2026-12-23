@@ -202,3 +202,62 @@ test('signJson refuses b64 smuggled through options.header', async () => {
     err => err instanceof JwsError && err.code === ErrorCode.INVALID_HEADER,
   );
 });
+
+test("verifyJson: a resolver that does not know one signer's key moves on to the next signature", async () => {
+  const { generateKeyPairSync } = await import('node:crypto');
+  const k1 = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const k2 = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const jws = await signJson({ a: 1 }, [
+    { key: k2.privateKey, options: { alg: 'ES256', kid: 'k2' } },
+    { key: k1.privateKey, options: { alg: 'ES256', kid: 'k1' } },
+  ]);
+  // what the bundled JWKS resolvers throw for an unknown kid
+  const notFound = kid => Object.assign(new Error(`no key with kid="${kid}"`), { code: 'KEY_NOT_FOUND' });
+  const resolver = header => {
+    if (header.kid === 'k1') {
+      return k1.publicKey;
+    }
+    throw notFound(header.kid);
+  };
+  const out = await verifyJson(jws, resolver, { alg: ['ES256'] });
+  assert.equal(out.matchedSignatureIndex, 1);
+
+  // no signer known: the last "not found" error is reported
+  await assert.rejects(
+    () =>
+      verifyJson(
+        jws,
+        header => {
+          throw notFound(header.kid);
+        },
+        { alg: ['ES256'] },
+      ),
+    err => err.code === 'KEY_NOT_FOUND',
+  );
+  // anything else (an outage) still aborts on the first signature
+  let calls = 0;
+  await assert.rejects(
+    () =>
+      verifyJson(
+        jws,
+        () => {
+          calls++;
+          throw new Error('db down');
+        },
+        { alg: ['ES256'] },
+      ),
+    /db down/,
+  );
+  assert.equal(calls, 1);
+});
+
+test('verifyJson: the size guard counts the decoded members, still refusing a 70 kB JWS', async () => {
+  const key = randomBytes(32);
+  const jws = await signJson({ blob: 'x'.repeat(70_000) }, [{ key, options: { alg: 'HS256' } }]);
+  await assert.rejects(verifyJson(jws, key, { alg: ['HS256'] }), err => err.code === 'TOKEN_TOO_LARGE');
+  const ok = await verifyJson(jws, key, { alg: ['HS256'], maxTokenSize: 200_000 });
+  assert.equal(ok.payload.blob.length, 70_000);
+  // members that are never read do not count
+  const small = await signJson({ a: 1 }, [{ key, options: { alg: 'HS256' } }]);
+  await verifyJson({ ...small, ignored: 'y'.repeat(70_000) }, key, { alg: ['HS256'] });
+});

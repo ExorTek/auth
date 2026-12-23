@@ -69,3 +69,42 @@ export const OKP_KEY_BYTES = Object.freeze({
   X25519: 32,
   X448: 56,
 });
+
+/**
+ * The Ed25519 point encodings of small order (the identity, the points of
+ * order 2, 4 and 8, and the non-canonical encodings of 0 and 1), with the
+ * sign bit cleared — the table libsodium's `ge25519_has_small_order` checks.
+ * For a public key on this list one fixed signature verifies every message,
+ * and OpenSSL before 3.5 does not refuse such keys itself.
+ */
+const ED25519_SMALL_ORDER = Object.freeze(
+  [
+    '0000000000000000000000000000000000000000000000000000000000000000',
+    '0100000000000000000000000000000000000000000000000000000000000000',
+    '26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05',
+    'c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a',
+    'ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+    'edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+    'eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+  ].map(hex => Buffer.from(hex, 'hex')),
+);
+
+/**
+ * `true` when `bytes` is a 32-byte Ed25519 public key of small order.
+ *
+ * @param {Uint8Array} bytes
+ * @returns {boolean}
+ */
+export function isSmallOrderEd25519(bytes) {
+  if (bytes.length !== 32) {
+    return false;
+  }
+  return ED25519_SMALL_ORDER.some(point => {
+    for (let i = 0; i < 31; i++) {
+      if (point[i] !== bytes[i]) {
+        return false;
+      }
+    }
+    return point[31] === (bytes[31] & 0x7f);
+  });
+}

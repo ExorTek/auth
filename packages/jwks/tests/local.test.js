@@ -265,3 +265,52 @@ describe('ES256K and rotate use', () => {
     assert.equal(rotated.privateJwk.use, 'enc');
   });
 });
+
+describe('createLocalKeySet — gracePeriod is type-checked', () => {
+  test('a gracePeriod that is not a non-negative duration is INVALID_ARGUMENT', async () => {
+    for (const gracePeriod of ['one day', NaN, -1, '-1h', {}]) {
+      await assert.rejects(
+        createLocalKeySet([{ alg: 'ES256' }], { gracePeriod }),
+        err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT,
+        String(gracePeriod),
+      );
+    }
+    assert.equal((await createLocalKeySet([{ alg: 'ES256' }], { gracePeriod: '1h' })).size, 1);
+  });
+});
+
+describe('createLocalKeySet — curves and key use follow one table', () => {
+  const isInvalidArgument = err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT;
+
+  test('a curve the alg does not use is refused at creation and at rotate', async () => {
+    await assert.rejects(createLocalKeySet([{ alg: 'ES256', curve: 'P-384' }]), isInvalidArgument);
+    await assert.rejects(createLocalKeySet([{ alg: 'EdDSA', curve: 'X25519' }]), isInvalidArgument);
+    const ks = await createLocalKeySet([{ alg: 'ES384' }]);
+    assert.equal(ks.getSigningKey('ES384').publicJwk.crv, 'P-384');
+    await assert.rejects(ks.rotate({ alg: 'ES384', curve: 'P-256' }), isInvalidArgument);
+  });
+
+  test('an Ed448 key generated for EdDSA can be added to another set', async () => {
+    const source = await createLocalKeySet([{ alg: 'EdDSA', curve: 'Ed448', kid: 'ed448' }]);
+    const { privateJwk } = source.getSigningKey('EdDSA');
+    assert.equal(privateJwk.crv, 'Ed448');
+    const target = await createLocalKeySet([{ alg: 'ES256' }]);
+    target.addKey(privateJwk);
+    assert.equal((await target.resolve({ kid: 'ed448', alg: 'EdDSA' })).asymmetricKeyType, 'ed448');
+  });
+
+  test('addKey still refuses a curve the alg does not use', async () => {
+    const source = await createLocalKeySet([{ alg: 'ES384', kid: 'p384' }]);
+    const { privateJwk } = source.getSigningKey('ES384');
+    const target = await createLocalKeySet([{ alg: 'ES256' }]);
+    assert.throws(() => target.addKey({ ...privateJwk, alg: 'ES256' }), isInvalidArgument);
+  });
+
+  test('resolve() refuses a key that is not for signature verification', async () => {
+    const ks = await createLocalKeySet([{ alg: 'ES256', use: 'enc', kid: 'enc' }]);
+    await assert.rejects(
+      ks.resolve({ kid: 'enc', alg: 'ES256' }),
+      err => err instanceof JwksError && err.code === ErrorCode.KEY_NOT_FOUND && /verification/.test(err.message),
+    );
+  });
+});

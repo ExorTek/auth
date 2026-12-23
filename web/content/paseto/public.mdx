@@ -38,13 +38,17 @@ const secretKey = keys.secret(seedOrSeedAndPublicBytes); // 32 or 64 bytes, or a
 const publicKey = keys.public(publicKeyBytes); // 32 bytes, or an Ed25519 public KeyObject
 ```
 
+Only Ed25519 material is accepted: a `KeyObject` of another type (P-256, X25519, Ed448, RSA)
+and a small-order Ed25519 public key (one for which a fixed signature verifies every message)
+are refused with `INVALID_KEY`.
+
 ## Options
 
 `sign` takes the same claim + `footer` + `assertion` options as
 [`encrypt`](/paseto/local#encrypt); `verify` takes the same validation
 options as [`decrypt`](/paseto/local#decrypt) (`clockTolerance`,
 `issuer` / `subject` / `audience`, `ignoreExp` / `ignoreNbf`,
-`maxTokenSize`, `complete`).
+`requireExp` (default `true`), `maxAge`, `maxTokenSize`, `complete`, `raw`).
 
 A tampered token or wrong key fails with `INVALID_SIGNATURE`.
 

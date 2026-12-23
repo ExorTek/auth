@@ -21,7 +21,7 @@
  * package can share them from its PEM branch too.
  */
 
-import { EC_CURVES } from './curves.js';
+import { EC_CURVES, isSmallOrderEd25519 } from './curves.js';
 import { KeyObject, createPrivateKey, createPublicKey, createSecretKey } from 'node:crypto';
 import { errorMessage } from './errors.js';
 
@@ -105,7 +105,7 @@ const EDDSA_CURVES = Object.freeze(['Ed25519', 'Ed448']);
  * @param {Record<string, unknown>} jwk
  * @returns {string}
  */
-function jwkFingerprint(jwk) {
+export function jwkFingerprint(jwk) {
   return [jwk.kty, jwk.crv, jwk.k, jwk.n, jwk.e, jwk.x, jwk.y, jwk.d]
     .map(v => (typeof v === 'string' ? v : ''))
     .join('.');
@@ -123,6 +123,8 @@ function jwkFingerprint(jwk) {
  */
 export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
   const imports = createImportCache();
+  /** @type {WeakMap<Uint8Array, { copy: Buffer, key: KeyObject }>} */
+  const secretImports = new WeakMap();
 
   /**
    * @param {KeyAlgDescriptor} meta
@@ -177,6 +179,10 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
         ErrorCode.INVALID_KEY,
         `alg ${alg} requires an RSA key of at least 2048 bits (RFC 7518 §3.3 / §3.5); got ${modulusLength}`,
       );
+    }
+    const oversized = oversizedRsaKey(key);
+    if (oversized !== undefined) {
+      throw new ErrorClass(ErrorCode.INVALID_KEY, `alg ${alg}: ${oversized}`);
     }
   }
 
@@ -246,6 +252,12 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
       throw new ErrorClass(ErrorCode.INVALID_KEY, `alg ${alg} requires an asymmetric key; raw bytes are HMAC-only`);
     }
     assertHmacLength(key.byteLength, meta, alg);
+    // The same Buffer on every request is the common case; the copy catches
+    // a Buffer whose bytes were changed in place (a reloaded secret).
+    const cached = secretImports.get(key);
+    if (cached && cached.copy.equals(key)) {
+      return cached.key;
+    }
     const bytes = Buffer.isBuffer(key) ? key : Buffer.from(key);
     if (looksLikeAsymmetricKey(bytes)) {
       // The Buffer twin of the PEM-string guard: the classic RS256 -> HS256
@@ -255,16 +267,20 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
         `alg ${alg}: HMAC algorithms take a shared secret, not a PEM or DER key`,
       );
     }
-    return createSecretKey(bytes);
+    const secret = createSecretKey(bytes);
+    secretImports.set(key, { copy: Buffer.from(bytes), key: secret });
+    return secret;
   }
 
   /**
+   * Refuse a JWK that does not declare itself fit for this alg and use.
+   *
    * @param {Record<string, unknown>} jwk
    * @param {KeyAlgDescriptor} meta
    * @param {'sign' | 'verify'} direction
    * @param {string} alg
    */
-  function fromJwk(jwk, meta, direction, alg) {
+  function assertJwkFor(jwk, meta, direction, alg) {
     // RFC 7517 §4.2-4.4: a JWK that declares what it is for may only be
     // used for that — a key published for RS512, for encryption, or
     // without the matching key_op is not a key for this operation.
@@ -294,6 +310,23 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
         ErrorCode.INVALID_KEY,
         `alg ${alg} expects JWK crv ${EDDSA_CURVES.join(' | ')}; got ${JSON.stringify(jwk.crv)}`,
       );
+    }
+  }
+
+  /**
+   * Import a JWK that {@link assertJwkFor} accepted.
+   *
+   * @param {Record<string, unknown>} jwk
+   * @param {KeyAlgDescriptor} meta
+   * @param {'sign' | 'verify'} direction
+   * @param {string} alg
+   * @returns {KeyObject}
+   */
+  function importJwk(jwk, meta, direction, alg) {
+    if (meta.family === 'EdDSA' && jwk.crv === 'Ed25519' && typeof jwk.x === 'string') {
+      if (isSmallOrderEd25519(Buffer.from(jwk.x, 'base64url'))) {
+        throw new ErrorClass(ErrorCode.INVALID_KEY, `alg ${alg}: Ed25519 public key is a point of small order`);
+      }
     }
     if (meta.kty === 'oct') {
       if (typeof jwk.k !== 'string') {
@@ -346,11 +379,20 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
       return fromBytes(/** @type {Buffer | Uint8Array} */ (key), meta, alg);
     }
     if (key && typeof key === 'object' && 'kty' in /** @type {any} */ (key)) {
-      return imports.object(
-        /** @type {object} */ (key),
-        `${alg}:${direction}:${jwkFingerprint(/** @type {any} */ (key))}`,
-        () => fromJwk(/** @type {Record<string, unknown>} */ (key), meta, direction, alg),
-      );
+      const jwk = /** @type {Record<string, unknown>} */ (key);
+      // `alg` / `use` / `key_ops` are not part of the cache tag, so they are
+      // checked on every call, also for a JWK object changed in place.
+      assertJwkFor(jwk, meta, direction, alg);
+      const tag = `${alg}:${direction}:${jwkFingerprint(jwk)}`;
+      const build = () => importJwk(jwk, meta, direction, alg);
+      // A public JWK is shared by its members, so a resolver that returns a
+      // fresh object per call (a database row, re-parsed JSON) still hits.
+      // Private and symmetric keys stay keyed by object identity, so no
+      // secret becomes a Map key.
+      if (jwk.d === undefined && jwk.k === undefined) {
+        return imports.string('', tag, build);
+      }
+      return imports.object(jwk, tag, build);
     }
     return null;
   }
@@ -400,6 +442,60 @@ export function weakRsaModulus(key) {
   return typeof modulusLength === 'number' && modulusLength < 2048 ? modulusLength : undefined;
 }
 
+/** Largest RSA modulus accepted, in bits. */
+export const MAX_RSA_MODULUS_BITS = 8192;
+
+/** Largest RSA public exponent accepted: 32 bits (65537 needs 17). */
+const MAX_RSA_PUBLIC_EXPONENT = 0xffffffffn;
+
+/**
+ * Why an RSA key is too large to verify with cheaply, else `undefined`.
+ * OpenSSL lets `e` be as long as `n` for moduli up to 3072 bits and accepts
+ * moduli up to 16384 bits; either makes every verification against the key
+ * cost tens of times more CPU than a normal key, so a key supplied by
+ * another party (a client's registered JWKS) is a cost lever.
+ *
+ * @param {KeyObject} key
+ * @returns {string | undefined}
+ */
+export function oversizedRsaKey(key) {
+  const details = key.asymmetricKeyDetails;
+  if (typeof details?.modulusLength === 'number' && details.modulusLength > MAX_RSA_MODULUS_BITS) {
+    return `RSA modulus is ${details.modulusLength} bits, above the maximum of ${MAX_RSA_MODULUS_BITS}`;
+  }
+  if (typeof details?.publicExponent === 'bigint' && details.publicExponent > MAX_RSA_PUBLIC_EXPONENT) {
+    return 'RSA public exponent is larger than 32 bits';
+  }
+  return undefined;
+}
+
+/**
+ * True when `bytes` is a single DER SEQUENCE whose length field covers
+ * exactly the whole buffer, the outer shape of every SPKI, PKCS#1, PKCS#8
+ * and SEC1 key. A cheap structural precheck before trying the parsers.
+ *
+ * @param {Uint8Array} bytes
+ * @returns {boolean}
+ */
+export function derSequenceSpansBuffer(bytes) {
+  if (bytes.length < 2 || bytes[0] !== 0x30) {
+    return false;
+  }
+  const first = bytes[1];
+  if (first < 0x80) {
+    return bytes.length === 2 + first;
+  }
+  const lengthBytes = first & 0x7f;
+  if (lengthBytes === 0 || lengthBytes > 4 || bytes.length < 2 + lengthBytes) {
+    return false;
+  }
+  let length = 0;
+  for (let i = 0; i < lengthBytes; i++) {
+    length = length * 256 + bytes[2 + i];
+  }
+  return bytes.length === 2 + lengthBytes + length;
+}
+
 /**
  * True when `bytes` is a PEM block or parses as a DER public / private key
  * (SPKI, PKCS#1, PKCS#8, SEC1). A random secret never parses, so a hit means
@@ -412,8 +508,10 @@ function looksLikeAsymmetricKey(bytes) {
   if (bytes.includes('-----BEGIN ')) {
     return true;
   }
-  // DER keys are a SEQUENCE; skip the parse for anything else
-  if (bytes[0] !== 0x30) {
+  // DER keys are one SEQUENCE spanning the buffer; skip the parse for
+  // anything else. A first byte of 0x30 alone is ASCII "0", the start of
+  // one hex-encoded secret in sixteen.
+  if (!derSequenceSpansBuffer(bytes)) {
     return false;
   }
   const attempts = [

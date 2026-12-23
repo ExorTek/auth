@@ -23,6 +23,7 @@ createRemoteJWKS(
 ```
 
 **`uri`** must use `https://` by default. Pass `allowInsecure: true` for `http://` (dev/test only).
+A URI with credentials (`https://user:pass@…`) throws `INVALID_ARGUMENT`: send them with `headers`.
 
 ### Options
 
@@ -37,7 +38,21 @@ createRemoteJWKS(
 | `maxStale` | `string \| number` | `Infinity` | With `staleWhileError`, how long past `cacheTtl` stale keys may still be served |
 | `signal` | `AbortSignal` | — | Forwarded to the internal fetch |
 | `headers` | `Record<string, string>` | — | Extra headers on the fetch request |
-| `onInvalidKey` | `(header, error) => void` | — | Called on kid-not-found or alg mismatch |
+| `onInvalidKey` | `(header, error) => void` | — | Called on kid-not-found, alg mismatch, or a key that cannot be imported; an error it throws is ignored |
+| `maxResponseSize` | `number` | `1048576` | Max bytes accepted from the endpoint |
+| `allowHost` | `(hostname, url) => boolean \| Promise<boolean>` | — | Awaited before every fetch; only `true` lets the request through |
+
+`maxResponseSize`, `timeout`, `cooldownMs` and `maxCacheKeys` must be non-negative integers, and
+`cacheTtl` and `maxStale` non-negative durations. Anything else (`'1mb'`, `NaN`, `-1`) throws
+`INVALID_ARGUMENT` at creation rather than switching the bound off.
+
+### `allowHost`
+
+Use it when the URI is chosen by someone other than the operator, such as a client's registered
+`jwks_uri`. The gate may be `async` (a DNS lookup, say); it is awaited before every fetch, and
+anything but `true` refuses the fetch with `INVALID_ARGUMENT`. A synchronous answer is also
+checked at creation, so a refused host fails early. The gate sees the host name, not the address
+it resolves to at connect time: put an address check in a custom agent or an egress proxy.
 
 ## Resolver
 
@@ -52,7 +67,11 @@ const { payload } = await verify(token, resolver, { alg: ['ES256'] });
 
 ### `resolver.reload()`
 
-Force-clear the cache and re-fetch. Useful when you know the provider rotated keys.
+Re-fetch now, ignoring `cacheTtl` and the cooldown. Useful when you know the provider rotated keys.
+The key set in use is replaced only when the fetch succeeds. When it fails, `reload()` rejects and
+the old set counts as stale: it keeps resolving under `staleWhileError` (within `maxStale`),
+otherwise resolves fail until a fetch succeeds. A fetch already in flight is awaited, then a new
+one starts.
 
 ### `resolver.cachedKids()`
 
@@ -66,7 +85,11 @@ Returns the `kid` values currently held in cache. Empty before the first fetch.
    rotations without waiting for full TTL expiry.
 4. **Concurrent callers** — coalesce onto a single in-flight fetch.
 5. **Failed fetch** — old cache survives; `lastFetchAt` updates so cooldown applies to both
-   success and failure paths.
+   success and failure paths. The `FETCH_FAILED` error carries the underlying error as `cause`;
+   its message shows the URL without the query string.
+6. **Key that cannot be imported** — a key that passes validation but fails to import (a point
+   off its curve) is `KEY_NOT_FOUND` with the import error as `cause`, calls `onInvalidKey`, and
+   is dropped from the cached set.
 
 ## Stale-while-error
 

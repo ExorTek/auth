@@ -69,7 +69,10 @@ export function serializeFooter(footer) {
 /**
  * Turn decrypted/verified message bytes back into the caller's result:
  * parse JSON when it is an object, validate registered claims, and
- * optionally return the `{ payload, footer }` envelope.
+ * optionally return the `{ payload, footer }` envelope. With
+ * `options.raw: true` the payload and footer come back as the exact
+ * `Buffer`s (a binary payload is not valid UTF-8 text); a claims payload
+ * is still validated.
  *
  * @param {Buffer} message
  * @param {Buffer} footer
@@ -83,18 +86,23 @@ export function finalize(message, footer, options, purpose) {
 
   if (isObject(payload)) {
     validateClaims(payload, options);
-  } else if (options.issuer !== undefined || options.subject !== undefined || options.audience !== undefined) {
+  } else if (
+    options.issuer !== undefined ||
+    options.subject !== undefined ||
+    options.audience !== undefined ||
+    options.requireExp === true ||
+    options.maxAge !== undefined
+  ) {
     // A string / bytes / array payload has no claims to check. Silently
-    // passing would let any such token satisfy an issuer / audience
-    // requirement the caller asked for.
-    throw new PasetoError(
-      ErrorCode.CLAIM_MISMATCH,
-      'issuer / subject / audience were required but the payload is not a claims object',
-    );
+    // passing would let any such token satisfy an issuer / audience / exp /
+    // iat requirement the caller asked for.
+    throw new PasetoError(ErrorCode.CLAIM_MISMATCH, 'claims were required but the payload is not a claims object');
   }
 
+  const raw = options.raw === true;
+  const result = raw ? message : payload;
   if (options.complete === true) {
-    return { payload, footer: footer.toString('utf8'), version: 'v4', purpose };
+    return { payload: result, footer: raw ? footer : footer.toString('utf8'), version: 'v4', purpose };
   }
-  return payload;
+  return result;
 }

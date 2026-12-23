@@ -9,13 +9,23 @@
 
 import { createPublicKey, createPrivateKey, KeyObject } from 'node:crypto';
 import { isObject, isBytes, isString } from '@exortek/shared/predicates';
-import { weakRsaModulus } from '@exortek/shared/normalize-key';
+import { createImportCache, jwkFingerprint, weakRsaModulus } from '@exortek/shared/normalize-key';
 import { JweError, ErrorCode } from './errors.js';
 import { decode as b64uDecode } from './base64url.js';
 
 /**
  * @typedef {import('node:crypto').KeyObject | Buffer | Uint8Array | string | Record<string, unknown>} KeyInput
  */
+
+/**
+ * Imported asymmetric keys, so a service handed the same JWK object or PEM
+ * string on every request does not re-import it each time (an RSA private
+ * import costs about as much as the decryption). JWK objects are keyed by
+ * identity, tagged with a fingerprint of their key members so a key
+ * rotated in place is re-imported; PEM strings live in a bounded map.
+ * Only successful imports are cached.
+ */
+const imports = createImportCache();
 
 /**
  * Normalise caller-supplied symmetric key material to a `Buffer` of the
@@ -74,17 +84,22 @@ export function normalizePublicKey(key) {
     if (isObject(key)) {
       const jwk = /** @type {import('node:crypto').JsonWebKey} */ (key);
       // A JWK carrying `d` is private; reduce it to the public key.
-      return isString(jwk.d)
-        ? createPublicKey(createPrivateKey({ key: jwk, format: 'jwk' }))
-        : createPublicKey({ key: jwk, format: 'jwk' });
+      return imports.object(jwk, `pub:${jwkFingerprint(/** @type {Record<string, unknown>} */ (key))}`, () =>
+        isString(jwk.d)
+          ? createPublicKey(createPrivateKey({ key: jwk, format: 'jwk' }))
+          : createPublicKey({ key: jwk, format: 'jwk' }),
+      );
     }
     if (isString(key)) {
       // PEM — public directly, or a private PEM reduced to its public half.
-      try {
-        return createPublicKey(key);
-      } catch {
-        return createPublicKey(createPrivateKey(key));
-      }
+      const pem = /** @type {string} */ (key);
+      return imports.string(pem, 'pub', () => {
+        try {
+          return createPublicKey(pem);
+        } catch {
+          return createPublicKey(createPrivateKey(pem));
+        }
+      });
     }
   } catch (err) {
     throw new JweError(
@@ -118,10 +133,13 @@ export function normalizePrivateKey(key) {
       if (!isString(jwk.d)) {
         throw new JweError(ErrorCode.INVALID_KEY, 'decryption needs a private JWK (missing "d").');
       }
-      return createPrivateKey({ key: jwk, format: 'jwk' });
+      return imports.object(jwk, `priv:${jwkFingerprint(/** @type {Record<string, unknown>} */ (key))}`, () =>
+        createPrivateKey({ key: jwk, format: 'jwk' }),
+      );
     }
     if (isString(key)) {
-      return createPrivateKey(key);
+      const pem = /** @type {string} */ (key);
+      return imports.string(pem, 'priv', () => createPrivateKey(pem));
     }
   } catch (err) {
     if (err instanceof JweError) {

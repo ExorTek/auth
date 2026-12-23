@@ -48,7 +48,7 @@ When the payload is a plain object and `expiresIn` is set, an `exp` claim
 | `alg` family | Accepts |
 | --- | --- |
 | RSA-OAEP | RSA public key — `KeyObject`, JWK, or PEM (a private key is reduced to public) |
-| ECDH-ES | EC (P-256/384/521) or X25519 public key |
+| ECDH-ES | EC (P-256/384/521), X25519 or X448 public key |
 | A128KW / A256KW | 16- / 32-byte secret — `Buffer` / `Uint8Array`, `oct` JWK, or secret `KeyObject` |
 | dir | symmetric CEK of the exact `enc` size |
 
@@ -58,8 +58,8 @@ When the payload is a plain object and `expiresIn` is set, an `exp` claim
 | --- | --- | --- |
 | `alg` | `string` | **required** — key-management algorithm |
 | `enc` | `string` | **required** — content-encryption algorithm |
-| `kid` | `string` | key id written to the protected header |
-| `header` | `object` | extra protected params; `alg`/`enc`/`kid`/`epk` always win |
+| `kid` | `string` | key id written to the protected header; wins over `header.kid`. A non-string is `INVALID_HEADER` |
+| `header` | `object` | extra protected params, including `crit`. `alg`, `enc`, `zip`, `epk`, `apu`, `apv` and an own `__proto__` are refused (`INVALID_HEADER`); `typ`, `kid`, `cty` must be strings; a non-object is `INVALID_ARGUMENT` |
 | `expiresIn` | `string \| number` | duration (`'1h'`) or ms; stamps `exp` on object payloads |
 | `apu` / `apv` | `string \| Buffer` | ECDH-ES Agreement PartyU/VInfo (ignored otherwise) |
 

@@ -81,7 +81,7 @@ custom async function that overrides the shortcut.
 
 ```js
 sign(payload, key, { alg: 'ES256', typ: 'at+jwt' })    // OAuth2 access token
-verify(token, key, { alg: ['ES256'], typ: 'at+jwt' })  // typ mismatch → INVALID_TYP
+verify(token, key, { alg: ['ES256'], typ: 'at+jwt' })  // also accepts application/at+jwt; mismatch → INVALID_TYP
 ```
 
 ### 7. `maxAge` — iat freshness policy
@@ -142,7 +142,7 @@ import { readFileSync } from 'node:fs'
 const priv = readFileSync('./private.pem', 'utf8')
 const pub  = readFileSync('./server.crt',  'utf8')   // X.509 auto-detected
 
-await sign(payload, priv, { alg: 'RS256' })
+const token = await sign(payload, priv, { alg: 'RS256', expiresIn: '15m' })
 await verify(token, pub, { alg: ['RS256'] })
 ```
 Header (`-----BEGIN PRIVATE KEY-----`, `PUBLIC KEY`, `CERTIFICATE`) is

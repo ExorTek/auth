@@ -17,9 +17,9 @@ that CEK.
 | --- | --- | --- |
 | `RSA-OAEP` | RSA-OAEP (SHA-1) wraps a random CEK | RSA (≥ 2048-bit) |
 | `RSA-OAEP-256` | RSA-OAEP (SHA-256) wraps a random CEK | RSA (≥ 2048-bit) |
-| `ECDH-ES` | ECDH + Concat KDF; derived key **is** the CEK | EC P-256/384/521, X25519 |
-| `ECDH-ES+A128KW` | ECDH derives a KEK; `A128KW` wraps a random CEK | EC / X25519 |
-| `ECDH-ES+A256KW` | ECDH derives a KEK; `A256KW` wraps a random CEK | EC / X25519 |
+| `ECDH-ES` | ECDH + Concat KDF; derived key **is** the CEK | EC P-256/384/521, X25519, X448 |
+| `ECDH-ES+A128KW` | ECDH derives a KEK; `A128KW` wraps a random CEK | EC / X25519 / X448 |
+| `ECDH-ES+A256KW` | ECDH derives a KEK; `A256KW` wraps a random CEK | EC / X25519 / X448 |
 | `A128KW` | AES Key Wrap (RFC 3394) under a 128-bit KEK | 16-byte secret |
 | `A256KW` | AES Key Wrap (RFC 3394) under a 256-bit KEK | 32-byte secret |
 | `dir` | the supplied symmetric key **is** the CEK, no wrapping | secret of the `enc` size |

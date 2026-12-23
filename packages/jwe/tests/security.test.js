@@ -162,9 +162,26 @@ test('unknown critical header is rejected unless declared known', async () => {
 test('a JWE with zip is rejected instead of returning deflated bytes', async () => {
   const { randomBytes } = await import('node:crypto');
   const { encrypt, decrypt } = await import('../src/index.js');
+  const { contentEncrypt } = await import('../src/internal/content.js');
+  const { lookup } = await import('../src/internal/encryptions.js');
   const key = randomBytes(32);
-  const token = await encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', header: { zip: 'DEF' } });
-  await assert.rejects(decrypt(token, key, { alg: ['dir'], enc: ['A256GCM'] }), err => err.code === 'INVALID_HEADER');
+  // encrypt refuses to emit a zip it would not apply, so build the token by hand
+  await assert.rejects(
+    encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', header: { zip: 'DEF' } }),
+    err => err.code === 'INVALID_HEADER',
+  );
+  const encHeader = Buffer.from(JSON.stringify({ alg: 'dir', enc: 'A256GCM', zip: 'DEF' })).toString('base64url');
+  const { iv, ciphertext, tag } = contentEncrypt(
+    lookup('A256GCM'),
+    key,
+    Buffer.from('{"a":1}'),
+    Buffer.from(encHeader),
+  );
+  const token = [encHeader, '', iv, ciphertext, tag].map(p => (typeof p === 'string' ? p : p.toString('base64url')));
+  await assert.rejects(
+    decrypt(token.join('.'), key, { alg: ['dir'], enc: ['A256GCM'] }),
+    err => err.code === 'INVALID_HEADER',
+  );
 });
 
 test('a small bare-number expiresIn is refused as ambiguous', async () => {
@@ -222,4 +239,34 @@ test('compact size limit counts UTF-8 bytes, not characters', async () => {
     () => decrypt(token, key, { alg: ['dir'], enc: ['A256GCM'], maxTokenSize: 150 }),
     isCode(ErrorCode.TOKEN_TOO_LARGE),
   );
+});
+
+// time claims: exp is exclusive, nbf is enforced
+
+test('a token is expired at the second of exp (RFC 7519 §4.1.4)', async () => {
+  const key = randomBytes(32);
+  const opts = { alg: ['dir'], enc: ['A256GCM'] };
+  const now = Math.floor(Date.now() / 1000);
+  const token = await encrypt({ exp: now }, key, { alg: 'dir', enc: 'A256GCM' });
+  await assert.rejects(decrypt(token, key, opts), isCode(ErrorCode.TOKEN_EXPIRED));
+  const ahead = await encrypt({ exp: now + 60 }, key, { alg: 'dir', enc: 'A256GCM' });
+  assert.equal((await decrypt(ahead, key, opts)).payload.exp, now + 60);
+});
+
+test('a payload whose nbf is in the future is TOKEN_NOT_YET_VALID', async () => {
+  const key = randomBytes(32);
+  const opts = { alg: ['dir'], enc: ['A256GCM'] };
+  const now = Math.floor(Date.now() / 1000);
+  const future = await encrypt({ nbf: now + 3600 }, key, { alg: 'dir', enc: 'A256GCM' });
+  await assert.rejects(decrypt(future, key, opts), isCode(ErrorCode.TOKEN_NOT_YET_VALID));
+  assert.equal(new JweError(ErrorCode.TOKEN_NOT_YET_VALID, 'x').status, 401);
+  // inside the tolerance it passes
+  const soon = await encrypt({ nbf: now + 10 }, key, { alg: 'dir', enc: 'A256GCM' });
+  assert.equal((await decrypt(soon, key, { ...opts, clockTolerance: 30 })).payload.nbf, now + 10);
+  const current = await encrypt({ nbf: now }, key, { alg: 'dir', enc: 'A256GCM' });
+  assert.equal((await decrypt(current, key, opts)).payload.nbf, now);
+  for (const nbf of ['1', null, {}]) {
+    const token = await encrypt(JSON.stringify({ nbf }), key, { alg: 'dir', enc: 'A256GCM' });
+    await assert.rejects(decrypt(token, key, opts), isCode(ErrorCode.INVALID_PAYLOAD), JSON.stringify(nbf));
+  }
 });

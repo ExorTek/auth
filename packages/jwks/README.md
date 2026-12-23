@@ -79,7 +79,9 @@ createLocalKeySet(
 ): Promise<LocalKeySet>
 ```
 
-Supported algorithms: `ES256`, `ES384`, `ES512`, `RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`, `EdDSA`.
+Supported algorithms: `ES256`, `ES256K`, `ES384`, `ES512`, `RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`, `EdDSA`.
+
+`curve` must be one the alg signs with: `P-256` for `ES256`, `secp256k1` for `ES256K`, `P-384` for `ES384`, `P-521` for `ES512`, `Ed25519` (default) or `Ed448` for `EdDSA`. Any other curve throws `INVALID_ARGUMENT` at creation and at `rotate`; `addKey` applies the same table. `gracePeriod` must be a non-negative duration.
 
 Returns a `LocalKeySet` with:
 
@@ -106,7 +108,7 @@ handler({
 
 #### `resolve(header)`
 
-Resolver function for `jwt.verify(token, ks.resolve, { alg: [...] })`. Looks up by `kid`, validates `alg` if provided.
+Resolver function for `jwt.verify(token, ks.resolve, { alg: [...] })`. Looks up by `kid`, validates `alg` if provided. Like the remote resolver, it refuses a key whose `use` is not `sig` or whose `key_ops` lacks `verify` (`KEY_NOT_FOUND`).
 
 ```js
 const key = await ks.resolve({ kid: 'sig-2024', alg: 'ES256' });
@@ -118,7 +120,7 @@ const key = await ks.resolve({ kid: 'sig-2024', alg: 'ES256' });
 
 ```ts
 createRemoteJWKS(
-  uri: string,                      // must be https (or http with allowInsecure)
+  uri: string,                      // must be https (or http with allowInsecure), without user:pass@
   options?: RemoteJWKSOptions,
 ): Resolver & { reload, cachedKids }
 ```
@@ -136,16 +138,22 @@ Options:
 | `maxStale` | `Infinity` | With `staleWhileError`, how long past `cacheTtl` stale keys may still be served (ms or duration string) |
 | `signal` | — | `AbortSignal` forwarded to fetch |
 | `headers` | — | Extra headers on the fetch request |
-| `onInvalidKey` | — | `(header, error) => void` — called on kid-not-found or alg mismatch |
+| `onInvalidKey` | — | `(header, error) => void` — called on kid-not-found, alg mismatch, or a key that cannot be imported; an error it throws is ignored |
+| `maxResponseSize` | `1048576` | Max bytes accepted from the endpoint |
+| `allowHost` | — | `(hostname, url) => boolean \| Promise<boolean>` — awaited before every fetch; only `true` lets the request through |
+
+`maxResponseSize`, `timeout`, `cooldownMs` and `maxCacheKeys` must be non-negative integers, `cacheTtl` and `maxStale` non-negative durations; anything else (`'1mb'`, `NaN`) throws `INVALID_ARGUMENT` at creation. A URI with credentials (`https://user:pass@…`) is refused: send them with `headers`. Fetch failures are `FETCH_FAILED` with the underlying error as `cause`; the message shows the URL without its query string.
+
+`allowHost` gates a URI chosen by someone other than the operator (a client's registered `jwks_uri`). A synchronous answer is also checked at creation, so a refused host fails early. The gate sees the host name, not the address it resolves to at connect time: put an address check in a custom agent or an egress proxy.
 
 The returned resolver has `async (header) => KeyObject` signature plus:
 
-- **`reload()`** — force-clear cache and refetch.
+- **`reload()`** — refetch now. The key set in use is replaced only when the fetch succeeds; when it fails, the old set counts as stale (served only under `staleWhileError`) until a fetch succeeds. A fetch already in flight is awaited first.
 - **`cachedKids()`** — kid values currently in cache.
 
 #### Key selection
 
-A token with a `kid` selects the key carrying that `kid`; duplicate kids are disambiguated by `alg`. A token without `kid` must declare `alg` and is accepted only when exactly one key in the set is compatible — it is never tried against every key. Keys whose `use` is not `sig`, or whose `key_ops` lacks `verify`, never verify signatures. Ambiguity is refused with `KEY_NOT_FOUND`; a `kid` whose key declares a different `alg` is `ALG_MISMATCH`.
+A token with a `kid` selects the key carrying that `kid`; duplicate kids are disambiguated by `alg`. A token without `kid` must declare `alg` and is accepted only when exactly one key in the set is compatible — it is never tried against every key. Keys whose `use` is not `sig`, or whose `key_ops` lacks `verify`, never verify signatures. Ambiguity is refused with `KEY_NOT_FOUND`; a `kid` whose key declares a different `alg` is `ALG_MISMATCH`. A key that passes validation but cannot be imported (a point off its curve) is `KEY_NOT_FOUND` with the import error as `cause`, and is dropped from the cached set.
 
 #### Caching and kid-miss refetch
 

@@ -11,7 +11,12 @@ import { lookup as lookupAlg } from './internal/algorithms.js';
 import { lookup as lookupEnc } from './internal/encryptions.js';
 import { wrapCek } from './internal/keymgmt.js';
 import { contentEncrypt } from './internal/content.js';
-import { assertCritForEncrypt, encodePlaintext } from './internal/common.js';
+import {
+  assertCritForEncrypt,
+  assertHeaderStringOption,
+  encodePlaintext,
+  mergeProtectedHeaderBag,
+} from './internal/common.js';
 import { encode as b64uEncode, encodeJson as b64uEncodeJson } from './internal/base64url.js';
 import { assertObject, assertNonEmptyString } from './internal/guards.js';
 
@@ -27,8 +32,9 @@ import { assertObject, assertNonEmptyString } from './internal/guards.js';
  *   `'A256GCM'`, `'A128CBC-HS256'`.
  * @property {string} [kid]  Key ID written to the protected header.
  * @property {Record<string, unknown>} [header]  Extra protected-header
- *   params, merged first; `alg` / `enc` / `kid` and the key-management
- *   params (`epk` / `apu` / `apv`) always win over them.
+ *   params, merged first. `alg`, `enc`, `zip`, `epk`, `apu` and `apv` are
+ *   refused here (INVALID_HEADER); `typ`, `kid` and `cty` must be strings;
+ *   the top-level `kid` wins over `header.kid`. Set `crit` here.
  * @property {string | number} [expiresIn]  When the payload is a JSON
  *   object, stamp an `exp` claim this far in the future (duration string
  *   like `'1h'`, or milliseconds).
@@ -55,10 +61,12 @@ export async function encrypt(payload, key, options) {
   const alg = lookupAlg(options.alg);
   const enc = lookupEnc(options.enc);
 
+  assertHeaderStringOption('kid', options.kid, 'encrypt');
+  const protectedHeader = mergeProtectedHeaderBag({}, options.header, 'encrypt');
+
   const plaintext = encodePlaintext(payload, options);
   const { cek, encryptedKey, header: kmHeader } = wrapCek(alg, enc, key, { apu: options.apu, apv: options.apv });
 
-  const protectedHeader = { ...(options.header ?? {}) };
   protectedHeader.alg = options.alg;
   protectedHeader.enc = options.enc;
   if (options.kid !== undefined) {
@@ -68,7 +76,7 @@ export async function encrypt(payload, key, options) {
   assertCritForEncrypt(protectedHeader);
 
   const encodedProtected = b64uEncodeJson(protectedHeader);
-  const aad = Buffer.from(encodedProtected, 'ascii');
+  const aad = Buffer.from(encodedProtected, 'utf8');
   const { iv, ciphertext, tag } = contentEncrypt(enc, cek, plaintext, aad);
 
   return [encodedProtected, b64uEncode(encryptedKey), b64uEncode(iv), b64uEncode(ciphertext), b64uEncode(tag)].join(

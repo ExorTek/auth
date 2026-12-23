@@ -4,13 +4,11 @@
  * to the algorithm-confusion attacks that plague JWT: there is no
  * negotiable `alg` header, the version dictates the primitive.
  *
- * The registry holds the curated set below, v3 legacy included. See
- * README "Version policy".
+ * The registry holds v4 only; v3, v2 and v1 are not implemented (see the
+ * README "Why not" list).
  *
- *   v4.local    XChaCha20 + keyed BLAKE2b (enc-then-MAC)  — recommended, internal
- *   v4.public   Ed25519                                   — recommended, external
- *   v3.local    AES-256-CTR + HMAC-SHA384 (enc-then-MAC)  — legacy / FIPS interop
- *   v3.public   ECDSA P-384 (raw r‖s over SHA-384)        — legacy / FIPS interop
+ *   v4.local    XChaCha20 + keyed BLAKE2b (enc-then-MAC)  — internal tokens
+ *   v4.public   Ed25519                                   — external tokens
  */
 
 export const V4_LOCAL = 'v4.local';

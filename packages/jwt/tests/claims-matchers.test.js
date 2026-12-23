@@ -8,8 +8,13 @@ const SECRET = randomBytes(32);
 const b64 = value => Buffer.from(value).toString('base64url');
 
 // Raw payload text lets a test carry values JSON.stringify cannot produce (1e400).
+// Adds an `exp` an hour ahead unless the payload sets one: verify requires it.
 function forge(payloadJson) {
-  const head = `${b64('{"alg":"HS256","typ":"JWT"}')}.${b64(payloadJson)}`;
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const body = payloadJson.includes('"exp"')
+    ? payloadJson
+    : `{"exp":${exp}${payloadJson === '{}' ? '' : ','}${payloadJson.slice(1)}`;
+  const head = `${b64('{"alg":"HS256","typ":"JWT"}')}.${b64(body)}`;
   return `${head}.${createHmac('sha256', SECRET).update(head).digest('base64url')}`;
 }
 

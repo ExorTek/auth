@@ -46,3 +46,28 @@ test('validate: RSA private key with "oth" is rejected', async () => {
     code(ErrorCode.INVALID_JWK),
   );
 });
+
+test('validate: the RSA exponent must be minimally encoded, at least 3 and at most 32 bits', async () => {
+  const { publicJwk } = await generate('RSA', { modulusLength: 2048 });
+  const withE = e => ({ ...publicJwk, e: Buffer.from(e).toString('base64url') });
+  // leading zero bytes: the value 1, and a second encoding of 65537
+  assert.throws(() => validate({ ...publicJwk, e: 'AAE' }), code(ErrorCode.INVALID_JWK));
+  assert.throws(() => validate({ ...publicJwk, e: 'AAEAAQ' }), code(ErrorCode.INVALID_JWK));
+  // 5 bytes and 384 bytes
+  assert.throws(() => validate(withE([1, 0, 0, 0, 1])), code(ErrorCode.INVALID_JWK));
+  const big = Buffer.alloc(384, 0xff);
+  assert.throws(() => validate(withE(big)), code(ErrorCode.INVALID_JWK));
+  // 3, 65537 and the largest 32-bit odd value pass
+  assert.doesNotThrow(() => validate(withE([3])));
+  assert.doesNotThrow(() => validate(publicJwk));
+  assert.doesNotThrow(() => validate(withE([0xff, 0xff, 0xff, 0xff])));
+});
+
+test('validate: the RSA modulus is capped at 8192 bits by default; maxModulusBits moves the cap', () => {
+  const n16k = Buffer.alloc(2048, 0xff); // 16384 bits
+  const jwk = { kty: 'RSA', n: n16k.toString('base64url'), e: 'AQAB' };
+  assert.throws(() => validate(jwk), code(ErrorCode.INVALID_JWK));
+  assert.doesNotThrow(() => validate(jwk, { maxModulusBits: 16384 }));
+  assert.throws(() => validate(jwk, { maxModulusBits: 'x' }), code(ErrorCode.INVALID_ARGUMENT));
+  assert.throws(() => validate(jwk, { minModulusBits: 4096, maxModulusBits: 2048 }), code(ErrorCode.INVALID_ARGUMENT));
+});

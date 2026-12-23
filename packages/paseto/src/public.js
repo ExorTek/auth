@@ -11,7 +11,7 @@
 import { signRaw, verifyRaw } from './internal/v4public.js';
 import { serializePayload, serializeFooter, finalize, toBuffer } from './internal/message.js';
 import { assertNonEmptyString } from './internal/guards.js';
-import { assertTokenSize, DEFAULT_MAX_TOKEN_SIZE } from './internal/size.js';
+import { assertTokenSize } from './internal/size.js';
 import { resolveKey } from './key.js';
 
 /**
@@ -38,12 +38,12 @@ export function sign(payload, secretKey, options = {}) {
  * @param {string} token
  * @param {import('./key.js').PasetoKey} publicKey  a v4 `public` key
  * @param {import('./local.js').DecryptOptions} [options]
- * @returns {Record<string, unknown> | string | { payload: unknown, footer: string, version: string, purpose: string }}
+ * @returns {Record<string, unknown> | string | Buffer | { payload: unknown, footer: string | Buffer, version: string, purpose: string }}
  */
 export function verify(token, publicKey, options = {}) {
   const pk = resolveKey(publicKey, 'public', 'verify');
   assertNonEmptyString(token, 'verify.token');
-  assertTokenSize(token, options.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE);
+  assertTokenSize(token, options.maxTokenSize, 'verify');
   const { message, footer } = verifyRaw({
     token,
     publicKey: pk,

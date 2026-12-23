@@ -21,7 +21,7 @@ import {
 
 test('expired token is rejected with TOKEN_EXPIRED', () => {
   const key = generateKey();
-  const token = encrypt({ a: 1 }, key, { expiresIn: '-1s' });
+  const token = encrypt({ exp: new Date(Date.now() - 1000).toISOString() }, key);
   assert.throws(
     () => decrypt(token, key),
     err => err instanceof PasetoError && err.code === ErrorCode.TOKEN_EXPIRED,
@@ -30,13 +30,13 @@ test('expired token is rejected with TOKEN_EXPIRED', () => {
 
 test('clockTolerance lets a just-expired token through', () => {
   const key = generateKey();
-  const token = encrypt({ a: 1 }, key, { expiresIn: '-2s' });
+  const token = encrypt({ a: 1, exp: new Date(Date.now() - 2000).toISOString() }, key);
   assert.equal(decrypt(token, key, { clockTolerance: '10s' }).a, 1);
 });
 
 test('not-yet-valid token is rejected with NOT_YET_VALID', () => {
   const key = generateKey();
-  const token = encrypt({ a: 1 }, key, { notBefore: '1h' });
+  const token = encrypt({ a: 1 }, key, { notBefore: '1h', expiresIn: '2h' });
   assert.throws(
     () => decrypt(token, key),
     err => err instanceof PasetoError && err.code === ErrorCode.NOT_YET_VALID,
@@ -45,7 +45,7 @@ test('not-yet-valid token is rejected with NOT_YET_VALID', () => {
 
 test('issuer / subject / audience mismatches raise the jwt error codes', () => {
   const key = generateKey();
-  const token = encrypt({ x: 1 }, key, { issuer: 'a', subject: 's', audience: 'aud1' });
+  const token = encrypt({ x: 1 }, key, { issuer: 'a', subject: 's', audience: 'aud1', expiresIn: '1h' });
   assert.equal(decrypt(token, key, { issuer: 'a', subject: 's', audience: 'aud1' }).x, 1);
   for (const [bad, code] of [
     [{ issuer: 'b' }, 'INVALID_ISSUER'],
@@ -104,7 +104,7 @@ test('an over-large token is rejected before any crypto (TOKEN_TOO_LARGE)', () =
     err => err instanceof PasetoError && err.code === ErrorCode.TOKEN_TOO_LARGE,
   );
   // A tighter maxTokenSize is honoured…
-  const token = encrypt({ a: 1 }, key);
+  const token = encrypt({ a: 1 }, key, { expiresIn: '1h' });
   assert.throws(
     () => decrypt(token, key, { maxTokenSize: 8 }),
     err => err.code === ErrorCode.TOKEN_TOO_LARGE,
@@ -143,10 +143,10 @@ test('each operation only takes its own key purpose', () => {
 
 test('keys.local / keys.public wrap existing raw material', () => {
   const raw = generateKey().export();
-  const token = encrypt({ ok: 1 }, keys.local(raw));
+  const token = encrypt({ ok: 1 }, keys.local(raw), { expiresIn: '1h' });
   assert.equal(decrypt(token, keys.local(raw)).ok, 1);
   const { secretKey, publicKey } = generateKeyPair();
-  assert.equal(verify(sign({ ok: 2 }, secretKey), keys.public(publicKey.export())).ok, 2);
+  assert.equal(verify(sign({ ok: 2 }, secretKey, { expiresIn: '1h' }), keys.public(publicKey.export())).ok, 2);
 });
 
 test('a trailing "." (empty footer) is not a second spelling of the token', () => {
@@ -193,7 +193,7 @@ test('small bare-number durations are refused as ambiguous', () => {
 
 test('options override claims already present on the payload', () => {
   const key = generateKey();
-  const token = encrypt({ iss: 'evil', aud: 'evil', sub: 'evil', exp: '2099-01-01T00:00:00.000Z' }, key, {
+  const token = encrypt({ iss: 'evil', aud: 'evil', sub: 'evil' }, key, {
     issuer: 'api',
     audience: 'web',
     subject: 'u1',
@@ -232,7 +232,7 @@ test('RFC 3339 offsets are accepted', () => {
 test('requireExp rejects a token without exp', () => {
   const key = generateKey();
   const token = encrypt({ a: 1 }, key);
-  assert.equal(decrypt(token, key).a, 1);
+  assert.equal(decrypt(token, key, { requireExp: false }).a, 1);
   assert.throws(
     () => decrypt(token, key, { requireExp: true }),
     err => err instanceof PasetoError && err.code === ErrorCode.CLAIM_MISMATCH,
@@ -245,10 +245,10 @@ test('maxAge rejects old and future-dated iat, and a missing iat', () => {
   const old = encrypt({ iat: new Date(Date.now() - 3600_000).toISOString() }, key, { iat: false });
   const future = encrypt({ iat: new Date(Date.now() + 3600_000).toISOString() }, key, { iat: false });
   const none = encrypt({ a: 1 }, key, { iat: false });
-  const fresh = encrypt({ a: 1 }, key);
+  const fresh = encrypt({ a: 1 }, key, { expiresIn: '1h' });
   for (const t of [old, future, none]) {
     assert.throws(
-      () => decrypt(t, key, { maxAge: '10m' }),
+      () => decrypt(t, key, { maxAge: '10m', requireExp: false }),
       err => err instanceof PasetoError && err.code === ErrorCode.CLAIM_MISMATCH,
     );
   }
@@ -261,9 +261,75 @@ test('signature and nbf failures use the jwt code names, old enum members alias 
   assert.equal(ErrorCode.TOKEN_NOT_YET_VALID, 'TOKEN_NOT_YET_VALID');
   assert.equal(ErrorCode.NOT_YET_VALID, 'TOKEN_NOT_YET_VALID');
   const key = generateKey();
-  const early = encrypt({ a: 1 }, key, { notBefore: '1h' });
+  const early = encrypt({ a: 1 }, key, { notBefore: '1h', expiresIn: '2h' });
   assert.throws(() => decrypt(early, key), { code: 'TOKEN_NOT_YET_VALID', status: 401 });
   const { secretKey } = generateKeyPair();
   const token = sign({ a: 1 }, secretKey);
   assert.throws(() => verify(token, generateKeyPair().publicKey), { code: 'INVALID_SIGNATURE', status: 401 });
+});
+
+test('requireExp and maxAge refuse a payload that is not a claims object', () => {
+  const key = generateKey();
+  const { secretKey, publicKey } = generateKeyPair();
+  for (const payload of ['user@x', '[1,2]']) {
+    const local = encrypt(payload, key);
+    const pub = sign(payload, secretKey);
+    for (const opts of [{ requireExp: true }, { maxAge: '1h' }]) {
+      for (const run of [() => decrypt(local, key, opts), () => verify(pub, publicKey, opts)]) {
+        assert.throws(run, err => {
+          assert.ok(err instanceof PasetoError);
+          assert.equal(err.code, ErrorCode.CLAIM_MISMATCH);
+          assert.match(err.message, /claims were required but the payload is not a claims object/);
+          return true;
+        });
+      }
+    }
+  }
+});
+
+test('maxTokenSize must be a non-negative safe integer', () => {
+  const key = generateKey();
+  const { secretKey, publicKey } = generateKeyPair();
+  const local = encrypt({ a: 1 }, key, { expiresIn: '1h' });
+  const pub = sign({ a: 1 }, secretKey, { expiresIn: '1h' });
+  for (const maxTokenSize of ['8kb', '8192', NaN, -1, 1.5, Infinity, null]) {
+    for (const run of [
+      () => decrypt(local, key, { maxTokenSize }),
+      () => verify(pub, publicKey, { maxTokenSize }),
+      () => decode(local, { maxTokenSize }),
+    ]) {
+      assert.throws(
+        run,
+        err => err instanceof PasetoError && err.code === ErrorCode.INVALID_ARGUMENT,
+        String(maxTokenSize),
+      );
+    }
+  }
+  assert.equal(decrypt(local, key, { maxTokenSize: 4096 }).a, 1);
+});
+
+test('a non-positive expiresIn is refused', () => {
+  const key = generateKey();
+  const { secretKey } = generateKeyPair();
+  for (const expiresIn of ['-1h', '0s', '-1s', 0]) {
+    assert.throws(
+      () => encrypt({ a: 1 }, key, { expiresIn }),
+      err => err instanceof PasetoError && err.code === ErrorCode.INVALID_ARGUMENT,
+      String(expiresIn),
+    );
+    assert.throws(
+      () => sign({ a: 1 }, secretKey, { expiresIn }),
+      err => err instanceof PasetoError && err.code === ErrorCode.INVALID_ARGUMENT,
+      String(expiresIn),
+    );
+  }
+});
+
+test('payload.exp together with expiresIn is refused', () => {
+  const key = generateKey();
+  assert.throws(
+    () => encrypt({ exp: '2099-01-01T00:00:00Z' }, key, { expiresIn: '1h' }),
+    err => err instanceof PasetoError && err.code === ErrorCode.INVALID_ARGUMENT,
+  );
+  assert.equal(decrypt(encrypt({ exp: '2099-01-01T00:00:00Z' }, key), key).exp, '2099-01-01T00:00:00Z');
 });

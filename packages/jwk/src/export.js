@@ -16,7 +16,7 @@ import { isString } from '@exortek/shared/predicates';
 
 import { JwkError, ErrorCode } from './internal/errors.js';
 import { assertObject, invalidArgument } from './internal/guards.js';
-import { applyMetadata, parseMetadata } from './internal/metadata.js';
+import { applyMetadata, parseMetadata, publicKeyOps } from './internal/metadata.js';
 
 /**
  * @typedef {Object} ExportJWKOptions
@@ -129,5 +129,6 @@ export function toPublic(jwk) {
     delete clone.qi;
     delete clone.oth;
   }
+  publicKeyOps(clone);
   return clone;
 }

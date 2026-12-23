@@ -31,7 +31,7 @@ const { payload: out } = await decryptJson(jwe, rsaPrivateKey, {
 
 ```ts
 encryptJson(payload, recipients, options) → Promise<GeneralJwe>
-decryptJson(jwe, key, options) → Promise<{ protectedHeader, unprotectedHeader, header, payload }>
+decryptJson(jwe, key, options) → Promise<{ protectedHeader, unprotectedHeader, header, payload, kid, aad }>
 ```
 
 `protectedHeader` holds only what the authentication tag covers;
@@ -39,22 +39,31 @@ decryptJson(jwe, key, options) → Promise<{ protectedHeader, unprotectedHeader,
 `header` the joint header the recipient was processed with. The three
 header sources must be disjoint (RFC 7516 §7.2.1) and `crit` must be
 protected — an unprotected copy of a protected parameter is
-`INVALID_HEADER`, never a silent override. `maxTokenSize` (default 64 KiB)
-and `maxRecipients` (default 8) bound the work before any unwrap.
+`INVALID_HEADER`, never a silent override. `maxTokenSize` (default 64 KiB,
+the sum of the members) and `maxRecipients` (default 4) bound the work before
+any unwrap; both must be non-negative integers.
 
 `decryptJson` accepts both the General shape (a `recipients` array) and the
 Flattened shape (a single recipient inlined at the top level).
 
 `key` takes the same forms as [`decrypt`](/jwe/decrypt): a key, a JWK array, `{ kid, key }`
 entries or a `(header) => key` function. The key is selected per recipient from
-its joint header, and recipients are tried in order until one decrypts.
+its joint header, and recipients are tried in order until one decrypts. A
+resolver error with `code: 'KEY_NOT_FOUND'` (what the `@exortek/jwks` resolvers
+throw for an unknown `kid`) or `keyNotFound: true` moves on to the next
+recipient; any other resolver error is rethrown as is. When `key` is a single
+JWK with a `kid`, recipients that name another `kid` are skipped without an
+unwrap attempt.
 
 ## `encryptJson` options
 
 - **`recipients`** — `[{ key, alg, kid?, header?, apu?, apv? }]`, non-empty.
 - **`options.enc`** — required content-encryption algorithm.
-- **`options.header`** — extra protected params (`enc` lives here). A
-  parameter may not be set both here and on a recipient.
+- **`options.header`** — extra protected params (`enc` lives here), including
+  `crit`. `alg`, `enc`, `zip`, `epk`, `apu` and `apv` are refused
+  (`INVALID_HEADER`); `typ`, `kid` and `cty` must be strings. A parameter may
+  not be set both here and on a recipient. A recipient's `header` follows the
+  same rules and also refuses `crit`, which must be protected.
 - **`options.aad`** — optional JWE AAD (`string` / `Buffer`), bound into the
   tag and emitted as the `aad` member.
 - **`options.expiresIn`** — stamps `exp` on object payloads.
@@ -73,6 +82,16 @@ its joint header, and recipients are tried in order until one decrypts.
 ```js
 const jwe = await encryptJson(payload, recipients, { enc: 'A256GCM', aad: 'tenant-42' });
 // Tampering with jwe.aad (or the protected header) fails the tag → DECRYPTION_FAILED.
+
+const { payload, aad } = await decryptJson(jwe, key, options);
+aad.toString(); // 'tenant-42' — the bytes the tag authenticated
 ```
+
+<Callout type="warning">
+  Read the AAD from `result.aad`, never from the `aad` member of the object you
+  received. `decryptJson` refuses an `aad` member that is not canonical base64url
+  with `INVALID_TOKEN`, so the value in the result is exactly what was
+  authenticated.
+</Callout>
 
 Next: [algorithms →](/jwe/algorithms)

@@ -62,3 +62,8 @@ test('verify: name must also be a header member', () => {
 test('verify: undefined crit passes', () => {
   assertVerifySide(undefined, {}, new Set(['b64']));
 });
+
+test('a listed name must be an own member, not an inherited one', () => {
+  assert.throws(() => assertSignSide(['toString'], {}), /no such member/);
+  assert.throws(() => assertVerifySide(['toString'], {}, ['toString']), /no such member/);
+});

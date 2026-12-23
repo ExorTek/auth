@@ -8,23 +8,29 @@
  * are only valid as the sole recipient.
  */
 
-import { randomBytes } from 'node:crypto';
-import { isArray, isObject, isString } from '@exortek/shared/predicates';
-import { DEFAULT_MAX_JSON_SIZE, assertTokenSize } from '@exortek/shared/token-size';
+import { KeyObject, randomBytes } from 'node:crypto';
+import { isArray, isBytes, isObject, isString } from '@exortek/shared/predicates';
+import { DEFAULT_MAX_JSON_SIZE } from '@exortek/shared/token-size';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { lookup as lookupEnc } from './internal/encryptions.js';
 import { wrapCek, unwrapCek } from './internal/keymgmt.js';
-import { requireAllowlist } from './internal/allowlist.js';
+import { assertAllowed, requireAllowlist } from './internal/allowlist.js';
 import { optionalBytes } from './internal/bytes.js';
 import { resolveKey } from './internal/resolver.js';
 import { contentEncrypt, contentDecrypt } from './internal/content.js';
 import {
   assertCritForEncrypt,
+  assertHeaderKid,
   assertHeaderObject,
+  assertHeaderStringOption,
+  assertKnownCriticalHeaders,
   checkCrit,
   decodePlaintext,
   encodePlaintext,
   enforceExpiry,
+  mergeProtectedHeaderBag,
+  mergeRecipientHeaderBag,
+  readLimit,
   resolveClockTolerance,
 } from './internal/common.js';
 import {
@@ -46,7 +52,9 @@ import { JweError, ErrorCode } from './internal/errors.js';
  * @property {KeyInput} key
  * @property {string} alg  Key-management algorithm for this recipient.
  * @property {string} [kid]
- * @property {Record<string, unknown>} [header]  Extra per-recipient header params.
+ * @property {Record<string, unknown>} [header]  Extra per-recipient (unprotected) header params.
+ *   `alg`, `enc`, `zip`, `epk`, `apu`, `apv` and `crit` are refused (INVALID_HEADER); `typ`, `kid`
+ *   and `cty` must be strings.
  * @property {string | Buffer | Uint8Array} [apu]
  * @property {string | Buffer | Uint8Array} [apv]
  */
@@ -54,7 +62,9 @@ import { JweError, ErrorCode } from './internal/errors.js';
 /**
  * @typedef {Object} EncryptJsonOptions
  * @property {string} enc  Content-encryption algorithm (REQUIRED).
- * @property {Record<string, unknown>} [header]  Extra protected-header params.
+ * @property {Record<string, unknown>} [header]  Extra protected-header params. `alg`, `enc`, `zip`,
+ *   `epk`, `apu` and `apv` are refused (INVALID_HEADER); `typ`, `kid` and `cty` must be strings. Set
+ *   `crit` here.
  * @property {string | Buffer | Uint8Array} [aad]  Optional JWE AAD, bound into the tag.
  * @property {string | number} [expiresIn]
  */
@@ -70,12 +80,16 @@ import { JweError, ErrorCode } from './internal/errors.js';
  */
 
 /**
+ * The AEAD input of RFC 7516 §5.1 step 14. Both parts are strict base64url
+ * by the time they get here (the protected header has been decoded, the
+ * `aad` member checked), so they are plain ASCII.
+ *
  * @param {string} encodedProtected
  * @param {string} [encodedAad]
  * @returns {Buffer}
  */
 function buildAad(encodedProtected, encodedAad) {
-  return Buffer.from(encodedAad === undefined ? encodedProtected : `${encodedProtected}.${encodedAad}`, 'ascii');
+  return Buffer.from(encodedAad === undefined ? encodedProtected : `${encodedProtected}.${encodedAad}`, 'utf8');
 }
 
 /**
@@ -98,7 +112,8 @@ export async function encryptJson(payload, recipients, options) {
   const enc = lookupEnc(options.enc);
   const plaintext = encodePlaintext(payload, options);
 
-  const protectedHeader = { ...(options.header ?? {}), enc: options.enc };
+  const protectedHeader = mergeProtectedHeaderBag({}, options.header, 'encryptJson');
+  protectedHeader.enc = options.enc;
   assertCritForEncrypt(protectedHeader);
   const encodedProtected = b64uEncodeJson(protectedHeader);
   const encodedAad = options.aad === undefined ? undefined : b64uEncode(optionalBytes(options.aad, 'aad'));
@@ -112,9 +127,11 @@ export async function encryptJson(payload, recipients, options) {
       throw new JweError(ErrorCode.INVALID_ARGUMENT, 'encryptJson: each recipient needs a string "alg".');
     }
     const alg = lookupAlg(recipient.alg);
+    assertHeaderStringOption('kid', recipient.kid, 'encryptJson');
+    const header = mergeRecipientHeaderBag({}, recipient.header, 'encryptJson');
+    header.alg = recipient.alg;
     const result = wrapCek(alg, enc, recipient.key, { apu: recipient.apu, apv: recipient.apv }, sharedCek);
     cek = result.cek;
-    const header = /** @type {Record<string, unknown>} */ ({ ...(recipient.header ?? {}), alg: recipient.alg });
     if (recipient.kid !== undefined) {
       header.kid = recipient.kid;
     }
@@ -150,12 +167,53 @@ export async function encryptJson(payload, recipients, options) {
  * @typedef {import('./decrypt.js').DecryptOptions} DecryptOptions
  */
 
-const DEFAULT_MAX_RECIPIENTS = 8;
+const DEFAULT_MAX_RECIPIENTS = 4;
+
+/** Top-level members of a General or Flattened JWE that carry data. */
+const JWE_MEMBERS = ['protected', 'unprotected', 'header', 'encrypted_key', 'aad', 'iv', 'ciphertext', 'tag'];
+
+/**
+ * Size of a JWE JSON object for the size guard: the UTF-8 length of each
+ * string member plus the serialised length of each header object,
+ * without re-serialising the whole object (which doubled the cost of a
+ * large JWE). Close to the serialised size; it leaves out only the JSON
+ * punctuation.
+ *
+ * @param {Record<string, unknown>} jwe
+ * @returns {number}
+ */
+function measureJwe(jwe) {
+  let bytes = 0;
+  /** @param {unknown} value */
+  const add = value => {
+    if (isString(value)) {
+      bytes += Buffer.byteLength(/** @type {string} */ (value), 'utf8');
+    } else if (isObject(value)) {
+      try {
+        bytes += Buffer.byteLength(JSON.stringify(value), 'utf8');
+      } catch (cause) {
+        throw new JweError(ErrorCode.INVALID_TOKEN, 'decryptJson: a header member is not JSON.', { cause });
+      }
+    }
+  };
+  for (const name of JWE_MEMBERS) {
+    add(jwe[name]);
+  }
+  if (isArray(jwe.recipients)) {
+    for (const recipient of /** @type {Array<Record<string, unknown>>} */ (jwe.recipients)) {
+      add(recipient.header);
+      add(recipient.encrypted_key);
+    }
+  }
+  return bytes;
+}
 
 /**
  * Decrypt a General or Flattened JWE JSON serialization. `maxTokenSize`
- * (default 64 KiB, the serialized JSON) and `maxRecipients` (default 8)
- * bound the work before any recipient is tried.
+ * (default 64 KiB, the sum of the members) and `maxRecipients` (default 4)
+ * bound the work before any recipient is tried. When `key` is a single
+ * JWK with a `kid`, recipients whose header names another `kid` are
+ * skipped without an unwrap attempt.
  *
  * @param {GeneralJwe | Record<string, unknown>} jwe
  * @param {import('./internal/resolver.js').DecryptKey} key  as for `decrypt`; the key is selected per recipient from its joint header
@@ -165,6 +223,9 @@ const DEFAULT_MAX_RECIPIENTS = 8;
 export async function decryptJson(jwe, key, options) {
   assertObject(options, 'decryptJson.options');
   resolveClockTolerance(options);
+  const maxTokenSize = readLimit(options, 'maxTokenSize', DEFAULT_MAX_JSON_SIZE, 'decryptJson');
+  const maxRecipients = readLimit(options, 'maxRecipients', DEFAULT_MAX_RECIPIENTS, 'decryptJson');
+  assertKnownCriticalHeaders(options.knownCriticalHeaders, 'decryptJson');
   const algAllowlist = requireAllowlist(options.alg, ErrorCode.MISSING_ALG_ALLOWLIST, 'alg', 'decryptJson');
   const encAllowlist = requireAllowlist(options.enc, ErrorCode.MISSING_ENC_ALLOWLIST, 'enc', 'decryptJson');
   if (!isObject(jwe) || !isString(jwe.protected)) {
@@ -173,28 +234,40 @@ export async function decryptJson(jwe, key, options) {
 
   // Bound the work before decoding anything: each recipient is a key
   // unwrap attempt (potentially an ECDH / RSA operation).
-  assertTokenSize(
-    JSON.stringify(jwe),
-    options.maxTokenSize ?? DEFAULT_MAX_JSON_SIZE,
-    (bytes, max) =>
-      new JweError(ErrorCode.TOKEN_TOO_LARGE, `decryptJson: JWE is ${bytes} bytes, over the ${max} limit.`),
-  );
   const recipientList = normalizeRecipients(jwe);
-  for (const recipient of recipientList) {
-    if (!isObject(recipient) || (recipient.header !== undefined && !isObject(recipient.header))) {
-      throw new JweError(ErrorCode.INVALID_TOKEN, 'decryptJson: every recipient must be an object.');
-    }
-  }
-  const maxRecipients = options.maxRecipients ?? DEFAULT_MAX_RECIPIENTS;
   if (recipientList.length > maxRecipients) {
     throw new JweError(
       ErrorCode.INVALID_TOKEN,
       `decryptJson: JWE has ${recipientList.length} recipients, over maxRecipients=${maxRecipients}.`,
     );
   }
+  for (const recipient of recipientList) {
+    if (!isObject(recipient) || (recipient.header !== undefined && !isObject(recipient.header))) {
+      throw new JweError(ErrorCode.INVALID_TOKEN, 'decryptJson: every recipient must be an object.');
+    }
+  }
+  const bytes = measureJwe(jwe);
+  if (bytes > maxTokenSize) {
+    throw new JweError(
+      ErrorCode.TOKEN_TOO_LARGE,
+      `decryptJson: JWE is ${bytes} bytes, over the ${maxTokenSize} limit.`,
+    );
+  }
 
   const protectedHeader = assertHeaderObject(b64uDecodeJson(/** @type {string} */ (jwe.protected)));
-  const encodedAad = jwe.aad === undefined ? undefined : /** @type {string} */ (jwe.aad);
+  // The `aad` member must be strict base64url: the tag authenticates its
+  // text, and the caller reads the decoded bytes back from the result. A
+  // lenient decoder would hand the caller a different value than the one
+  // that was authenticated.
+  /** @type {Buffer | undefined} */
+  let aadBytes;
+  if (jwe.aad !== undefined) {
+    if (!isString(jwe.aad)) {
+      throw new JweError(ErrorCode.INVALID_TOKEN, 'decryptJson: "aad" must be a base64url string.');
+    }
+    aadBytes = b64uDecode(/** @type {string} */ (jwe.aad));
+  }
+  const encodedAad = aadBytes === undefined ? undefined : /** @type {string} */ (jwe.aad);
   const aad = buildAad(/** @type {string} */ (jwe.protected), encodedAad);
 
   /** @type {Buffer | undefined} */
@@ -220,6 +293,8 @@ export async function decryptJson(jwe, key, options) {
   /** @type {{ error: unknown } | undefined} */
   let resolverFailure;
 
+  const singleKid = singleJwkKid(key);
+
   for (const recipient of recipientList) {
     const perRecipient = recipient.header ?? {};
     // RFC 7516 §7.2.1: protected, shared-unprotected and per-recipient
@@ -231,19 +306,17 @@ export async function decryptJson(jwe, key, options) {
       throw new JweError(ErrorCode.INVALID_HEADER, '"crit" must appear in the protected header only.');
     }
     const header = { ...protectedHeader, ...sharedUnprotected, ...perRecipient };
+    assertHeaderKid(header);
+    if (singleKid !== undefined && header.kid !== undefined && header.kid !== singleKid) {
+      // Not this caller's key: skip the private-key operation.
+      lastError = new JweError(
+        ErrorCode.KEY_NOT_FOUND,
+        `decryptJson: recipient kid ${JSON.stringify(header.kid)} does not match the key's kid.`,
+      );
+      continue;
+    }
     try {
-      if (!isString(header.alg) || !algAllowlist.includes(/** @type {string} */ (header.alg))) {
-        throw new JweError(
-          ErrorCode.ALGORITHM_MISMATCH,
-          `recipient "alg" ${JSON.stringify(header.alg)} is not in the allowlist.`,
-        );
-      }
-      if (!isString(header.enc) || !encAllowlist.includes(/** @type {string} */ (header.enc))) {
-        throw new JweError(
-          ErrorCode.ENCRYPTION_MISMATCH,
-          `"enc" ${JSON.stringify(header.enc)} is not in the allowlist.`,
-        );
-      }
+      assertAllowed(header, algAllowlist, encAllowlist, 'recipient');
       checkCrit(header, options);
       const alg = lookupAlg(/** @type {string} */ (header.alg));
       const enc = lookupEnc(/** @type {string} */ (header.enc));
@@ -252,8 +325,16 @@ export async function decryptJson(jwe, key, options) {
       try {
         recipientKey = await resolveKey(key, header, alg.alg);
       } catch (err) {
-        // A resolver outage must not look like a wrong key.
+        // A resolver that does not know this recipient's key (a JWKS
+        // resolver throws its own KEY_NOT_FOUND) means "not this one": try
+        // the next recipient. Anything else is an outage, which must not
+        // look like a wrong key.
         if (!(err instanceof JweError)) {
+          if (isKeyNotFound(err)) {
+            throw new JweError(ErrorCode.KEY_NOT_FOUND, err instanceof Error ? err.message : String(err), {
+              cause: err,
+            });
+          }
           resolverFailure = { error: err };
         }
         throw err;
@@ -304,7 +385,35 @@ export async function decryptJson(jwe, key, options) {
     header: matchedHeader,
     payload,
     kid: /** @type {string | undefined} */ (matchedHeader.kid),
+    aad: aadBytes,
   };
+}
+
+/**
+ * The `kid` of a single JWK passed as the key, else `undefined` (a key
+ * array, a resolver, a KeyObject, raw bytes or a JWK without `kid`).
+ *
+ * @param {unknown} key
+ * @returns {string | undefined}
+ */
+function singleJwkKid(key) {
+  if (!isObject(key) || isArray(key) || isBytes(key) || key instanceof KeyObject) {
+    return undefined;
+  }
+  const kid = /** @type {Record<string, unknown>} */ (key).kid;
+  return isString(kid) ? /** @type {string} */ (kid) : undefined;
+}
+
+/**
+ * A resolver error that says "no such key", whichever package threw it.
+ *
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+function isKeyNotFound(err) {
+  return (
+    isObject(err) && /** @type {any} */ (err.code === 'KEY_NOT_FOUND' || /** @type {any} */ (err).keyNotFound === true)
+  );
 }
 
 /**

@@ -148,10 +148,11 @@ export const revokeAll = pair.revokeAll;
  * Verify an access token minted by `create` / `rotate`. Unlike a bare
  * `jwt.verify`, this refuses a signed refresh token (`typ: 'refresh+jwt'`)
  * even when the verifier happens to hold the refresh key, and pins
- * `access.typ` when the pair was configured with one.
+ * `access.typ` when the pair was configured with one (a top-level `typ`
+ * applies when `access.typ` is unset).
  *
  * @param {string} accessToken
- * @param {{ secret: { access: KeyInput }, access: { alg: string, typ?: string | string[] } } & Omit<import('./claims.js').ClaimsOptions, 'typ'>} options
+ * @param {{ secret: { access: KeyInput }, access: { alg: string, typ?: string | string[] } } & import('./claims.js').ClaimsOptions} options
  * @returns {Promise<import('./verify.js').VerifyResult>}
  */
 export async function verifyAccess(accessToken, options) {
@@ -161,7 +162,9 @@ export async function verifyAccess(accessToken, options) {
     throw invalidArgument('verifyAccess.options must carry secret.access and access.alg');
   }
   const { secret, access, ...claims } = options;
-  const result = await verify(accessToken, secret.access, { ...claims, typ: access.typ, alg: [access.alg] });
+  // `access.typ` wins; a top-level `typ` (the jwt.verify spelling) is honoured when it is unset.
+  const typ = access.typ ?? claims.typ;
+  const result = await verify(accessToken, secret.access, { ...claims, typ, alg: [access.alg] });
   if (result.header.typ === REFRESH_TYP || result.payload.kind === 'refresh') {
     throw new JwtError(ErrorCode.INVALID_TYP, 'verifyAccess: a refresh token is not an access token');
   }

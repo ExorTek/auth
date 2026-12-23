@@ -20,7 +20,13 @@
 
 import { createPublicKey, KeyObject } from 'node:crypto';
 
-import { ed25519PrivateKey, ed25519PublicKey, rawFromKeyObject, symmetricKey } from './internal/keys.js';
+import {
+  assertEd25519KeyObject,
+  ed25519PrivateKey,
+  ed25519PublicKey,
+  rawFromKeyObject,
+  symmetricKey,
+} from './internal/keys.js';
 import { PasetoError, ErrorCode } from './internal/errors.js';
 
 const CONSTRUCT = Symbol('PasetoKey');
@@ -208,6 +214,9 @@ export const keys = Object.freeze({
     if (material instanceof KeyObject && material.type !== 'private') {
       throw new PasetoError(ErrorCode.INVALID_KEY_PURPOSE, 'keys.secret requires a private Ed25519 key');
     }
+    if (material instanceof KeyObject) {
+      assertEd25519KeyObject(material, 'secret');
+    }
     const privateKey = ed25519PrivateKey(material);
     const seed = rawFromKeyObject(privateKey);
     const pub = rawFromKeyObject(createPublicKey(privateKey));
@@ -224,6 +233,11 @@ export const keys = Object.freeze({
     if (material instanceof KeyObject && material.type !== 'public') {
       throw new PasetoError(ErrorCode.INVALID_KEY_PURPOSE, 'keys.public requires a public Ed25519 key');
     }
-    return makeKey('public', rawFromKeyObject(ed25519PublicKey(material)));
+    if (material instanceof KeyObject) {
+      assertEd25519KeyObject(material, 'public');
+    }
+    // A KeyObject is re-read through the byte path, which refuses small-order points.
+    const bytes = material instanceof KeyObject ? rawFromKeyObject(material) : material;
+    return makeKey('public', rawFromKeyObject(ed25519PublicKey(bytes)));
   },
 });

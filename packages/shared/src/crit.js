@@ -26,7 +26,7 @@ export function assertSignSide(crit, protectedHeader) {
   }
   shapeChecks(crit);
   for (const name of /** @type {string[]} */ (crit)) {
-    if (!(name in protectedHeader)) {
+    if (!Object.hasOwn(protectedHeader, name)) {
       throw new Error(
         `crit lists ${JSON.stringify(name)} but the protected header has no such member (RFC 7515 §4.1.11)`,
       );
@@ -55,7 +55,7 @@ export function assertVerifySide(crit, protectedHeader, known, extraKnown) {
         { critName: name },
       );
     }
-    if (!(name in protectedHeader)) {
+    if (!Object.hasOwn(protectedHeader, name)) {
       throw new Error(
         `crit lists ${JSON.stringify(name)} but the protected header has no such member (RFC 7515 §4.1.11)`,
       );

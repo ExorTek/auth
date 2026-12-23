@@ -8,7 +8,8 @@
  */
 
 import { assertSignSide as assertCritSign } from './internal/crit.js';
-import { isNumber, isObject, isString } from '@exortek/shared/predicates';
+import { makeAssertHeaderString, makeMergeHeaderBag } from '@exortek/shared/header-bag';
+import { isArray, isNumber, isObject, isString } from '@exortek/shared/predicates';
 
 import { JwtError, ErrorCode } from './internal/errors.js';
 import { assertNonEmptyString, assertObject } from './internal/guards.js';
@@ -16,6 +17,15 @@ import { lookup as lookupAlg } from './internal/algorithms.js';
 import { normalizeKey } from './internal/keys.js';
 import { encode as b64uEncode, encodeJson as b64uEncodeJson } from './internal/base64url.js';
 import { injectClaims } from './claims.js';
+
+/**
+ * `alg` and `crit` have dedicated sign options, and `b64` (RFC 7797) would
+ * switch to an unencoded payload that JWT does not use; the free-form
+ * `header` bag may not carry them.
+ */
+const mergeHeaderBag = makeMergeHeaderBag(JwtError, ErrorCode, ['alg', 'crit', 'b64']);
+
+const assertHeaderStringOption = makeAssertHeaderString(JwtError, ErrorCode);
 
 /**
  * @typedef {import('./internal/keys.js').KeyInput} KeyInput
@@ -27,11 +37,12 @@ import { injectClaims } from './claims.js';
  * @property {string} [issuer]
  * @property {string | string[]} [audience]
  * @property {string} [subject]
- * @property {boolean | { size?: number, encoding?: string } | (() => string | Promise<string>)} [jwtId]
+ * @property {boolean | { size?: number, encoding?: 'hex' | 'base64url' | 'base64' | 'crockford' | 'uuid' } | (() => string | Promise<string>)} [jwtId]  `size` is a positive integer of random bytes (default 16); `encoding` defaults to `'hex'`.
  * @property {string} [nonce]
  * @property {string} [typ]                                  Header `typ`. Default `'JWT'`. `'at+jwt'` for RFC 9068.
  * @property {string} [kid]
- * @property {Record<string, unknown>} [header]
+ * @property {Record<string, unknown> | null} [header]       Extra protected header members. `alg`, `crit` and `b64` are refused; `typ` / `kid` / `cty` must be strings.
+ * @property {string[]} [crit]                               Critical header names (RFC 7515 §4.1.11); each must be a member of the header.
  * @property {boolean} [noTimestamp]
  * @property {boolean} [returnMetadata]
  *
@@ -71,10 +82,20 @@ export async function sign(payload, key, options) {
   const header = _buildHeader(alg, options);
   assertCritSign(header.crit, header);
 
-  const encHeader = b64uEncodeJson(header);
-  const encPayload = b64uEncodeJson(claimSet);
+  const encHeader = _encodeJson(header, ErrorCode.INVALID_HEADER, 'header');
+  const encPayload = _encodeJson(claimSet, ErrorCode.INVALID_PAYLOAD, 'payload');
   const signingInput = Buffer.from(`${encHeader}.${encPayload}`, 'utf8');
-  const signature = await meta.sign(keyObj, signingInput);
+  let signature;
+  try {
+    signature = await meta.sign(keyObj, signingInput);
+  } catch (err) {
+    if (err instanceof JwtError) {
+      throw err;
+    }
+    // node:crypto refuses some key / alg pairs only when signing (an
+    // rsa-pss key under RS256); keep the package's error class.
+    throw new JwtError(ErrorCode.INVALID_KEY, `sign: the key cannot sign with ${alg}`, { cause: err });
+  }
   const encSig = b64uEncode(signature);
 
   const token = `${encHeader}.${encPayload}.${encSig}`;
@@ -101,30 +122,39 @@ export async function sign(payload, key, options) {
 }
 
 /**
+ * `JSON.stringify` throws a `TypeError` on a BigInt or a cycle.
+ *
+ * @param {Record<string, unknown>} value
+ * @param {string} code
+ * @param {string} part
+ * @returns {string}
+ */
+function _encodeJson(value, code, part) {
+  try {
+    return b64uEncodeJson(value);
+  } catch (err) {
+    throw new JwtError(code, `sign: ${part} cannot be serialised as JSON`, { cause: err });
+  }
+}
+
+/**
  * @param {string} alg
  * @param {SignOptions} options
  * @returns {Record<string, unknown>}
  */
 function _buildHeader(alg, options) {
-  if (options.typ !== undefined && typeof options.typ !== 'string') {
-    throw new JwtError(ErrorCode.INVALID_HEADER, 'sign: `typ` must be a string when set');
-  }
-  /** @type {Record<string, unknown>} */
-  const header = { alg, typ: 'JWT' };
-  if (isObject(options.header)) {
-    for (const [k, v] of Object.entries(options.header)) {
-      if (k === 'alg') {
-        continue;
-      }
-      header[k] = v;
-    }
-  }
+  assertHeaderStringOption('typ', options.typ, 'sign');
+  assertHeaderStringOption('kid', options.kid, 'sign');
+  const header = mergeHeaderBag({ alg, typ: 'JWT' }, options.header, 'sign');
   // The top-level options win over the same members of `options.header`.
   if (options.typ !== undefined) {
     header.typ = options.typ;
   }
   if (options.kid !== undefined) {
     header.kid = options.kid;
+  }
+  if (options.crit !== undefined) {
+    header.crit = isArray(options.crit) ? [...options.crit] : options.crit;
   }
   return header;
 }

@@ -27,14 +27,14 @@ test('a key from the other copy is an instance of PasetoKey', () => {
 
 test('sign / verify take keys from the other copy', () => {
   const { secretKey, publicKey } = cjs.generateKeyPair();
-  const token = esm.sign({ sub: 'u1' }, secretKey);
+  const token = esm.sign({ sub: 'u1' }, secretKey, { expiresIn: '1h' });
   assert.equal(esm.verify(token, publicKey).sub, 'u1');
   assert.equal(cjs.verify(token, esm.keys.public(publicKey.export())).sub, 'u1');
 });
 
 test('encrypt / decrypt take keys from the other copy', () => {
   const key = cjs.generateKey();
-  const token = esm.encrypt({ sub: 'u2' }, key);
+  const token = esm.encrypt({ sub: 'u2' }, key, { expiresIn: '1h' });
   assert.equal(cjs.decrypt(token, key).sub, 'u2');
   assert.equal(esm.decrypt(token, key).sub, 'u2');
 });

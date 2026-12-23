@@ -695,3 +695,234 @@ describe('resolver — use and key_ops', () => {
     assert.equal((await resolver({ kid: 'k1', alg: 'ES256' })).type, 'public');
   });
 });
+
+describe('createRemoteJWKS — credentials and failure causes', () => {
+  afterEach(() => mock.restoreAll());
+
+  test('refuses a URI that carries a username or password', () => {
+    for (const uri of [
+      'https://user:pass@example.com/jwks',
+      'https://user@example.com/jwks',
+      'https://:pw@example.com/jwks',
+    ]) {
+      assert.throws(
+        () => createRemoteJWKS(uri),
+        err => {
+          assert.ok(err instanceof JwksError);
+          assert.equal(err.code, ErrorCode.INVALID_ARGUMENT);
+          assert.match(err.message, /options\.headers/);
+          assert.doesNotMatch(err.message, /pass/);
+          return true;
+        },
+        uri,
+      );
+    }
+  });
+
+  test('a network failure keeps the query string out of the message and the original error as cause', async () => {
+    const original = Object.assign(new TypeError('fetch failed: https://example.com/jwks?token=abc'), {
+      cause: { code: 'ECONNREFUSED' },
+    });
+    mockFetch(async () => {
+      throw original;
+    });
+    const resolver = createRemoteJWKS('https://example.com/jwks?token=abc');
+    const err = await resolver({ kid: 'k1', alg: 'ES256' }).catch(e => e);
+    assert.ok(err instanceof JwksError);
+    assert.equal(err.code, ErrorCode.FETCH_FAILED);
+    assert.doesNotMatch(err.message, /token=abc/);
+    assert.match(err.message, /ECONNREFUSED/);
+    assert.equal(err.cause, original);
+  });
+});
+
+describe('createRemoteJWKS — numeric options are type-checked', () => {
+  const BAD = ['1mb', '5000', NaN, -1, 1.5, Infinity, null, true];
+
+  for (const name of ['maxResponseSize', 'timeout', 'cooldownMs', 'maxCacheKeys']) {
+    test(`${name} must be a non-negative safe integer`, () => {
+      for (const value of BAD) {
+        assert.throws(
+          () => createRemoteJWKS('https://example.com/jwks', { [name]: value }),
+          err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT,
+          `${name}=${String(value)}`,
+        );
+      }
+      assert.equal(typeof createRemoteJWKS('https://example.com/jwks', { [name]: 0 }), 'function');
+    });
+  }
+
+  for (const name of ['cacheTtl', 'maxStale']) {
+    test(`${name} must be a duration`, () => {
+      for (const value of ['ten minutes', NaN, -1, '-5m', null, true, {}]) {
+        assert.throws(
+          () => createRemoteJWKS('https://example.com/jwks', { [name]: value }),
+          err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT,
+          `${name}=${String(value)}`,
+        );
+      }
+      assert.equal(typeof createRemoteJWKS('https://example.com/jwks', { [name]: '5m' }), 'function');
+      assert.equal(typeof createRemoteJWKS('https://example.com/jwks', { [name]: 60_000 }), 'function');
+    });
+  }
+});
+
+describe('createRemoteJWKS — allowHost is awaited and checked before every fetch', () => {
+  afterEach(() => mock.restoreAll());
+
+  test('an async allowHost that resolves to false blocks the fetch', async () => {
+    const fn = mockFetch(async () => okResponse(fakeJwksResponse()));
+    const resolver = createRemoteJWKS('https://internal.example/jwks', { allowHost: async () => false });
+    await assert.rejects(
+      resolver({ kid: 'k1', alg: 'ES256' }),
+      err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT && /not allowed/.test(err.message),
+    );
+    assert.equal(fn.mock.callCount(), 0);
+  });
+
+  test('an async allowHost that resolves to true lets the fetch through', async () => {
+    mockFetch(async () => okResponse(fakeJwksResponse()));
+    const resolver = createRemoteJWKS('https://idp.example/jwks', { allowHost: async () => true });
+    assert.equal((await resolver({ kid: 'k1', alg: 'ES256' })).type, 'public');
+  });
+
+  test('only true passes: a truthy non-boolean is refused', () => {
+    for (const value of [1, 'yes', {}]) {
+      assert.throws(
+        () => createRemoteJWKS('https://idp.example/jwks', { allowHost: () => value }),
+        err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT,
+        String(value),
+      );
+    }
+  });
+
+  test('the decision is re-checked before a later fetch', async () => {
+    const fn = mockFetch(async () => okResponse(fakeJwksResponse()));
+    let allowed = true;
+    const resolver = createRemoteJWKS('https://idp.example/jwks', { allowHost: () => allowed, cooldownMs: 0 });
+    await resolver({ kid: 'k1', alg: 'ES256' });
+    allowed = false;
+    await assert.rejects(resolver.reload(), err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT);
+    assert.equal(fn.mock.callCount(), 1);
+  });
+
+  test('an allowHost that throws refuses the fetch with a JwksError', async () => {
+    const fn = mockFetch(async () => okResponse(fakeJwksResponse()));
+    const boom = new Error('dns down');
+    const resolver = createRemoteJWKS('https://idp.example/jwks', {
+      allowHost: async () => {
+        throw boom;
+      },
+    });
+    const err = await resolver({ kid: 'k1', alg: 'ES256' }).catch(e => e);
+    assert.ok(err instanceof JwksError);
+    assert.equal(err.code, ErrorCode.INVALID_ARGUMENT);
+    assert.equal(err.cause, boom);
+    assert.equal(fn.mock.callCount(), 0);
+  });
+});
+
+describe('resolver.reload — the working key set survives a failed reload', () => {
+  afterEach(() => mock.restoreAll());
+
+  const down = () => ({ ok: false, status: 503, headers: new Map(), text: async () => '' });
+
+  test('with staleWhileError the old keys keep resolving after reload() fails', async () => {
+    let healthy = true;
+    mockFetch(async () => (healthy ? okResponse(fakeJwksResponse()) : down()));
+    const resolver = createRemoteJWKS('https://example.com/jwks', { staleWhileError: true });
+    await resolver({ kid: 'k1', alg: 'ES256' });
+    healthy = false;
+    await assert.rejects(resolver.reload(), { code: ErrorCode.FETCH_FAILED });
+    assert.deepEqual(resolver.cachedKids(), ['k1']);
+    assert.equal((await resolver({ kid: 'k1', alg: 'ES256' })).type, 'public');
+  });
+
+  test('without staleWhileError a failed reload() is reported by the next resolve', async () => {
+    let healthy = true;
+    mockFetch(async () => (healthy ? okResponse(fakeJwksResponse()) : down()));
+    const resolver = createRemoteJWKS('https://example.com/jwks');
+    await resolver({ kid: 'k1', alg: 'ES256' });
+    healthy = false;
+    await assert.rejects(resolver.reload(), { code: ErrorCode.FETCH_FAILED });
+    await assert.rejects(resolver({ kid: 'k1', alg: 'ES256' }), { code: ErrorCode.FETCH_FAILED });
+  });
+
+  test('once the endpoint is back, the next resolve after the cooldown fetches again', async () => {
+    let healthy = true;
+    const fn = mockFetch(async () => (healthy ? okResponse(fakeJwksResponse()) : down()));
+    const resolver = createRemoteJWKS('https://example.com/jwks', { cooldownMs: 0 });
+    await resolver({ kid: 'k1', alg: 'ES256' });
+    healthy = false;
+    await assert.rejects(resolver.reload());
+    healthy = true;
+    assert.equal((await resolver({ kid: 'k1', alg: 'ES256' })).type, 'public');
+    assert.equal(fn.mock.callCount(), 3);
+  });
+
+  test('reload() during an in-flight fetch waits for it, then fetches again', async () => {
+    /** @type {(v: unknown) => void} */
+    let release = () => {};
+    let calls = 0;
+    mockFetch(async () => {
+      calls += 1;
+      if (calls === 1) {
+        await new Promise(r => {
+          release = r;
+        });
+      }
+      return okResponse(fakeJwksResponse());
+    });
+    const resolver = createRemoteJWKS('https://example.com/jwks');
+    const first = resolver({ kid: 'k1', alg: 'ES256' });
+    await new Promise(r => setImmediate(r));
+    const reloading = resolver.reload();
+    release(undefined);
+    await first;
+    await reloading;
+    assert.equal(calls, 2);
+  });
+});
+
+describe('resolver — a key that validates but cannot be imported', () => {
+  afterEach(() => mock.restoreAll());
+
+  // Right lengths, but not a point on P-256: validate() passes, import fails.
+  const OFF_CURVE = {
+    kty: 'EC',
+    crv: 'P-256',
+    kid: 'bad',
+    alg: 'ES256',
+    x: Buffer.alloc(32, 1).toString('base64url'),
+    y: Buffer.alloc(32, 2).toString('base64url'),
+  };
+
+  test('raises KEY_NOT_FOUND with the import error as cause, calls onInvalidKey and drops the kid', async () => {
+    mockFetch(async () => okResponse(fakeJwksResponse([SAMPLE_EC_JWK, OFF_CURVE])));
+    const seen = [];
+    const resolver = createRemoteJWKS('https://example.com/jwks', {
+      onInvalidKey: (header, err) => seen.push([header.kid, err.code]),
+    });
+    const err = await resolver({ kid: 'bad', alg: 'ES256' }).catch(e => e);
+    assert.ok(err instanceof JwksError, String(err));
+    assert.equal(err.code, ErrorCode.KEY_NOT_FOUND);
+    assert.ok(err.cause instanceof Error);
+    assert.deepEqual(seen, [['bad', ErrorCode.KEY_NOT_FOUND]]);
+    assert.deepEqual(resolver.cachedKids(), ['k1']);
+    assert.equal((await resolver({ kid: 'k1', alg: 'ES256' })).type, 'public');
+  });
+
+  test('an onInvalidKey that throws does not replace the JwksError', async () => {
+    mockFetch(async () => okResponse(fakeJwksResponse()));
+    const resolver = createRemoteJWKS('https://example.com/jwks', {
+      cooldownMs: 60_000,
+      onInvalidKey: () => {
+        throw new TypeError('logger broke');
+      },
+    });
+    await resolver({ kid: 'k1', alg: 'ES256' });
+    const err = await resolver({ kid: 'missing', alg: 'ES256' }).catch(e => e);
+    assert.ok(err instanceof JwksError, String(err));
+    assert.equal(err.code, ErrorCode.KEY_NOT_FOUND);
+  });
+});

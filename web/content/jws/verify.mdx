@@ -31,8 +31,8 @@ verifyDetached(token, detachedPayload, keyish, options) → Promise<{ header, pa
 | Field                   | Type                | Notes                                                                                        |
 | ----------------------- | ------------------- | -------------------------------------------------------------------------------------------- |
 | `alg`                   | `string[]`          | **REQUIRED.** Non-empty array of accepted JOSE algorithm identifiers.                         |
-| `knownCriticalHeaders`  | `Iterable<string>`  | Extra `crit` names this verifier is prepared to process. `b64` is always accepted.            |
-| `maxTokenSize`          | `number`            | Default 8192 bytes. Larger tokens raise `TOKEN_TOO_LARGE` before any parsing.                 |
+| `knownCriticalHeaders`  | `Iterable<string>`  | Extra `crit` names this verifier is prepared to process. `b64` is always accepted. A string is refused (`INVALID_ARGUMENT`), not read per character. Names RFC 7515 §4.1 defines (`alg`, `kid`, …) may never appear in `crit`. |
+| `maxTokenSize`          | `number`            | Default 8192 bytes. A positive integer. Larger tokens raise `TOKEN_TOO_LARGE` before any parsing. |
 
 ## Key input
 
@@ -42,7 +42,7 @@ The second argument is polymorphic. All five shapes are first-class.
 | ------------------------------ | ------------------------------------------------------------------------------------ |
 | `KeyObject` (public / secret)  | Used directly.                                                                        |
 | `Buffer` / `Uint8Array`        | HMAC secret. Non-HS* algorithms raise `INVALID_KEY`.                                 |
-| JWK object                     | Normalised into a `KeyObject` (once per object). `kty` must match the algorithm family; a declared `alg`, `use` (`sig`) or `key_ops` (`verify`) must match too. |
+| JWK object                     | Normalised into a `KeyObject` (a public JWK once per set of key members, a private one once per object). `kty` must match the algorithm family; a declared `alg`, `use` (`sig`) or `key_ops` (`verify`) must match too, checked on every call. RSA keys above 8192 bits or with an exponent above 32 bits and small-order Ed25519 keys raise `INVALID_KEY`. |
 | JWK array (JWKS-like)          | Picked by matching `kid` against the token's header. Single-key array bypasses match. |
 | `async (header) => key`        | Awaited, then normalised. Return a `KeyObject`, JWK, or `Buffer`.                     |
 

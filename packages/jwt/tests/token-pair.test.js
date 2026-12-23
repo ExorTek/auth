@@ -503,6 +503,24 @@ test('verifyAccess: accepts an access token, refuses a signed refresh token and 
   store._stop();
 });
 
+test('verifyAccess: a top-level typ pins the type when access.typ is unset', async () => {
+  const { options, store } = fresh();
+  const pair = await create({ sub: 'u1' }, options);
+  // the token carries typ "JWT"; the jwt.verify spelling of the pin must not be dropped
+  await assert.rejects(
+    verifyAccess(pair.accessToken, { ...options, typ: 'at+jwt' }),
+    err => err instanceof JwtError && err.code === ErrorCode.INVALID_TYP,
+  );
+  const ok = await verifyAccess(pair.accessToken, { ...options, typ: 'JWT' });
+  assert.equal(ok.payload.sub, 'u1');
+  // access.typ still wins over the top-level option
+  await assert.rejects(
+    verifyAccess(pair.accessToken, { ...options, typ: 'JWT', access: { ...options.access, typ: 'at+jwt' } }),
+    err => err.code === ErrorCode.INVALID_TYP,
+  );
+  store._stop();
+});
+
 test('rotate: a grace replay returns the same successor and the store never holds it in clear', async () => {
   const { options, store } = fresh();
   options.reuseWindow = '10s';

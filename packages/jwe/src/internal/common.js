@@ -1,14 +1,16 @@
 /**
  * Cross-surface helpers shared by the compact and JSON serializations —
- * plaintext ↔ bytes conversion, optional `exp` stamping / enforcement,
+ * plaintext ↔ bytes conversion, optional `exp` stamping, `exp` / `nbf`
+ * enforcement,
  * and `crit` (RFC 7516 §4.1.13) validation.
  */
 
-import { isObject, isBytes, isArray, isString, isNumber } from '@exortek/shared/predicates';
+import { isObject, isBytes, isArray, isString, isNumber, isFunction } from '@exortek/shared/predicates';
 import * as sc from '@exortek/shared/crit';
+import { makeMergeHeaderBag, makeAssertHeaderString } from '@exortek/shared/header-bag';
 import { parseDuration, isAmbiguousBareMs } from '@exortek/shared/duration';
 import { JweError, ErrorCode } from './errors.js';
-import { invalidArgument } from './guards.js';
+import { invalidArgument, assertNonNegativeInt } from './guards.js';
 
 const BARE_NUMBER_RE = /^\s*\d+(?:\.\d+)?\s*$/;
 
@@ -126,8 +128,11 @@ export function resolveClockTolerance(options) {
 }
 
 /**
- * Enforce an `exp` claim if the decrypted payload carries one. A present
- * but non-numeric `exp` is rejected rather than skipped.
+ * Enforce the `exp` and `nbf` claims if the decrypted payload carries
+ * them. The token is expired from the second of `exp` on (RFC 7519
+ * §4.1.4: the current time must be before it) and not valid before `nbf`
+ * (§4.1.5), each widened by `clockTolerance`. A present but non-numeric
+ * claim is rejected rather than skipped.
  *
  * @param {unknown} payload
  * @param {{ clockTolerance?: number | string }} options
@@ -136,17 +141,30 @@ export function enforceExpiry(payload, options) {
   if (!isPlainObject(payload)) {
     return;
   }
-  const exp = /** @type {Record<string, unknown>} */ (payload).exp;
-  if (exp === undefined) {
+  const { exp, nbf } = /** @type {Record<string, unknown>} */ (payload);
+  if (exp === undefined && nbf === undefined) {
     return;
-  }
-  if (!isNumber(exp) || !Number.isFinite(exp)) {
-    throw new JweError(ErrorCode.INVALID_PAYLOAD, '"exp" claim must be a finite NumericDate.');
   }
   const now = Math.floor(Date.now() / 1000);
   const tolerance = resolveClockTolerance(options);
-  if (now > exp + tolerance) {
-    throw new JweError(ErrorCode.TOKEN_EXPIRED, `token expired at ${new Date(exp * 1000).toISOString()}.`);
+  if (exp !== undefined) {
+    if (!isNumber(exp) || !Number.isFinite(exp)) {
+      throw new JweError(ErrorCode.INVALID_PAYLOAD, '"exp" claim must be a finite NumericDate.');
+    }
+    if (now >= exp + tolerance) {
+      throw new JweError(ErrorCode.TOKEN_EXPIRED, `token expired at ${new Date(exp * 1000).toISOString()}.`);
+    }
+  }
+  if (nbf !== undefined) {
+    if (!isNumber(nbf) || !Number.isFinite(nbf)) {
+      throw new JweError(ErrorCode.INVALID_PAYLOAD, '"nbf" claim must be a finite NumericDate.');
+    }
+    if (nbf > now + tolerance) {
+      throw new JweError(
+        ErrorCode.TOKEN_NOT_YET_VALID,
+        `token is not valid before ${new Date(nbf * 1000).toISOString()}.`,
+      );
+    }
   }
 }
 
@@ -227,3 +245,78 @@ export function assertHeaderObject(header) {
   }
   return /** @type {Record<string, unknown>} */ (header);
 }
+
+/**
+ * Read a numeric limit option: the fallback when unset, else a
+ * non-negative safe integer. A string such as `'8kb'` would compare as
+ * `NaN` and switch the limit off, so it is refused.
+ *
+ * @param {Record<string, unknown>} options
+ * @param {string} name
+ * @param {number} fallback
+ * @param {string} fnName
+ * @returns {number}
+ */
+export function readLimit(options, name, fallback, fnName) {
+  const value = options[name];
+  if (value === undefined) {
+    return fallback;
+  }
+  assertNonNegativeInt(value, `${fnName}.options.${name}`);
+  return /** @type {number} */ (value);
+}
+
+/**
+ * `knownCriticalHeaders` must be an iterable of strings. A string is
+ * refused: iterating it would opt in to each of its characters.
+ *
+ * @param {unknown} value
+ * @param {string} fnName
+ */
+export function assertKnownCriticalHeaders(value, fnName) {
+  if (value === undefined) {
+    return;
+  }
+  const iterable = isArray(value) || (isObject(value) && isFunction(/** @type {any} */ (value)[Symbol.iterator]));
+  if (!iterable || ![.../** @type {Iterable<unknown>} */ (value)].every(isString)) {
+    throw invalidArgument(`${fnName}.options.knownCriticalHeaders must be an array of strings.`);
+  }
+}
+
+/**
+ * Refuse a header whose `kid` is present but not a string (RFC 7516
+ * §4.1.6). The header is attacker-chosen and reaches the caller's key
+ * resolver before any tag is checked: an object or array there could
+ * turn a lookup such as `db.keys.findOne({ kid })` into a query operator.
+ *
+ * @param {Record<string, unknown>} header
+ */
+export function assertHeaderKid(header) {
+  if (header.kid !== undefined && !isString(header.kid)) {
+    throw new JweError(ErrorCode.INVALID_HEADER, '"kid" header parameter must be a string.');
+  }
+}
+
+/**
+ * Names `options.header` may not carry: set by the library (`alg`, `enc`,
+ * the ECDH-ES `epk` / `apu` / `apv`) or not implemented (`zip`), so the
+ * bag cannot emit a header the sender never applied.
+ */
+const RESERVED_BAG_NAMES = ['alg', 'enc', 'zip', 'epk', 'apu', 'apv'];
+
+/**
+ * Merge `options.header` into a protected header: an object or nothing,
+ * own keys only, no `__proto__`, no reserved name, string `typ` / `kid` /
+ * `cty`. `crit` stays allowed here: it is how a sender marks an extension
+ * critical.
+ */
+export const mergeProtectedHeaderBag = makeMergeHeaderBag(JweError, ErrorCode, RESERVED_BAG_NAMES);
+
+/**
+ * Same merge for a JSON recipient's unprotected header, where `crit` is
+ * refused too: RFC 7516 §4.1.13 requires it to be integrity protected.
+ */
+export const mergeRecipientHeaderBag = makeMergeHeaderBag(JweError, ErrorCode, [...RESERVED_BAG_NAMES, 'crit']);
+
+/** Refuse a non-string top-level `kid` option. */
+export const assertHeaderStringOption = makeAssertHeaderString(JweError, ErrorCode);
