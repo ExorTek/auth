@@ -150,6 +150,20 @@ export function memoryStore(options = {}) {
   }
 
   /**
+   * Mark a record revoked and take it out of its user's index. The record
+   * itself stays (so `get` still reports it revoked) until the sweep; out of
+   * the index it no longer counts toward `maxSessionsPerUser`, so the cap
+   * never evicts a live session to make room next to a dead one.
+   *
+   * @param {SessionRecord} rec
+   * @param {string} [reason]
+   */
+  function revokeRecord(rec, reason) {
+    markRevoked(rec, reason);
+    removeIndex(rec);
+  }
+
+  /**
    * Revoke the user's live sessions, all but `keepSid` when one is given.
    *
    * @param {string} uid
@@ -165,7 +179,7 @@ export function memoryStore(options = {}) {
       }
       const rec = map.get(sid);
       if (rec && !rec.revoked) {
-        markRevoked(rec, reason);
+        revokeRecord(rec, reason);
         count++;
       }
     }
@@ -230,7 +244,7 @@ export function memoryStore(options = {}) {
       if (!rec) {
         return false;
       }
-      markRevoked(rec, reason);
+      revokeRecord(rec, reason);
       return true;
     },
 
@@ -239,7 +253,7 @@ export function memoryStore(options = {}) {
       if (!rec || rec.revoked) {
         return false;
       }
-      markRevoked(rec, reason);
+      revokeRecord(rec, reason);
       return true;
     },
 
