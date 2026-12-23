@@ -84,7 +84,7 @@ export async function revokeFamilyTokens(config, familyId) {
   // Marker first: a rotation or a first refresh-token mint that is in flight
   // while the members are walked is still covered by it.
   await config.stores.revocation.revoke(`fid:${familyId}`, config.refreshTokenTtlMs);
-  await config.stores.refresh.revokeFamily(familyId);
+  await config.stores.refresh.revokeFamily(familyId, config.refreshTokenTtlMs);
 }
 
 /**

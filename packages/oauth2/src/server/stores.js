@@ -235,7 +235,9 @@ export function createRevocationStore(options) {
  *   token was already rotated or revoked (a concurrent redemption won), so the
  *   grant treats it as reuse. A store that resolves nothing is treated as a
  *   successful rotation (pre-CAS custom stores).
- * @property {(familyId: string) => Promise<void>} revokeFamily
+ * @property {(familyId: string, ttlMs?: number) => Promise<void>} revokeFamily
+ *   Burn the family. `ttlMs` is how long a token of the family can still be
+ *   presented; a store that marks the family as a whole keeps the mark that long.
  */
 
 /**
