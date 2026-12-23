@@ -248,9 +248,6 @@ export async function finish(params) {
 
   const assertion = decodeResponseFields(envelope.response);
   const { clientDataJSON, authDataBytes, userHandle } = assertion;
-  let userHandleVerified =
-    resolveCredential === undefined &&
-    matchUserHandle(userHandle, /** @type {StoredCredential} */ (credential).userHandle);
   const clientData = verifyClientData(
     {
       clientDataJSON,
@@ -267,9 +264,6 @@ export async function finish(params) {
     resolveCredential === undefined
       ? credential
       : await lookUpCredential(resolveCredential, /** @type {string} */ (presentedId), userHandle, expectedUserId);
-  if (resolveCredential !== undefined) {
-    userHandleVerified = matchUserHandle(userHandle, stored.userHandle);
-  }
 
   const { userId: challengeUserId } = await consumePasskeyChallenge({
     challengeToken,
@@ -298,6 +292,10 @@ export async function finish(params) {
   );
 
   verifyAssertionSignature(stored, assertion);
+  // The userHandle is compared only now: compared earlier, CREDENTIAL_MISMATCH
+  // versus SIGNATURE_INVALID would tell a caller without the private key
+  // whether a guessed handle (the app's user id) owns a credential id.
+  const userHandleVerified = matchUserHandle(userHandle, /** @type {StoredCredential} */ (stored).userHandle);
   const cloneWarning = checkCounter(authData.signCount, stored.counter, onCounterRollback);
 
   return {

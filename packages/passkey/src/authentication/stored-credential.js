@@ -9,7 +9,7 @@ import { importCoseKey, assertKeyMatchesAlgorithm } from '../cose/key.js';
 import { decode as decodeCbor } from '../cbor/decode.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import { invalidArgument } from '../internal/guards.js';
-import { isString, isObject, isInteger } from '@exortek/shared/predicates';
+import { isString, isObject, isInteger, isBytes } from '@exortek/shared/predicates';
 
 /**
  * The stored record the RP hands back, in any of the key forms it may have kept.
@@ -138,22 +138,37 @@ export function matchUserHandle(userHandle, storedHandle) {
   if (!userHandle || storedHandle === undefined) {
     return false;
   }
-  let expected;
-  try {
-    expected = isString(storedHandle) ? base64url.decode(storedHandle) : Buffer.from(storedHandle);
-  } catch (err) {
-    throw invalidArgument(
-      `authentication.finish: credential.userHandle must be a base64url string or bytes (${/** @type {Error} */ (err).message})`,
-      { cause: err },
-    );
-  }
-  if (!Buffer.from(userHandle).equals(expected)) {
+  if (!Buffer.from(userHandle).equals(/** @type {Buffer} */ (decodeStoredHandle(storedHandle)))) {
     throw new PasskeyError(
       ErrorCode.CREDENTIAL_MISMATCH,
       "authentication.finish: response.userHandle does not match the credential's userHandle",
     );
   }
   return true;
+}
+
+/**
+ * @param {unknown} storedHandle  `credential.userHandle`
+ * @returns {Buffer | undefined}
+ */
+function decodeStoredHandle(storedHandle) {
+  if (storedHandle === undefined) {
+    return undefined;
+  }
+  if (isBytes(storedHandle)) {
+    return Buffer.from(storedHandle);
+  }
+  try {
+    if (!isString(storedHandle)) {
+      throw new TypeError(`got ${typeof storedHandle}`);
+    }
+    return base64url.decode(storedHandle);
+  } catch (err) {
+    throw invalidArgument(
+      `authentication.finish: credential.userHandle must be a base64url string or bytes (${/** @type {Error} */ (err).message})`,
+      { cause: err },
+    );
+  }
 }
 
 /**
@@ -178,6 +193,9 @@ export function assertStoredCredential(credential, presentedId, expectedUserId) 
   if (!isString(credential.id)) {
     throw invalidArgument('authentication.finish: credential.id (base64url, as returned by registration) is required');
   }
+  // Its shape is checked here; its value is compared with the assertion's
+  // only after the signature verified (see matchUserHandle).
+  decodeStoredHandle(credential.userHandle);
   if (presentedId !== credential.id) {
     throw new PasskeyError(
       ErrorCode.CREDENTIAL_MISMATCH,
