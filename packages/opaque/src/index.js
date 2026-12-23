@@ -52,8 +52,11 @@ function assertHashAlgo(hashAlgo, name) {
  * }} CreateOptions
  */
 
-// Reserved record field holding the absolute expiry (ms since epoch).
+// Reserved record fields: the absolute expiry and the issue time (ms since
+// epoch). Both are stripped from the metadata `verify` returns.
 const EXP_FIELD = '_exp';
+const IAT_FIELD = '_iat';
+const RESERVED_FIELDS = [EXP_FIELD, IAT_FIELD];
 
 // No token `create` mints is longer. A longer string cannot be one of ours,
 // so it is answered without hashing it or asking the store.
@@ -122,13 +125,20 @@ export async function create(options) {
 
   if (metadata !== undefined) {
     assertObject(metadata, 'create.options.metadata');
-    if (Object.hasOwn(metadata, EXP_FIELD)) {
-      throw invalidArgument(`create.options.metadata may not use the reserved key "${EXP_FIELD}"`);
+    for (const field of RESERVED_FIELDS) {
+      if (Object.hasOwn(metadata, field)) {
+        throw invalidArgument(`create.options.metadata may not use the reserved key "${field}"`);
+      }
     }
   }
   // The expiry rides inside the record so `verify` enforces it even when the
   // store never drops the entry (a custom store that ignores `expiresIn`).
-  const record = expiresMs !== undefined ? { ...metadata, [EXP_FIELD]: now + expiresMs } : (metadata ?? {});
+  // The issue time is kept for the introspection reply's `iat`.
+  /** @type {Record<string, unknown>} */
+  const record = { ...metadata, [IAT_FIELD]: now };
+  if (expiresMs !== undefined) {
+    record[EXP_FIELD] = now + expiresMs;
+  }
   await callStore('create.store.set', () => store.set(hashedToken, record, { expiresIn: expiresMs }));
 
   return { token, hash: hashedToken, expiresAt };
@@ -152,7 +162,8 @@ export async function create(options) {
  */
 export async function verify(token, options) {
   try {
-    return await lookup(token, options);
+    const result = await lookup(token, options);
+    return result.valid ? { valid: true, metadata: result.metadata } : result;
   } catch (err) {
     if (err instanceof OpaqueError && (err.code === ErrorCode.STORE_ERROR || err.code === ErrorCode.STORE_FULL)) {
       return { valid: false, reason: 'store_unavailable' };
@@ -162,11 +173,12 @@ export async function verify(token, options) {
 }
 
 // `verify` without the outage-to-reason mapping, so the introspection handler
-// can still hand the error to `onError`.
+// can still hand the error to `onError`. A valid result also carries the
+// record's expiry and issue time (ms), when it has them.
 /**
  * @param {string} token
  * @param {VerifyOptions} options
- * @returns {ReturnType<typeof verify>}
+ * @returns {Promise<{ valid: true, metadata: Record<string, unknown>, expiresAt?: number, issuedAt?: number } | { valid: false, reason: 'not_found' }>}
  */
 async function lookup(token, options) {
   assertNonEmptyString(token, 'verify.token');
@@ -184,7 +196,7 @@ async function lookup(token, options) {
   if (record === null || record === undefined) {
     return { valid: false, reason: 'not_found' };
   }
-  const { [EXP_FIELD]: exp, ...metadata } = record;
+  const { [EXP_FIELD]: exp, [IAT_FIELD]: iat, ...metadata } = record;
   // A record without `_exp` never expires; one whose `_exp` is not a number
   // (a `NaN` serialised as `null`, a concatenated string) is treated as
   // expired rather than as never-expiring.
@@ -192,7 +204,12 @@ async function lookup(token, options) {
     // Same outcome as unknown/revoked: expiry must not be a distinguishable state.
     return { valid: false, reason: 'not_found' };
   }
-  return { valid: true, metadata };
+  return {
+    valid: true,
+    metadata,
+    ...(exp !== undefined && { expiresAt: /** @type {number} */ (exp) }),
+    ...(isFiniteNumber(iat) && { issuedAt: iat }),
+  };
 }
 
 /**
@@ -301,7 +318,16 @@ export function introspectionHandler(options) {
     }
     try {
       const result = await lookup(token, { store, hashAlgo });
-      const body = result.valid ? { ...result.metadata, active: true } : { active: false };
+      // RFC 7662 §2.2: `exp` and `iat` in seconds, from the record itself, so
+      // a resource server can cache the answer no longer than the token lives.
+      const body = result.valid
+        ? {
+            ...result.metadata,
+            ...(result.expiresAt !== undefined && { exp: Math.floor(result.expiresAt / 1000) }),
+            ...(result.issuedAt !== undefined && { iat: Math.floor(result.issuedAt / 1000) }),
+            active: true,
+          }
+        : { active: false };
       return { status: 200, body, headers: { ...JSON_HEADERS } };
     } catch (err) {
       // Preserve the no-oracle contract even under store failure — a

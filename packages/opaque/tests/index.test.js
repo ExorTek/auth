@@ -106,7 +106,10 @@ describe('introspectionHandler', () => {
     const handler = introspectionHandler({ authorize: () => true, store });
     const result = await handler({ body: { token } });
     assert.equal(result.status, 200);
-    assert.deepEqual(result.body, { userId: 'usr_1', active: true });
+    const { exp, iat, ...rest } = result.body;
+    assert.deepEqual(rest, { userId: 'usr_1', active: true });
+    assert.equal(typeof exp, 'number');
+    assert.equal(typeof iat, 'number');
     assert.equal(result.headers['Content-Type'], 'application/json');
     assert.equal(result.headers['Cache-Control'], 'no-store');
   });
@@ -131,7 +134,8 @@ describe('introspectionHandler', () => {
     const { token } = await create({ format: 'hex', expiresIn: '1h', store, metadata: { userId: 'u' } });
     const handler = introspectionHandler({ authorize: () => true, store, tokenField: 'access_token' });
     const result = await handler({ body: { access_token: token } });
-    assert.deepEqual(result.body, { userId: 'u', active: true });
+    assert.equal(result.body.userId, 'u');
+    assert.equal(result.body.active, true);
   });
 
   test('caller can mutate returned headers without touching later calls', async () => {
