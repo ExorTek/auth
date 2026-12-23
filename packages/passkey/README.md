@@ -102,7 +102,7 @@ app.post('/passkey/login/finish', async (req, res) => {
   const row = await db.passkeys.findByCredentialId(req.body.id);
   const credential = {
     id: row.credentialId, // must equal the assertion's credential id
-    userId: row.userId, // the owner — checked when you pass expectedUserId
+    userId: row.userId, // the owner — checked against expectedUserId or begin({ userId })
     userHandle: row.userHandle, // saved from registration.finish's `userHandle`
     publicKeyBase64Url: row.publicKey,
     algorithm: row.algorithm,
@@ -133,7 +133,7 @@ Two flows, two calls each. Every function throws `PasskeyError` on failure — n
 - `registration.begin({ rp, user, challengeSecret, challengeStore, ... })` → `{ options, challengeToken }`
 - `registration.finish({ response, challengeToken, expectedRpId, expectedOrigin, ... })` → `{ credential, userHandle, aaguid, deviceType, backedUp, attestation, extensionResults, rpId }`
 - `authentication.begin({ rpId, challengeSecret, challengeStore, ... })` → `{ options, challengeToken }`
-- `authentication.finish({ response, challengeToken, expectedRpId, expectedOrigin, credential, ... })` → `{ verified, newCounter, cloneWarning, credentialId, userHandle, userHandleVerified, deviceType, backedUp, extensionResults, rpId }`
+- `authentication.finish({ response, challengeToken, expectedRpId, expectedOrigin, credential, ... })` → `{ verified, newCounter, cloneWarning, credentialId, userHandle, userHandleVerified, userId, deviceType, backedUp, extensionResults, rpId }`
 
 - `authentication.finish({ ..., resolveCredential })` — instead of `credential`, for usernameless logins
 - `authentication.finish({ ..., resolveCredential })` — instead of `credential`, for usernameless logins
