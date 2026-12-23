@@ -94,18 +94,93 @@ jobs:
         if: steps.changes.outputs.code != 'true'
         run: yarn format:check
 
+  # The Redis integration suites again, on a three-master Redis Cluster. Keys
+  # a store reads or deletes together hash to different slots there, so a
+  # multi-key command that passes on one server fails with CROSSSLOT, and a
+  # SCAN sees one node only. With only REDIS_CLUSTER_URL set, each suite runs
+  # its ioredis `Cluster` and node-redis `createCluster` legs.
+  redis-cluster:
+    name: redis cluster · node 22
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Same filter as the verify job: a docs-only change skips the steps
+      # but the job still reports, because the required gate needs it.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: changes
+        with:
+          filters: |
+            code:
+              - 'packages/**'
+              - 'scripts/tests/**'
+              - '!packages/**/*.md'
+              - '.github/workflows/**'
+              - 'package.json'
+              - 'yarn.lock'
+              - 'tsconfig*.json'
+              - 'rollup.config*.js'
+              - '.prettierrc*'
+              - 'eslint.config*'
+              - '.jscpd.json'
+
+      # Three masters in one container on the host network, so the node
+      # addresses the cluster announces are the ones the tests reach.
+      - name: Start a three-master Redis Cluster
+        if: steps.changes.outputs.code == 'true'
+        run: |
+          docker run -d --name redis-cluster --network host redis:8.4.0-alpine sh -c '
+            for port in 7000 7001 7002; do
+              redis-server --port $port --bind 127.0.0.1 --cluster-enabled yes \
+                --cluster-config-file nodes-$port.conf --save "" --appendonly no --daemonize yes
+            done
+            sleep 1
+            redis-cli --cluster create 127.0.0.1:7000 127.0.0.1:7001 127.0.0.1:7002 \
+              --cluster-replicas 0 --cluster-yes
+            tail -f /dev/null'
+          for attempt in $(seq 1 30); do
+            if docker exec redis-cluster redis-cli -p 7000 cluster info | grep -q 'cluster_state:ok'; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs redis-cluster
+          exit 1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changes.outputs.code == 'true'
+        with:
+          node-version: 22
+      - if: steps.changes.outputs.code == 'true'
+        run: corepack enable
+      - if: steps.changes.outputs.code == 'true'
+        run: yarn install --immutable
+
+      - name: Redis integration suites on the cluster
+        if: steps.changes.outputs.code == 'true'
+        env:
+          REDIS_CLUSTER_URL: redis://127.0.0.1:7000
+        run: |
+          yarn build
+          node --test 'packages/*/tests/**/*.integration.test.js'
+
   # Branch protection requires a check with this name. It passes only when
-  # the verify job passed on every Node major in the matrix.
+  # the verify job passed on every Node major in the matrix and the Redis
+  # Cluster job passed.
   verify-gate:
     name: typecheck · lint · format · test
     runs-on: ubuntu-latest
-    needs: verify
+    needs: [verify, redis-cluster]
     if: always()
     steps:
-      - name: All Node majors passed
+      - name: All Node majors and the Redis Cluster leg passed
         env:
-          RESULT: ${{ needs.verify.result }}
-        run: test "$RESULT" = success
+          VERIFY: ${{ needs.verify.result }}
+          CLUSTER: ${{ needs.redis-cluster.result }}
+        run: test "$VERIFY" = success && test "$CLUSTER" = success
 
   docs:
     name: docs · samples · site build
