@@ -18,7 +18,7 @@ import { lookup as lookupAlg } from './internal/algorithms.js';
 import { normalizeKey } from './internal/keys.js';
 import { assertSignSide as assertCritSign, assertVerifySide as assertCritVerify, resolveB64 } from './internal/crit.js';
 import { encode as b64uEncode, decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
-import { buildProtectedHeader, payloadBytes } from './internal/signing.js';
+import { buildProtectedHeader, payloadBytes, signWith } from './internal/signing.js';
 import { requireAllowlist, assertHeaderShape } from './internal/allowlist.js';
 import { resolveKey } from './internal/resolver.js';
 
@@ -196,7 +196,7 @@ async function _signOne(spec, encPayload, index) {
   const encProtected = Buffer.from(JSON.stringify(protectedHeader), 'utf8').toString('base64url');
 
   const signingInput = Buffer.from(`${encProtected}.${encPayload}`, 'utf8');
-  const signature = await meta.sign(keyObj, signingInput);
+  const signature = await signWith(meta, keyObj, signingInput, alg, 'signJson');
 
   /** @type {JsonSignature} */
   const out = {

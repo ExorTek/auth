@@ -113,3 +113,29 @@ test('RSA: a KeyObject with an oversized public exponent or modulus is refused',
   const token = `${b64uJson({ alg: 'RS256' })}.${b64uJson({ a: 1 })}.${Buffer.alloc(256).toString('base64url')}`;
   await assert.rejects(() => verify(token, publicKey, { alg: ['RS256'] }), isCode(ErrorCode.INVALID_KEY));
 });
+
+test('decode: a protected header that is not an object is a JwsError', async () => {
+  const { decode } = await import('../src/index.js');
+  for (const header of [null, 'str', 5, ['a']]) {
+    const token = `${b64uJson(header)}.${b64uJson({ a: 1 })}.AA`;
+    assert.throws(() => decode(token), isCode(ErrorCode.INVALID_HEADER), JSON.stringify(header));
+  }
+});
+
+test('sign: a key node:crypto cannot use for the alg is INVALID_KEY with the cause', async () => {
+  const { generateKeyPairSync } = await import('node:crypto');
+  const { privateKey } = generateKeyPairSync('rsa-pss', { modulusLength: 2048 });
+  const { signJson, signDetached } = await import('../src/index.js');
+  const hasCause = err => err instanceof JwsError && err.code === ErrorCode.INVALID_KEY && err.cause instanceof Error;
+  await assert.rejects(() => sign({ a: 1 }, privateKey, { alg: 'RS256' }), hasCause);
+  await assert.rejects(() => signDetached(Buffer.from('x'), privateKey, { alg: 'RS256' }), hasCause);
+  await assert.rejects(() => signJson({ a: 1 }, [{ key: privateKey, options: { alg: 'RS256' } }]), hasCause);
+});
+
+test('sign: a payload JSON cannot serialise is INVALID_PAYLOAD', async () => {
+  const cyclic = {};
+  cyclic.self = cyclic;
+  for (const payload of [{ n: 1n }, cyclic, () => 1, Symbol('s')]) {
+    await assert.rejects(() => sign(payload, SECRET, { alg: 'HS256' }), isCode(ErrorCode.INVALID_PAYLOAD));
+  }
+});

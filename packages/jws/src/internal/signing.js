@@ -50,5 +50,36 @@ export function payloadBytes(payload) {
   if (isString(payload)) {
     return Buffer.from(payload, 'utf8');
   }
-  return Buffer.from(JSON.stringify(payload), 'utf8');
+  /** @type {string | undefined} */
+  let json;
+  try {
+    json = JSON.stringify(payload);
+  } catch (err) {
+    // a BigInt, a cycle, or a throwing toJSON
+    throw new JwsError(ErrorCode.INVALID_PAYLOAD, 'sign: payload cannot be serialised as JSON', { cause: err });
+  }
+  if (!isString(json)) {
+    throw new JwsError(ErrorCode.INVALID_PAYLOAD, `sign: a ${typeof payload} payload has no JSON form`);
+  }
+  return Buffer.from(json, 'utf8');
+}
+
+/**
+ * Run the algorithm's signer. node:crypto refuses some keys only at this
+ * point (an `rsa-pss` key under RS256, a PSS key restricted to another
+ * digest); its raw error becomes the package's typed INVALID_KEY.
+ *
+ * @param {{ sign: (key: import('node:crypto').KeyObject, input: Buffer) => Buffer | Promise<Buffer> }} meta
+ * @param {import('node:crypto').KeyObject} keyObj
+ * @param {Buffer} signingInput
+ * @param {string} alg
+ * @param {string} fnName
+ * @returns {Promise<Buffer>}
+ */
+export async function signWith(meta, keyObj, signingInput, alg, fnName) {
+  try {
+    return await meta.sign(keyObj, signingInput);
+  } catch (err) {
+    throw new JwsError(ErrorCode.INVALID_KEY, `${fnName}: the key cannot sign with ${alg}`, { cause: err });
+  }
 }
