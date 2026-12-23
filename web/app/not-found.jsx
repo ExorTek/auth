@@ -2,6 +2,11 @@ import Link from 'next/link';
 
 const DOCS_ISSUE = 'https://github.com/ExorTek/auth/issues/new?template=documentation.yml';
 
+export const metadata = {
+  title: 'Page not found',
+  robots: { index: false, follow: false },
+};
+
 export default function NotFound() {
   return (
     <div style={{ textAlign: 'center', maxWidth: '40rem', margin: '4rem auto', padding: '0 1.5rem' }}>

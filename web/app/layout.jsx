@@ -42,7 +42,6 @@ export const metadata = {
     'no third-party dependencies',
   ],
   authors: [{ name: 'ExorTek', url: 'https://github.com/ExorTek' }],
-  alternates: { canonical: '/' },
   openGraph: {
     type: 'website',
     siteName: '@exortek/auth',

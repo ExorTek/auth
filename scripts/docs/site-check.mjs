@@ -65,6 +65,17 @@ for (const file of mdxFiles(content)) {
   }
 }
 
+// Head metadata: the home title carries the brand once; the 404 page is not
+// indexed and does not claim the home page as its canonical URL.
+{
+  const home = readFileSync(join(app, 'index.html'), 'utf8');
+  const title = home.match(/<title>([^<]*)<\/title>/)?.[1] ?? '';
+  if (title.split('@exortek/auth').length !== 2) problems.push(`home title repeats the brand: ${title}`);
+  const notFound = readFileSync(join(app, '_not-found.html'), 'utf8');
+  if (/rel="canonical"/.test(notFound)) problems.push('404 page declares a canonical URL');
+  if (/<meta name="robots" content="index/.test(notFound)) problems.push('404 page asks to be indexed');
+}
+
 /** Every file under dir, relative to it. */
 function listFiles(dir) {
   return readdirSync(dir, { recursive: true }).filter(path => statSync(join(dir, path)).isFile());

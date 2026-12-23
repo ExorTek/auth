@@ -12,10 +12,8 @@ export async function generateMetadata(props) {
   const params = await props.params;
   const { metadata } = await importPage(params.mdxPath);
 
-  // Per-page canonical. The root layout declares alternates.canonical: '/',
-  // which every page would otherwise inherit — pointing all sub-pages'
-  // canonical at the homepage and telling search engines to treat them as
-  // duplicates. Resolve it to this page's own path instead.
+  // Per-page canonical: each page names its own path. The root layout
+  // declares none, so the 404 page does not claim the home page.
   const pathname = Array.isArray(params.mdxPath) && params.mdxPath.length ? `/${params.mdxPath.join('/')}` : '/';
 
   // Point the page's OG/Twitter card at the /og endpoint, which draws this
@@ -24,6 +22,9 @@ export async function generateMetadata(props) {
 
   return {
     ...metadata,
+    // The home page title already carries the brand; skip the layout's
+    // "%s — @exortek/auth" template there.
+    ...(pathname === '/' && typeof metadata?.title === 'string' && { title: { absolute: metadata.title } }),
     alternates: { ...metadata?.alternates, canonical: pathname },
     // Re-declare the stable OG fields: setting openGraph here replaces the
     // layout's object wholesale, so siteName/type/locale would be lost.
