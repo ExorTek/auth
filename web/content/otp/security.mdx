@@ -158,7 +158,9 @@ written to the store with a TTL that lasts until that counter leaves the
 acceptance window — measured from the matched counter, so a code that
 matched ahead of the window centre stays blocked for as long as it could
 still verify. Subsequent verifies inside that window with the same code fail
-silently — `verifyTotp` returns `false` with no separate reason.
+silently — `verifyTotp` returns `false` with no separate reason. A store
+whose `incr` does not resolve to `{ count: <positive integer> }` makes
+`verifyTotp` throw `INVALID_ARGUMENT` instead of letting replays through.
 
 Use Redis for cluster deployments so a code accepted on one worker
 can't be replayed on another.
