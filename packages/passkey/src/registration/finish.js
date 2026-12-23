@@ -25,7 +25,7 @@ import {
 } from '../internal/ceremony.js';
 import { invalidArgument } from '../internal/guards.js';
 import { assertMetadataOptions } from './metadata.js';
-import { decodeAttestationObject, assertAttestationAllowed } from './attestation-object.js';
+import { decodeAttestationObject, assertAttestationAllowed, normaliseFormatConfig } from './attestation-object.js';
 import { verifyAttestation } from './attestation-verify.js';
 import { toCredentialRecord, toRegistrationResult } from './credential-record.js';
 import { CALLER, decodeResponseFields, parseAttestedAuthData, assertSupportedAlgorithm } from './response.js';
@@ -158,8 +158,8 @@ export async function finish(params) {
     expectedTopOrigin,
     allowAnyTopOrigin = false,
     supportedAlgorithms = DEFAULT_SUPPORTED_ALGORITHMS,
-    trustAnchors = {},
-    attestationOptions = {},
+    trustAnchors: trustAnchorsOption = {},
+    attestationOptions: attestationOptionsOption = {},
     requireTrustAnchor = false,
     allowedAttestationFormats,
     maxAttestationObjectBytes = DEFAULT_MAX_ATTESTATION_OBJECT_BYTES,
@@ -173,6 +173,8 @@ export async function finish(params) {
     challengePrefix,
   } = params;
   assertMetadataOptions({ metadata, rejectStatuses, requireMetadata });
+  const trustAnchors = normaliseFormatConfig(trustAnchorsOption, 'trustAnchors');
+  const attestationOptions = normaliseFormatConfig(attestationOptionsOption, 'attestationOptions');
 
   assertCredentialEnvelope(response, CALLER);
   assertCeremonyConfig({ challengeToken, expectedRpId, expectedOrigin }, CALLER);
