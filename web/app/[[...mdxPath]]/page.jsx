@@ -3,6 +3,11 @@ import { useMDXComponents as getMDXComponents } from '../../mdx-components.jsx';
 
 export const generateStaticParams = generateStaticParamsFor('mdxPath');
 
+// Every docs page is generated at build time. Without this, a path that is no
+// page is rendered on request, answered 404 and kept in the incremental cache
+// with a one-year s-maxage: one entry per distinct URL anyone asks for.
+export const dynamicParams = false;
+
 export async function generateMetadata(props) {
   const params = await props.params;
   const { metadata } = await importPage(params.mdxPath);
