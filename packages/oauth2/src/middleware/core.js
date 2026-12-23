@@ -107,6 +107,16 @@ export function normalizeLoginConfig(config) {
   const cookieMode = mode === 'web' && isNonEmptyString(secret);
   const cookiePath = isNonEmptyString(cookie.path) ? cookie.path : '/';
   const cookieSecure = cookie.secure ?? true;
+  // The provider sends the browser back with a cross-site redirect (or POST),
+  // which never carries a SameSite=Strict cookie: every login would fail.
+  if (isString(cookie.sameSite) && cookie.sameSite.toLowerCase() === 'strict') {
+    throw invalidArgument(
+      "cookie.sameSite 'strict' cannot work: the provider's cross-site redirect back never carries the cookie",
+    );
+  }
+  if (mode === 'web' && !cookieSecure && needsPostCallback(config)) {
+    throw invalidArgument(FORM_POST_NEEDS_SECURE);
+  }
   // `__Host-` stops a sibling subdomain planting a flow cookie (cookie
   // tossing); it needs Secure and Path=/, so a loopback-http setup falls
   // back to the plain name.
@@ -243,6 +253,9 @@ export async function completeLogin(config, provider, query, carrier = {}) {
 // FORM_POST CALLBACK (Sign in with Apple)
 
 const FORM_CONTENT_TYPE = 'application/x-www-form-urlencoded';
+const FORM_POST_NEEDS_SECURE =
+  'a provider on the hub answers with a cross-site POST (form_post), which needs a SameSite=None; Secure cookie: ' +
+  'leave cookie.secure on';
 export const MAX_FORM_BODY_BYTES = 16 * 1024;
 
 /**
@@ -325,9 +338,7 @@ function flowCookieOptions(config, provider) {
     return options;
   }
   if (!options.secure) {
-    throw invalidArgument(
-      `${provider} answers with a cross-site POST, which needs a SameSite=None; Secure cookie: leave cookie.secure on`,
-    );
+    throw invalidArgument(FORM_POST_NEEDS_SECURE);
   }
   return { ...options, sameSite: /** @type {const} */ ('none') };
 }
@@ -475,7 +486,12 @@ async function unprotectSession(config, raw) {
 export function createLoginFlow(config) {
   const cfg = normalizeLoginConfig(config);
   const api = cfg.mode === 'api';
-  const expire = (/** @type {string} */ name) => serialiseDeleteCookie(name, { path: cfg.cookieOptions.path });
+  // Cleared with the attributes it was set with: a browser that refuses a
+  // Secure cookie over http://localhost would otherwise never clear it.
+  const expire = (/** @type {string} */ name, /** @type {string} */ provider) => {
+    const { maxAge: _maxAge, ...attributes } = flowCookieOptions(cfg, provider);
+    return serialiseDeleteCookie(name, attributes);
+  };
 
   /**
    * @param {{ provider: string }} request
@@ -525,10 +541,15 @@ export function createLoginFlow(config) {
       const result = done.result;
       // The default body never carries the provider tokens.
       const json = { user: result.user, warnings: result.warnings, provider: result.provider };
-      return { type: 'result', result, json, setCookies: done.clearCookie ? [expire(done.clearCookie)] : [] };
+      return {
+        type: 'result',
+        result,
+        json,
+        setCookies: done.clearCookie ? [expire(done.clearCookie, provider)] : [],
+      };
     } catch (error) {
       const keep = notThisFlow(error) || !isNonEmptyString(state);
-      const setCookies = cfg.failureClearCookie && !keep ? [expire(cfg.failureClearCookie)] : [];
+      const setCookies = cfg.failureClearCookie && !keep ? [expire(cfg.failureClearCookie, provider)] : [];
       return { type: 'error', error, setCookies };
     }
   }
