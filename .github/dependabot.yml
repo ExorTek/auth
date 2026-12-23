@@ -18,6 +18,10 @@ updates:
       # Dependabot keep proposing it. Patch/minor bumps still come through.
       - dependency-name: typescript
         update-types: ['version-update:semver-major']
+      # rollup-plugin-dts, which writes every published declaration file, peers
+      # on rollup `^3 || ^4`. Stay on rollup 4 until the plugin lists 5.
+      - dependency-name: rollup
+        update-types: ['version-update:semver-major']
 
   # Keep the CI / CodeQL action pins current.
   - package-ecosystem: github-actions

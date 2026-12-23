@@ -55,7 +55,7 @@
     "jscpd": "^5.4.4",
     "prettier": "^3.10.3",
     "redis": "^6.4.0",
-    "rollup": "^5.2.0",
+    "rollup": "^4.71.1",
     "rollup-plugin-dts": "^6.5.1",
     "typescript": "6.0.3"
   },
