@@ -10,7 +10,7 @@ Every recoverable failure throws a `PasetoError` carrying a stable
 never on the message.**
 
 ```js
-import { PasetoError, ErrorCode } from '@exortek/paseto';
+import { decrypt, PasetoError, ErrorCode } from '@exortek/paseto';
 
 try {
   const data = decrypt(token, key, { issuer: 'api.myapp.com' });

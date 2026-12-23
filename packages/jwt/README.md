@@ -131,6 +131,8 @@ with the `crit` option); `typ`, `kid` and `cty` must be strings. The top-level
 `peek` for audit paths that need identity even from expired tokens:
 
 ```js
+import { peek } from '@exortek/jwt'
+
 const { payload } = await peek(token, key, { alg: ['ES256'] })
 logger.info({ userId: payload.userId })   // signature-verified, claim checks skipped
 ```
@@ -179,8 +181,8 @@ await tokenPair.revokeAll(familyId,   { store })
 | Subpath                                                | Purpose                                                                                       |
 | ------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
 | [`@exortek/jwt`](https://github.com/ExorTek/auth/blob/master/packages/jwt/src/index.js)             | `sign`, `verify`, `peek`, `decode`, `decodeProtectedHeader`                                    |
-| [`@exortek/jwt/token-pair`](https://github.com/ExorTek/auth/blob/master/packages/jwt/src/token-pair.js) | `tokenPair.create / .rotate / .revoke / .revokeAll` with RFC 6749 §10.4 reuse detection       |
-| [`@exortek/jwt/stores`](https://github.com/ExorTek/auth/blob/master/packages/jwt/src/stores.js)     | `createStore('memory' \| 'redis' \| 'custom', ...)` with interval / lazy / lru GC strategies  |
+| [`@exortek/jwt/token-pair`](https://github.com/ExorTek/auth/blob/master/packages/jwt/src/token-pair.js) | `tokenPair.create / .rotate / .revoke / .revokeAll / .verifyAccess` with RFC 6749 §10.4 reuse detection |
+| [`@exortek/jwt/stores`](https://github.com/ExorTek/auth/blob/master/packages/jwt/src/stores.js)     | `createStore('memory' \| 'redis' \| 'custom', ...)` with interval / lazy / lru GC strategies; `createMemoryStore`, `createRedisStore` |
 
 ## Error handling
 
@@ -211,12 +213,15 @@ try {
 Resolver failures are not wrapped. When the `key` argument is a resolver from
 `@exortek/jwks`, an error the resolver throws (`KEY_NOT_FOUND`, `ALG_MISMATCH`,
 `FETCH_FAILED`) reaches the caller as a `JwksError`, not a `JwtError`. Only
-`KEY_NOT_FOUND` (empty or kid-less key array) and key-shape failures such as
+`KEY_NOT_FOUND` from a key array (no entry matches) and key-shape failures such as
 `INVALID_KEY` are `JwtError`s. Check both classes and branch on `err.code`:
 
 ```js
-import { JwtError } from '@exortek/jwt'
+import { verify, JwtError } from '@exortek/jwt'
 import { JwksError } from '@exortek/jwks'
+import { createRemoteJWKS } from '@exortek/jwks/remote'
+
+const resolver = createRemoteJWKS('https://issuer.example/.well-known/jwks.json')
 
 try {
   await verify(token, resolver, { alg: ['ES256'] })
@@ -255,7 +260,7 @@ Deliberate omissions — these will **not** be added:
 - `x5u` URL fetch (SSRF surface)
 - SHA-1 based algorithms
 
-## v1.1 roadmap
+## Roadmap
 
 Framework middleware (fastify/express), `bindTo` fingerprint
 binding, `extractBearer` helper, secret rotation manager, nested JWT
@@ -266,7 +271,8 @@ binding, `extractBearer` helper, secret rotation manager, nested JWT
 ## Post-quantum
 
 ML-DSA (FIPS 204) / ML-KEM (FIPS 203) will land when `node:crypto`
-exposes them natively (Node 25/26 + `draft-ietf-jose-pqc` finalisation).
+exposes them on every supported Node.js line and `draft-ietf-jose-pqc`
+is final.
 Until then, `@noble/post-quantum` is the credible JS alternative you
 plug into your own code path.
 

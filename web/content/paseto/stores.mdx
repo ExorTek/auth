@@ -1,15 +1,17 @@
 ---
-title: 'paseto.stores — refresh-token adapters'
+title: 'createStore — refresh-token adapters'
 sidebarTitle: stores
 ---
 
 import { Callout } from 'nextra/components';
 
-# `paseto.stores`
+# `createStore` (`@exortek/paseto/stores`)
 
 `createStore('memory' | 'redis' | 'custom', …)` — three built-in
 adapters for the refresh-token registry that
-[`tokenPair`](/paseto/token-pair) rides on.
+[`tokenPair`](/paseto/token-pair) rides on. `createMemoryStore(options)`
+and `createRedisStore(options)`, exported from the same subpath, are
+`createStore('memory', options)` and `createStore('redis', options)`.
 
 ```js
 import { createStore } from '@exortek/paseto/stores';

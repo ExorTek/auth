@@ -24,3 +24,14 @@ const jwks = Object.freeze({
 });
 
 export { jwks, createLocalKeySet, createRemoteJWKS, JwksError, ErrorCode };
+
+/**
+ * @typedef {import('./local.js').KeySpec} KeySpec
+ * @typedef {import('./local.js').LocalKeySetOptions} LocalKeySetOptions
+ * @typedef {import('./local.js').KeyEntry} KeyEntry
+ * @typedef {import('./local.js').RotateOptions} RotateOptions
+ * @typedef {import('./local.js').HandlerOptions} HandlerOptions
+ * @typedef {import('./local.js').LocalKeySet} LocalKeySet
+ * @typedef {import('./remote.js').RemoteJWKSOptions} RemoteJWKSOptions
+ * @typedef {import('./remote.js').RemoteResolver} RemoteResolver
+ */

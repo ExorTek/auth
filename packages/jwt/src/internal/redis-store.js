@@ -2,8 +2,8 @@
  * Redis-backed blacklist / refresh-token store.
  *
  * A thin binding over `@exortek/shared/registry-store` — the ioredis /
- * redis@4 dialect handling, native `EX` TTL, `SCAN`-based `deleteAll`, and
- * the atomic `markUsed` Lua all live there. This file supplies jwt's error
+ * node-redis dialect handling, native `PX` TTL, the per-family index that
+ * `deleteAll({ familyId })` reads, and the atomic rotation Lua all live there. This file supplies jwt's error
  * class and default key prefix, and declares the public store types locally
  * so the emitted `.d.ts` stays self-contained.
  */

@@ -28,11 +28,12 @@ import { createStore } from '@exortek/paseto/stores';
 import { generateKey } from '@exortek/paseto';
 
 const store = createStore('memory', { gc: { strategy: 'interval' } });
+const accessKey = generateKey(); // create once (or load it); rotate must use the same key
 
 const { accessToken, refreshToken, familyId } = await create(
   { userId: 1 },
   {
-    secret: { access: generateKey() },
+    secret: { access: accessKey },
     access: { expiresIn: '15m' }, // purpose: 'public' → signed access tokens
     refresh: { expiresIn: '7d', store }, // opaque by default — random bytes
   },
@@ -41,7 +42,7 @@ const { accessToken, refreshToken, familyId } = await create(
 // On refresh:
 try {
   const next = await rotate(refreshToken, {
-    secret: { access: generateKey() },
+    secret: { access: accessKey },
     access: { expiresIn: '15m' },
     refresh: { expiresIn: '7d', store },
     reuseWindow: 5, // seconds grace for network races (at most 60); a replay gets the same successor

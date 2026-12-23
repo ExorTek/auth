@@ -17,6 +17,14 @@ Compact and JSON serialisation, detached content, unencoded payload, HMAC
 / RSA / RSA-PSS / ECDSA / EdDSA — with five modern guarantees `jose`
 doesn't enforce out of the box.
 
+## Install
+
+```bash
+npm install @exortek/jws
+```
+
+Requires **Node.js 22.10 or newer**. No runtime dependencies.
+
 ## Why this exists
 
 `jose` is the reference JOSE library, and it is excellent. Its verify
@@ -63,12 +71,18 @@ extensions via `options.knownCriticalHeaders`. `b64` is built-in for RFC
 ### 4. Async key resolver is first-class
 
 ```js
-await verify(token, async header => store.get(header.kid), { alg: ['ES256'] })
+import { verify, JwsError, ErrorCode } from '@exortek/jws'
+
+await verify(token, async header => {
+  const key = await store.get(header.kid)
+  if (!key) throw new JwsError(ErrorCode.KEY_NOT_FOUND, `no key for ${header.kid}`)
+  return key
+}, { alg: ['ES256'] })
 ```
 
 Plain function. Return a `KeyObject`, JWK, or `Buffer`; throw
-`KEY_NOT_FOUND` yourself if the store misses. `jose`'s equivalent
-requires the `createLocalJWKSet` factory dance.
+`KEY_NOT_FOUND` yourself if the store misses (a returned `undefined`
+fails with `INVALID_KEY`).
 
 ### 5. Granular `ErrorCode` enum
 
@@ -82,7 +96,8 @@ grep-able, and doesn't rot when a message changes phrasing.
 - **Detached content (RFC 7515 §F)** — `signDetached(bytes, key, opts)` /
   `verifyDetached(token, bytes, key, opts)` — payload rides out-of-band.
 - **Unencoded payload (RFC 7797)** — `sign(payload, key, { alg, b64:
-  false })`, `crit: ['b64']` auto-added, `.` in payload refused.
+  false })`, `crit: ['b64']` auto-added; the compact payload must be
+  printable ASCII without `.`.
 - **JSON serialisation** — `signJson` / `verifyJson`, general +
   flattened forms, multi-signature over one payload.
 - **Async key resolver** — `verify(token, async header => key, opts)`.
@@ -107,9 +122,10 @@ grep-able, and doesn't rot when a message changes phrasing.
 **ML-DSA** (FIPS 204) and **ML-KEM** (FIPS 203) are on the roadmap. The
 gate is `node:crypto` native support:
 
-- OpenSSL added ML-DSA / ML-KEM in **3.5** (April 2025).
-- Node.js 22–24 ships OpenSSL 3.0–3.4 — no native PQ yet.
-- Node.js 25 / 26 (2026–2027) will expose them once the OpenSSL bump lands.
+- OpenSSL added ML-DSA / ML-KEM in **3.5** (April 2025). Which Node.js
+  release exposes them through `node:crypto` is what this waits for: they
+  land here once every Node.js line the package supports (22.10 and later)
+  has them.
 - `draft-ietf-jose-pqc` (JOSE registrations) is still a draft.
 
 When both boxes tick we add `alg: 'ML-DSA-{44,65,87}'` to this same

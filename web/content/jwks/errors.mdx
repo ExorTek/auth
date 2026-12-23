@@ -59,8 +59,11 @@ surfaces from `verify` as a `JwksError`; token failures stay `JwtError`. Check
 both classes and branch on `err.code`:
 
 ```js
-import { JwtError } from '@exortek/jwt';
+import { verify, JwtError } from '@exortek/jwt';
 import { JwksError } from '@exortek/jwks';
+import { createRemoteJWKS } from '@exortek/jwks/remote';
+
+const resolver = createRemoteJWKS('https://auth.example.com/.well-known/jwks.json');
 
 try {
   await verify(token, resolver, { alg: ['ES256'] });

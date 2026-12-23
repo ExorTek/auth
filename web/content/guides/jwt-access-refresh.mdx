@@ -15,6 +15,27 @@ token trips the detector and revokes the whole family.
 
 <Steps>
 
+### Keys
+
+Access tokens are signed with `ES256`, so they need an EC P-256 key pair: the
+private key signs, the public key verifies. Generate it once and load both
+halves from configuration, never from code:
+
+```bash
+openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out access-private.pem
+openssl ec -in access-private.pem -pubout -out access-public.pem
+```
+
+The refresh secret is a random value of at least 32 bytes
+(`openssl rand -hex 32`), separate from the access key. A service that only
+checks access tokens needs the public key alone, never the private key.
+
+<Callout type="info">
+  Prefer one shared secret? Use `alg: 'HS256'` in every `access` option and in
+  `verify`, with a random secret of at least 32 bytes as `secret.access`. Every
+  verifier then holds a key that can also sign.
+</Callout>
+
 ### Log in — issue a pair
 
 ```js
@@ -22,34 +43,43 @@ import { tokenPair } from '@exortek/jwt/token-pair';
 import { createStore } from '@exortek/jwt/stores';
 
 const store = createStore('memory', { gc: { strategy: 'interval' } }); // or redis
-const secret = { access: process.env.JWT_ACCESS_SECRET, refresh: process.env.JWT_REFRESH_SECRET };
+const accessPrivateKey = process.env.JWT_ACCESS_PRIVATE_KEY; // PEM, EC P-256 (access-private.pem)
+const accessPublicKey = process.env.JWT_ACCESS_PUBLIC_KEY; // PEM (access-public.pem)
+const secret = { access: accessPrivateKey, refresh: process.env.JWT_REFRESH_SECRET };
 
-app.post('/login', async (req, res) => {
-  const user = await authenticate(req.body); // your check (see the password guide)
-  if (!user) return res.status(401).json({ error: 'invalid credentials' });
+app.post('/login', async (req, res, next) => {
+  try {
+    const user = await authenticate(req.body); // your check (see the password guide)
+    if (!user) return res.status(401).json({ error: 'invalid credentials' });
 
-  const pair = await tokenPair.create(
-    { sub: user.id, roles: user.roles },
-    {
-      secret,
-      access: { alg: 'ES256', expiresIn: '15m' },
-      refresh: { expiresIn: '7d', store },
-    },
-  );
-  // { accessToken, refreshToken, accessExpiresAt, refreshExpiresAt, familyId }
-  res.json(pair);
+    const pair = await tokenPair.create(
+      { sub: user.id, roles: user.roles },
+      {
+        secret,
+        access: { alg: 'ES256', expiresIn: '15m' },
+        refresh: { expiresIn: '7d', store },
+      },
+    );
+    // { accessToken, refreshToken, accessExpiresAt, refreshExpiresAt, familyId }
+    res.json(pair);
+  } catch (err) {
+    next(err); // Express 4 does not catch a rejected async handler; pass errors on
+  }
 });
 ```
 
 ### Call APIs — verify the access token
 
 ```js
-import { verify } from '@exortek/jwt';
-
 async function requireAuth(req, res, next) {
   const token = (req.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
   try {
-    const { payload } = await verify(token, secret.access, { alg: ['ES256'] });
+    // Checks the signature with the public key and the ES256 allowlist, and
+    // refuses a refresh token presented as an access token.
+    const { payload } = await tokenPair.verifyAccess(token, {
+      secret: { access: accessPublicKey },
+      access: { alg: 'ES256' },
+    });
     req.user = payload; // { sub, roles, ... }
     next();
   } catch {
@@ -63,22 +93,26 @@ app.get('/api/me', requireAuth, (req, res) => res.json(req.user));
 ### Refresh — rotate and detect reuse
 
 ```js
-app.post('/refresh', async (req, res) => {
+app.post('/refresh', async (req, res, next) => {
+  const refreshToken = req.body?.refreshToken;
+  if (typeof refreshToken !== 'string' || refreshToken === '') {
+    return res.status(400).json({ error: 'refreshToken required' });
+  }
   try {
-    const next = await tokenPair.rotate(req.body.refreshToken, {
+    const pair = await tokenPair.rotate(refreshToken, {
       secret,
       access: { alg: 'ES256', expiresIn: '15m' },
       refresh: { expiresIn: '7d', store },
       detectReuse: true, // default
       reuseWindow: 5, // seconds of grace for network races
     });
-    res.json(next); // a fresh access + refresh pair
+    res.json(pair); // a fresh access + refresh pair
   } catch (err) {
     if (err.code === 'REFRESH_REUSED' || err.code === 'REVOKED') {
       // The family is compromised (or already gone) — force a full re-login.
       return res.status(401).json({ error: 'session revoked, please sign in again' });
     }
-    throw err;
+    next(err); // anything else (a store outage, say) goes to the error handler
   }
 });
 ```

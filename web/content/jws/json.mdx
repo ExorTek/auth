@@ -14,7 +14,7 @@ keys, delivered as JSON rather than the dotted compact string.
 ```js
 import { signJson, verifyJson } from '@exortek/jws'
 
-const jws = await signJson(payload, [
+const jws = await signJson({ sub: 'u1' }, [
   { key: hmacSecret, options: { alg: 'HS256', kid: 'hs1' } },
   { key: rsaPrivateKey, options: { alg: 'RS256', kid: 'rs1' } },
 ])
@@ -78,7 +78,7 @@ signature over `${encProtected}.${encPayload}`. Per-signer options:
 | ------------- | --------------------------- | ---------------------------------------------------------------- |
 | `alg`         | `string`                    | **REQUIRED.** JOSE algorithm identifier.                          |
 | `kid`         | `string`                    | Shortcut for `kid` in the protected header.                       |
-| `header`      | `Record<string, unknown>`    | Extra protected header parameters.                                |
+| `header`      | `Record<string, unknown>`    | Extra protected header parameters. `alg`, `crit`, `b64` and `__proto__` are refused (`INVALID_HEADER`); the top-level `kid` wins over `header.kid`. |
 | `crit`        | `string[]`                  | Critical parameter list.                                          |
 | `unprotected` | `Record<string, unknown>`    | Emitted as the JSON `header` field alongside `protected`.         |
 
@@ -89,6 +89,13 @@ await signJson({ user: 'u1' }, [
 ```
 
 ## `verifyJson(jws, keyish, options)`
+
+| Option                 | Type               | Notes                                                                                     |
+| ---------------------- | ------------------ | ----------------------------------------------------------------------------------------- |
+| `alg`                  | `string[]`         | **REQUIRED.** Non-empty allowlist, checked per signature.                                  |
+| `maxTokenSize`         | `number`           | Default 65 536 bytes: the payload plus each signature's protected header and signature. Larger raises `TOKEN_TOO_LARGE` before any decoding. |
+| `maxSignatures`        | `number`           | Default 8. A JWS with more signatures raises `INVALID_TOKEN` before any verification.     |
+| `knownCriticalHeaders` | `Iterable<string>` | Extra `crit` names this verifier is prepared to process.                                  |
 
 Multi-signature verification returns the **first** signature that
 resolves + verifies. Signatures whose keys are unavailable
@@ -114,14 +121,14 @@ Same security invariants as the compact `verify`:
 - `crit` strict by default.
 - Multi-key JWK array + async resolver support the same shapes.
 
-## Out of scope for 1.0
+## Not supported
 
 <Callout type="info">
-  **`b64: false` in the JSON serialisation is not supported in 1.0.**
-  `signJson` always base64url-encodes the payload; `verifyJson` always
-  decodes it as base64url. RFC 7797 §5 permits the unencoded payload in
-  the JSON form too, but it is rare in practice — most `b64: false`
-  deployments use the compact or detached form. Use `sign` /
+  **`b64: false` is compact and detached only.** `signJson` refuses it with
+  `INVALID_ARGUMENT`, and `verifyJson` refuses a signature whose protected
+  header carries it with `CRIT_UNSUPPORTED`. RFC 7797 §5 permits the
+  unencoded payload in the JSON form too, but it is rare in practice — most
+  `b64: false` deployments use the compact or detached form. Use `sign` /
   `signDetached` with `b64: false` for those; open an issue if you need
   the JSON variant.
 </Callout>
@@ -139,13 +146,15 @@ Same security invariants as the compact `verify`:
 
 | Code                       | When                                                                                  |
 | -------------------------- | ------------------------------------------------------------------------------------- |
-| `INVALID_ARGUMENT`         | Empty `signers` array, malformed signer spec.                                          |
+| `INVALID_ARGUMENT`         | Empty `signers` array, malformed signer spec, `b64: false` in `signJson`.               |
 | `MISSING_ALG_ALLOWLIST`    | Verify options missing / malformed.                                                    |
 | `ALGORITHM_NONE_FORBIDDEN` | Any signature (sign or verify) uses `alg: 'none'`.                                     |
 | `ALGORITHM_MISMATCH`       | Signature alg outside allowlist (per-signature).                                       |
-| `INVALID_TOKEN`            | Malformed JSON shape — missing `payload`, no `signature`/`signatures` present.         |
+| `INVALID_TOKEN`            | Malformed JSON shape — missing `payload`, no `signature`/`signatures` present; more signatures than `maxSignatures`. |
 | `INVALID_HEADER`           | Malformed protected header per signature.                                              |
 | `INVALID_KEY`              | Alg-key mismatch per signature.                                                        |
 | `INVALID_SIGNATURE`        | All signatures failed to verify.                                                       |
 | `INVALID_PAYLOAD`          | `signJson`: payload is `undefined`. `verifyJson`: payload decode failure.              |
+| `CRIT_UNSUPPORTED`         | A protected header's `crit` lists a name the verifier does not process, or carries `b64: false`. |
+| `TOKEN_TOO_LARGE`          | The JWS exceeds `maxTokenSize`.                                                        |
 | `CRIT_UNSUPPORTED`         | A signature's `crit` lists a name the verifier doesn't understand.                     |

@@ -22,6 +22,29 @@ sign / verify / decode / peek across HS/RS/PS/ES/EdDSA + secp256k1,
 plus the twelve differentiators headlined by **`tokenPair` with reuse
 detection**.
 
+## Install
+
+```bash
+npm install @exortek/jwt
+```
+
+The Redis store needs one of the optional peer dependencies:
+`npm install ioredis` (or `redis`). Requires **Node.js 22.10 or newer**.
+
+<Callout type="info">
+  **Durations.** Every time option here takes a bare number as **seconds**. A string with a unit (`'15m'`, `'30s'`, `'1h'`)
+  means the same everywhere; a bare number does not:
+</Callout>
+
+| Package | Options | A bare number is |
+| --- | --- | --- |
+| `@exortek/jwt` (and its `tokenPair`) | `expiresIn`, `notBefore`, `clockTolerance`, `maxAge`, `reuseWindow` | seconds |
+| `@exortek/paseto` | `expiresIn`, `notBefore`, `clockTolerance`, `maxAge` | milliseconds; 1 to 999 is refused (`INVALID_ARGUMENT`) |
+| `@exortek/paseto/token-pair` | `access.expiresIn`, `refresh.expiresIn`, `reuseWindow` | seconds |
+| `@exortek/jwe` | `expiresIn` | milliseconds; 1 to 999 is refused (`INVALID_ARGUMENT`) |
+| `@exortek/jwe` | `clockTolerance` on decrypt | seconds |
+| `@exortek/jwks` | `cacheTtl`, `maxStale`, `gracePeriod` | milliseconds |
+
 ## Why this exists
 
 `jsonwebtoken` (30M/wk) is old, callback-first, and lets the caller
@@ -48,6 +71,8 @@ library ships this — every production auth flow reinvents it by hand.
 ### 2. Algorithm allowlist is mandatory on verify
 
 ```js
+import { sign, verify, peek } from '@exortek/jwt'
+
 await verify(token, key, { alg: ['ES256'] })   // ✓
 await verify(token, key)                        // ✗ MISSING_ALG_ALLOWLIST
 await verify(token, key, { alg: [] })           // ✗ MISSING_ALG_ALLOWLIST
@@ -77,12 +102,16 @@ Three-tier convention everywhere:
 functions, `jwtId` factory, encoding matrix — every one accepts a
 custom async function that overrides the shortcut.
 
-### 6. `typ` enforcement + RFC 9068 preset
+### 6. `typ` enforcement (`at+jwt`, RFC 9068 §2.1)
 
 ```js
 sign(payload, key, { alg: 'ES256', typ: 'at+jwt' })    // OAuth2 access token
 verify(token, key, { alg: ['ES256'], typ: 'at+jwt' })  // also accepts application/at+jwt; mismatch → INVALID_TYP
 ```
+
+This sets and checks `typ` only. The other RFC 9068 requirements (`iss`,
+`exp`, `aud`, `sub`, `client_id`, `iat`, `jti`) are the caller's: set them on
+`sign` and check them with the `verify` options.
 
 ### 7. `maxAge` — iat freshness policy
 

@@ -53,8 +53,8 @@ untouched, no claims).
 
 | Option       | Type              | Notes                                            |
 | ------------ | ----------------- | ------------------------------------------------ |
-| `expiresIn`  | string \| number  | Positive duration → `exp` (e.g. `'1h'`).         |
-| `notBefore`  | string \| number  | Duration → `nbf`.                                |
+| `expiresIn`  | string \| number  | Positive duration → `exp` (e.g. `'1h'`, `'15m'`). Always pass a unit: a bare number is milliseconds and 1 to 999 is refused (`INVALID_ARGUMENT`). |
+| `notBefore`  | string \| number  | Duration → `nbf`. Same units as `expiresIn`.      |
 | `iat`        | boolean           | Stamp `iat` = now (default `true`).              |
 | `issuer`     | string            | → `iss`.                                         |
 | `subject`    | string            | → `sub`.                                         |
@@ -71,17 +71,17 @@ A claim option is authoritative: when both the option and the payload carry the 
 
 | Option           | Type              | Notes                                                  |
 | ---------------- | ----------------- | ------------------------------------------------------ |
-| `clockTolerance` | string \| number  | Slack for `exp` / `nbf` / `iat` (default `0`, never negative). |
+| `clockTolerance` | string \| number  | Slack for `exp` / `nbf` / `iat` (default `0`, never negative). Pass a unit (`'30s'`): a bare number is milliseconds and 1 to 999 is refused. |
 | `ignoreExp`      | boolean           | Skip `exp` check.                                      |
 | `requireExp`     | boolean           | Reject a token that carries no `exp` (default `true`; `false` accepts one). |
-| `maxAge`         | string \| number  | Require `iat`, no older than this.                     |
+| `maxAge`         | string \| number  | Require `iat`, no older than this. Same units as `clockTolerance`. |
 | `ignoreNbf`      | boolean           | Skip `nbf` check.                                      |
 | `issuer`         | string            | Required `iss` — else `INVALID_ISSUER`.               |
 | `subject`        | string            | Required `sub` — else `INVALID_SUBJECT`.               |
 | `audience`       | string            | Required `aud` (string or array member) — else `INVALID_AUDIENCE`. |
 | `assertion`      | string \| bytes   | Must match the value bound at encrypt time.            |
 | `maxTokenSize`   | number            | Reject larger tokens (default `8192`, `TOKEN_TOO_LARGE`); a non-negative integer. |
-| `complete`       | boolean           | Return `{ payload, footer, version, purpose }`.        |
+| `complete`       | boolean           | Return `{ payload, footer, version, purpose }`. `footer` is the raw string (`''` when absent), never parsed. |
 | `raw`            | boolean           | Return the payload (and with `complete`, the footer) as the exact `Buffer`. Claims payloads are still validated. |
 
 Claim checks on the way back:
@@ -120,7 +120,19 @@ supplied.
 ```js
 const token = encrypt(payload, key, { footer: { kid: 'k1' }, assertion: 'tenant-42', expiresIn: '1h' });
 const { footer } = decrypt(token, key, { assertion: 'tenant-42', complete: true });
+// footer === '{"kid":"k1"}' — a string: JSON.parse(footer).kid === 'k1'
 ```
+
+The two footer shapes differ. Pick the one that matches the call:
+
+| Call | `footer` | No footer |
+| --- | --- | --- |
+| `decode(token)` | parsed object when the footer is JSON, else a string | `undefined` |
+| `decrypt` / `verify` with `complete: true` | always a string, never parsed | `''` |
+
+`decode` parses because key selection needs `footer.kid` before any key is
+available. `decrypt` / `verify` hand back the authenticated text as it was
+written; call `JSON.parse` on it yourself if you wrote JSON.
 
 Read the footer *before* verifying (to pick a key by `kid`) with
 [`decode`](/paseto/decode).

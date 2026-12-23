@@ -22,11 +22,13 @@ const { payload, protectedHeader } = await decrypt(token, recipientPrivateKey, {
 ## Signature
 
 ```ts
-decrypt(token, key, options) → Promise<{ protectedHeader, payload }>
+decrypt(token, key, options) → Promise<{ protectedHeader, header, kid, payload }>
 ```
 
 `payload` is parsed JSON when the plaintext is valid JSON, otherwise the raw
-`Buffer` (binary payloads round-trip untouched).
+`Buffer` (binary payloads round-trip untouched). For a compact token `header`
+is the protected header, and `kid` is `header.kid` (`undefined` when absent);
+the shape matches a `jws` / `jwt` verify result.
 
 ## Options
 

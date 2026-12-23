@@ -34,9 +34,16 @@ const MAX_TIMER_MS = 2_147_483_647;
  * @property {string|number}  [maxStale=Infinity]    with staleWhileError, how long past cacheTtl stale keys may still be served (ms or duration string)
  * @property {AbortSignal}    [signal]               caller-provided AbortSignal forwarded to fetch
  * @property {Record<string, string>} [headers]      extra headers sent on the fetch request
- * @property {(header: { kid: string, alg?: string }, error: Error) => void} [onInvalidKey] called when a key cannot be resolved (kid not found, alg mismatch, or a key that cannot be imported); an error it throws is ignored
+ * @property {(header: { kid?: string, alg?: string }, error: Error) => void} [onInvalidKey] called when a key cannot be resolved (kid not found, alg mismatch, or a key that cannot be imported); an error it throws is ignored
  * @property {number}         [maxResponseSize=1048576] max bytes accepted from the JWKS endpoint (default 1 MB)
  * @property {(hostname: string, url: URL) => boolean | Promise<boolean>} [allowHost] gate on the destination host, awaited before every fetch; only `true` lets the request through. A host name check cannot see what the name resolves to at connect time: put an address check in a custom agent or egress proxy
+ */
+
+/**
+ * The resolver `createRemoteJWKS` returns: pass it as the key of
+ * `jwt.verify` / `jws.verify`. A header without `kid` selects by `alg`.
+ *
+ * @typedef {((header: { kid?: string, alg?: string }) => Promise<import('node:crypto').KeyObject>) & { reload: () => Promise<void>, cachedKids: () => string[] }} RemoteResolver
  */
 
 /**
@@ -47,7 +54,7 @@ const MAX_TIMER_MS = 2_147_483_647;
  *
  * @param {string} uri  The JWKS endpoint URL.
  * @param {RemoteJWKSOptions} [options]
- * @returns {((header: { kid: string, alg?: string }) => Promise<import('node:crypto').KeyObject>) & { reload: () => Promise<void>, cachedKids: () => string[] }}
+ * @returns {RemoteResolver}
  */
 export function createRemoteJWKS(uri, options = {}) {
   assertNonEmptyString(uri, 'createRemoteJWKS.uri');

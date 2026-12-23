@@ -112,3 +112,4 @@ is the whole reason this helper exists at a higher level than a spread
 | `INVALID_ARGUMENT`  | Input is not a `KeyObject` / JWK; `exportPEM(privateKey, 'spki')`; `toPublic` on `oct`.  |
 | `INVALID_FORMAT`    | `jwk.export` given a `format` other than `'jwk'` / `'pem'`; `exportPEM` bad `format`.    |
 | `INVALID_KEY`       | `node:crypto` refused the export (e.g. non-exportable secret key).                       |
+| `KEY_OPS_CONFLICT`  | `exportJWK` / `jwk.export` given a `use` and `key_ops` that disagree (RFC 7517 §4.3).     |

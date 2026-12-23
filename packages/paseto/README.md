@@ -115,8 +115,8 @@ Footers and implicit assertions are authenticated; `complete: true`
 returns `{ payload, footer, version, purpose }`:
 
 ```js
-const token = sign(payload, secretKey, { footer: { kid: 'key-2026' }, expiresIn: '1h' });
-const { footer } = verify(token, publicKey, { complete: true });
+const token = sign({ userId: 1 }, secretKey, { footer: { kid: 'key-2026' }, expiresIn: '1h' });
+const { footer } = verify(token, publicKey, { complete: true }); // '{"kid":"key-2026"}', a string
 ```
 
 A byte payload is returned as text by default. Pass `raw: true` to get
@@ -175,11 +175,12 @@ import { createStore } from '@exortek/paseto/stores';
 import { generateKey } from '@exortek/paseto';
 
 const store = createStore('memory', { gc: { strategy: 'interval' } });
+const accessKey = generateKey(); // create once (or load it); rotate must use the same key
 
 const { accessToken, refreshToken, familyId } = await create(
   { userId: 1 },
   {
-    secret: { access: generateKey() },
+    secret: { access: accessKey },
     access: { expiresIn: '15m' }, // purpose: 'public' → signed access tokens
     refresh: { expiresIn: '7d', store }, // opaque by default — random bytes
   },
@@ -188,7 +189,7 @@ const { accessToken, refreshToken, familyId } = await create(
 // On refresh:
 try {
   const next = await rotate(refreshToken, {
-    secret: { access: generateKey() },
+    secret: { access: accessKey },
     access: { expiresIn: '15m' },
     refresh: { expiresIn: '7d', store },
     reuseWindow: 5, // seconds grace for network races, at most 60
@@ -236,7 +237,7 @@ try {
 }
 ```
 
-All codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `INVALID_KEY`,
+All codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `INVALID_KEY`, `INVALID_KEY_PURPOSE`,
 `UNSUPPORTED_VERSION`, `TOKEN_TOO_LARGE`, `DECRYPTION_FAILED`,
 `INVALID_SIGNATURE`, `TOKEN_EXPIRED`, `TOKEN_NOT_YET_VALID`, `CLAIM_MISMATCH`,
 `INVALID_ISSUER`, `INVALID_AUDIENCE`, `INVALID_SUBJECT`,
@@ -246,14 +247,13 @@ Renamed in 3.0.0: `SIGNATURE_INVALID` → `INVALID_SIGNATURE` and `NOT_YET_VALID
 
 ## Why not
 
-Deliberate omissions — these will **not** be added:
+Deliberate omissions:
 
-- **PASETO v3 / v1 / v2** — v4 is the current recommended version; v3
-  exists only for FIPS / legacy-curve constraints. Adding a version is
-  purely additive (purpose is bound in the token), so it can land in a
-  minor if there is real demand.
+- **PASETO v3 / v1 / v2** — not planned. v4 is the current recommended
+  version; v3 exists only for FIPS / legacy-curve constraints. Adding a
+  version would be purely additive (purpose is bound in the token).
 - Any negotiable `alg` header (the whole point of PASETO)
-- Callback-style API (Promise-only; Node 22+)
+- Callback-style API (the token functions are synchronous; `tokenPair` returns promises)
 - `ignoreExp` as a silent default (opt-in per call only)
 - Local / non-CSPRNG nonces (nonces are always random)
 

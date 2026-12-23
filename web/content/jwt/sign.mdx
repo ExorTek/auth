@@ -33,8 +33,8 @@ sign(payload, key, options) → Promise<string | SignResultMeta>
 | Field             | Type                                | Notes                                                                                        |
 | ----------------- | ----------------------------------- | -------------------------------------------------------------------------------------------- |
 | `alg`             | `string`                            | **REQUIRED.** One of HS/RS/PS/ES/EdDSA + ES256K. `none` refused.                              |
-| `expiresIn`       | `string \| number`                  | `'15m'`, `'2h'`, `'7d'`, `'500ms'`, or seconds. Sets `exp`.                                    |
-| `notBefore`       | `string \| number`                  | Same shape. Sets `nbf`.                                                                       |
+| `expiresIn`       | `string \| number`                  | `'15m'`, `'2h'`, `'7d'`, or a bare number of **seconds**. Sets `exp`. Claims are whole seconds, so a sub-second duration such as `'500ms'` gives `exp == iat`. |
+| `notBefore`       | `string \| number`                  | Same shape (bare number = seconds). Sets `nbf`.                                               |
 | `issuer`          | `string`                            | Sets `iss`.                                                                                   |
 | `audience`        | `string \| string[]`                | Sets `aud`. Arrays land as `aud: [...]` per RFC 7519 §4.1.3.                                  |
 | `subject`         | `string`                            | Sets `sub`. RFC 7519 §4.1.2 says case-sensitive string.                                       |

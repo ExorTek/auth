@@ -5,7 +5,37 @@
 
 import { array, object, oneOf, optional, string } from '@exortek/shared/validate';
 
+import { JwkError, ErrorCode } from './errors.js';
 import { parse } from './guards.js';
+
+/** The `key_ops` values each `use` allows (RFC 7517 §4.3). */
+export const KEY_OPS_FOR_USE = Object.freeze({
+  sig: new Set(['sign', 'verify']),
+  enc: new Set(['encrypt', 'decrypt', 'wrapKey', 'unwrapKey', 'deriveKey', 'deriveBits']),
+});
+
+/**
+ * Throw `KEY_OPS_CONFLICT` when `use` and `key_ops` are both set and a
+ * `key_ops` entry is not one that `use` allows (RFC 7517 §4.3).
+ *
+ * @param {unknown} use
+ * @param {unknown} keyOps
+ * @param {string} path  name used in the error message, e.g. `validate`
+ */
+export function assertUseMatchesKeyOps(use, keyOps, path) {
+  if ((use !== 'sig' && use !== 'enc') || !Array.isArray(keyOps)) {
+    return;
+  }
+  const allowed = KEY_OPS_FOR_USE[use];
+  for (const op of keyOps) {
+    if (!allowed.has(op)) {
+      throw new JwkError(
+        ErrorCode.KEY_OPS_CONFLICT,
+        `${path}: \`use\` = ${JSON.stringify(use)} conflicts with \`key_ops\` entry ${JSON.stringify(op)} — RFC 7517 §4.3 requires consistency (allowed for "${use}": ${[...allowed].join(', ')})`,
+      );
+    }
+  }
+}
 
 const MetadataSchema = object({
   kid: optional(string()),
@@ -23,7 +53,11 @@ const MetadataSchema = object({
  */
 export function parseMetadata(options, path) {
   const { kid, use, alg, key_ops } = options;
-  return /** @type {any} */ (parse(MetadataSchema, { kid, use, alg, key_ops }, path));
+  const meta = /** @type {any} */ (parse(MetadataSchema, { kid, use, alg, key_ops }, path));
+  // A JWK whose use and key_ops disagree is refused by validate / importJWK,
+  // so refuse it here instead of emitting it.
+  assertUseMatchesKeyOps(meta.use, meta.key_ops, path);
+  return meta;
 }
 
 /**

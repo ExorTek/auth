@@ -91,8 +91,8 @@ await jwk.matches(publicJwk, privateJwk)  // true
 content-derived `kid`:
 
 ```js
-const jwk = /* … */
-jwk.kid = await jwk.thumbprint(jwk)
+const key = /* … */
+key.kid = await jwk.thumbprint(key)
 ```
 
 **Detect key rotation.** Store the thumbprint of every key you've

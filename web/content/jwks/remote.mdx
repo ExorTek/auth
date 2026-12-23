@@ -3,6 +3,8 @@ title: 'remote — JWKS URI resolver'
 sidebarTitle: 'remote — JWKS URI resolver'
 ---
 
+import { Callout } from 'nextra/components';
+
 # `createRemoteJWKS`
 
 ```js
@@ -19,7 +21,7 @@ required: `verify` throws `MISSING_ALG_ALLOWLIST` without it.
 createRemoteJWKS(
   uri: string,
   options?: RemoteJWKSOptions,
-): Resolver & { reload, cachedKids }
+): RemoteResolver // async ({ kid?, alg? }) => KeyObject, plus reload() and cachedKids()
 ```
 
 **`uri`** must use `https://` by default. Pass `allowInsecure: true` for `http://` (dev/test only).
@@ -29,13 +31,14 @@ A URI with credentials (`https://user:pass@…`) throws `INVALID_ARGUMENT`: send
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `cacheTtl` | `string \| number` | `'10m'` | Cache lifetime |
+| `cache` | `boolean` | `true` | `false` treats the key set as expired on every call: it is refetched whenever `cooldownMs` allows |
+| `cacheTtl` | `string \| number` | `'10m'` | Cache lifetime: a duration string or milliseconds |
 | `maxCacheKeys` | `number` | `100` | Max cached KeyObjects (LRU eviction) |
 | `cooldownMs` | `number` | `10000` | Min ms between refetches on kid-miss |
 | `timeout` | `number` | `5000` | Fetch timeout in ms |
 | `allowInsecure` | `boolean` | `false` | Allow `http://` URIs |
 | `staleWhileError` | `boolean` | `false` | Serve stale cache when refetch fails |
-| `maxStale` | `string \| number` | `Infinity` | With `staleWhileError`, how long past `cacheTtl` stale keys may still be served |
+| `maxStale` | `string \| number` | `Infinity` | With `staleWhileError`, how long past `cacheTtl` stale keys may still be served: a duration string or milliseconds |
 | `signal` | `AbortSignal` | — | Forwarded to the internal fetch |
 | `headers` | `Record<string, string>` | — | Extra headers on the fetch request |
 | `onInvalidKey` | `(header, error) => void` | — | Called on kid-not-found, alg mismatch, or a key that cannot be imported; an error it throws is ignored |
@@ -56,9 +59,22 @@ it resolves to at connect time: put an address check in a custom agent or an egr
 
 ## Resolver
 
-The returned function has the signature `async ({ kid, alg? }) => KeyObject`.
+The returned function has the signature `async ({ kid?, alg? }) => KeyObject`.
+
+### Key selection
+
+A token with a `kid` selects the key carrying that `kid`; duplicate kids are
+disambiguated by `alg`. A token without `kid` must declare `alg` and is
+accepted only when exactly one key in the set is compatible — it is never
+tried against every key. Keys whose `use` is not `sig`, or whose `key_ops`
+lacks `verify`, never verify signatures. Ambiguity is refused with
+`KEY_NOT_FOUND`; a `kid` whose key declares a different `alg` is
+`ALG_MISMATCH`.
 
 ```js
+import { createRemoteJWKS } from '@exortek/jwks/remote';
+import { verify } from '@exortek/jwt';
+
 const resolver = createRemoteJWKS('https://auth.example.com/.well-known/jwks.json');
 
 // Use with @exortek/jwt: list the algorithms the issuer signs with
@@ -84,8 +100,9 @@ Returns the `kid` values currently held in cache. Empty before the first fetch.
 3. **Unknown `kid`** — re-fetches once (rate-limited by `cooldownMs`) to pick up provider-side
    rotations without waiting for full TTL expiry.
 4. **Concurrent callers** — coalesce onto a single in-flight fetch.
-5. **Failed fetch** — old cache survives; `lastFetchAt` updates so cooldown applies to both
-   success and failure paths. The `FETCH_FAILED` error carries the underlying error as `cause`;
+5. **Failed fetch** — keys keep being served until `cacheTtl`. After that the resolver fails
+   closed with `FETCH_FAILED` on every call until a fetch succeeds, unless `staleWhileError` is
+   set. `lastFetchAt` updates so cooldown applies to both success and failure paths. The `FETCH_FAILED` error carries the underlying error as `cause`;
    its message shows the URL without the query string.
 6. **Key that cannot be imported** — a key that passes validation but fails to import (a point
    off its curve) is `KEY_NOT_FOUND` with the import error as `cause`, calls `onInvalidKey`, and
@@ -96,12 +113,20 @@ Returns the `kid` values currently held in cache. Empty before the first fetch.
 When `staleWhileError: true`, a failed refetch silently falls back to the previous successful
 cache instead of throwing. First-time failures (no cache at all) still throw.
 
+<Callout type="warning">
+  Without `maxStale` the stale window has no end: a key the provider rotated out (after a
+  compromise, say) keeps verifying for as long as the endpoint stays unreachable, and someone
+  who can block that one request can keep it unreachable. Always set `maxStale` with
+  `staleWhileError`.
+</Callout>
+
 ```js
 const resolver = createRemoteJWKS('https://auth.example.com/jwks', {
-  staleWhileError: true,
   cacheTtl: '5m',
+  staleWhileError: true,
+  maxStale: '1h',
 });
-// If the provider goes down, cached keys keep working
+// If the provider goes down, cached keys keep working past cacheTtl, for at most 1 hour
 ```
 
 ## Observability

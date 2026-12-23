@@ -36,7 +36,9 @@ decryptJson(jwe, key, options) → Promise<{ protectedHeader, unprotectedHeader,
 
 `protectedHeader` holds only what the authentication tag covers;
 `unprotectedHeader` is the shared + per-recipient unprotected members and
-`header` the joint header the recipient was processed with. The three
+`header` the joint header the recipient was processed with. `kid` is
+`header.kid`: it can come from an unprotected header, so treat it as a hint,
+not as authenticated data. The three
 header sources must be disjoint (RFC 7516 §7.2.1) and `crit` must be
 protected — an unprotected copy of a protected parameter is
 `INVALID_HEADER`, never a silent override. `maxTokenSize` (default 64 KiB,
@@ -83,7 +85,7 @@ unwrap attempt.
 const jwe = await encryptJson(payload, recipients, { enc: 'A256GCM', aad: 'tenant-42' });
 // Tampering with jwe.aad (or the protected header) fails the tag → DECRYPTION_FAILED.
 
-const { payload, aad } = await decryptJson(jwe, key, options);
+const { payload: out, aad } = await decryptJson(jwe, key, options);
 aad.toString(); // 'tenant-42' — the bytes the tag authenticated
 ```
 

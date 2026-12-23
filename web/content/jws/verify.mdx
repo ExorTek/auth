@@ -43,8 +43,9 @@ The second argument is polymorphic. All five shapes are first-class.
 | `KeyObject` (public / secret)  | Used directly.                                                                        |
 | `Buffer` / `Uint8Array`        | HMAC secret. Non-HS* algorithms raise `INVALID_KEY`.                                 |
 | JWK object                     | Normalised into a `KeyObject` (a public JWK once per set of key members, a private one once per object). `kty` must match the algorithm family; a declared `alg`, `use` (`sig`) or `key_ops` (`verify`) must match too, checked on every call. RSA keys above 8192 bits or with an exponent above 32 bits and small-order Ed25519 keys raise `INVALID_KEY`. |
-| JWK array (JWKS-like)          | Picked by matching `kid` against the token's header. Single-key array bypasses match. |
-| `async (header) => key`        | Awaited, then normalised. Return a `KeyObject`, JWK, or `Buffer`.                     |
+| JWK array (JWKS-like)          | The token's `kid` selects the key. A lone key without a `kid` of its own is used as is; a lone key with a different `kid` is `KEY_NOT_FOUND`. |
+| `{ kid, key }` array entries   | For `KeyObject`s, which carry no `kid`: the entry's `kid` is matched like a JWK's.    |
+| `async (header) => key`        | Awaited, then normalised. Return a `KeyObject`, JWK, or `Buffer`; throw `KEY_NOT_FOUND` on a miss (`undefined` is `INVALID_KEY`). |
 
 ### JWKS-like multi-key input
 
@@ -56,9 +57,20 @@ const jwks = [
 await verify(token, jwks, { alg: ['ES256'] })
 ```
 
-The resolver matches the token's `kid` header against each JWK's `kid`.
-No matching `kid` raises `KEY_NOT_FOUND`. A single-key array without a
-`kid` on the token skips the match.
+The resolver matches the token's `kid` header against each entry's `kid`.
+No matching `kid` raises `KEY_NOT_FOUND`, except that a lone key without a
+`kid` of its own is used as is. A token without `kid` is verified with a
+single-key array and refused (`KEY_NOT_FOUND`) by a longer one.
+
+`KeyObject`s carry no `kid`, so put them in the array as `{ kid, key }`
+entries:
+
+```js
+await verify(token, [
+  { kid: 'signing-2025', key: oldPublicKey },
+  { kid: 'signing-2026', key: newPublicKey },
+], { alg: ['ES256'] })
+```
 
 ### Async resolver function
 
@@ -73,7 +85,8 @@ await verify(token, async header => {
 
 The resolver receives the parsed protected header. Throw
 `KEY_NOT_FOUND` yourself when the store has no match, or return any
-supported key shape.
+supported key shape. A resolver that returns `undefined` on a miss fails
+with `INVALID_KEY` ("unsupported key input"), not `KEY_NOT_FOUND`.
 
 ## Security invariants
 
@@ -134,16 +147,15 @@ const { payload } = await verify(token, secret, { alg: ['HS256'] })
 // payload === 'opaque frame'
 ```
 
-`b64` is one of the two built-in known `crit` names, so tokens with
+`b64` is the only built-in known `crit` name, so tokens with
 `crit: ['b64']` pass without an explicit `knownCriticalHeaders` opt-in.
 
 <Callout type="info">
-  **A note on strictness.** RFC 7797 §5.1 says a JOSE-profile producer
-  MUST set `crit: ["b64"]` alongside `b64: false`; RFC 7797 §6 permits
-  private-agreement deployments to omit `crit`. `verify` follows the
-  permissive reading — it honours `b64: false` even when `crit` is
-  absent — for interop with libraries that emit that shape. Our own
-  `sign` always injects `crit` when writing `b64: false`.
+  **Strict reading.** `b64: false` is honoured only when `crit` lists
+  `b64` (RFC 7797 §6), and a `b64` that is not a boolean is refused; both
+  raise `INVALID_HEADER` in `verify`, `verifyDetached` and `decode`. Peers
+  that send `b64: false` without `crit` are not supported. Our own `sign`
+  always writes `crit: ['b64']` with `b64: false`.
 </Callout>
 
 ## Errors
@@ -155,10 +167,10 @@ const { payload } = await verify(token, secret, { alg: ['HS256'] })
 | `ALGORITHM_NONE_FORBIDDEN` | Token uses `alg: 'none'`.                                                                          |
 | `UNSUPPORTED_ALGORITHM`    | Token uses an alg outside our matrix.                                                              |
 | `INVALID_TOKEN`            | Malformed compact serialisation (wrong dot count, non-base64url part, empty header segment, etc). |
-| `INVALID_HEADER`           | Header isn't a JSON object, `alg` isn't a string, `crit` malformed.                               |
+| `INVALID_HEADER`           | Header isn't a JSON object, `alg` isn't a string, `crit` malformed, `b64` not a boolean, or `b64: false` without `b64` in `crit`. |
 | `INVALID_PAYLOAD`          | `verifyDetached` given non-bytes payload.                                                          |
 | `INVALID_SIGNATURE`        | Signature does not match, or (for `verify`) applied to a detached token whose payload was empty.   |
-| `INVALID_KEY`              | Key type incompatible with the token's alg (alg confusion), or short HMAC secret.                  |
+| `INVALID_KEY`              | Key type incompatible with the token's alg (alg confusion), short HMAC secret, or a resolver that returned `undefined`. |
 | `CRIT_UNSUPPORTED`         | Token's `crit` lists a name the verifier doesn't understand.                                       |
-| `KEY_NOT_FOUND`            | Resolver couldn't find a key for the token (kid missing, empty JWK array, resolver rejects).      |
+| `KEY_NOT_FOUND`            | No key in the array has the token's `kid`, the array is empty, a token without `kid` meets a multi-key array, or the resolver threw `KEY_NOT_FOUND`. |
 | `TOKEN_TOO_LARGE`          | Token exceeds `maxTokenSize`.                                                                     |

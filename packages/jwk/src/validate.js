@@ -12,6 +12,7 @@ import { isArray, isObject } from '@exortek/shared/predicates';
 
 import { JwkError, ErrorCode } from './internal/errors.js';
 import { decodeMember } from './internal/base64url.js';
+import { assertUseMatchesKeyOps } from './internal/metadata.js';
 import { EC_COORD_BYTES, EC_CURVES, OKP_CURVES, OKP_KEY_BYTES, isSmallOrderEd25519 } from './internal/curves.js';
 
 const DEFAULT_MIN_MODULUS_BITS = 2048;
@@ -33,11 +34,6 @@ const VALID_KEY_OPS = new Set([
  * both `use` and `key_ops` are present the JWK MUST be consistent — every
  * op the JWK claims has to fall into the allowlist that matches its `use`.
  */
-const KEY_OPS_FOR_USE = Object.freeze({
-  sig: new Set(['sign', 'verify']),
-  enc: new Set(['encrypt', 'decrypt', 'wrapKey', 'unwrapKey', 'deriveKey', 'deriveBits']),
-});
-
 /**
  * @typedef {Object} ValidateOptions
  * @property {boolean} [requirePrivate=false] reject public-only JWKs
@@ -153,17 +149,7 @@ function _validateCommon(j) {
       }
       seen.add(op);
     }
-    if (j.use !== undefined) {
-      const allowed = KEY_OPS_FOR_USE[/** @type {'sig' | 'enc'} */ (j.use)];
-      for (const op of /** @type {string[]} */ (j.key_ops)) {
-        if (!allowed.has(op)) {
-          throw new JwkError(
-            ErrorCode.KEY_OPS_CONFLICT,
-            `validate: \`use\` = ${JSON.stringify(j.use)} conflicts with \`key_ops\` entry ${JSON.stringify(op)} — RFC 7517 §4.3 requires consistency (allowed for "${j.use}": ${[...allowed].join(', ')})`,
-          );
-        }
-      }
-    }
+    assertUseMatchesKeyOps(j.use, j.key_ops, 'validate');
   }
 }
 

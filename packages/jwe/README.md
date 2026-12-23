@@ -51,7 +51,7 @@ included) is `INVALID_KEY`.
 npm install @exortek/jwe
 ```
 
-Node.js **22 or newer**.
+Requires **Node.js 22.10 or newer**.
 
 ## Quick start
 
@@ -69,9 +69,9 @@ const { payload, protectedHeader } = await jwe.decrypt(token, recipientPrivateKe
   alg: ['ECDH-ES+A256KW'],
   enc: ['A256GCM'],
 });
+```
 
 > **Durations.** Pass `expiresIn` with a unit (`'1h'`, `'30s'`). A bare number is milliseconds in this package (seconds in `@exortek/jwt`), so a bare number from 1 to 999 is refused with `INVALID_ARGUMENT` instead of minting a token that lives for a fraction of a second. `clockTolerance` is in seconds.
-```
 
 The result also carries `header` and `kid`, so it reads like a `jws` / `jwt`
 verify result. For a compact token `header` is the protected header. From
@@ -123,7 +123,7 @@ const { alg, enc, kid } = decodeProtectedHeader(token); // never gate auth on th
 ## Errors
 
 Every failure throws a `JweError` with a stable `code` from `ErrorCode`:
-`MISSING_ALG_ALLOWLIST`, `MISSING_ENC_ALLOWLIST`, `ALGORITHM_MISMATCH`,
+`INVALID_ARGUMENT`, `MISSING_ALG_ALLOWLIST`, `MISSING_ENC_ALLOWLIST`, `ALGORITHM_MISMATCH`,
 `ENCRYPTION_MISMATCH`, `UNSUPPORTED_ALGORITHM`, `UNSUPPORTED_ENCRYPTION`,
 `INVALID_KEY`, `INVALID_HEADER`, `INVALID_TOKEN`, `CRIT_UNSUPPORTED`,
 `DECRYPTION_FAILED`, `KEY_NOT_FOUND`, `TOKEN_TOO_LARGE`, `TOKEN_EXPIRED`, `TOKEN_NOT_YET_VALID`, and

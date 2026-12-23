@@ -67,7 +67,7 @@ const { payload } = await verify(token, resolver, { alg: ['ES256'] });
 
 | Export | What it provides |
 |---|---|
-| `@exortek/jwks` | Barrel — `jwks` namespace + named exports |
+| `@exortek/jwks` | Barrel — `jwks` namespace (`jwks.create` = `createLocalKeySet`, `jwks.remote` = `createRemoteJWKS`) + named exports |
 | `@exortek/jwks/local` | `createLocalKeySet` |
 | `@exortek/jwks/remote` | `createRemoteJWKS` |
 
@@ -75,7 +75,7 @@ const { payload } = await verify(token, resolver, { alg: ['ES256'] });
 
 ### Local key set
 
-- **10 algorithms** — ES256, ES384, ES512, RS256, RS384, RS512, PS256, PS384, PS512, EdDSA.
+- **11 algorithms** — ES256, ES256K, ES384, ES512, RS256, RS384, RS512, PS256, PS384, PS512, EdDSA.
 - **Zero-downtime rotation** — retired keys stay in the JWKS during a configurable grace period
   so in-flight tokens can still verify.
 - **HTTP handler** — `writeHead`/`end` API works on raw Node, Express, and Fastify. Configurable
@@ -91,7 +91,7 @@ const { payload } = await verify(token, resolver, { alg: ['ES256'] });
 - **Kid-miss refetch** — on unknown `kid`, re-fetches once (rate-limited by cooldown) to pick up
   provider-side key rotations.
 - **Concurrent coalescing** — multiple callers waiting on the same fetch share a single request.
-- **`staleWhileError`** — serve stale cached keys when refetch fails.
+- **`staleWhileError`** — serve stale cached keys when refetch fails, for at most `maxStale` past `cacheTtl` (set it: the default is unbounded).
 - **`AbortSignal` passthrough** — caller-provided signal forwarded to fetch.
 - **`onInvalidKey` callback** — fires on kid-not-found, alg mismatch or an unimportable key, for logging/metrics.
 - **LRU eviction** — `KeyObject` cache uses LRU, not FIFO.

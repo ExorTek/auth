@@ -40,13 +40,13 @@ try {
 
 | Code                       | Meaning                                                                                              | Default `status` |
 | -------------------------- | ---------------------------------------------------------------------------------------------------- | :--------------: |
-| `INVALID_ARGUMENT`         | Bad input shape unrelated to a JWK (`KeyObject` expected, wrong `format`, non-`Buffer`).             | 400              |
+| `INVALID_ARGUMENT`         | Bad input shape unrelated to a JWK (`KeyObject` expected, non-string / non-`Buffer` PEM, bad `generate` or `validate` option). | 400              |
 | `UNSUPPORTED_KTY`          | `kty` not `EC` / `RSA` / `OKP` / `oct`.                                                              | 400              |
 | `UNSUPPORTED_CURVE`        | `crv` outside the per-kty matrix.                                                                    | 400              |
 | `UNSUPPORTED_ALGORITHM`    | `digest` (thumbprint) not `sha256` / `sha384` / `sha512`.                                            | 400              |
 | `INVALID_KEY`              | `node:crypto` rejected the JWK / PEM / DER (usually meaning invalid material after validation).      | 400              |
 | `INVALID_JWK`              | JWK shape / length / secret-carrying mismatch.                                                       | 400              |
-| `INVALID_FORMAT`           | Base64url decoding error, or wrong `format` argument on `importPEM` / `jwk.export`.                  | 400              |
+| `INVALID_FORMAT`           | Wrong `format` argument on `importPEM`, `exportPEM` or `jwk.export`. A JWK member that is not valid base64url is `INVALID_JWK`. | 400              |
 | `MISSING_REQUIRED_MEMBER`  | A required JWK member (`kty`, `x`, `y`, `n`, `e`, `k`, `crv` …) is absent or empty.                  | 400              |
 | `KEY_OPS_CONFLICT`         | `use` and `key_ops` set together, but inconsistent per RFC 7517 §4.3.                                | 400              |
 

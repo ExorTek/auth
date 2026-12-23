@@ -8,8 +8,9 @@ import { Callout, Tabs } from 'nextra/components';
 # `jwk.generate`
 
 Mint a fresh JWK — asymmetric key types return **both** the public and
-private projection in a single call; the `oct` type returns one object
-(both slots reference it because symmetric keys have no split).
+private projection in a single call, as `{ publicJwk, privateJwk }`. The
+`oct` type returns `{ secretJwk, privateJwk }`: one object under two names,
+and no `publicJwk`, because a symmetric key has no public half.
 
 ```js
 import { jwk } from '@exortek/jwk'
@@ -32,13 +33,15 @@ is left). [`toPublic`](/jwk/export) maps it the same way.
 ## Signature
 
 ```ts
-generate(kty: 'EC'   | 'RSA' | 'OKP' | 'oct', options?): Promise<GeneratedKeyPair>
+generate(kty: 'EC' | 'RSA' | 'OKP', options?): Promise<GeneratedKeyPair>     // { publicJwk, privateJwk }
+generate(kty: 'oct', options?): Promise<GeneratedSecretKey>                 // { secretJwk, privateJwk }
 ```
 
-| Field         | Type                                            | Notes                                                             |
-| ------------- | ----------------------------------------------- | ----------------------------------------------------------------- |
-| `publicJwk`   | `object`                                        | Public projection; for `oct` this is the same reference as below. |
-| `privateJwk`  | `object`                                        | Contains `d` (EC / RSA / OKP) or `k` (oct).                       |
+| Field         | Type       | Notes                                                                   |
+| ------------- | ---------- | ----------------------------------------------------------------------- |
+| `publicJwk`   | `object`   | EC / RSA / OKP only: the public projection.                             |
+| `secretJwk`   | `object`   | `oct` only: the symmetric JWK (contains `k`).                           |
+| `privateJwk`  | `object`   | Contains `d` (EC / RSA / OKP). For `oct`, the same object as `secretJwk`. |
 
 ## Kty × curve matrix
 
@@ -72,7 +75,7 @@ RSA keys (RFC 7518 §6.3).
 | Option           | Default   | Notes                                                     |
 | ---------------- | :-------: | --------------------------------------------------------- |
 | `modulusLength`  | `2048`    | Must be a multiple of 8, ≥ 2048. Rejected otherwise.      |
-| `publicExponent` | `0x10001` | Any odd integer ≥ 3.                                      |
+| `publicExponent` | `0x10001` | An odd integer from 3 to 2^32 - 1. Anything else raises `INVALID_ARGUMENT`. |
 
 ```js
 const { privateJwk } = await jwk.generate('RSA', {
@@ -146,7 +149,9 @@ Any of the following are forwarded onto both projections:
 - `use` — `"sig"` or `"enc"`.
 - `alg` — JOSE algorithm identifier (e.g. `ES256`, `PS384`, `EdDSA`).
 - `key_ops` — array of operations. Must be consistent with `use` when
-  both are set (see [`validate`](/jwk/validate)).
+  both are set (RFC 7517 §4.3): `sign` / `verify` for `sig`; `encrypt`,
+  `decrypt`, `wrapKey`, `unwrapKey`, `deriveKey`, `deriveBits` for `enc`.
+  A conflict raises `KEY_OPS_CONFLICT` before any key is generated.
 
 ## Errors
 
@@ -154,4 +159,5 @@ Any of the following are forwarded onto both projections:
 | ----------------------- | ------------------------------------------------------------- |
 | `UNSUPPORTED_KTY`       | `kty` not one of `EC` / `RSA` / `OKP` / `oct`.                |
 | `UNSUPPORTED_CURVE`     | `curve` not in the per-kty matrix above.                      |
-| `INVALID_ARGUMENT`      | `modulusLength` under 2048 or `bits` under 128 (or non-8x).   |
+| `INVALID_ARGUMENT`      | `modulusLength` under 2048 or `bits` under 128 (or non-8x); `publicExponent` not an odd integer from 3 to 2^32 - 1; `kid` / `alg` not a string, `use` not `'sig'` / `'enc'`, `key_ops` not an array of strings. |
+| `KEY_OPS_CONFLICT`      | `use` and `key_ops` both set, and a `key_ops` entry does not fit `use`. |
