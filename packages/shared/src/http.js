@@ -224,18 +224,20 @@ export function sendExpressResponse(res, out) {
 }
 
 /**
- * {@link sendExpressResponse} for a Fastify reply.
+ * {@link sendExpressResponse} for a Fastify reply. Returns the reply: an
+ * async route handler must return it, or Fastify sends a second time while
+ * slow `onSend` hooks still hold the response.
  *
  * @param {any} reply
  * @param {{ status: number, headers: Record<string, string | string[]>, body?: unknown }} out
- * @returns {void}
+ * @returns {any} the reply
  */
 export function sendFastifyResponse(reply, out) {
   reply.status(out.status);
   for (const [name, value] of Object.entries(out.headers)) {
     reply.header(name, value);
   }
-  reply.send(out.body);
+  return reply.send(out.body);
 }
 
 /**
