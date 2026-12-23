@@ -336,3 +336,87 @@ for (const [label, mk] of storeKinds) {
     assert.equal(rotated.familyId, 'session-42');
   });
 }
+
+// Hold the store's final rotation write until `release()` is called, so a
+// revocation can land while the rotation is in flight.
+function holdRotation(store) {
+  let release;
+  const gate = new Promise(resolve => (release = resolve));
+  let reached;
+  const arrived = new Promise(resolve => (reached = resolve));
+  if (typeof store.rotate === 'function') {
+    const original = store.rotate;
+    store.rotate = async (...args) => {
+      reached();
+      await gate;
+      return original(...args);
+    };
+  } else {
+    const original = store.add;
+    store.add = async (key, expiresAt, metadata) => {
+      if (metadata?.usedAt === null && !(await store.has(key))) {
+        reached();
+        await gate;
+      }
+      return original(key, expiresAt, metadata);
+    };
+  }
+  return { arrived, release };
+}
+
+for (const [label, mk] of storeKinds) {
+  test(`revokeAll: a rotation in flight does not survive (${label})`, async () => {
+    const store = mk();
+    const first = await pairApi.create({ sub: 'u1' }, opts(store));
+    const { arrived, release } = holdRotation(store);
+    const inFlight = pairApi.rotate(first.refreshToken, opts(store)).then(
+      pair => ({ pair }),
+      error => ({ error }),
+    );
+    await arrived;
+    await pairApi.revokeAll(first.familyId, { store });
+    release();
+    const result = await inFlight;
+    if (result.pair) {
+      await assert.rejects(
+        () => pairApi.rotate(result.pair.refreshToken, opts(store)),
+        err => ['REVOKED', 'REFRESH_REUSED'].includes(err.code),
+      );
+    } else {
+      assert.ok(['REVOKED', 'REFRESH_REUSED'].includes(result.error.code), result.error.message);
+    }
+    assert.equal(await store.has(`fam-revoked:${first.familyId}`), true);
+  });
+
+  test(`revoke: revoking a token that was already rotated revokes its successor (${label})`, async () => {
+    const store = mk();
+    const first = await pairApi.create({ sub: 'u1' }, opts(store));
+    const second = await pairApi.rotate(first.refreshToken, opts(store));
+    await pairApi.revoke(first.refreshToken, { store });
+    await assert.rejects(
+      () => pairApi.rotate(second.refreshToken, opts(store)),
+      err => ['REVOKED', 'REFRESH_REUSED'].includes(err.code),
+    );
+  });
+
+  test(`revoke: revoking an unused token leaves the rest of the family alone (${label})`, async () => {
+    const store = mk();
+    const a = await pairApi.create({ sub: 'u1' }, opts(store, { top: { familyId: 'fam' } }));
+    const b = await pairApi.create({ sub: 'u1' }, opts(store, { top: { familyId: 'fam' } }));
+    await pairApi.revoke(a.refreshToken, { store });
+    await assert.rejects(() => pairApi.rotate(a.refreshToken, opts(store)), { code: 'REVOKED' });
+    assert.equal((await pairApi.rotate(b.refreshToken, opts(store))).familyId, 'fam');
+  });
+}
+
+test('revokeAll: the tombstone lives for options.expiresIn, 30 days by default', async () => {
+  const store = registryStore();
+  const now = Math.floor(Date.now() / 1000);
+  await pairApi.revokeAll('f1', { store });
+  const byDefault = (await store.get('fam-revoked:f1')).expiresAt - now;
+  assert.ok(byDefault >= 30 * 86400 - 2 && byDefault <= 30 * 86400 + 2, String(byDefault));
+  await pairApi.revokeAll('f2', { store, expiresIn: '7d' });
+  const explicit = (await store.get('fam-revoked:f2')).expiresAt - now;
+  assert.ok(explicit >= 7 * 86400 - 2 && explicit <= 7 * 86400 + 2, String(explicit));
+  await assert.rejects(() => pairApi.revokeAll('f3', { store, expiresIn: 'soon' }), { code: 'INVALID_ARGUMENT' });
+});

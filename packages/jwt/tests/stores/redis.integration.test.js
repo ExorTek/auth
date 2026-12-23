@@ -17,7 +17,7 @@ import { randomBytes } from 'node:crypto';
 import { forEachRedisDriver } from '@exortek/shared/test-helpers/redis-drivers';
 
 import { createStore } from '../../src/stores.js';
-import { create, rotate } from '../../src/token-pair.js';
+import { create, revoke, revokeAll, rotate } from '../../src/token-pair.js';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -148,5 +148,65 @@ forEachRedisDriver('jwt token pair over redis', ({ test, client, ns }) => {
     const relogin = await create({ sub: 'u1' }, { ...options, familyId: 'session-42' });
     const rotated = await rotate(relogin.refreshToken, options);
     assert.equal(rotated.familyId, 'session-42');
+  });
+
+  test('revokeAll stops a rotation that is in flight', async () => {
+    // Hold the rotation script until revokeAll has run.
+    let release;
+    const gate = new Promise(resolve => (release = resolve));
+    let reached;
+    const arrived = new Promise(resolve => (reached = resolve));
+    const real = client();
+    let held = false;
+    const gated = new Proxy(real, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (prop === 'eval' && !held) {
+          return async (...args) => {
+            if (!held && String(args[0]).includes('"successor"')) {
+              held = true;
+              reached();
+              await gate;
+            }
+            return value.apply(target, args);
+          };
+        }
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const prefix = ns('tp-revoke-all');
+    const store = createStore('redis', { client: gated, keyPrefix: prefix });
+    const plain = createStore('redis', { client: real, keyPrefix: prefix });
+    const options = tokenPairOptions(store);
+    const first = await create({ sub: 'u1' }, options);
+    const inFlight = rotate(first.refreshToken, options).then(
+      pair => ({ pair }),
+      error => ({ error }),
+    );
+    await arrived;
+    await revokeAll(first.familyId, { store: plain });
+    release();
+    const result = await inFlight;
+    const refused = err => ['REVOKED', 'REFRESH_REUSED'].includes(err.code);
+    if (result.pair) {
+      await assert.rejects(
+        () => rotate(result.pair.refreshToken, { ...options, refresh: { ...options.refresh, store: plain } }),
+        refused,
+      );
+    } else {
+      assert.ok(refused(result.error), result.error.message);
+    }
+  });
+
+  test('revoke of a token that was already rotated revokes its successor', async () => {
+    const store = createStore('redis', { client: client(), keyPrefix: ns('tp-revoke') });
+    const options = tokenPairOptions(store);
+    const first = await create({ sub: 'u1' }, options);
+    const second = await rotate(first.refreshToken, options);
+    await revoke(first.refreshToken, { store });
+    await assert.rejects(
+      () => rotate(second.refreshToken, options),
+      err => ['REVOKED', 'REFRESH_REUSED'].includes(err.code),
+    );
   });
 });

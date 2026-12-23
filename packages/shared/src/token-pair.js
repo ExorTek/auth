@@ -32,6 +32,10 @@ const MIN_REFRESH_TOKEN_BYTES = 16;
 // by an earlier version) is always blocked.
 const tombstoneKey = (/** @type {string} */ familyId) => `fam-revoked:${familyId}`;
 
+// revoke / revokeAll do not know the refresh lifetime: without
+// `options.expiresIn` the tombstone covers refresh tokens up to 30 days old.
+const DEFAULT_REVOKE_TOMBSTONE_SEC = 30 * 24 * 60 * 60;
+
 /**
  * @typedef {Object} TokenPairBinding
  * @property {new (code: string, message: string, extra?: any) => Error} ErrorClass
@@ -225,6 +229,54 @@ export function createTokenPair(binding) {
   }
 
   /**
+   * Revoke a family: write its tombstone, then delete its records. The
+   * tombstone comes first so a rotation that is still in flight cannot store
+   * its successor after the delete. A store with no room for the tombstone
+   * must not keep the family alive: delete first, which frees room, then
+   * write it again.
+   *
+   * @param {any} store
+   * @param {string} familyId
+   * @param {number} tombstoneExpiresAtSec
+   * @param {string} what
+   * @returns {Promise<number>} records deleted
+   */
+  async function revokeFamily(store, familyId, tombstoneExpiresAtSec, what) {
+    const addTombstone = async () =>
+      store.add(tombstoneKey(familyId), tombstoneExpiresAtSec, { revokedAt: Date.now() });
+    const marked = await addTombstone().then(
+      () => true,
+      () => false,
+    );
+    const deleted = await storeOp(what, () => store.deleteAll({ familyId }));
+    if (!marked) {
+      await storeOp(what, addTombstone);
+    }
+    return Number(deleted) || 0;
+  }
+
+  /**
+   * Tombstone expiry for revoke / revokeAll.
+   *
+   * @param {any} options
+   * @param {string} name
+   */
+  function revokeTombstoneExpiry(options, name) {
+    let seconds = DEFAULT_REVOKE_TOMBSTONE_SEC;
+    if (options.expiresIn !== undefined) {
+      try {
+        seconds = Math.floor(parseDurationSeconds(options.expiresIn));
+      } catch (err) {
+        throw invalidArgument(`${name}.options.expiresIn must be a duration`, { cause: err });
+      }
+      if (!(seconds > 0)) {
+        throw invalidArgument(`${name}.options.expiresIn must be a positive duration`);
+      }
+    }
+    return Math.floor(Date.now() / 1000) + seconds;
+  }
+
+  /**
    * When the lineage of a record started. A record written by an earlier
    * version has no start time; its successor starts a lineage now.
    *
@@ -322,20 +374,7 @@ export function createTokenPair(binding) {
       const outsideGrace = graceSec === 0 ? true : ageSec > graceSec;
       if (detectReuse && outsideGrace) {
         if (isString(meta.familyId)) {
-          // Tombstone first, so a concurrent rotation that is still minting
-          // its child token sees the revoked family and discards it.
-          const addTombstone = async () =>
-            store.add(tombstoneKey(meta.familyId), tombstoneExpiry(refresh), { revokedAt: Date.now() });
-          // A store with no room for the tombstone must not keep the family
-          // alive: revoke it first, which frees room, then write it again.
-          const marked = await addTombstone().then(
-            () => true,
-            () => false,
-          );
-          await storeOp('rotate', () => store.deleteAll({ familyId: meta.familyId }));
-          if (!marked) {
-            await storeOp('rotate', addTombstone);
-          }
+          await revokeFamily(store, meta.familyId, tombstoneExpiry(refresh), 'rotate');
         } else {
           await storeOp('rotate', () => store.delete(storeKey));
         }
@@ -498,6 +537,9 @@ export function createTokenPair(binding) {
   }
 
   /**
+   * Revoke one refresh token. A token that was already rotated has a live
+   * successor: revoking it ends that lineage, so the whole family is revoked.
+   *
    * @param {string} refreshToken
    * @param {any} options
    */
@@ -507,12 +549,23 @@ export function createTokenPair(binding) {
       throw invalidArgument('revoke.options.store is required');
     }
     assertNonEmptyString(refreshToken, 'revoke.refreshToken');
+    const expiresAtSec = revokeTombstoneExpiry(options, 'revoke');
     const hashFn = resolveHashFn(options, invalidArgument);
     const storeKey = await hashFn(refreshToken);
-    await options.store.delete(storeKey);
+    const { store } = options;
+    const record = await storeOp('revoke', () => store.get(storeKey));
+    const meta = record?.metadata;
+    if (meta && isString(meta.familyId) && !isNullish(meta.usedAt)) {
+      await revokeFamily(store, meta.familyId, expiresAtSec, 'revoke');
+      return;
+    }
+    await storeOp('revoke', () => store.delete(storeKey));
   }
 
   /**
+   * Revoke every refresh token of a family ("log out everywhere"). The
+   * tombstone also stops a rotation of the family that is in flight.
+   *
    * @param {string} familyId
    * @param {any} options
    */
@@ -522,7 +575,7 @@ export function createTokenPair(binding) {
       throw invalidArgument('revokeAll.options.store is required');
     }
     assertNonEmptyString(familyId, 'revokeAll.familyId');
-    return options.store.deleteAll({ familyId });
+    return revokeFamily(options.store, familyId, revokeTombstoneExpiry(options, 'revokeAll'), 'revokeAll');
   }
 
   return { create, rotate, revoke, revokeAll };
