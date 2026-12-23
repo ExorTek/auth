@@ -8,9 +8,9 @@
  * are only valid as the sole recipient.
  */
 
-import { randomBytes } from 'node:crypto';
-import { isArray, isObject, isString } from '@exortek/shared/predicates';
-import { DEFAULT_MAX_JSON_SIZE, assertTokenSize } from '@exortek/shared/token-size';
+import { KeyObject, randomBytes } from 'node:crypto';
+import { isArray, isBytes, isObject, isString } from '@exortek/shared/predicates';
+import { DEFAULT_MAX_JSON_SIZE } from '@exortek/shared/token-size';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { lookup as lookupEnc } from './internal/encryptions.js';
 import { wrapCek, unwrapCek } from './internal/keymgmt.js';
@@ -167,12 +167,53 @@ export async function encryptJson(payload, recipients, options) {
  * @typedef {import('./decrypt.js').DecryptOptions} DecryptOptions
  */
 
-const DEFAULT_MAX_RECIPIENTS = 8;
+const DEFAULT_MAX_RECIPIENTS = 4;
+
+/** Top-level members of a General or Flattened JWE that carry data. */
+const JWE_MEMBERS = ['protected', 'unprotected', 'header', 'encrypted_key', 'aad', 'iv', 'ciphertext', 'tag'];
+
+/**
+ * Size of a JWE JSON object for the size guard: the UTF-8 length of each
+ * string member plus the serialised length of each header object,
+ * without re-serialising the whole object (which doubled the cost of a
+ * large JWE). Close to the serialised size; it leaves out only the JSON
+ * punctuation.
+ *
+ * @param {Record<string, unknown>} jwe
+ * @returns {number}
+ */
+function measureJwe(jwe) {
+  let bytes = 0;
+  /** @param {unknown} value */
+  const add = value => {
+    if (isString(value)) {
+      bytes += Buffer.byteLength(/** @type {string} */ (value), 'utf8');
+    } else if (isObject(value)) {
+      try {
+        bytes += Buffer.byteLength(JSON.stringify(value), 'utf8');
+      } catch (cause) {
+        throw new JweError(ErrorCode.INVALID_TOKEN, 'decryptJson: a header member is not JSON.', { cause });
+      }
+    }
+  };
+  for (const name of JWE_MEMBERS) {
+    add(jwe[name]);
+  }
+  if (isArray(jwe.recipients)) {
+    for (const recipient of /** @type {Array<Record<string, unknown>>} */ (jwe.recipients)) {
+      add(recipient.header);
+      add(recipient.encrypted_key);
+    }
+  }
+  return bytes;
+}
 
 /**
  * Decrypt a General or Flattened JWE JSON serialization. `maxTokenSize`
- * (default 64 KiB, the serialized JSON) and `maxRecipients` (default 8)
- * bound the work before any recipient is tried.
+ * (default 64 KiB, the sum of the members) and `maxRecipients` (default 4)
+ * bound the work before any recipient is tried. When `key` is a single
+ * JWK with a `kid`, recipients whose header names another `kid` are
+ * skipped without an unwrap attempt.
  *
  * @param {GeneralJwe | Record<string, unknown>} jwe
  * @param {import('./internal/resolver.js').DecryptKey} key  as for `decrypt`; the key is selected per recipient from its joint header
@@ -193,22 +234,23 @@ export async function decryptJson(jwe, key, options) {
 
   // Bound the work before decoding anything: each recipient is a key
   // unwrap attempt (potentially an ECDH / RSA operation).
-  assertTokenSize(
-    JSON.stringify(jwe),
-    maxTokenSize,
-    (bytes, max) =>
-      new JweError(ErrorCode.TOKEN_TOO_LARGE, `decryptJson: JWE is ${bytes} bytes, over the ${max} limit.`),
-  );
   const recipientList = normalizeRecipients(jwe);
+  if (recipientList.length > maxRecipients) {
+    throw new JweError(
+      ErrorCode.INVALID_TOKEN,
+      `decryptJson: JWE has ${recipientList.length} recipients, over maxRecipients=${maxRecipients}.`,
+    );
+  }
   for (const recipient of recipientList) {
     if (!isObject(recipient) || (recipient.header !== undefined && !isObject(recipient.header))) {
       throw new JweError(ErrorCode.INVALID_TOKEN, 'decryptJson: every recipient must be an object.');
     }
   }
-  if (recipientList.length > maxRecipients) {
+  const bytes = measureJwe(jwe);
+  if (bytes > maxTokenSize) {
     throw new JweError(
-      ErrorCode.INVALID_TOKEN,
-      `decryptJson: JWE has ${recipientList.length} recipients, over maxRecipients=${maxRecipients}.`,
+      ErrorCode.TOKEN_TOO_LARGE,
+      `decryptJson: JWE is ${bytes} bytes, over the ${maxTokenSize} limit.`,
     );
   }
 
@@ -251,6 +293,8 @@ export async function decryptJson(jwe, key, options) {
   /** @type {{ error: unknown } | undefined} */
   let resolverFailure;
 
+  const singleKid = singleJwkKid(key);
+
   for (const recipient of recipientList) {
     const perRecipient = recipient.header ?? {};
     // RFC 7516 §7.2.1: protected, shared-unprotected and per-recipient
@@ -263,6 +307,14 @@ export async function decryptJson(jwe, key, options) {
     }
     const header = { ...protectedHeader, ...sharedUnprotected, ...perRecipient };
     assertHeaderKid(header);
+    if (singleKid !== undefined && header.kid !== undefined && header.kid !== singleKid) {
+      // Not this caller's key: skip the private-key operation.
+      lastError = new JweError(
+        ErrorCode.KEY_NOT_FOUND,
+        `decryptJson: recipient kid ${JSON.stringify(header.kid)} does not match the key's kid.`,
+      );
+      continue;
+    }
     try {
       assertAllowed(header, algAllowlist, encAllowlist, 'recipient');
       checkCrit(header, options);
@@ -335,6 +387,21 @@ export async function decryptJson(jwe, key, options) {
     kid: /** @type {string | undefined} */ (matchedHeader.kid),
     aad: aadBytes,
   };
+}
+
+/**
+ * The `kid` of a single JWK passed as the key, else `undefined` (a key
+ * array, a resolver, a KeyObject, raw bytes or a JWK without `kid`).
+ *
+ * @param {unknown} key
+ * @returns {string | undefined}
+ */
+function singleJwkKid(key) {
+  if (!isObject(key) || isArray(key) || isBytes(key) || key instanceof KeyObject) {
+    return undefined;
+  }
+  const kid = /** @type {Record<string, unknown>} */ (key).kid;
+  return isString(kid) ? /** @type {string} */ (kid) : undefined;
 }
 
 /**

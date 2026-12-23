@@ -284,3 +284,76 @@ test('decryptJson moves on when a resolver reports an unknown key with KEY_NOT_F
     isCode(ErrorCode.KEY_NOT_FOUND),
   );
 });
+
+test('decryptJson: at most 4 recipients by default', async () => {
+  const key = randomBytes(32);
+  const one = await encryptJson(PAYLOAD, [{ key, alg: 'A256KW' }], { enc: 'A256GCM' });
+  const opts = { alg: ['A256KW'], enc: ['A256GCM'] };
+  const four = { ...one, recipients: Array.from({ length: 4 }, () => one.recipients[0]) };
+  assert.deepEqual((await decryptJson(four, key, opts)).payload, PAYLOAD);
+  const five = { ...one, recipients: Array.from({ length: 5 }, () => one.recipients[0]) };
+  await assert.rejects(decryptJson(five, key, opts), isCode(ErrorCode.INVALID_TOKEN));
+});
+
+test('decryptJson: the size guard counts every member, headers included', async () => {
+  const key = randomBytes(32);
+  const jwe = await encryptJson(PAYLOAD, [{ key, alg: 'A256KW' }], { enc: 'A256GCM' });
+  const opts = { alg: ['A256KW'], enc: ['A256GCM'] };
+  for (const big of [
+    { ...jwe, ciphertext: 'A'.repeat(70_000) },
+    { ...jwe, aad: 'A'.repeat(70_000) },
+    { ...jwe, unprotected: { x: 'A'.repeat(70_000) } },
+    { ...jwe, recipients: [{ ...jwe.recipients[0], header: { ...jwe.recipients[0].header, x: 'A'.repeat(70_000) } }] },
+  ]) {
+    await assert.rejects(decryptJson(big, key, opts), isCode(ErrorCode.TOKEN_TOO_LARGE));
+  }
+  // the members are measured, not the whole object re-serialised
+  const big = { ...jwe, ciphertext: 'A'.repeat(70_000) };
+  const realStringify = JSON.stringify;
+  let wholeObject = 0;
+  JSON.stringify = (...args) => {
+    if (args[0] === big) {
+      wholeObject += 1;
+    }
+    return realStringify(...args);
+  };
+  try {
+    await decryptJson(big, key, opts).catch(() => {});
+  } finally {
+    JSON.stringify = realStringify;
+  }
+  assert.equal(wholeObject, 0);
+});
+
+test('decryptJson skips a recipient whose kid differs from the kid of a single JWK', async () => {
+  const mine = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = { ...mine.privateKey.export({ format: 'jwk' }), kid: 'mine' };
+  const jwe = await encryptJson(
+    PAYLOAD,
+    [
+      { key: rsa.publicKey, alg: 'RSA-OAEP-256', kid: 'other' },
+      { key: mine.publicKey, alg: 'RSA-OAEP-256', kid: 'mine' },
+    ],
+    { enc: 'A256GCM' },
+  );
+  const skipped = jwe.recipients[0];
+  const encryptedKey = skipped.encrypted_key;
+  let reads = 0;
+  Object.defineProperty(skipped, 'encrypted_key', {
+    enumerable: true,
+    get() {
+      reads += 1;
+      return encryptedKey;
+    },
+  });
+  const result = await decryptJson(jwe, jwk, { alg: ['RSA-OAEP-256'], enc: ['A256GCM'] });
+  assert.deepEqual(result.payload, PAYLOAD);
+  assert.equal(result.kid, 'mine');
+  assert.ok(reads <= 1, `the other recipient was unwrapped (${reads} reads)`);
+  // no recipient carries the JWK's kid: KEY_NOT_FOUND without any unwrap
+  const onlyOther = { ...jwe, recipients: [jwe.recipients[0]] };
+  await assert.rejects(
+    decryptJson(onlyOther, jwk, { alg: ['RSA-OAEP-256'], enc: ['A256GCM'] }),
+    isCode(ErrorCode.KEY_NOT_FOUND),
+  );
+});
