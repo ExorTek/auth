@@ -96,6 +96,10 @@ export function evalScript(client, script, keys, args, dialect = detectDialect(c
 const UNKNOWN_CLIENT =
   'the Redis client is neither ioredis nor node-redis — pass an ioredis (Redis or Cluster) or node-redis (createClient or createCluster) instance';
 
+// A `*`, `?`, `[` or `\` in a prefix would otherwise widen a MATCH pattern
+// to keys outside it.
+const globEscape = (/** @type {string} */ text) => text.replace(/[*?[\]\\]/g, '\\$&');
+
 // A command a store needs and the client lacks: failing is safer than a
 // silent no-op, which would leave an index unwritten or read it as empty.
 const missing = (/** @type {string} */ command) => new TypeError(`the Redis client has no ${command}()`);
@@ -154,6 +158,7 @@ return 1
  *   setKeepTTL: (key: string, value: string) => Promise<boolean>,
  *   setIfAbsent: (key: string, value: string, ttlMs: number) => Promise<boolean>,
  *   claimOnce: (key: string, ttlMs: number) => Promise<boolean>,
+ *   scanPrefix: (prefix: string, count?: number) => AsyncGenerator<string[], void, void>,
  *   parseRecord: (raw: string|object|null) => Record<string, any>|null,
  * }}
  */
@@ -161,6 +166,9 @@ export function createRedisHelpers(client, dialect = detectDialect(client), wrap
   if (dialect !== 'ioredis' && dialect !== 'node-redis') {
     throw wrap(UNKNOWN_CLIENT);
   }
+  // ioredis puts its `keyPrefix` option in front of every key argument, but
+  // not in front of a SCAN pattern, and SCAN returns the keys with it on.
+  const clientPrefix = dialect === 'ioredis' && isString(client.options?.keyPrefix) ? client.options.keyPrefix : '';
   return {
     dialect,
 
@@ -296,6 +304,25 @@ export function createRedisHelpers(client, dialect = detectDialect(client), wrap
           ? await client.set(key, id, 'PX', px, 'NX')
           : await client.set(key, id, { PX: px, NX: true });
       return reply === 'OK' || (await client.get(key)) === id;
+    },
+
+    // Every key that starts with `prefix`, one SCAN page at a time, named as
+    // the client's other commands take them.
+    async *scanPrefix(prefix, count = 100) {
+      const pattern = `${globEscape(clientPrefix + prefix)}*`;
+      // Redis cursors are protocol strings. node-redis typed them as numbers
+      // through v5 but requires a string from v6 on, so seed a string for
+      // both dialects.
+      let cursor = '0';
+      do {
+        const reply =
+          dialect === 'ioredis'
+            ? await client.scan(cursor, 'MATCH', pattern, 'COUNT', count)
+            : await client.scan(cursor, { MATCH: pattern, COUNT: count });
+        const [next, keys] = dialect === 'ioredis' ? reply : [reply.cursor, reply.keys];
+        cursor = String(next);
+        yield keys.map((/** @type {string} */ key) => key.slice(clientPrefix.length));
+      } while (cursor !== '0');
     },
 
     parseRecord(raw) {

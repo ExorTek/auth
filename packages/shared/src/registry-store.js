@@ -583,21 +583,8 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
   // filters without a `familyId`, and with `scanLegacyFamilies` for families
   // written before the index.
   const scanDelete = async (/** @type {Record<string, unknown>} */ filter) => {
-    // Glob-escape the prefix: a `*`, `?` or `[` in it would otherwise
-    // widen the match to keys outside this store.
-    const pattern = `${keyPrefix.replace(/[*?[\]\\]/g, '\\$&')}*`;
-    // Redis cursors are protocol strings. node-redis typed them as numbers
-    // through v5 but requires a string from v6 on, and the declared peer
-    // range admits v6 — so seed a string for both dialects.
-    let cursor = '0';
     let count = 0;
-    do {
-      const result =
-        dialect === 'ioredis'
-          ? await client.scan(cursor, 'MATCH', pattern, 'COUNT', 100)
-          : await client.scan(cursor, { MATCH: pattern, COUNT: 100 });
-      const [nextCursor, keys] = dialect === 'ioredis' ? result : [result.cursor, result.keys];
-      cursor = nextCursor;
+    for await (const keys of helpers.scanPrefix(keyPrefix)) {
       // One MGET and one DEL per SCAN page instead of a round trip per key.
       const values = await helpers.mget(keys);
       const doomed = keys.filter((/** @type {string} */ _fullKey, /** @type {number} */ i) =>
@@ -606,7 +593,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
       if (doomed.length > 0) {
         count += Number(await client.del(doomed));
       }
-    } while (String(cursor) !== '0');
+    }
     return count;
   };
 
