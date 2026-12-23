@@ -69,6 +69,40 @@ export function makeLookupAlg(ErrorClass, ErrorCode) {
 }
 
 /**
+ * Header parameters RFC 7515 §4.1 defines. A recipient understands them by
+ * definition, so §4.1.11 forbids listing them in `crit`.
+ */
+const JWS_REGISTERED_HEADERS = new Set([
+  'alg',
+  'jku',
+  'jwk',
+  'kid',
+  'x5u',
+  'x5c',
+  'x5t',
+  'x5t#S256',
+  'typ',
+  'cty',
+  'crit',
+]);
+
+/**
+ * @param {unknown} crit
+ * @returns {string | undefined}  The first spec-defined name `crit` lists.
+ */
+function specDefinedCritName(crit) {
+  if (!isArray(crit)) {
+    return undefined;
+  }
+  for (const name of /** @type {unknown[]} */ (crit)) {
+    if (isString(name) && name !== 'crit' && JWS_REGISTERED_HEADERS.has(name)) {
+      return name;
+    }
+  }
+  return undefined;
+}
+
+/**
  * @param {ErrorClass} ErrorClass
  * @param {Record<string, string>} ErrorCode
  */
@@ -78,6 +112,13 @@ export function makeCritSignAssert(ErrorClass, ErrorCode) {
    * @param {Record<string, unknown>} protectedHeader
    */
   return function assertCritSign(crit, protectedHeader) {
+    const specName = specDefinedCritName(crit);
+    if (specName !== undefined) {
+      throw new ErrorClass(
+        ErrorCode.INVALID_HEADER,
+        `crit must not list the spec-defined parameter ${JSON.stringify(specName)} (RFC 7515 §4.1.11)`,
+      );
+    }
     try {
       assertSignSide(crit, protectedHeader);
     } catch (err) {
@@ -98,6 +139,13 @@ export function makeCritVerifyAssert(ErrorClass, ErrorCode, known) {
    * @param {Iterable<string>} [extraKnown]
    */
   return function assertCritVerify(crit, protectedHeader, extraKnown) {
+    const specName = specDefinedCritName(crit);
+    if (specName !== undefined) {
+      throw new ErrorClass(
+        ErrorCode.INVALID_HEADER,
+        `crit must not list the spec-defined parameter ${JSON.stringify(specName)} (RFC 7515 §4.1.11)`,
+      );
+    }
     try {
       assertVerifySide(crit, protectedHeader, known, extraKnown);
     } catch (err) {

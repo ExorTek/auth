@@ -32,3 +32,18 @@ test('verify: a kid that is not a string is refused before the resolver runs', a
   const ok = await verify(forge({ alg: 'HS256', kid: 'k1' }), () => SECRET, { alg: ['HS256'] });
   assert.equal(ok.kid, 'k1');
 });
+
+test('verify: crit may not list a spec-defined parameter, and listed names must be own members', async () => {
+  await assert.rejects(
+    () => verify(forge({ alg: 'HS256', crit: ['alg'] }), SECRET, { alg: ['HS256'], knownCriticalHeaders: ['alg'] }),
+    isCode(ErrorCode.INVALID_HEADER),
+  );
+  await assert.rejects(
+    () =>
+      verify(forge({ alg: 'HS256', crit: ['toString'] }), SECRET, {
+        alg: ['HS256'],
+        knownCriticalHeaders: ['toString'],
+      }),
+    isCode(ErrorCode.INVALID_HEADER),
+  );
+});

@@ -45,3 +45,25 @@ test('sign: a kid that is not a string is refused', async () => {
     await assert.rejects(() => sign({ a: 1 }, SECRET, { alg: 'HS256', kid }), isCode(ErrorCode.INVALID_HEADER));
   }
 });
+
+test('crit: a spec-defined parameter may not be listed (RFC 7515 §4.1.11)', async () => {
+  await assert.rejects(
+    () => sign({ a: 1 }, SECRET, { alg: 'HS256', kid: 'k', crit: ['kid'] }),
+    isCode(ErrorCode.INVALID_HEADER),
+  );
+  await assert.rejects(
+    () => verify(forge({ alg: 'HS256', crit: ['alg'] }), SECRET, { alg: ['HS256'], knownCriticalHeaders: ['alg'] }),
+    isCode(ErrorCode.INVALID_HEADER),
+  );
+});
+
+test('crit: a listed name must be an own member of the header', async () => {
+  await assert.rejects(
+    () =>
+      verify(forge({ alg: 'HS256', crit: ['toString'] }), SECRET, {
+        alg: ['HS256'],
+        knownCriticalHeaders: ['toString'],
+      }),
+    isCode(ErrorCode.INVALID_HEADER),
+  );
+});
