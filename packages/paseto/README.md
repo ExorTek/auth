@@ -94,7 +94,9 @@ const data = decrypt(token, key, {
 // → { userId: 1, role: 'admin', iat: '…', exp: '…', iss: 'api.myapp.com' }
 ```
 
-> **Durations.** `expiresIn`, `notBefore` and `clockTolerance` take a unit (`'1h'`, `'30s'`). A bare number is milliseconds here (seconds in `@exortek/jwt`), so a bare number from 1 to 999 is refused with `INVALID_ARGUMENT`. Token-pair options are always seconds.
+> **Durations.** `expiresIn`, `notBefore` and `clockTolerance` take a unit (`'1h'`, `'30s'`). A bare number is milliseconds here (seconds in `@exortek/jwt`), so a bare number from 1 to 999 is refused with `INVALID_ARGUMENT`. Token-pair options are always seconds. `expiresIn` must be positive and `clockTolerance` must not be negative; `payload.exp` together with `expiresIn` is refused.
+
+> **Claim defaults.** `decrypt` / `verify` refuse a claims token without `exp` (`CLAIM_MISMATCH`); pass `requireExp: false` to accept one. A present `iat` later than now + `clockTolerance` is refused (`CLAIM_MISMATCH`), and a date that does not exist (`2027-02-31`, `24:00`) is `INVALID_TOKEN`. `requireExp: true` or `maxAge` on a token whose payload is a string, bytes or an array is `CLAIM_MISMATCH`.
 
 ### `v4.public` — asymmetric (signed)
 
@@ -113,9 +115,21 @@ Footers and implicit assertions are authenticated; `complete: true`
 returns `{ payload, footer, version, purpose }`:
 
 ```js
-const token = sign(payload, secretKey, { footer: { kid: 'key-2026' } });
+const token = sign(payload, secretKey, { footer: { kid: 'key-2026' }, expiresIn: '1h' });
 const { footer } = verify(token, publicKey, { complete: true });
 ```
+
+A byte payload is returned as text by default. Pass `raw: true` to get
+the exact `Buffer` back (and, with `complete: true`, the footer as a
+`Buffer`); a JSON claims payload is still validated:
+
+```js
+const bytes = decrypt(encrypt(Buffer.from([0xff, 0xfe]), key), key, { raw: true });
+```
+
+`keys.secret` / `keys.public` take Ed25519 material only: a `KeyObject` of
+another type (P-256, X25519, Ed448, RSA) and a small-order Ed25519 public
+key are refused with `INVALID_KEY`.
 
 ### Reading the footer before verifying (`kid` selection)
 
@@ -145,7 +159,13 @@ available. `decrypt` / `verify` hand back the authenticated text as it was
 written; call `JSON.parse` on it yourself if you wrote JSON.
 
 Decoders reject a token larger than `maxTokenSize` (default 8192 bytes,
-`TOKEN_TOO_LARGE`) before doing any base64 / crypto work.
+`TOKEN_TOO_LARGE`) before doing any base64 / crypto work. `maxTokenSize`
+must be a non-negative integer (`INVALID_ARGUMENT` otherwise).
+
+`v4.local` runs keyed BLAKE2b and XChaCha20 in JavaScript (`node:crypto`
+has no keyed BLAKE2b), so its cost grows with the token: about 10 µs per
+kB of payload on a current laptop, several times AES-GCM in
+`@exortek/jwe`. Keep `v4.local` payloads small.
 
 ## Token pair (refresh + reuse detection)
 

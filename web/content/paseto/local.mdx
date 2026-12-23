@@ -53,7 +53,7 @@ untouched, no claims).
 
 | Option       | Type              | Notes                                            |
 | ------------ | ----------------- | ------------------------------------------------ |
-| `expiresIn`  | string \| number  | Duration → `exp` (e.g. `'1h'`, `900`).           |
+| `expiresIn`  | string \| number  | Positive duration → `exp` (e.g. `'1h'`).         |
 | `notBefore`  | string \| number  | Duration → `nbf`.                                |
 | `iat`        | boolean           | Stamp `iat` = now (default `true`).              |
 | `issuer`     | string            | → `iss`.                                         |
@@ -63,7 +63,7 @@ untouched, no claims).
 | `footer`     | object \| string  | Authenticated, **not encrypted** (e.g. `kid`).   |
 | `assertion`  | string \| bytes   | Implicit assertion — bound, not stored.          |
 
-A claim option is authoritative: when both the option and the payload carry the claim (`exp`, `nbf`, `iat`, `iss`, `sub`, `aud`, `jti`), the option wins, so caller-supplied input cannot choose its own expiry or audience. Claims without a matching option are kept as given.
+A claim option is authoritative: when both the option and the payload carry the claim (`nbf`, `iat`, `iss`, `sub`, `aud`, `jti`), the option wins, so caller-supplied input cannot choose its own audience. `payload.exp` together with `expiresIn` is refused with `INVALID_ARGUMENT` — pass only one. Claims without a matching option are kept as given.
 
 ## `decrypt`
 
@@ -71,17 +71,26 @@ A claim option is authoritative: when both the option and the payload carry the 
 
 | Option           | Type              | Notes                                                  |
 | ---------------- | ----------------- | ------------------------------------------------------ |
-| `clockTolerance` | string \| number  | Slack for `exp` / `nbf` (default `0`).                 |
+| `clockTolerance` | string \| number  | Slack for `exp` / `nbf` / `iat` (default `0`, never negative). |
 | `ignoreExp`      | boolean           | Skip `exp` check.                                      |
-| `requireExp`     | boolean           | Reject a token that carries no `exp` (default `false`). |
-| `maxAge`         | string \| number  | Require `iat`, no older than this and not in the future. |
+| `requireExp`     | boolean           | Reject a token that carries no `exp` (default `true`; `false` accepts one). |
+| `maxAge`         | string \| number  | Require `iat`, no older than this.                     |
 | `ignoreNbf`      | boolean           | Skip `nbf` check.                                      |
 | `issuer`         | string            | Required `iss` — else `INVALID_ISSUER`.               |
 | `subject`        | string            | Required `sub` — else `INVALID_SUBJECT`.               |
 | `audience`       | string            | Required `aud` (string or array member) — else `INVALID_AUDIENCE`. |
 | `assertion`      | string \| bytes   | Must match the value bound at encrypt time.            |
-| `maxTokenSize`   | number            | Reject larger tokens (default `8192`, `TOKEN_TOO_LARGE`). |
+| `maxTokenSize`   | number            | Reject larger tokens (default `8192`, `TOKEN_TOO_LARGE`); a non-negative integer. |
 | `complete`       | boolean           | Return `{ payload, footer, version, purpose }`.        |
+| `raw`            | boolean           | Return the payload (and with `complete`, the footer) as the exact `Buffer`. Claims payloads are still validated. |
+
+Claim checks on the way back:
+
+- A claims token without `exp` is refused (`CLAIM_MISMATCH`) unless `requireExp: false`.
+- A present `iat` later than now + `clockTolerance` is refused (`CLAIM_MISMATCH`).
+- A time claim that is not a real date (`2027-02-31`, `24:00`) is `INVALID_TOKEN`.
+- `requireExp: true`, `maxAge`, `issuer`, `subject` or `audience` on a string, byte or array
+  payload is `CLAIM_MISMATCH` — there are no claims to check.
 
 A wrong key or any tampering fails with `DECRYPTION_FAILED` (the MAC is
 compared in constant time).
@@ -109,7 +118,7 @@ band (e.g. a tenant id): decryption fails unless the same assertion is
 supplied.
 
 ```js
-const token = encrypt(payload, key, { footer: { kid: 'k1' }, assertion: 'tenant-42' });
+const token = encrypt(payload, key, { footer: { kid: 'k1' }, assertion: 'tenant-42', expiresIn: '1h' });
 const { footer } = decrypt(token, key, { assertion: 'tenant-42', complete: true });
 ```
 

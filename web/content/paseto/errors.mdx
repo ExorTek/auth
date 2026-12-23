@@ -41,8 +41,8 @@ try {
 | --------------------- | :----: | ---------------------------------------------------------- |
 | `INVALID_ARGUMENT`    |  400   | Bad option / payload shape.                                |
 | `UNSUPPORTED_VERSION` |  400   | `generateKey` / `generateKeyPair` given the wrong version. |
-| `INVALID_TOKEN`       |  401   | Malformed token, or wrong purpose for the operation.       |
-| `INVALID_KEY`         |  401   | Key is the wrong size / type.                              |
+| `INVALID_TOKEN`       |  401   | Malformed token, wrong purpose, or a time claim that is not a real date. |
+| `INVALID_KEY`         |  401   | Key is the wrong size / type (Ed25519 only), or a small-order Ed25519 public key. |
 | `INVALID_KEY_PURPOSE` |  500   | Not a `PasetoKey` of the purpose the operation needs (e.g. a public key passed to `encrypt`, or a bare buffer). |
 | `TOKEN_TOO_LARGE`     |  413   | Token exceeds `maxTokenSize` (default 8192 bytes).         |
 | `DECRYPTION_FAILED`   |  401   | v4.local MAC mismatch — wrong key or tampered ciphertext.  |
@@ -52,7 +52,7 @@ try {
 | `INVALID_ISSUER`      |  401   | `iss` did not match the required issuer.                   |
 | `INVALID_SUBJECT`     |  401   | `sub` did not match the required subject.                  |
 | `INVALID_AUDIENCE`    |  401   | `aud` did not contain the required audience.               |
-| `CLAIM_MISMATCH`      |  401   | Missing `exp` / `iat`, `maxAge` failure, or claims required from a non-object payload. |
+| `CLAIM_MISMATCH`      |  401   | Missing `exp` (unless `requireExp: false`), `iat` in the future, `maxAge` failure, or claims required from a non-object payload. |
 | `REVOKED`             |  401   | Refresh token unknown or already revoked.                  |
 | `REFRESH_REUSED`      |  401   | Rotated refresh replayed — family revoked (RFC 6749 §10.4).|
 | `STORE_ERROR`         |  500   | Backing store rejected an operation.                       |
