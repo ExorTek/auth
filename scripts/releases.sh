@@ -2,19 +2,26 @@
 #
 # Create a GitHub Release for every published @exortek/* package at its
 # current version — tag + the package's top CHANGELOG entry as the notes.
-# Run this locally after `yarn release` (or the release.yml workflow) has
-# published to npm; it fills in the GitHub "Releases" page, which the CI
-# publish step does not touch.
+# Run this locally after the Release workflow (release.yml) has published to
+# npm; it fills in the GitHub "Releases" page, which the CI publish step does
+# not touch.
 #
 # Idempotent: a package that already has a Release for its current version
 # is skipped, so re-runs and unchanged packages are no-ops. `gh release
 # create` creates AND pushes the tag atomically.
 #
+# A tag must point at the commit npm published. Before tagging, the script
+# reads `gitHead` from `npm view <name>@<version>` and refuses a package whose
+# published commit is not the checked-out HEAD. A version that is not on npm
+# yet is skipped. A version published without `gitHead` is tagged at HEAD with
+# a warning.
+#
 # Usage:
 #   ./scripts/releases.sh            # dry-run (default) — prints what it would create
 #   ./scripts/releases.sh --apply    # actually create the Releases
 #
-# Requires the `gh` CLI authenticated (check with `gh auth status`).
+# Requires the `gh` CLI authenticated (check with `gh auth status`) and `npm`.
+# Exits 0 when every package was handled, 1 when one was refused.
 
 set -euo pipefail
 
@@ -41,6 +48,7 @@ echo
 
 created=0
 skipped=0
+refused=0
 for dir in packages/*/; do
   name="$(node -p "try{require('./${dir}package.json').name}catch{''}")"
   [[ -z "$name" ]] && continue
@@ -52,6 +60,29 @@ for dir in packages/*/; do
   if gh release view "$tag" -R "$REPO" >/dev/null 2>&1; then
     echo "  skip (exists): $tag"
     skipped=$((skipped + 1))
+    continue
+  fi
+
+  # The commit npm recorded for this version. E404: not published yet. Any
+  # other failure (network, registry) refuses the package rather than guess.
+  npm_err="$(mktemp)"
+  if ! published="$(npm view "$tag" gitHead 2>"$npm_err")"; then
+    if grep -q E404 "$npm_err"; then
+      echo "  skip (not on npm): $tag"
+      skipped=$((skipped + 1))
+    else
+      echo "  refuse: npm view $tag failed: $(head -n 1 "$npm_err")" >&2
+      refused=$((refused + 1))
+    fi
+    rm -f "$npm_err"
+    continue
+  fi
+  rm -f "$npm_err"
+  if [[ -z "$published" ]]; then
+    echo "  warn (npm has no gitHead, tagging HEAD): $tag" >&2
+  elif [[ "$published" != "$sha" ]]; then
+    echo "  refuse: $tag was published from ${published:0:7}, HEAD is ${sha:0:7}. Check out ${published:0:7} and re-run." >&2
+    refused=$((refused + 1))
     continue
   fi
 
@@ -70,5 +101,11 @@ for dir in packages/*/; do
 done
 
 echo
-echo "==> ${created} to create · ${skipped} already present"
-[[ "$ACTION" == "dry-run" ]] && echo "dry-run complete. Re-run with --apply to create the Releases."
+echo "==> ${created} to create · ${skipped} skipped · ${refused} refused"
+if [[ "$ACTION" == "dry-run" ]]; then
+  echo "dry-run complete. Re-run with --apply to create the Releases."
+fi
+if ((refused > 0)); then
+  exit 1
+fi
+exit 0
