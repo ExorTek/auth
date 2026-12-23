@@ -43,10 +43,12 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
 
 /**
  * @typedef {object} IncrStore
- * @property {(key: string, ttlMs: number) => Promise<{ count: number }>} incr
- *   Atomic increment-with-expiry. First call returns `{ count: 1 }` and
- *   arms a TTL; subsequent calls before expiry return the incremented
- *   count. Used as compare-and-set for single-use enforcement. A reply
+ * @property {(key: string, ttlMs: number) => Promise<{ count: number, expiresAt?: number }>} incr
+ *   Atomic increment-with-expiry. First call for a fresh key returns
+ *   `{ count: 1 }` and arms a TTL of `ttlMs`; subsequent calls before
+ *   expiry return the incremented count. Used as compare-and-set for
+ *   single-use enforcement: `verifyChallenge` reads `count > 1` as
+ *   "already consumed". A reply
  *   that is not `{ count: <positive integer> }` makes the verify fail with
  *   `store_unavailable`.
  */
