@@ -82,8 +82,8 @@ Remove the patch and the `nextra` entry's `patch:` prefix in `web/package.json` 
 
 ## Deployment
 
-Hosted on Netlify (`netlify.toml` at the repo root). Production deploys on every push to `master` that touches `web/`
-or a `packages/*/package.json`.
+Hosted on Netlify (`netlify.toml` at the repo root). Production deploys on every push to `master` that touches `web/`,
+a `packages/*/package.json`, `yarn.lock`, `.yarn/patches/` or `netlify.toml`.
 
 Production follows `master`, so the site can describe versions that are not on npm yet. The banner in
 `app/layout.jsx` and the `/versions` page name the version of every package, read from `packages/*/package.json` at
