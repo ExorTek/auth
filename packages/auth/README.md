@@ -6,7 +6,7 @@
 [![tests](https://github.com/ExorTek/auth/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ExorTek/auth/actions/workflows/ci.yml)
 [![node](https://img.shields.io/node/v/@exortek/auth.svg?color=339933)](https://nodejs.org)
 [![install size](https://packagephobia.com/badge?p=@exortek/auth)](https://packagephobia.com/result?p=@exortek/auth)
-[![types](https://img.shields.io/badge/types-included-3178C6)](./dist/index.d.ts)
+[![types](https://img.shields.io/badge/types-included-3178C6)](https://www.npmjs.com/package/@exortek/auth?activeTab=code)
 [![license](https://img.shields.io/npm/l/@exortek/auth.svg?color=blue)](https://github.com/ExorTek/auth/blob/master/LICENSE)
 
 One package that re-exports every `@exortek/*` primitive — JWT, JWE, JWS, JWK, JWKS, PASETO, password hashing, OTP,
@@ -18,7 +18,7 @@ dependency graph tight.
 
 ## Why
 
-The `@exortek` stack is deliberately split into ~19 focused, independently versioned packages. That is the right shape
+The `@exortek` stack is deliberately split into 19 focused, independently versioned packages. That is the right shape
 for a library author who wants `jwt` without dragging in `oauth2`. But an application usually wants _most_ of it, and
 juggling nineteen entries in `package.json` — each with its own version to keep aligned — is friction that adds nothing.
 
@@ -26,8 +26,8 @@ juggling nineteen entries in `package.json` — each with its own version to kee
 
 - **One install, one version.** `npm install @exortek/auth` pins every primitive at a set of ranges that are known to
   work together.
-- **Zero re-bundling.** Every export is a thin `export * from '@exortek/<pkg>'` shim — the same module objects the leaf
-  packages expose, byte-for-byte. No copies, no wrappers, no behavioural drift. Your bundler still tree-shakes each
+- **Zero re-bundling.** Every export is a thin `export * from '@exortek/<pkg>'` shim — the same bindings and values the
+  leaf packages expose. No copies, no wrappers, no behavioural drift. Your bundler still tree-shakes each
   subpath independently.
 - **Namespace _or_ subpath.** `import { jwt } from '@exortek/auth'` for the ergonomic path;
   `import { tokenPair } from '@exortek/auth/jwt/token-pair'` when you care about the graph. Both resolve to the identical
@@ -124,10 +124,10 @@ binding is the second column; the leaf package owns the full API and its own REA
 | `security`  | [`@exortek/security`](https://github.com/ExorTek/auth/tree/master/packages/security)     | CSRF, rate limiting, headers, CORS, redirect safety                       |
 | `ua`        | [`@exortek/ua`](https://github.com/ExorTek/auth/tree/master/packages/ua)                 | User-Agent parsing, bot / AI-crawler detection, fingerprinting            |
 | `apiKey`    | [`@exortek/apikey`](https://github.com/ExorTek/auth/tree/master/packages/apikey)         | Stripe-style prefixed API keys — mint / verify / rotate                   |
-| `oauth2`    | [`@exortek/oauth2`](https://github.com/ExorTek/auth/tree/master/packages/oauth2)         | OAuth 2.1 relying-party + authorization server, 24 provider presets       |
+| `oauth2`    | [`@exortek/oauth2`](https://github.com/ExorTek/auth/tree/master/packages/oauth2)         | OAuth 2.1 relying-party + authorization server, 18 provider presets       |
 | `oidc`      | [`@exortek/oidc`](https://github.com/ExorTek/auth/tree/master/packages/oidc)             | OpenID Connect Core 1.0 — client + provider on top of `oauth2`            |
 
-Each subpath the leaf package publishes is forwarded verbatim — e.g. `@exortek/auth/oauth2/providers/github`,
+Each subpath the leaf package publishes is forwarded under a matching path — e.g. `@exortek/auth/oauth2/providers/github`,
 `@exortek/auth/crypto/cipher`, `@exortek/auth/session/stores/redis`, `@exortek/auth/ua/middleware/fastify`. A subpath
 with a default export (the Fastify plugins, the Express middleware of `security` and `session`) forwards it too, so
 `import sessionPlugin from '@exortek/auth/session/fastify'` works as it does on `@exortek/session/fastify`. See each
@@ -141,7 +141,8 @@ Deliberate omissions — these will **not** be added:
   it does not abstract. Anything worth building lives in a leaf package where it can be versioned and tested on its own.
 - **No renamed bindings.** A namespace is exactly what the leaf package exports. `auth.jwt` _is_ `@exortek/jwt`.
 - **No hidden bundling.** Nothing is inlined. Every leaf stays a real, independently resolvable dependency — audit the
-  tarball and you will find nineteen `export * from` shims and nothing else.
+  tarball and you will find one `export * from` shim per forwarded subpath (plus `export { default }` where the leaf
+  has a default export) and nothing else.
 - **Not for single-primitive installs.** If you only need `jwt`, install `@exortek/jwt`. The umbrella exists for apps.
 
 ## Links
