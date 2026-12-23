@@ -12,7 +12,8 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 
 import { createKeyMutex } from './mutex.js';
-import { isFunction, isInteger, isNumber, isString, isNullish } from './predicates.js';
+import { revocationBlocks } from './registry-store.js';
+import { isFiniteNumber, isFunction, isInteger, isNumber, isString, isNullish } from './predicates.js';
 import { parseDurationSeconds } from './duration.js';
 import { resolveHashFn, resolveEncoding, randomBuffer } from './polymorphic.js';
 
@@ -25,6 +26,10 @@ const MIN_REFRESH_TOKEN_BYTES = 16;
 
 // A revoked family leaves a tombstone (no familyId metadata, so deleteAll
 // for the family never removes it) until the longest-lived refresh expires.
+// It records when the family was revoked: it blocks every lineage of the
+// family started before that moment, not a later login that reuses a
+// caller-supplied family id. A record without a lineage start time (written
+// by an earlier version) is always blocked.
 const tombstoneKey = (/** @type {string} */ familyId) => `fam-revoked:${familyId}`;
 
 /**
@@ -165,8 +170,9 @@ export function createTokenPair(binding) {
    * @param {Record<string, unknown>} payload
    * @param {any} options
    * @param {string | undefined} familyId
+   * @param {number} startedAt  ms epoch the lineage started (the login, not this rotation)
    */
-  async function mintPair(payload, options, familyId) {
+  async function mintPair(payload, options, familyId, startedAt) {
     const { secret, access, refresh } = options;
     const family = familyId || randomBytes(8).toString('hex');
 
@@ -192,7 +198,7 @@ export function createTokenPair(binding) {
       child: {
         key: refreshStoreKey,
         expiresAt: refreshExpiresAtSec,
-        metadata: { familyId: family, payload, usedAt: null },
+        metadata: { familyId: family, startedAt, payload, usedAt: null },
       },
     };
   }
@@ -203,9 +209,41 @@ export function createTokenPair(binding) {
    */
   async function create(payload, options) {
     await assertFormatOptions(options);
-    const { pair, child } = await mintPair(payload, options, options.familyId);
+    return storePair(payload, options, options.familyId, Date.now());
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {any} options
+   * @param {string | undefined} familyId
+   * @param {number} startedAt
+   */
+  async function storePair(payload, options, familyId, startedAt) {
+    const { pair, child } = await mintPair(payload, options, familyId, startedAt);
     await storeOp('create', () => options.refresh.store.add(child.key, child.expiresAt, child.metadata));
     return pair;
+  }
+
+  /**
+   * When the lineage of a record started. A record written by an earlier
+   * version has no start time; its successor starts a lineage now.
+   *
+   * @param {Record<string, any>} meta
+   */
+  const lineageStart = meta => (isFiniteNumber(meta.startedAt) ? meta.startedAt : Date.now());
+
+  /**
+   * Whether the family of a record is revoked for the record's lineage.
+   *
+   * @param {any} store
+   * @param {Record<string, any>} meta
+   */
+  async function familyRevoked(store, meta) {
+    if (!isString(meta.familyId)) {
+      return false;
+    }
+    const revocation = await storeOp('rotate', () => store.get(tombstoneKey(meta.familyId)));
+    return revocationBlocks(revocation, meta.startedAt);
   }
 
   /**
@@ -223,10 +261,7 @@ export function createTokenPair(binding) {
       // record predates this field): no second lineage may be minted for it.
       throw new ErrorClass(codes.REVOKED, 'rotate: refresh token was just rotated; retry with the new token');
     }
-    if (
-      isString(meta.familyId) &&
-      (await storeOp('rotate', () => options.refresh.store.has(tombstoneKey(meta.familyId))))
-    ) {
+    if (await familyRevoked(options.refresh.store, meta)) {
       throw reused();
     }
     const payload = options.payload || meta.payload || {};
@@ -290,7 +325,7 @@ export function createTokenPair(binding) {
           // Tombstone first, so a concurrent rotation that is still minting
           // its child token sees the revoked family and discards it.
           const addTombstone = async () =>
-            store.add(tombstoneKey(meta.familyId), tombstoneExpiry(refresh), { revoked: true });
+            store.add(tombstoneKey(meta.familyId), tombstoneExpiry(refresh), { revokedAt: Date.now() });
           // A store with no room for the tombstone must not keep the family
           // alive: revoke it first, which frees room, then write it again.
           const marked = await addTombstone().then(
@@ -334,10 +369,15 @@ export function createTokenPair(binding) {
       }
 
       const familyId = isString(meta.familyId) ? meta.familyId : undefined;
-      const { pair, child } = await mintPair(options.payload || meta.payload || {}, options, familyId);
+      const { pair, child } = await mintPair(
+        options.payload || meta.payload || {},
+        options,
+        familyId,
+        lineageStart(meta),
+      );
       const result = await storeOp('rotate', () =>
         store.rotate(storeKey, nowSec, child, {
-          ...(familyId ? { revokedKey: tombstoneKey(familyId) } : {}),
+          ...(familyId ? { revokedKey: tombstoneKey(familyId), startedAt: meta.startedAt } : {}),
           // Kept on the parent so a replay inside the grace window gets this
           // same pair back, not a second lineage.
           ...(graceSec > 0
@@ -370,15 +410,13 @@ export function createTokenPair(binding) {
     const mintAndStore = async (meta, nowSec, parentExpiresAt = null, undoStamp = null) => {
       const payload = options.payload || meta.payload || {};
       const familyId = isString(meta.familyId) ? meta.familyId : undefined;
-      const familyRevoked = async () =>
-        familyId !== undefined && (await storeOp('rotate', () => store.has(tombstoneKey(familyId))));
 
       let pair;
       try {
-        if (await familyRevoked()) {
+        if (await familyRevoked(store, meta)) {
           throw reused();
         }
-        pair = await create(payload, { ...options, familyId });
+        pair = await storePair(payload, options, familyId, lineageStart(meta));
       } catch (err) {
         // No successor was issued: put the parent back so the client's retry
         // is not mistaken for reuse. A revoked family stays revoked.
@@ -389,7 +427,7 @@ export function createTokenPair(binding) {
         }
         throw err;
       }
-      if (await familyRevoked()) {
+      if (await familyRevoked(store, meta)) {
         await storeOp('rotate', () => store.deleteAll({ familyId }));
         throw reused();
       }

@@ -317,3 +317,22 @@ test('rotate: the registry store rotates in one atomic step', async () => {
   await pairApi.rotate(first.refreshToken, opts(store));
   assert.deepEqual(calls, ['get', 'rotate']);
 });
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 2));
+
+for (const [label, mk] of storeKinds) {
+  test(`create: a familyId reused after reuse detection starts a family that rotates (${label})`, async () => {
+    const store = mk();
+    const o = opts(store, { top: { familyId: 'session-42' } });
+    const first = await pairApi.create({ sub: 'u1' }, o);
+    const second = await pairApi.rotate(first.refreshToken, opts(store));
+    await assert.rejects(() => pairApi.rotate(first.refreshToken, opts(store)), { code: 'REFRESH_REUSED' });
+    await assert.rejects(() => pairApi.rotate(second.refreshToken, opts(store)), { code: 'REVOKED' });
+
+    await tick();
+    const relogin = await pairApi.create({ sub: 'u1' }, o);
+    assert.equal(relogin.familyId, 'session-42');
+    const rotated = await pairApi.rotate(relogin.refreshToken, opts(store));
+    assert.equal(rotated.familyId, 'session-42');
+  });
+}

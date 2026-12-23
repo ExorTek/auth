@@ -137,4 +137,16 @@ forEachRedisDriver('jwt token pair over redis', ({ test, client, ns }) => {
     const replay = await rotate(pair.refreshToken, options);
     assert.equal(replay.refreshToken, first.refreshToken);
   });
+
+  test('a familyId reused after reuse detection starts a family that rotates', async () => {
+    const store = createStore('redis', { client: client(), keyPrefix: ns('tp-famid') });
+    const options = tokenPairOptions(store);
+    const first = await create({ sub: 'u1' }, { ...options, familyId: 'session-42' });
+    await rotate(first.refreshToken, options);
+    await assert.rejects(() => rotate(first.refreshToken, options), { code: 'REFRESH_REUSED' });
+    await new Promise(resolve => setTimeout(resolve, 2));
+    const relogin = await create({ sub: 'u1' }, { ...options, familyId: 'session-42' });
+    const rotated = await rotate(relogin.refreshToken, options);
+    assert.equal(rotated.familyId, 'session-42');
+  });
 });
