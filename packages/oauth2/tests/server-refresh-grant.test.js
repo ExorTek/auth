@@ -86,3 +86,29 @@ test("another client presenting a rotated token does not burn the owner's family
   const own = await refresh(server, second.refresh_token);
   assert.equal(own.status, 200);
 });
+
+test('the memory refresh store refuses a new token past maxKeys live records', async () => {
+  const { createRefreshStore } = await import('../src/server/stores.js');
+  const { STORE_FULL } = await import('@exortek/shared/bounded-map');
+  const store = createRefreshStore({ maxKeys: 2 });
+  const record = token => ({
+    token,
+    familyId: 'f',
+    clientId: 'app',
+    subject: 'u',
+    scope: [],
+    expiresAt: Date.now() + 60_000,
+  });
+  await store.save(record('t1'));
+  await store.save(record('t2'));
+  await assert.rejects(store.save(record('t3')), err => err.code === STORE_FULL);
+  await assert.rejects(store.rotate('t1', record('t4')), err => err.code === STORE_FULL);
+  // The refused rotation left the presented token unused, so a retry works.
+  assert.notEqual((await store.get('t1')).used, true);
+
+  // Expired records make room.
+  const roomy = createRefreshStore({ maxKeys: 1 });
+  await roomy.save({ ...record('old'), expiresAt: Date.now() - 1 });
+  await roomy.save(record('new'));
+  assert.ok(await roomy.get('new'));
+});

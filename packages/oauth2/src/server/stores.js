@@ -243,17 +243,23 @@ export function createRevocationStore(options) {
 
 /**
  * @param {{ sweepIntervalMs?: number, maxKeys?: number, sweepers?: Sweeper[] }} [options]
+ *   `maxKeys` caps the records held, rotated ones included (default 100000);
+ *   past it, after expired records are reclaimed, a new token is refused with
+ *   a `StoreFullError` (503) and the presented one stays usable
  * @returns {RefreshStore}
  */
-export function createRefreshStore({ sweepIntervalMs = 60_000, sweepers } = {}) {
-  const store = createMemoryRecordStore({ idField: 'token', indexField: 'familyId' });
+export function createRefreshStore({ sweepIntervalMs = 60_000, maxKeys = DEFAULT_MAX_KEYS, sweepers } = {}) {
+  /** @type {(record: Record<string, unknown>, now: number) => boolean} */
+  const expired = (record, now) => isNumber(record.expiresAt) && record.expiresAt <= now;
+  const store = createMemoryRecordStore({
+    idField: 'token',
+    indexField: 'familyId',
+    capacity: { max: maxKeys, isReclaimable: expired, name: 'oauth2 refresh store' },
+  });
 
   // The record store has no TTL of its own: evict expired tokens in the
   // background so a family that is never presented again cannot leak.
-  const sweeper = createSweeper(
-    () => store.sweep((record, now) => isNumber(record.expiresAt) && record.expiresAt <= now),
-    sweepIntervalMs,
-  );
+  const sweeper = createSweeper(() => store.sweep(expired), sweepIntervalMs);
   sweeper.start();
   sweepers?.push(sweeper);
 
@@ -272,18 +278,20 @@ export function createRefreshStore({ sweepIntervalMs = 60_000, sweepers } = {}) 
     // Compare-and-set: the check and the `used` flip happen in one
     // synchronous step, so of two concurrent redemptions exactly one wins.
     async rotate(oldToken, next) {
-      let saved;
-      // `next` is written in the same synchronous step as the claim, so a
-      // family revocation can never run between the two and miss it.
+      // `next` is written before the claim: a full store refuses it while
+      // the presented token is still unused, and a family revocation that
+      // runs in between marks `next` too. A lost claim removes `next`.
+      await store.put(next);
       const claimed = await store.mutate(oldToken, existing => {
         if (existing.used === true || existing.revoked === true) {
           return false;
         }
         existing.used = true;
-        saved = store.put(next);
         return true;
       });
-      await saved;
+      if (!claimed) {
+        await store.delete(/** @type {string} */ (next.token));
+      }
       return claimed;
     },
     async revokeFamily(familyId) {
