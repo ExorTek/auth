@@ -55,7 +55,9 @@ export function assertCredentialEnvelope(response, caller) {
     throw invalidArgument(`${caller}: response must be a WebAuthn PublicKeyCredential-shaped object`);
   }
   if (response.type !== undefined && response.type !== 'public-key') {
-    throw invalidArgument(`${caller}: response.type must be 'public-key' (got "${response.type}")`);
+    // The value is attacker JSON: an object whose toString is not callable
+    // would make a template literal throw a TypeError, so it is not quoted.
+    throw invalidArgument(`${caller}: response.type must be 'public-key'`);
   }
   // `id` is the base64url of `rawId`; reject a client that disagrees with
   // itself (matches SimpleWebAuthn). Only when both are present.
