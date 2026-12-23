@@ -71,10 +71,11 @@ request. The contracts:
 | Store      | Methods                                                   |
 | ---------- | -------------------------------------------------------- |
 | `authCode` | `save(code, record, ttl)` · `consume(code)` · `peek?` · `redeem?` |
-| `refresh`  | `save(record)` · `get(token)` · `rotate(old, next)` · `revokeFamily(familyId)` |
+| `refresh`  | `save(record)` · `get(token)` · `rotate(old, next)` · `revokeFamily(familyId, ttlMs?)` |
 | `par`      | `save(uri, params, ttl)` · `consume(uri)`                |
 | `device`   | `save(record, ttl)` · `getByDeviceCode` · `getByUserCode` · `update` · `redeem?` |
-| `revocation` | `revoke(key, ttl)` · `isRevoked(key)` (optional; access-token deny-list) |
+| `revocation` | `revoke(key, ttl)` · `isRevoked(key)` (optional; access-token and token-family deny-list) |
+| `attempts` | `incr(key, windowMs)` · `peek(key)` (optional; device `user_code` failures, PAR pushes per client) |
 | `replay`   | `incr(key, ttl)` → `{ count }` (optional; shares jti replay checks) |
 
 `rotate(old, next)` must be a compare-and-set: resolve `false` when `old`
@@ -100,6 +101,15 @@ minted for it (they carry the family id as the `fid` claim). `/revoke` with an
 access token deny-lists its `jti` until it expires. `/introspect` and token
 exchange read the deny-list (`stores.revocation`, in-memory by default), so a
 revoked token reads back `active: false`.
+
+The family id is deny-listed before the family's refresh tokens are flagged,
+and the refresh grant and `/introspect` check it, so a refresh token that a
+rotation or a code redemption writes while the family is being burned is
+refused as well. With several nodes, share `stores.revocation` too. The Redis
+refresh store also marks the family itself: `revokeFamily(familyId, ttlMs)`
+writes a marker that lives `ttlMs` (the server passes `refreshTokenTtl`), and
+`get` reads every token of a marked family as revoked. A custom refresh store
+may ignore `ttlMs`.
 
 <Callout type="warning">
   A resource server that validates JWTs locally never consults the deny-list.

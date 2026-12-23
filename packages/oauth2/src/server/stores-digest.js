@@ -52,6 +52,6 @@ export function digestRefreshStore(store) {
     save: record => store.save(keyed(record)),
     get: token => store.get(secretDigest(token)),
     rotate: (oldToken, next) => store.rotate(secretDigest(oldToken), keyed(next)),
-    revokeFamily: familyId => store.revokeFamily(familyId),
+    revokeFamily: (familyId, ttlMs) => store.revokeFamily(familyId, ttlMs),
   };
 }

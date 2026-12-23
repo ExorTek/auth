@@ -49,7 +49,7 @@ export {
  * @property {string|number} [authorizationCodeTtl='1m']
  * @property {string|number} [refreshTokenTtl='30d']    lifetime of an issued refresh token
  * @property {{ required?: boolean, algs?: string[], nonce?: boolean, nonceSecret?: string | Uint8Array }} [dpop]   RFC 9449; give every node the same ≥32-byte `nonceSecret` when nonces are on behind a load balancer
- * @property {{ required?: boolean, ttl?: string|number }} [par]                 RFC 9126
+ * @property {{ required?: boolean, ttl?: string|number, maxRequestBytes?: number, maxPerClient?: number }} [par]  RFC 9126. `maxRequestBytes` (default 16384) caps the stored parameters of one pushed request; `maxPerClient` (default 100) caps the requests one client may push within one `ttl`, counted in `stores.attempts`
  * @property {boolean} [requireSignedRequestObject=false]  RFC 9101 §10.5: refuse authorization requests, direct or pushed, that are not a signed request object, for every client; a client's own `requireSignedRequestObject: false` does not relax it
  * @property {boolean} [allowUntypedRequestObject=false]  accept request objects whose `typ` header is missing or `JWT` instead of `oauth-authz-req+jwt` (RFC 9101 §10.8), for client libraries that cannot set it; not recommended
  * @property {boolean} [fapi]                      FAPI 2.0 profile (bundles PAR + PKCE + DPoP/mTLS + iss)
@@ -133,7 +133,7 @@ export {
  * @property {import('./stores.js').RefreshStore} refresh
  * @property {import('./stores.js').ParStore} par
  * @property {import('./stores.js').DeviceStore} device
- * @property {import('./stores.js').AttemptStore} [attempts]  failed user_code lookups per caller key
+ * @property {import('./stores.js').AttemptStore} [attempts]  failed user_code lookups per caller key, and pushed authorization requests per client (`par:<clientId>`); give every node the same store so the PAR cap holds across them
  * @property {import('./stores.js').RevocationStore} revocation  access-token deny-list (`jti:` / `fid:` keys)
  * @property {import('./security/replay.js').ReplayStore} [replay]  IncrStore-shaped (`incr(key, ttlMs)`) — shares DPoP / client-assertion / request-object jti replay checks across nodes
 

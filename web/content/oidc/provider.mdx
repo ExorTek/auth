@@ -45,7 +45,7 @@ const provider = createProvider({
 | `endpoints` | object | Advertised endpoint URLs/paths; `authorization` + `token` required. |
 | `claims` | `{ supported?, id_token?, userinfo? }` | Claim policy. |
 | `scopes` | `string[]?` | Advertised scopes (default `openid`/`profile`/`email`). |
-| `userinfo` | `{ resolve, cors? }` | `accessToken → { sub, scope, claims }`. Enables the UserInfo endpoint (GET and POST). `cors` is an array of exact origins allowed to call it from a browser; no CORS header otherwise. |
+| `userinfo` | `{ resolve, cors?, dpop? }` | `(accessToken, { scheme, req }) → { sub, scope, claims, cnf? }`. Enables the UserInfo endpoint (GET and POST). Return the token's `cnf` (introspection gives it) so a sender-constrained token is checked. `cors` is an array of exact origins allowed to call it from a browser; no CORS header otherwise. `dpop: { replayStore?, algs? }` shares the DPoP proof replay check across nodes and limits the proof algorithms. |
 | `logout` | `{ postLogoutRedirectUris?, onLogout?, allowUnauthenticated? }` | See [RP-Initiated Logout](/oidc/logout). |
 | `session` | `{ cookieName? }` | See [Session Management](/oidc/session). |
 
@@ -58,7 +58,7 @@ Each returns a framework-agnostic handler (`{ method, url, headers, query }
 | Handler | Serves |
 |---------|--------|
 | `discoveryHandler()` | `/.well-known/openid-configuration` — the OIDC metadata (superset of RFC 8414), advertising only the endpoints the OP actually serves. |
-| `userinfoHandler()` | UserInfo (OIDC Core §5.3) — resolves the Bearer token (`Authorization` header only, never the query string), releases claims per granted scope (§5.4) and the `claims.userinfo` policy; 401 + `WWW-Authenticate` on a bad token. |
+| `userinfoHandler()` | UserInfo (OIDC Core §5.3) — resolves the `Bearer` or `DPoP` token (`Authorization` header only, never the query string), releases claims per granted scope (§5.4) and the `claims.userinfo` policy; 401 + `WWW-Authenticate` on a bad token. A DPoP-bound token (`cnf.jkt` from the resolver, or in the token when it is a JWT) is accepted only with the `DPoP` scheme and a valid proof for this endpoint (RFC 9449 §7); sent as `Bearer` it is refused. |
 | `jwksHandler()` | The published JWK Set at `jwks_uri`. |
 | `endSessionHandler()` | RP-Initiated Logout (see its page). |
 | `checkSessionHandler()` | Session Management iframe (see its page). |

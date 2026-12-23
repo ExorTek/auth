@@ -50,6 +50,50 @@ forEachRedisDriver('oauth2 server stores', ({ test, client, ns, raw }) => {
     assert.equal((await store.get('t2')).revoked, true);
   });
 
+  test('a refresh token written after its family was revoked reads as revoked', async () => {
+    const keyPrefix = ns('c4');
+    const store = createRedisRefreshStore(client(), { keyPrefix });
+    const base = { clientId: 'app', scope: [], expiresAt: Date.now() + 60_000 };
+
+    // A successor whose write lands after the members were walked.
+    await store.save({ ...base, familyId: 'f1', token: 't1' });
+    await store.revokeFamily('f1', 60_000);
+    await store.save({ ...base, familyId: 'f1', token: 't2' });
+    assert.equal((await store.get('t2')).revoked, true, 'a late successor must read as revoked');
+
+    // The first refresh token of a family burned before it was minted.
+    await store.revokeFamily('f2', 60_000);
+    await store.save({ ...base, familyId: 'f2', token: 't3' });
+    assert.equal((await store.get('t3')).revoked, true, 'a late first token must read as revoked');
+
+    const pttl = await raw.pttl(`${keyPrefix}refresh:fam:f2`);
+    assert.ok(pttl > 0 && pttl <= 60_000, `the family marker must expire with the family; got PTTL ${pttl}`);
+  });
+
+  test('a rotation racing a family revocation leaves no live token', async () => {
+    const store = createRedisRefreshStore(client(), { keyPrefix: ns('c5') });
+    const base = { familyId: 'f1', clientId: 'app', scope: [], expiresAt: Date.now() + 60_000 };
+
+    for (let round = 0; round < 20; round++) {
+      const family = `f${round}`;
+      await store.save({ ...base, familyId: family, token: `${family}-t0` });
+      let current = `${family}-t0`;
+      const rotations = (async () => {
+        for (let i = 1; i <= 5; i++) {
+          const next = `${family}-t${i}`;
+          if (!(await store.rotate(current, { ...base, familyId: family, token: next }))) {
+            return;
+          }
+          current = next;
+        }
+      })();
+      await store.revokeFamily(family, 60_000);
+      await rotations;
+      const record = await store.get(current);
+      assert.ok(!record || record.revoked === true, `round ${round}: ${current} survived the revocation`);
+    }
+  });
+
   test('refresh rotation keeps both tokens on a TTL', async () => {
     const keyPrefix = ns('c2');
     const store = createRedisRefreshStore(client(), { keyPrefix });

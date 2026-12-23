@@ -81,8 +81,21 @@ export function withFamilyClaim(familyId, extra) {
  * @returns {Promise<void>}
  */
 export async function revokeFamilyTokens(config, familyId) {
-  await config.stores.refresh.revokeFamily(familyId);
+  // Marker first: a rotation or a first refresh-token mint that is in flight
+  // while the members are walked is still covered by it.
   await config.stores.revocation.revoke(`fid:${familyId}`, config.refreshTokenTtlMs);
+  await config.stores.refresh.revokeFamily(familyId, config.refreshTokenTtlMs);
+}
+
+/**
+ * Whether the token family was burned (reuse detection, code replay, /revoke).
+ *
+ * @param {import('../config.js').ResolvedServerConfig} config
+ * @param {unknown} familyId
+ * @returns {Promise<boolean>}
+ */
+export async function isFamilyRevoked(config, familyId) {
+  return isNonEmptyString(familyId) && (await config.stores.revocation.isRevoked(`fid:${familyId}`)) === true;
 }
 
 /**

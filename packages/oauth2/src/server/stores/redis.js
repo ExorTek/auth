@@ -141,6 +141,11 @@ export function createRedisParStore(client, options = {}) {
  * so a concurrent rotation on another node cannot silently un-revoke the
  * family. Records carry `expiresAt`, mirrored to a Redis TTL.
  *
+ * `revokeFamily` first writes a family marker, then tombstones the members,
+ * and `get` reads every record of a marked family as revoked: a successor
+ * that a concurrent rotation writes after the members were listed, or the
+ * first token of a family burned before it was minted, is covered too.
+ *
  * @param {any} client
  * @param {{ keyPrefix?: string }} [options]
  * @returns {import('../stores.js').RefreshStore}
@@ -165,6 +170,7 @@ export function createRedisRefreshStore(client, options = {}) {
   const ttlOf = record =>
     typeof record.expiresAt === 'number' ? Math.max(1, record.expiresAt - Date.now()) : undefined;
   const claimKey = (/** @type {string} */ token) => `${options.keyPrefix ?? DEFAULT_PREFIX}refresh:claim:${token}`;
+  const familyKey = (/** @type {string} */ familyId) => `${options.keyPrefix ?? DEFAULT_PREFIX}refresh:fam:${familyId}`;
 
   return {
     async save(record) {
@@ -174,6 +180,13 @@ export function createRedisRefreshStore(client, options = {}) {
       const record = /** @type {any} */ (await store.getById(token));
       if (record && typeof record.expiresAt === 'number' && record.expiresAt <= Date.now()) {
         return null;
+      }
+      if (record && !record.revoked && typeof record.familyId === 'string') {
+        const burned = await guard('refresh.get: GET family', () => client.get(familyKey(record.familyId)));
+        if (burned !== null && burned !== undefined) {
+          record.used = true;
+          record.revoked = true;
+        }
       }
       return record;
     },
@@ -194,7 +207,11 @@ export function createRedisRefreshStore(client, options = {}) {
       await store.put(next, ttlOf(next));
       return true;
     },
-    async revokeFamily(familyId) {
+    async revokeFamily(familyId, ttlMs) {
+      // Marker first, so a token written while the members are walked is covered.
+      await guard('refresh.revokeFamily: SET family', () =>
+        store.helpers.setWithTTL(familyKey(familyId), '1', ttlMs ?? CLAIM_FALLBACK_TTL_MS),
+      );
       const members = await store.listByIndex(familyId);
       for (const member of members) {
         // A tombstone can never be lost to an in-flight rotation.
