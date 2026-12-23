@@ -131,7 +131,11 @@ hmac(data, key, { encoding: 'base64url' }); // JOSE / URL contexts
 Never use `md5` or `sha1` for HMAC of untrusted input. HMAC is more resilient than the underlying hash, but prefer
 `sha256`+ for anything security-sensitive.
 
-**Errors:** same as [`hash`](#hash).
+An empty `secret` (`''` or a zero-length Buffer) throws `INVALID_ARGUMENT`: a MAC under an empty key is one anyone can
+compute, and the usual cause is an unset environment variable. Short keys are accepted, since third-party webhook
+secrets are what they are.
+
+**Errors:** same as [`hash`](#hash), plus `INVALID_ARGUMENT` for an empty `secret`.
 
 ---
 
@@ -219,6 +223,11 @@ fastify.post(
 `expected` can be a Buffer or a string. Strings are decoded per `options.encoding` (default `hex`). Match the format
 your webhook provider uses — Stripe is hex, GitHub is hex, Slack is hex, Shopify is base64.
 
+A string `expected` must be the canonical spelling: lower-case hex, unpadded base64url, or base64 padded to a multiple
+of 4. Anything else returns `false`, so one MAC has one accepted string. If a provider sends upper-case hex or
+unpadded base64, decode it yourself and pass the bytes:
+`verifyHmac(body, encode.hex.decode(sig, { loose: true }), secret)`.
+
 <Callout type="warning">
   **Always sign the *raw* body, not the parsed JSON.** JSON round-trip (`JSON.parse(...)` then `JSON.stringify(...)`)
   reorders keys and drops whitespace — the resulting bytes will not match the signature the provider computed. Every
@@ -227,7 +236,7 @@ your webhook provider uses — Stripe is hex, GitHub is hex, Slack is hex, Shopi
 
 **Errors:**
 
-- `INVALID_ARGUMENT` — bad type on any input.
+- `INVALID_ARGUMENT` — bad type on any input, or an empty `secret`.
 - `UNSUPPORTED_ALGORITHM` — unknown `options.hash`.
 
 ---
@@ -300,7 +309,7 @@ pbkdf2(password: string | Buffer | Uint8Array,
 interface Pbkdf2Options {
   salt:         string | Buffer | Uint8Array  // REQUIRED, ≥ 16 bytes
   iterations?:  number                        // OWASP 2023 default per digest
-  keyLength?:   number                        // default 32
+  keyLength?:   number                        // default 32, at most 255 × digest length
   hash?:      'sha256' | 'sha384' | 'sha512'  // default 'sha512'
   encoding?:    'hex' | 'base64' | 'base64url' | 'buffer'   // default 'buffer'
 }
@@ -339,7 +348,8 @@ const key = await pbkdf2('secret', {
 **Errors:**
 
 - `INVALID_ARGUMENT` — `password` / `options` type; `options.salt` missing (error message includes a `random.bytes(16)`
-  example).
+  example); `keyLength` above `255 × digest length` (8160 bytes for `sha256`, 16320 for `sha512`). Each extra
+  digest-sized block costs another full run of the iterations; derive one key and expand it with [`hkdf`](#hkdf).
 - `UNSUPPORTED_ALGORITHM` — unknown `digest`.
 
 ---
@@ -386,12 +396,17 @@ const key = await scrypt('user passphrase', {
 ```ts
 signValue(value:  string,
           secret: string | Buffer | Uint8Array,
-          options?: { hash?: 'sha256' | 'sha384' | 'sha512' }): string
+          options?: { hash?: 'sha256' | 'sha384' | 'sha512', allowShortSecret?: boolean }): string
 
 unsignValue(signed: string,
             secret: string | Buffer | Uint8Array,
-            options?: { hash?: 'sha256' | 'sha384' | 'sha512' }): string | null
+            options?: { hash?: 'sha256' | 'sha384' | 'sha512', allowShortSecret?: boolean }): string | null
 ```
+
+`secret` must be at least 16 bytes; use 32 random bytes (`random.base64url(32)`). A shorter or empty secret throws
+`INVALID_ARGUMENT` from both functions, so a missing `COOKIE_SECRET` fails at the first request instead of signing
+cookies anyone can forge. `allowShortSecret: true` accepts a short, non-empty secret to keep reading values signed
+under one; rotate to a long secret instead.
 
 Sign an opaque string value with a secret, producing a self-verifying string you can round-trip through a cookie,
 header, URL parameter, or link.
@@ -466,7 +481,9 @@ Keep the explicit loop above, or compare with `== null`.
 
 **Errors:**
 
-- `INVALID_ARGUMENT` — `value` is not a string or contains `.`.
+- `INVALID_ARGUMENT` — `value` is not a string or contains `.`; `secret` is shorter than 16 bytes (without
+  `allowShortSecret`) or empty. `unsignValue` throws for a bad secret too: that is a configuration error, not a bad
+  value.
 - `UNSUPPORTED_ALGORITHM` — `options.hash` not in sha256/384/512.
 
 ---

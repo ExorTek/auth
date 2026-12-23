@@ -252,6 +252,9 @@ _verification_ wants a one-way, memory-hard hash like Argon2id — a different p
 If you tune `iterations` or `hash`, you must pass the same values on decrypt. They're not embedded in the token to keep
 it compact.
 
+An empty passphrase throws `INVALID_ARGUMENT` on encryption, and a `hash` outside `sha256` / `sha384` / `sha512`
+throws `UNSUPPORTED_ALGORITHM`. A `hex` token is read in lower case only, exactly as it was produced.
+
 ## Sealed tokens
 
 ### `seal` / `unseal`
@@ -293,6 +296,16 @@ res.redirect(`/reset?t=${token}`);
 The token is **authenticated** (AES-256-GCM) — tampering flips it to invalid on `unseal`. The expiry is part of the
 authenticated data, so an attacker can't extend a token by editing bytes. The encryption key is derived from `secret`
 via HKDF-SHA-256; the same `secret` will always derive the same key.
+
+Derived keys are cached in memory: an LRU of 64 entries, one per (secret, context) pair, keyed by a SHA-256 of the
+secret so the cache never holds the secret itself. Call `clearSealKeyCache()` after you retire a secret to drop its
+derived keys at once, or between tests.
+
+```js
+import { clearSealKeyCache } from '@exortek/crypto';
+
+clearSealKeyCache();
+```
 
 When one secret serves several flows, pass a **`context`** (`'pw-reset'`, `'verify-email'`) to both `seal` and `unseal`.
 It is mixed into the key derivation, so a token minted for one flow fails with `TOKEN_TAMPERED` in every other, instead
@@ -366,8 +379,12 @@ decryptAsymmetric(ciphertext: Buffer,
                   options?:   { algo?: 'rsa-oaep-256' }): Buffer
 ```
 
-RSA-OAEP encryption. Payload size is capped by the modulus (roughly `modulusLength / 8 − 66` bytes for OAEP-SHA-256) —
-for a 2048-bit key you get ~190 bytes.
+RSA-OAEP encryption. Payload size is capped by the modulus (`modulusLength / 8 − 66` bytes for OAEP-SHA-256,
+`− 42` for `rsa-oaep`) — for a 2048-bit key you get 190 bytes. A longer payload throws `INVALID_ARGUMENT` naming the
+maximum for the key.
+
+Both functions need an RSA key of at least 2048 bits. A smaller RSA key, an `rsa-pss` key, or an EC / Ed25519 / X25519
+key throws `INVALID_KEY`. The same applies to `encryptHybrid` / `decryptHybrid`.
 
 <Callout type="warning">
   **Do not use RSA-OAEP for payloads larger than ~190 bytes.** Use [`encryptHybrid`](#encrypthybrid--decrypthybrid)
@@ -428,6 +445,9 @@ decrypt(ciphertext, key, options)
 
 Convenience wrappers that pick symmetric vs asymmetric based on the key type. Handy for REPL-style code; prefer the
 explicit variants at call sites where the return type matters — the polymorphic form's return type is ambiguous.
+
+With a public or private key, `options.aad` throws `INVALID_ARGUMENT`: RSA-OAEP has no associated data, and dropping
+it silently would leave the ciphertext bound to nothing.
 
 ## Real-world flows
 
@@ -582,8 +602,9 @@ const data = JSON.parse(bytes.toString('utf8'));
 
 ## Errors
 
-- `INVALID_ARGUMENT` — bad type on an argument.
-- `INVALID_KEY` — wrong `KeyObject` type for the operation.
+- `INVALID_ARGUMENT` — bad type on an argument; a plaintext too long for RSA-OAEP; `aad` with an asymmetric key; an
+  empty passphrase.
+- `INVALID_KEY` — wrong `KeyObject` type for the operation, or an RSA-OAEP key that is not RSA or is under 2048 bits.
 - `INVALID_CIPHERTEXT` — malformed ciphertext framing (truncated, bad version byte).
 - `DECRYPT_FAILED` — authentication failed (wrong key, tampered).
 - `UNSUPPORTED_ALGORITHM` — algo not in the whitelist.

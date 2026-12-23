@@ -9,8 +9,9 @@ import { Callout } from 'nextra/components';
 
 This page covers the move from `@exortek/challenge` 2.0.0 to 3.0.0. Version 3.0.0
 collects every change made since 2.0.0. Every older line, 2.x included, is end of
-life and deprecated on npm. Tokens issued by 2.0.0 keep the same format and still
-verify after the upgrade, so you can deploy without a cut-over.
+life and deprecated on npm. Tokens issued by 2.0.0 still verify after the upgrade.
+Tokens issued by 3.0.0 use a new format that 2.0.0 cannot verify: finish the rollout
+before you rely on new tokens. See [Rolling deploys](#rolling-deploys).
 
 ## Before you upgrade
 
@@ -32,6 +33,14 @@ verify after the upgrade, so you can deploy without a cut-over.
 | `ErrorCode` enum | `INVALID_ARGUMENT`, `INVALID_SECRET` | Adds `INVALID_PREFIX` and `STORE_ERROR` | Add the new codes to any exhaustive `switch`. |
 | `secret` option | One secret | One secret, or a list `[newest, ...older]` | Optional. See [Rotate the secret](#rotate-the-secret). |
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node first. |
+| Token format | `chall_v1`, signed with the raw secret | `chall_v2`, signed with `HMAC-SHA256(secret, 'exortek/challenge/v2/sig')`. A custom `prefix` signs with the same sub-key | Finish the rollout before you rely on new tokens. |
+| `chall_v1` tokens on 3.0.0 | — | Still verify until they expire, also with a custom `prefix`. This path is removed in the next major | Nothing. |
+| `chall_v2` tokens on 2.0.0 | — | Fail with `malformed` or `bad_signature` | Upgrade every instance. |
+| `DEFAULT_PREFIX` | `'chall_v1'` | `'chall_v2'`. `prefix: 'chall_v1'` is treated as the default | Nothing, unless you compare tokens or `DEFAULT_PREFIX` with `'chall_v1'`. |
+| `verifyChallenge({ consume: true })` on a token minted without `singleUse` | Never called the store; the token verified any number of times | Calls `store.incr` and succeeds only once; later verifies with `consume: true` fail with `replay` | Pass `consume: true` only where the verify should spend the token. |
+| Store reply to `incr` that is not `{ count: <positive integer> }` (a bare number, `[count, ttl]`, `{ count: 0 }`, a negative or fractional count) | `replay`, or accepted for `0` and negative counts | `store_unavailable` | Make `incr` resolve to `{ count }`. |
+| `expectedUa` | Did not exist; the `ua` claim was never compared | The token's `ua` must equal it, else `ua_mismatch` | Optional. Add `ua_mismatch` to any exhaustive `switch`. |
+| IP binding | Exact string compare: `::1` and `0:0:0:0:0:0:0:1`, or `::ffff:192.0.2.7` and `192.0.2.7`, failed with `ip_mismatch` | Addresses compared in canonical form | Nothing. |
 
 ## Code changes
 
@@ -82,6 +91,34 @@ in production.
 
 A token that carries a different prefix still verifies to `{ valid: false, reason: 'malformed' }`.
 
+### `consume` spends every token
+
+`consume: true` used to do nothing for a token created without `singleUse: true`.
+It now marks the token in the store, whatever the issuer set. If a verify path
+passes `consume: true` only to satisfy a type and must accept the same token
+again, drop `consume` there:
+
+```diff
+  // A status check that must not spend the token:
+- const res = await verifyChallenge(token, { secret, consume: true, store });
++ const res = await verifyChallenge(token, { secret });
+```
+
+Tokens created with `singleUse: true` still need `consume: true`.
+
+### Custom stores
+
+`verifyChallenge` now reads the store reply strictly:
+
+```diff
++ import { redisStore } from '@exortek/challenge/stores';
+- const store = { incr: key => redis.incr(key) }; // resolves a bare number
++ const store = redisStore(redis); // resolves { count, expiresAt }
+```
+
+A reply in another shape now fails with `store_unavailable` instead of
+`replay`. `redisStore` and `memoryStore` already reply correctly.
+
 ### Rotate the secret
 
 This is new and optional. Pass a list, newest first. `createChallenge` signs with the
@@ -94,5 +131,17 @@ be at least 32 bytes.
 ```
 
 Drop the old secret once the longest `expiresIn` has passed.
+
+## Rolling deploys
+
+A token minted by a 3.0.0 instance is a `chall_v2` token. A 2.0.0 instance
+cannot verify it, so a flow that crosses from a new instance to an old one
+fails. Finish the rollout before new instances mint tokens, or route the
+verifying endpoints to upgraded instances only. `chall_v1` tokens minted before
+the upgrade keep working on 3.0.0 until they expire.
+
+The raw-secret verification of `chall_v1` (and of custom-prefix tokens issued
+before 3.0.0) exists only for this transition and is removed in the next major
+release. Tokens are short-lived, so nothing needs to be migrated.
 
 The full list of changes is in the [changelog](https://github.com/ExorTek/auth/blob/master/packages/challenge/CHANGELOG.md).

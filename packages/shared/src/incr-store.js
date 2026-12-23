@@ -43,13 +43,18 @@ export function createMemoryIncrStore(options = {}, wrap) {
   // A key without a limit hint is a single-use marker or an unbounded
   // counter: evicting it would reopen a replay window, so it is protected.
   // A key written with `{ limit }` is protected only once its count passes
-  // the limit, because only then is it holding a caller back.
+  // the limit, because only then is it holding a caller back. Eviction under
+  // key pressure is best effort: enough filler keys at the same count still
+  // push a counter out.
   const map = createBoundedMap(
     {
       maxKeys,
       name: 'memoryIncrStore',
       isExpired: (entry, now) => entry.expiresAt <= now,
       isProtected: entry => entry.limit === undefined || entry.count > entry.limit,
+      // Of the evictable counters, drop the least used one first: filler keys
+      // written once must not push out a counter that is at its limit.
+      score: entry => entry.count,
     },
     fail,
   );

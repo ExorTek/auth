@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { assertPrefix, decode, sign } from '../src/token.js';
+import { LEGACY_PREFIX, assertPrefix, decode, decodeVersioned, sign, signVersioned } from '../src/token.js';
 
 // Fixed secrets and payloads: these strings are the wire format. A change here
 // breaks every outstanding token.
@@ -9,8 +9,12 @@ const secret = Buffer.alloc(32, 0x61);
 const older = Buffer.alloc(32, 0x62);
 
 const payload = { jti: 'AAAAAAAAAAAAAAAAAAAAAA', iat: 1700000000, exp: 1700000300, userId: 'usr_1' };
+// The v1 format, signed with the raw secret: still verified, never issued.
 const token =
   'chall_v1.eyJqdGkiOiJBQUFBQUFBQUFBQUFBQUFBQUFBQUFBIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjE3MDAwMDAzMDAsInVzZXJJZCI6InVzcl8xIn0.OZo1bwSOqMIKcbfLQz2ybqsBf56jQ4pk_bZjkjASMmA';
+// The v2 format, signed with HMAC-SHA256(secret, 'exortek/challenge/v2/sig').
+const tokenV2 =
+  'chall_v2.eyJqdGkiOiJBQUFBQUFBQUFBQUFBQUFBQUFBQUFBIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjE3MDAwMDAzMDAsInVzZXJJZCI6InVzcl8xIn0.aAvPOXgAxLVcuAaF0Bah7fPpWQpvqh4lwO46Kn06kt0';
 const custom = 'server_challenge.eyJqdGkiOiJ4IiwiaWF0IjoxLCJleHAiOjJ9.9OWTzzZxxbjzJCJUjFZFIDvkkcPoYEbtEFfo3HaAQlo';
 
 const flipTagByte = (value, index) => {
@@ -21,19 +25,26 @@ const flipTagByte = (value, index) => {
 };
 
 test('sign: exact token output is stable', () => {
-  assert.equal(sign(payload, secret), token);
+  assert.equal(sign(payload, secret, LEGACY_PREFIX), token);
+  assert.equal(signVersioned(payload, secret, 'chall_v2'), tokenV2);
   assert.equal(sign({ jti: 'x', iat: 1, exp: 2 }, older, 'server_challenge'), custom);
 });
 
 test('decode: accepts the pinned tokens, alone or from a rotation list', () => {
-  assert.deepEqual(decode(token, secret), { payload });
-  assert.deepEqual(decode(token, [older, secret]), { payload });
+  assert.deepEqual(decode(token, secret, LEGACY_PREFIX), { payload });
+  assert.deepEqual(decode(token, [older, secret], LEGACY_PREFIX), { payload });
+  assert.deepEqual(decodeVersioned(token, [older, secret], 'chall_v2'), { payload });
+  assert.deepEqual(decodeVersioned(tokenV2, [older, secret], 'chall_v2'), { payload });
+  assert.deepEqual(decodeVersioned(tokenV2, [secret], 'chall_v1'), { payload });
   assert.deepEqual(decode(custom, [secret, older], 'server_challenge'), { payload: { jti: 'x', iat: 1, exp: 2 } });
 });
 
 test('decode: a single flipped tag byte → bad_signature', () => {
   for (const index of [0, 15, 31]) {
-    assert.deepEqual(decode(flipTagByte(token, index), [secret, older]), { reason: 'bad_signature' });
+    assert.deepEqual(decode(flipTagByte(token, index), [secret, older], LEGACY_PREFIX), { reason: 'bad_signature' });
+    assert.deepEqual(decodeVersioned(flipTagByte(tokenV2, index), [secret, older], 'chall_v2'), {
+      reason: 'bad_signature',
+    });
   }
 });
 
@@ -41,7 +52,7 @@ test('decode: truncated or extended tag → bad_signature', () => {
   const [prefix, body, tag] = token.split('.');
   const bytes = Buffer.from(tag, 'base64url');
   for (const changed of [bytes.subarray(0, 31), Buffer.concat([bytes, Buffer.alloc(1)]), Buffer.alloc(0)]) {
-    assert.deepEqual(decode(`${prefix}.${body}.${changed.toString('base64url')}`, secret), {
+    assert.deepEqual(decode(`${prefix}.${body}.${changed.toString('base64url')}`, secret, LEGACY_PREFIX), {
       reason: 'bad_signature',
     });
   }

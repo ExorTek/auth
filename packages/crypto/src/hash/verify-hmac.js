@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { assertBytesOrString, assertEncoding } from '../internal/guards.js';
-import { toBuffer } from '../internal/bytes.js';
+import { assertNonEmptyKey, toBuffer } from '../internal/bytes.js';
 import { decodeStrict } from '../internal/strict-decode.js';
 import { resolveHashOptions } from '../internal/hash-options.js';
 import { isString } from '@exortek/shared/predicates';
@@ -26,7 +26,7 @@ import { isString } from '@exortek/shared/predicates';
  *                                                     `encoding` for interpreting
  *                                                     a string `expected` (default 'hex').
  * @returns {boolean}
- * @throws {CryptoError} `INVALID_ARGUMENT` on invalid input types;
+ * @throws {CryptoError} `INVALID_ARGUMENT` on invalid input types or an empty `secret`;
  *                       `UNSUPPORTED_ALGORITHM` if `options.hash` is unknown.
  *
  * @example
@@ -42,6 +42,7 @@ import { isString } from '@exortek/shared/predicates';
 export function verifyHmac(data, expected, secret, options) {
   assertBytesOrString(data, 'data');
   assertBytesOrString(secret, 'secret');
+  assertNonEmptyKey(secret, 'secret');
   const { hash } = resolveHashOptions(options);
 
   const expectedBuf = _toExpectedBuffer(expected, options);

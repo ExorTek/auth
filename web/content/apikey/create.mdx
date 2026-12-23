@@ -14,7 +14,7 @@ createApiKey({
   store:        ApiKeyStore,
   prefix:       string,              // 'sk_live' / 'pk_test' / 'svc_prod_v2'
   userId:       string,
-  scopes:       string[],
+  scopes:       string[],            // 1-64 scopes, each /^[A-Za-z0-9_.*:-]{1,128}$/
 
   name?:        string,
   environment?: string,              // 'live' / 'test' / caller-defined
@@ -65,6 +65,11 @@ The newest pepper (index 0) is used to HMAC the secret at mint time.
 The record's `pepperVersion: 0` marks which pepper produced the hash
 so you can safely rotate later.
 
+Keys minted before you turned peppers on have no `pepperVersion`. They
+keep verifying once you pass `peppers` (with `needsRehash: true`), and
+`rehashApiKey` moves each one to the newest pepper; see
+[pepper rotation](/apikey/verify#pepper-rotation-with-needsrehash).
+
 ## Expiry
 
 ```js
@@ -79,7 +84,7 @@ Throws [`ApiKeyError`](/apikey/errors):
 
 - `INVALID_PREFIX` — prefix doesn't match the Stripe-style grammar.
 - `INVALID_PEPPER` — pepper is missing / `<16` bytes / wrong type.
-- `INVALID_ARGUMENT` — `userId` / `scopes` missing, `metadata` not a plain object, `expiresIn` non-positive.
+- `INVALID_ARGUMENT` — `userId` / `scopes` missing, a scope outside `/^[A-Za-z0-9_.*:-]{1,128}$/` or more than 64 scopes, `metadata` not a plain object, `expiresIn` non-positive.
 - `STORE_ERROR` — `store.put` threw (unusual — usually a DB outage).
 
 <Callout type="warn">

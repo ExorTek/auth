@@ -12,7 +12,7 @@ try {
 
 // Fast params: minimum memory + time for correctness-only tests. Real
 // hashes use 19 MiB × 2 iterations.
-const FAST = { memoryCost: 8, timeCost: 1, parallelism: 1 };
+const FAST = { memoryCost: 8, timeCost: 1, parallelism: 1, allowWeakParams: true };
 
 test('argon2.hash returns argon2id PHC by default', { skip: !available && 'argon2 peer not installed' }, async () => {
   const s = await argon2.hash('pw', FAST);
@@ -46,7 +46,7 @@ test(
   'argon2.needsRehash: weaker cost than target → true',
   { skip: !available && 'argon2 peer not installed' },
   async () => {
-    const s = await argon2.hash('pw', { memoryCost: 8, timeCost: 1, parallelism: 1 });
+    const s = await argon2.hash('pw', { memoryCost: 8, timeCost: 1, parallelism: 1, allowWeakParams: true });
     assert.equal(argon2.needsRehash(s, { memoryCost: 19_456, timeCost: 2, parallelism: 1 }), true);
   },
 );

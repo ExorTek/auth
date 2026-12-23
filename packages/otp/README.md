@@ -121,6 +121,10 @@ verifyTotp(code, secret, {
 `verifyTotpDetailed(code, secret, options?)` takes the same options and returns `{ valid: true, counter, delta }` or
 `{ valid: false }`. Store `counter` and pass it back as `afterCounter` for single-use codes without a shared store.
 `replay.key` must be a non-empty string and `replay.store` needs an `incr` function, otherwise `INVALID_ARGUMENT`.
+`incr` must resolve to `{ count }` with a positive integer count; any other reply (a bare number, a `[count, ttl]` pair,
+the answer of a raw Redis client passed as the store) throws `INVALID_ARGUMENT` instead of passing silently.
+`timestamp` (in `totp`, `verifyTotp` and `remainingSeconds`) must be a finite number of ms in `[0, 2^53 - 1]`; a string
+or a negative or non-finite value throws `INVALID_ARGUMENT`.
 
 Returns `true` on match, `false` on any failure. **Never throws** on user-input problems — a wrong code is a normal auth
 outcome, not an error.
@@ -259,7 +263,8 @@ async function verify(userId, code, secret) {
 ```
 
 Internally: on a successful verify, the matched counter is written to the store with a TTL that covers the remaining
-acceptance window. Subsequent verifies inside that window with the same code will fail silently — the caller sees a
+acceptance window. The store must answer `incr` with `{ count }`: `1` for the first use, a higher count after that. Any
+other reply throws `INVALID_ARGUMENT`, so do not pass a raw Redis client as the store. Subsequent verifies inside that window with the same code will fail silently — the caller sees a
 boolean `false`, no separate reason.
 
 **Redis for cluster deployments.** For high-security flows across multiple workers / regions, back the replay store with

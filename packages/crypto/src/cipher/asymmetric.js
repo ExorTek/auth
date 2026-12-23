@@ -3,9 +3,9 @@ import crypto from 'node:crypto';
 import { isBuffer } from '@exortek/shared/predicates';
 
 import { CryptoError, ErrorCode } from '../errors.js';
-import { assertBytes, assertObject, unsupportedAlgorithm } from '../internal/guards.js';
+import { assertBytes, assertObject, invalidArgument, invalidKey, unsupportedAlgorithm } from '../internal/guards.js';
 
-import { assertKeyObject } from '../internal/key-object.js';
+import { assertKeyMatchesSpec, assertKeyObject } from '../internal/key-object.js';
 import { toBuffer } from '../internal/bytes.js';
 import { ASYMMETRIC, ASYMMETRIC_ALGOS } from './algorithms.js';
 import { lookupOwn } from '@exortek/shared/lookup-own';
@@ -33,8 +33,11 @@ import { lookupOwn } from '@exortek/shared/lookup-own';
  * @param {AsymmetricOptions}            options    `options.algo` is required.
  * @returns {Buffer}                     Ciphertext.
  * @throws {CryptoError}  With code:
- *   - `INVALID_ARGUMENT` for bad `data` or missing `options`
- *   - `INVALID_KEY` if `publicKey` is not a public KeyObject
+ *   - `INVALID_ARGUMENT` for bad `data` or missing `options`, or `data` longer
+ *     than the key carries (2048-bit key: 190 bytes with `rsa-oaep-256`,
+ *     214 with `rsa-oaep`)
+ *   - `INVALID_KEY` if `publicKey` is not an RSA public KeyObject of at
+ *     least 2048 bits
  *   - `UNSUPPORTED_ALGORITHM` for unknown `options.algo`
  *
  * @example
@@ -45,15 +48,28 @@ export function encryptAsymmetric(data, publicKey, options) {
   assertObject(options, 'options');
   const spec = _resolveAsymmetric(options);
   assertKeyObject(publicKey, 'public', 'publicKey');
+  assertKeyMatchesSpec(publicKey, RSA_ONLY, options.algo, 'publicKey');
 
-  return crypto.publicEncrypt(
-    {
-      key: publicKey,
-      padding: crypto.constants.RSA_PKCS1_OAEP_PADDING,
-      oaepHash: spec.hash,
-    },
-    toBuffer(data, 'data'),
-  );
+  const plaintext = toBuffer(data, 'data');
+  // OAEP carries at most k - 2·hLen - 2 bytes (RFC 8017 §7.1.1).
+  const max = (publicKey.asymmetricKeyDetails?.modulusLength ?? 0) / 8 - 2 * spec.hashBytes - 2;
+  if (plaintext.length > max) {
+    throw invalidArgument(
+      `data is ${plaintext.length} bytes; ${options.algo} with a ${publicKey.asymmetricKeyDetails?.modulusLength}-bit key carries at most ${max} bytes. Use encryptHybrid for larger payloads.`,
+    );
+  }
+  try {
+    return crypto.publicEncrypt(
+      {
+        key: publicKey,
+        padding: crypto.constants.RSA_PKCS1_OAEP_PADDING,
+        oaepHash: spec.hash,
+      },
+      plaintext,
+    );
+  } catch (err) {
+    throw invalidKey('RSA-OAEP encryption failed with this public key', { cause: err });
+  }
 }
 
 /**
@@ -65,7 +81,8 @@ export function encryptAsymmetric(data, publicKey, options) {
  * @returns {Buffer}                        Plaintext bytes.
  * @throws {CryptoError}  With code:
  *   - `INVALID_ARGUMENT` for missing / wrong-type `ciphertext` or `options`
- *   - `INVALID_KEY` if `privateKey` is not a private KeyObject
+ *   - `INVALID_KEY` if `privateKey` is not an RSA private KeyObject of at
+ *     least 2048 bits
  *   - `UNSUPPORTED_ALGORITHM` for unknown `options.algo`
  *   - `DECRYPT_FAILED` on wrong key or malformed ciphertext
  *
@@ -77,6 +94,7 @@ export function decryptAsymmetric(ciphertext, privateKey, options) {
   assertObject(options, 'options');
   const spec = _resolveAsymmetric(options);
   assertKeyObject(privateKey, 'private', 'privateKey');
+  assertKeyMatchesSpec(privateKey, RSA_ONLY, options.algo, 'privateKey');
 
   try {
     return crypto.privateDecrypt(
@@ -96,6 +114,12 @@ export function decryptAsymmetric(ciphertext, privateKey, options) {
   }
 }
 
+/** RSA-OAEP needs a plain `rsa` key (an `rsa-pss` key is restricted to signing) of at least 2048 bits. */
+const RSA_ONLY = Object.freeze({ type: 'rsa' });
+
+/** Digest output sizes for the OAEP hashes in {@link ASYMMETRIC}. */
+const HASH_BYTES = Object.freeze(/** @type {Record<string, number>} */ ({ sha1: 20, sha256: 32 }));
+
 /**
  * @private
  * @param {AsymmetricOptions} options
@@ -107,5 +131,5 @@ function _resolveAsymmetric(options) {
       `options.algo ${JSON.stringify(options.algo)} is not a supported asymmetric algorithm. Expected one of: ${ASYMMETRIC_ALGOS.join(', ')}. Prefer 'rsa-oaep-256' (SHA-256 padding).`,
     );
   }
-  return spec;
+  return { hash: spec.hash, hashBytes: HASH_BYTES[spec.hash] };
 }

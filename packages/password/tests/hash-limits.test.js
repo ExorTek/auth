@@ -25,9 +25,9 @@ const invalid = pattern => err =>
   err instanceof PasswordError && err.code === ErrorCode.INVALID_ARGUMENT && pattern.test(err.message);
 
 const LENGTH_CASES = [
-  ['scrypt', scrypt, 'keyLength', { N: 1 << 10 }, {}],
-  ['pbkdf2', pbkdf2, 'keyLength', { iterations: 1000 }, {}],
-  ['argon2', argon2, 'hashLength', { memoryCost: 1024, timeCost: 2 }, argonSkip],
+  ['scrypt', scrypt, 'keyLength', { allowWeakParams: true, N: 1 << 10 }, {}],
+  ['pbkdf2', pbkdf2, 'keyLength', { iterations: 1000, allowWeakParams: true }, {}],
+  ['argon2', argon2, 'hashLength', { allowWeakParams: true, memoryCost: 1024, timeCost: 2 }, argonSkip],
 ];
 
 for (const [name, algorithm, option, params, opts] of LENGTH_CASES) {
@@ -67,31 +67,31 @@ const boundary = (name, algorithm, { base, limits, over, limitName }, opts = {})
 };
 
 boundary('pbkdf2 sha256', pbkdf2, {
-  base: { hash: 'sha256', iterations: 1000 },
+  base: { hash: 'sha256', iterations: 1000, allowWeakParams: true },
   limits: { pbkdf2Sha256Iterations: 1000 },
   over: { iterations: 1001 },
   limitName: 'pbkdf2Sha256Iterations',
 });
 boundary('pbkdf2 sha512', pbkdf2, {
-  base: { hash: 'sha512', iterations: 1000 },
+  base: { hash: 'sha512', iterations: 1000, allowWeakParams: true },
   limits: { pbkdf2Sha512Iterations: 1000 },
   over: { iterations: 1001 },
   limitName: 'pbkdf2Sha512Iterations',
 });
 boundary('scrypt', scrypt, {
-  base: { N: 1 << 10, r: 8, p: 1 },
+  base: { allowWeakParams: true, N: 1 << 10, r: 8, p: 1 },
   limits: { scryptMemoryBytes: 128 * 1024 * 8 },
   over: { r: 9 },
   limitName: 'scryptMemoryBytes',
 });
 boundary('scrypt', scrypt, {
-  base: { N: 1 << 10, p: 2 },
+  base: { allowWeakParams: true, N: 1 << 10, p: 2 },
   limits: { scryptParallelism: 2 },
   over: { p: 3 },
   limitName: 'scryptParallelism',
 });
 
-const ARGON = { memoryCost: 1024, timeCost: 2, parallelism: 1 };
+const ARGON = { allowWeakParams: true, memoryCost: 1024, timeCost: 2, parallelism: 1 };
 boundary(
   'argon2',
   argon2,
@@ -113,7 +113,12 @@ boundary(
 boundary(
   'bcrypt',
   bcrypt,
-  { base: { rounds: 5 }, limits: { bcryptRounds: 5 }, over: { rounds: 6 }, limitName: 'bcryptRounds' },
+  {
+    base: { rounds: 5, allowWeakParams: true },
+    limits: { bcryptRounds: 5 },
+    over: { rounds: 6 },
+    limitName: 'bcryptRounds',
+  },
   bcryptSkip,
 );
 
@@ -123,7 +128,7 @@ test('hash() applies the default limits when none are given', async () => {
     pbkdf2.hash('pw', { iterations: d.pbkdf2Sha256Iterations + 1 }),
     pbkdf2.hash('pw', { hash: 'sha512', iterations: d.pbkdf2Sha512Iterations + 1 }),
     scrypt.hash('pw', { N: 1 << 20 }),
-    scrypt.hash('pw', { N: 1 << 10, p: d.scryptParallelism + 1 }),
+    scrypt.hash('pw', { allowWeakParams: true, N: 1 << 10, p: d.scryptParallelism + 1 }),
     argon2.hash('pw', { memoryCost: d.argon2MemoryKiB + 1 }),
     argon2.hash('pw', { timeCost: d.argon2Passes + 1 }),
     argon2.hash('pw', { parallelism: d.argon2Parallelism + 1 }),
@@ -137,10 +142,10 @@ test('hash() applies the default limits when none are given', async () => {
 test('custom limits allow a cost above the default, and verify agrees', async () => {
   const cases = [
     [pbkdf2, { iterations: 2_000_001 }, { pbkdf2Sha256Iterations: 2_000_001 }],
-    [scrypt, { N: 1 << 10, p: 5 }, { scryptParallelism: 5 }],
+    [scrypt, { allowWeakParams: true, N: 1 << 10, p: 5 }, { scryptParallelism: 5 }],
   ];
   if (hasArgon2) {
-    cases.push([argon2, { memoryCost: 1024, timeCost: 7 }, { argon2Passes: 7 }]);
+    cases.push([argon2, { allowWeakParams: true, memoryCost: 1024, timeCost: 7 }, { argon2Passes: 7 }]);
   }
   for (const [algorithm, params, limits] of cases) {
     const stored = await algorithm.hash('pw', { ...params, limits });
@@ -187,14 +192,14 @@ test('every preset stays inside the default limits', () => {
 });
 
 test('constantTimeVerify: options.limits also covers minting the decoy', async () => {
-  const params = { N: 1 << 10, p: 6 };
+  const params = { allowWeakParams: true, N: 1 << 10, p: 6 };
   const limits = { scryptParallelism: 6 };
   const decoy = { algorithm: 'scrypt', params };
   assert.equal(await constantTimeVerify('pw', null, { decoy, limits }), false);
 });
 
 test('createDecoy: a decoy minted at boot with limits is reused by constantTimeVerify', async () => {
-  const params = { N: 1 << 10, p: 7 };
+  const params = { allowWeakParams: true, N: 1 << 10, p: 7 };
   const limits = { scryptParallelism: 7 };
   const boot = createDecoy('scrypt', { ...params, limits });
   await boot;
@@ -205,7 +210,7 @@ test('createDecoy: a decoy minted at boot with limits is reused by constantTimeV
 // verify limits still yields `false`, as a stored hash with those params
 // would, instead of throwing on the unknown-user path only.
 test('constantTimeVerify: a decoy above the limits returns false, never throws', async () => {
-  const decoy = { algorithm: 'scrypt', params: { N: 1 << 10, p: 5 } };
+  const decoy = { algorithm: 'scrypt', params: { allowWeakParams: true, N: 1 << 10, p: 5 } };
   assert.equal(await constantTimeVerify('pw', null, { decoy, limits: { scryptParallelism: 4 } }), false);
   assert.equal(await constantTimeVerify('pw', null, { decoy }), false);
 });

@@ -34,6 +34,19 @@ describe('createMemoryRecordStore', () => {
     assert.equal((await store.getById('k1')).meta.x, 1);
   });
 
+  test('update with deep copy — caller mutation of the patch does not leak', async () => {
+    const store = createMemoryRecordStore({ idField: 'id', indexField: 'userId', copyStrategy: 'deep' });
+    await store.put({ id: 'k1', userId: 'u1', scopes: ['read', 'admin'], meta: { plan: 'free' } });
+    const scopes = ['read'];
+    const meta = { plan: 'free' };
+    await store.update('k1', { scopes, meta });
+    scopes.push('admin');
+    meta.plan = 'enterprise';
+    const got = await store.getById('k1');
+    assert.deepEqual(got.scopes, ['read']);
+    assert.deepEqual(got.meta, { plan: 'free' });
+  });
+
   test('put stores shallow copy — caller mutation does not leak', async () => {
     const store = createMemoryRecordStore({ idField: 'id', indexField: 'userId', copyStrategy: 'shallow' });
     const rec = { id: 'k1', userId: 'u1', name: 'Original' };
@@ -437,6 +450,18 @@ describe('createRedisRecordStore — session needs', () => {
     const store = createRedisRecordStore(client(), config);
     assert.equal(await store.claimTombstone('a', {}, 1000), true);
     assert.equal(await store.claimTombstone('a', {}, 1000), false);
+  });
+
+  test('claimTombstone without a TTL succeeds once and sets no expiry', async () => {
+    const redis = client();
+    const seen = [];
+    const set = redis.set;
+    redis.set = async (k, v, options) => (seen.push(options), set(k, v, options));
+    const store = createRedisRecordStore(redis, { ...config, ttl: false });
+    assert.equal(await store.claimTombstone('a', { at: 1 }), true);
+    assert.equal(await store.claimTombstone('a', { at: 2 }), false);
+    assert.deepEqual(seen, [{ NX: true }, { NX: true }]);
+    assert.equal(JSON.parse(redis.kv.get('rev:a')).at, 1);
   });
 
   test('bestEffortIndexTtl: a failing expiry bump does not fail the write', async () => {

@@ -5,7 +5,10 @@ sidebarTitle: Scopes
 
 # Scopes
 
-Every key has a `scopes: string[]` at mint time. `verifyApiKey`'s
+Every key has a `scopes: string[]` at mint time: 1 to 64 scopes, each
+1-128 characters of letters, digits and `_ . * : -`
+(`/^[A-Za-z0-9_.*:-]{1,128}$/`). `createApiKey` refuses anything else
+with `INVALID_ARGUMENT`. `verifyApiKey`'s
 `requiredScopes` option (or middleware config) checks the incoming
 key's granted scopes against a set of required scopes with wildcard
 support.

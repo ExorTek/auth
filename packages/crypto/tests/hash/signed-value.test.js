@@ -24,11 +24,11 @@ describe('signValue / unsignValue', () => {
   });
 
   it('produces different macs for different secrets', () => {
-    assert.notEqual(signValue('x', 'a'), signValue('x', 'b'));
+    assert.notEqual(signValue('x', 'a'.repeat(32)), signValue('x', 'b'.repeat(32)));
   });
 
   it('accepts Buffer secret', () => {
-    const secret = Buffer.from('binary-secret');
+    const secret = Buffer.from('binary-secret-of-32-bytes-or-more!');
     const signed = signValue('x', secret);
     assert.equal(unsignValue(signed, secret), 'x');
   });
@@ -74,8 +74,8 @@ describe('signValue / unsignValue', () => {
 
 describe('unsignValue — negative cases return null', () => {
   it('null for wrong secret', () => {
-    const signed = signValue('x', 'right');
-    assert.equal(unsignValue(signed, 'wrong'), null);
+    const signed = signValue('x', 'right'.repeat(4));
+    assert.equal(unsignValue(signed, 'wrong'.repeat(4)), null);
   });
 
   it('null for tampered value', () => {

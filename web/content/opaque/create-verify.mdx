@@ -17,8 +17,8 @@ create({
   store: OpaqueStore,
   expiresIn: string | number | null, // REQUIRED — a duration, or null for a deliberately non-expiring token
   metadata?: Record<string, unknown>,
-  hashAlgo?: HashAlgorithm,          // default 'sha256'
-  now?: number,                      // override Date.now() for testing
+  hashAlgo?: 'sha256' | 'sha384' | 'sha512', // default 'sha256'
+  now?: number,                      // override Date.now() for testing; a finite number of ms
 }): Promise<{ token: string, hash: string, expiresAt?: Date }>
 ```
 
@@ -26,12 +26,24 @@ Only the hash is written to `store` — the raw `token` is returned once
 and never persisted, so a leaked store row can't be turned back into a
 usable token.
 
+- `bytes` is 16 to 128 and an alphanumeric `length` 22 to 256.
+- A token longer than 512 characters (a long `prefix`, `version` or
+  `type`) is refused: `verify` would never accept it.
+- `hashAlgo` must be `'sha256'`, `'sha384'` or `'sha512'` (here and in
+  `verify`, `revoke` and both handlers).
+- `now`, when given, must be a finite number of milliseconds.
+- The record stores the expiry (`_exp`) and the issue time (`_iat`);
+  both names are reserved in `metadata`.
+
+All of these throw `OpaqueError` `INVALID_ARGUMENT`.
+
 ## `verify(token, options)`
 
 ```ts
 verify(token: string, {
   store: OpaqueStore,
-  hashAlgo?: HashAlgorithm,
+  hashAlgo?: 'sha256' | 'sha384' | 'sha512',
+  now?: number,                      // override Date.now() for testing; a finite number of ms
 }): Promise<
   | { valid: true, metadata: Record<string, unknown> }
   | { valid: false, reason: 'not_found' }
@@ -40,8 +52,10 @@ verify(token: string, {
 
 Never throws for a bad token — unknown, malformed, expired, and
 revoked all collapse to `{ valid: false, reason: 'not_found' }`.
-Expiry and revocation are the store's job: `verify` only ever asks the
-store for the record and trusts whatever it gets back (or doesn't).
+`verify` checks the expiry `create` stored in the record (a value that
+is not a number counts as expired), so a store that ignores
+`expiresIn` cannot bring an expired token back. A token longer than
+512 characters is `not_found` without being hashed or looked up.
 
 ## `revoke(token, options)`
 
@@ -51,7 +65,7 @@ revoke(token: string, { store: OpaqueStore, hashAlgo?: HashAlgorithm }): Promise
 
 Deletes the store entry. Idempotent — returns `true` on the successful
 delete, `false` for any subsequent revoke of the same token and for a
-token that never existed.
+token that never existed (or is longer than 512 characters).
 
 ## `mask(token)`
 

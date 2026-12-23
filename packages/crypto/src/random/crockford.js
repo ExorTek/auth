@@ -1,4 +1,4 @@
-import { bytes } from './bytes.js';
+import crypto from 'node:crypto';
 import { encode } from '../encode/crockford.js';
 import { assertNonNegativeInt } from '../internal/guards.js';
 
@@ -25,5 +25,5 @@ import { assertNonNegativeInt } from '../internal/guards.js';
  */
 export function crockford(size) {
   assertNonNegativeInt(size, 'crockford size');
-  return encode(bytes(size));
+  return encode(crypto.randomBytes(size));
 }

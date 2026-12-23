@@ -213,7 +213,7 @@ export function uuid5(namespace, name) {
   }
   assertString(name, 'name');
 
-  const namespaceBytes = hexDecode(namespace.replace(/-/g, ''));
+  const namespaceBytes = hexDecode(namespace.replace(/-/g, ''), { loose: true });
   const nameBytes = toBuffer(name, 'name');
   const digest = /** @type {Buffer} */ (
     hash(Buffer.concat([namespaceBytes, nameBytes]), {

@@ -57,6 +57,11 @@ Add the algorithms you need — each is an **optional peer**, only install what 
 | **Bcrypt** (legacy migration, or newer)  | `yarn add bcryptjs` — pure JS, no build step |
 | **Everything**                           | `yarn add argon2 bcryptjs`                   |
 
+`bcryptjs` runs on the **main thread**: one verify at the default 12 rounds is about 350 ms of CPU, during which the
+event loop only gets slices every 100 ms. The package runs bcrypt calls one at a time by default (see
+[Concurrency](#concurrency)), so a login burst queues instead of stalling the process — but throughput is about three
+verifies per second per process. Prefer argon2id or scrypt for anything new.
+
 Requires **Node.js 22.10 or newer**. Base package has zero runtime dependencies.
 
 ## Quick start
@@ -95,7 +100,11 @@ await password.pbkdf2.hash(pw); // → $pbkdf2-sha256$i=600000$…
 ```ts
 verify(input: string | Buffer | Uint8Array,
        storedHash: string,
-       options?: { bcryptMode?: 'prehash-v2' | 'prehash' | 'strict' | 'truncate', limits?: VerifyLimits }
+       options?: {
+         bcryptMode?: BcryptMode | BcryptMode[],  // 'prehash-v2' | 'prehash' | 'strict' | 'truncate'
+         limits?: VerifyLimits,
+         limiter?: Limiter | false,
+       }
       ): Promise<boolean>
 ```
 
@@ -103,12 +112,18 @@ Verify a candidate against a stored hash of **any** supported algorithm. The alg
 prefix (or bcrypt's `$2b$` shape). Returns `false` on any mismatch — including malformed or unrecognised stored values —
 so login handlers never need a try/catch.
 
-The only error raised is `MISSING_PEER_DEP`, surfaced when the stored hash needs `argon2` or `bcryptjs` and neither is
-installed — actionable rather than silently returning `false` and looking like a wrong password.
+Errors are raised for misconfiguration and load, never for a wrong password: `MISSING_PEER_DEP` when the stored hash
+needs `argon2` or `bcryptjs` and it is not installed, `QUEUE_FULL` when the [limiter](#concurrency) queue is full (map
+it to 503), and `INVALID_ARGUMENT` for a bad option — an unknown `bcryptMode` or a `limiter` that is not a function or
+`false` throws whatever the stored hash.
 
 Stored cost parameters are capped before any work is done (bcrypt rounds 16, scrypt 512 MiB / `p` 4, Argon2 256 MiB /
-6 passes / 8 lanes, PBKDF2 2M SHA-256 / 1.5M SHA-512 iterations); a hash above them returns `false`. Tune with
-`options.limits` — also accepted by `constantTimeVerify` and `createHistory`.
+6 passes / 8 lanes, PBKDF2 2M SHA-256 / 1.5M SHA-512 iterations); a hash above them returns `false`, and the first one
+emits a process warning with code `EXORTEK_PASSWORD_OVER_LIMIT`. Tune with `options.limits` — also accepted by
+`constantTimeVerify`, `createHistory` and `needsRehash`. A limit set to `undefined` keeps its default.
+
+`bcryptMode` also takes a list, tried in order: `['prehash-v2', 'truncate']` verifies both this package's hashes and
+ones imported from another bcrypt library while a table holds both.
 
 ### `password.needsRehash(storedHash, options?)`
 
@@ -116,11 +131,14 @@ Stored cost parameters are capped before any work is done (bcrypt rounds 16, scr
 needsRehash(storedHash: string, {
   target?: 'scrypt' | 'argon2id' | 'argon2i' | 'argon2d' | 'bcrypt' | 'pbkdf2-sha256' | 'pbkdf2-sha512',
   params?: object,
+  limits?: VerifyLimits,
 }): boolean
 ```
 
-`true` when the stored hash's algorithm or parameters are weaker than the target. Default target is `scrypt` with this
-package's OWASP-2024 defaults. Pair with `verify()` for the silent-migration pattern above.
+`true` when the stored hash's algorithm or parameters are weaker than the target, or when its cost is above the
+`limits` you verify with (verify refuses such a hash, so it can never log in as is). Without `target` the stored
+algorithm is kept and compared against this package's OWASP-2024 defaults. Pair with `verify()` for the
+silent-migration pattern above.
 
 ### `password.identifyAlgorithm(storedHash)`
 
@@ -143,6 +161,14 @@ Every `hash` also takes `limits`, the same ceilings `verify` applies to stored h
 `keyLength` / `hashLength` outside 16–64 bytes, throws `INVALID_ARGUMENT` instead of minting a hash that could never
 verify. To go above the defaults, pass the same `limits` to both `hash` and `verify`.
 
+`hash` also refuses parameters below a floor, so a value read with the wrong unit (`iterations: 600` meant as
+thousands, `memoryCost` in MiB) cannot mint a weak hash: PBKDF2 100,000 (SHA-256) / 50,000 (SHA-512) iterations,
+scrypt `N` ≥ 2^14 and `128·N·r` ≥ 16 MiB, argon2 `memoryCost` ≥ 7168 KiB, bcrypt 10 rounds, and a 16-byte salt. The
+error names the floor. `allowWeakParams: true` mints anyway — for tests and known-answer vectors only. Verify has no
+floors: old weak hashes keep working and `needsRehash` flags them.
+
+Every `hash` and `verify` also takes `limiter` — see [Concurrency](#concurrency).
+
 Defaults are OWASP 2024 first-line recommendations across the board. Every algo emits a self-describing
 [PHC string](https://github.com/P-H-C/phc-string-format/blob/master/phc-sf-spec.md) (bcrypt uses its native `$2b$`
 format), so migrating between algorithms is a `verify → hash → store` triangle away.
@@ -164,6 +190,7 @@ bundled common-password list, and an optional user-info substring check. No netw
 | Weakness                       | Trigger                                                             | Effect                         |
 | ------------------------------ | ------------------------------------------------------------------- | ------------------------------ |
 | `too-short`                    | Under 8 characters                                                  | Score 0 under 6                |
+| `too-long`                     | Over 1024 characters — not scanned                                  | Score 0                        |
 | `single-class`                 | One of lower / upper / digit / symbol only                          | Reported                       |
 | `repetition`                   | `aaaa`, `abcabc`                                                    | Lower entropy, score −1        |
 | `sequential`                   | `1234`, `dcba`                                                      | Lower entropy, score −1        |
@@ -171,7 +198,7 @@ bundled common-password list, and an optional user-info substring check. No netw
 | `common-password`              | In the list, ignoring case                                          | Score 0                        |
 | `common-password-substitution` | In the list once l33t is undone (`P@ssw0rd`)                        | Score 0                        |
 | `common-password-suffix`       | Listed word plus a year, digits or symbols (`summer2024`)           | Entropy capped at word + suffix |
-| `contains-user-info`           | Contains a `userInfo` string (min 3 characters)                     | Score −2                       |
+| `contains-user-info`           | Contains a `userInfo` string (min 3 characters), also through l33t  | Score −2                       |
 
 The list is the 10,000-entry
 [`10k-most-common.txt`](https://github.com/danielmiessler/SecLists/blob/913b327317496d062bcc7cace524aaad8a693be2/Passwords/Common-Credentials/10k-most-common.txt)
@@ -201,16 +228,24 @@ and put a strict attempt limit in front of it.
 
 ```ts
 policy(input, {
-  minLength?:       12,
-  maxLength?:       1024,
+  minLength?:       12,                 // code points after NFKC
+  maxLength?:       1024,               // UTF-8 bytes, the unit hash() caps
+  rejectCommon?:    true,               // 'common-password' violation
   requireClasses?:  Array<'lower' | 'upper' | 'digit' | 'symbol'>,
-  denyList?:        string[],           // e.g. company / product names
-  userInfo?:        string[],           // e.g. email, username
+  denyList?:        string[],           // e.g. company / product names, 3+ characters each
+  userInfo?:        string[],           // e.g. email, username, 3+ characters each
   requireMinScore?: 0 | 1 | 2 | 3 | 4,
 }): { valid: boolean, violations: string[], strength?: StrengthResult }
 ```
 
 Structured validation with a machine-readable violation list. `assertPolicy` is the throw-on-invalid variant.
+
+By default a password from the bundled common-password list (also through l33t spellings and with a trailing year,
+digits or symbols) or one made almost entirely of repeated, sequential or keyboard-walk characters fails with
+`common-password` — the blocklist check NIST SP 800-63B asks for. `rejectCommon: false` turns it off. `userInfo` is also
+matched through l33t spellings; `null` / `undefined` entries are skipped. Input longer than `maxLength` stops at
+`too-long` without being scanned. Rules are validated first: a value of the wrong type, out of range, an unknown class
+or a `denyList` / `userInfo` entry under 3 characters throws `INVALID_ARGUMENT` instead of turning the rule off.
 
 ### `password.createPepper({ secret, hash?, encoding? })`
 
@@ -238,16 +273,28 @@ await db.users.update(user.id, {
 Stateless "don't reuse the last N passwords" helper. Walks the caller-supplied list via the umbrella `verify` router —
 the history array can be mixed-algorithm during migration.
 
-### `password.createLimiter({ concurrency?, maxQueue? })`
+### Concurrency
+
+Every `hash`, `verify`, `constantTimeVerify` and `createHistory().isReused` runs its backend call through a limiter.
+scrypt / pbkdf2 / argon2 run on the libuv threadpool (`UV_THREADPOOL_SIZE`, default 4), shared with `fs`, `dns.lookup`
+and `zlib`, and default scrypt takes 128 MiB per call; `bcryptjs` runs on the main thread. Without a limiter a login
+burst takes every pool thread, or stalls the event loop.
+
+The default, shared by the whole process: at most `max(1, UV_THREADPOOL_SIZE − 1)` scrypt / pbkdf2 / argon2 calls at
+once, one bcrypt call at once, and 256 callers waiting per backend. Past that the call rejects with `QUEUE_FULL` —
+map it to 503 or 429. Pass `limiter` to use your own, or `limiter: false` to run unlimited:
 
 ```ts
-const limit = createLimiter({ concurrency: 2, maxQueue: 1000 });
-const ok = await limit(() => password.verify(candidate, user.pw_hash));
+const limiter = createLimiter({ concurrency: 2, maxQueue: 1000 });
+const ok = await password.verify(candidate, user.pw_hash, { limiter });
+await password.scrypt.hash(input, { limiter });
+const history = createHistory({ keepLast: 5, limiter });
 ```
 
-Caps concurrent hashes. scrypt / pbkdf2 / argon2 run on the libuv threadpool (`UV_THREADPOOL_SIZE`, default 4), shared
-with `fs`, `dns.lookup` and `zlib` — a login burst can otherwise take every thread. Excess calls wait in a JS queue;
-past `maxQueue` they reject with `QUEUE_FULL` (503). Keep `concurrency` below the pool size, or raise the pool with
+### `password.createLimiter({ concurrency?, maxQueue? })`
+
+Builds a limiter to pass as `limiter`, or to wrap any other slow call. Excess calls wait in a JS queue; past
+`maxQueue` they reject with `QUEUE_FULL` (503). Keep `concurrency` below the pool size, or raise the pool with
 `UV_THREADPOOL_SIZE` before the process starts.
 
 ### `createHibpClient(options?)` (subpath `@exortek/password/hibp`)
@@ -325,7 +372,10 @@ password.bcrypt.hash(pw, { mode: 'strict' }); // refuse > 72 bytes with PASSWORD
 password.bcrypt.hash(pw, { mode: 'truncate' }); // match legacy bcrypt behaviour — cross-library verify only
 ```
 
-Pass the same `mode` to `bcrypt.verify` — bcrypt's format has no room to record it inline.
+Pass the same `mode` to `bcrypt.verify` — bcrypt's format has no room to record it inline. `truncate` hands bcrypt the
+whole input and lets it cut at byte 72, as every other implementation does. While a table holds both imported and own
+hashes, pass a list — `{ mode: ['prehash-v2', 'truncate'] }` — and use `bcrypt.verifyDetailed`, which reports the
+`mode` that matched and `needsRehash: true` when it was not the first. An unknown mode throws `INVALID_ARGUMENT`.
 
 ## Unicode normalization
 

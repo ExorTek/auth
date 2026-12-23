@@ -13,13 +13,14 @@ consume the token for single-use.
 ```ts
 verifyChallenge(token, {
   secret:            string | Buffer | Uint8Array | Array, // any listed secret verifies
-  consume?:          boolean,               // requires `store`
+  consume?:          boolean,               // this verify spends the token; requires `store`
   store?:            IncrStore,
 
   expectedUserId?:   string,
   expectedMethod?:   string,
   expectedStep?:     string,
   expectedNextStep?: string,
+  expectedUa?:       string,                // the token's `ua` must equal it
   ip?:               string,                // required if token was IP-bound
 
   prefix?:           string,                // must match the create-time prefix
@@ -54,6 +55,12 @@ if (!res.valid) {
 // res.payload.userId is the pending user
 ```
 
+<Callout type="warning">
+  Always pass `expectedStep`. Without it a token minted for any step of the
+  flow verifies, so a token from an earlier step could be presented to a later
+  one.
+</Callout>
+
 ## Secret rotation
 
 Pass a list, newest first, to accept tokens signed with an older secret. See
@@ -75,12 +82,41 @@ const res = await verifyChallenge(token, {
 });
 ```
 
-The first verify with `consume: true` accepts; every subsequent verify
-fails with `reason: 'replay'`. Verifying a single-use token without
-`consume: true` fails with `reason: 'consume_required'` — otherwise it
-would verify any number of times. Enforcement is atomic — the store's
-`incr` call is used as compare-and-set, so two concurrent requests
-with the same token cannot both pass.
+`consume: true` means "this verify spends the token". The first verify
+with `consume: true` accepts; every subsequent verify with `consume: true`
+fails with `reason: 'replay'`. This applies to every token, whether or not it
+was minted with `singleUse`, so the verifying side enforces single use on its
+own. Verifying a `singleUse` token without `consume: true` fails with
+`reason: 'consume_required'` — otherwise it would verify any number of times.
+Enforcement is atomic — the store's `incr` call is used as compare-and-set,
+so two concurrent requests with the same token cannot both pass.
+
+The store must resolve `incr` to `{ count }` with a positive integer count.
+Any other reply (a bare number, a `[count, ttl]` pair, `{ count: 0 }`) fails
+the verify with `reason: 'store_unavailable'`.
+
+## User-agent binding
+
+```js
+const token = await createChallenge({ secret: SECRET, expiresIn: '5m', ua: req.headers['user-agent'] });
+
+const res = await verifyChallenge(token, {
+  secret: SECRET,
+  expectedUa: req.headers['user-agent'],
+}); // reason: 'ua_mismatch' from another user agent
+```
+
+A token minted without `ua` fails `expectedUa` too. The user agent is
+client-controlled: treat the check as a tripwire against a token copied to
+another browser, not as proof of identity.
+
+## IP binding
+
+For a token created with `ipBinding: true`, pass the request's `ip`. Both
+addresses are compared in canonical form: `::1` equals `0:0:0:0:0:0:0:1`,
+hex case does not matter, a zone id is dropped, and `::ffff:192.0.2.7` from
+a dual-stack listener equals `192.0.2.7`. A value that is not an IP address
+is compared as given.
 
 ## Failure reasons
 
@@ -88,7 +124,7 @@ Every non-throw failure surfaces one of these `reason` codes:
 
 | Reason                | Meaning                                                        |
 | --------------------- | -------------------------------------------------------------- |
-| `malformed`           | Not a `chall_v1` token, missing parts, or garbage payload.     |
+| `malformed`           | Not a `chall_v2` / `chall_v1` token (or another prefix than expected), missing parts, or garbage payload. |
 | `bad_signature`       | HMAC did not verify — wrong secret or the payload was tampered. |
 | `expired`             | `exp` has passed.                                              |
 | `not_yet_valid`       | `iat` is more than 60 s in the future (clock skew).            |
@@ -96,12 +132,13 @@ Every non-throw failure surfaces one of these `reason` codes:
 | `method_mismatch`     | `expectedMethod` differs.                                      |
 | `step_mismatch`       | `expectedStep` differs.                                        |
 | `next_step_mismatch`  | `expectedNextStep` differs.                                    |
+| `ua_mismatch`         | `expectedUa` was set and the token's `ua` differs or is absent. |
 | `ip_missing`          | Token was IP-bound but `options.ip` was not supplied.          |
 | `ip_mismatch`         | Token was IP-bound and current IP differs.                     |
 | `replay`              | `consume: true` and store already saw this `jti`.              |
 | `consume_required`    | A single-use token verified without `consume: true`.           |
 | `store_full`          | `consume: true` and a memory store has no room for a new key.  |
-| `store_unavailable`   | `consume: true` and the store threw (e.g. Redis down).         |
+| `store_unavailable`   | `consume: true` and the store threw (e.g. Redis down) or replied without a positive integer `count`. |
 
 <Callout type="info">
   Prefer branching on `res.reason` in a `switch` — that gives you one

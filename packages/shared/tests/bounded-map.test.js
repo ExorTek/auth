@@ -69,6 +69,48 @@ describe('createBoundedMap', () => {
     assert.ok(m.get('fresh'));
   });
 
+  test('with a score, evicts the lowest-scored of the oldest unprotected entries', () => {
+    const m = createBoundedMap({ maxKeys: 3, isExpired, isProtected: () => false, score: entry => entry.n });
+    m.set('busy', { expiresAt: Date.now() + 60_000, n: 3 });
+    m.set('quiet', { expiresAt: Date.now() + 60_000, n: 1 });
+    m.set('mid', { expiresAt: Date.now() + 60_000, n: 2 });
+    m.set('new', { expiresAt: Date.now() + 60_000, n: 1 });
+    assert.ok(m.get('busy'), 'the oldest entry survives when a lower-scored one exists');
+    assert.equal(m.get('quiet'), undefined);
+    assert.ok(m.get('mid'));
+  });
+
+  test('with a score, ties go to the oldest entry and protected entries are skipped', () => {
+    const m = createBoundedMap({
+      maxKeys: 3,
+      isExpired,
+      isProtected: entry => entry.locked === true,
+      score: entry => entry.n,
+    });
+    m.set('locked', { expiresAt: Date.now() + 60_000, n: 0, locked: true });
+    m.set('a', { expiresAt: Date.now() + 60_000, n: 1 });
+    m.set('b', { expiresAt: Date.now() + 60_000, n: 1 });
+    m.set('c', { expiresAt: Date.now() + 60_000, n: 1 });
+    assert.ok(m.get('locked'));
+    assert.equal(m.get('a'), undefined);
+    assert.ok(m.get('b'));
+  });
+
+  test('with a score, only the oldest 32 unprotected entries are candidates', () => {
+    const m = createBoundedMap({ maxKeys: 40, isExpired, isProtected: () => false, score: entry => entry.n });
+    for (let i = 0; i < 39; i++) {
+      m.set(`k${i}`, { expiresAt: Date.now() + 60_000, n: i < 32 ? 5 : 0 });
+    }
+    m.set('k39', { expiresAt: Date.now() + 60_000, n: 0 });
+    m.set('new', { expiresAt: Date.now() + 60_000, n: 0 });
+    assert.equal(m.get('k0'), undefined, 'the scan stops after 32 candidates');
+    assert.ok(m.get('k32'));
+  });
+
+  test('validates the score option', () => {
+    assert.throws(() => createBoundedMap({ isExpired, score: 1 }), /score/);
+  });
+
   test('refuses the new key when only protected entries remain', () => {
     const m = createBoundedMap({ maxKeys: 1, isExpired, isProtected: () => true });
     m.set('a', { expiresAt: Date.now() + 60_000 });

@@ -41,7 +41,8 @@ import { encryptAsymmetric, decryptAsymmetric } from './asymmetric.js';
  * @returns {HybridEnvelope}
  * @throws {CryptoError}  With code:
  *   - `INVALID_ARGUMENT` for bad `data` or `options`
- *   - `INVALID_KEY` if `publicKey` is not a public KeyObject
+ *   - `INVALID_KEY` if `publicKey` is not an RSA public KeyObject of at
+ *     least 2048 bits
  *   - `UNSUPPORTED_ALGORITHM` for unknown `options.algo`
  *
  * @example
@@ -75,7 +76,8 @@ export function encryptHybrid(data, publicKey, options) {
  * @returns {Buffer}                    Plaintext bytes.
  * @throws {CryptoError}  With code:
  *   - `INVALID_ARGUMENT` if `envelope` fields are missing or wrong type
- *   - `INVALID_KEY` if `privateKey` is not a private KeyObject
+ *   - `INVALID_KEY` if `privateKey` is not an RSA private KeyObject of at
+ *     least 2048 bits
  *   - `DECRYPT_FAILED` on tampering, wrong key, or bad OAEP unwrapping
  *
  * @example

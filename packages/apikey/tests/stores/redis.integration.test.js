@@ -56,6 +56,25 @@ forEachRedisDriver('apikey redis store', ({ test, client, ns }) => {
     assert.equal(await store.revoke('id1'), false, 'a second revoke must be a no-op');
   });
 
+  test('concurrent revokes: exactly one caller is told it revoked the key', async () => {
+    const store = redisStore(client(), { keyPrefix: ns('rc') });
+    await store.put(newRecord('id1', 'u1'));
+    const results = await Promise.all(Array.from({ length: 10 }, () => store.revoke('id1', 'race')));
+    assert.equal(results.filter(Boolean).length, 1);
+    assert.ok((await store.getById('id1')).revokedAt > 0);
+  });
+
+  test('concurrent revokeAllForUser: each key is counted once', async () => {
+    const store = redisStore(client(), { keyPrefix: ns('rd') });
+    await store.put(newRecord('a', 'u1'));
+    await store.put(newRecord('b', 'u1'));
+    const counts = await Promise.all(Array.from({ length: 5 }, () => store.revokeAllForUser('u1')));
+    assert.equal(
+      counts.reduce((sum, n) => sum + n, 0),
+      2,
+    );
+  });
+
   test('revokeAllForUser + listByUser', async () => {
     const store = redisStore(client(), { keyPrefix: ns('c') });
     await store.put(newRecord('a', 'u'));

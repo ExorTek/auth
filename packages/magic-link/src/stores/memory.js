@@ -11,8 +11,10 @@
  * reached, consumed and expired records are reclaimed first; if every
  * record is still pending, the new record is refused with a `StoreFullError`
  * (`code: 'STORE_FULL'`). Rate counters follow the same rule: a counter past
- * its cap is protected, one under it can be evicted, and a full set of
- * protected counters refuses only the new email. Size `maxRecords` and
+ * its cap is protected, one under it can be evicted (the least used first),
+ * and a full set of protected counters refuses only the new email. Under key
+ * pressure the per-email cap is best effort: enough filler addresses can
+ * still push out a counter that has not passed its cap. Size `maxRecords` and
  * `maxRateKeys` for your peak request rate, and put an IP rate limit in
  * front of the request endpoint.
  *
@@ -35,11 +37,12 @@ const NO_EXPIRY_TTL_MS = 60_000;
  * forever.
  *
  * @param {{ maxRecords?: number, sweepMs?: number, maxRateKeys?: number }} [options]
- *   `maxRateKeys` caps the per-email rate counters (default 10 000).
+ *   `maxRateKeys` caps the per-email rate counters (default: `maxRecords`).
  * @returns {import('../index.js').MagicLinkStore & { _size: () => number, _stop: () => void }}
  */
 export function memoryStore(options = {}) {
-  const { maxRecords = 100_000, sweepMs = 60_000, maxRateKeys = 10_000 } = options;
+  const { maxRecords = 100_000, sweepMs = 60_000 } = options;
+  const maxRateKeys = options.maxRateKeys ?? maxRecords;
   assertPositiveInt(maxRecords, 'memoryStore.options.maxRecords');
   assertPositiveInt(sweepMs, 'memoryStore.options.sweepMs');
   const store = createMemoryRecordStore({
@@ -89,6 +92,16 @@ export function memoryStore(options = {}) {
     getById: id => /** @type {Promise<import('../index.js').MagicLinkRecord | null>} */ (store.getById(id)),
     listByEmail: email => /** @type {Promise<import('../index.js').MagicLinkRecord[]>} */ (store.listByIndex(email)),
     consume: id => store.mutate(id, record => markConsumed(record, Date.now())),
+
+    async getAndConsume(id) {
+      /** @type {import('../index.js').MagicLinkRecord | null} */
+      let before = null;
+      const consumed = await store.mutate(id, record => {
+        before = structuredClone(record);
+        return markConsumed(record, Date.now());
+      });
+      return before && { record: before, consumed };
+    },
 
     async revokeByEmail(email) {
       const now = Date.now();

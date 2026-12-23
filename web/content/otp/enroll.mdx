@@ -39,7 +39,7 @@ enroll({
   period?:             number,               // TOTP only
   counter?:            number,               // HOTP — starting counter
   algorithm?:          'SHA1' | 'SHA256' | 'SHA512',
-  secretOptions?:      SecretOptions,        // bytes, encoding
+  secretOptions?:      SecretOptions,        // bytes; encoding 'base32' (default) or 'base32padded'
   backupCodeCount?:    number,               // default 10; 0 to skip
   backupCodeOptions?:  BackupCodesOptions,   // shape / alphabet / groups
 }): { secret: string, uri: string, backupCodes: string[] }

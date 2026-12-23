@@ -16,14 +16,22 @@ what algorithm minted the stored hash, only that it's yours.
 verify(
   input:      string | Buffer | Uint8Array,
   storedHash: string,
-  options?:   { bcryptMode?: 'prehash-v2' | 'prehash' | 'strict' | 'truncate', limits?: VerifyLimits }
+  options?:   {
+    bcryptMode?: BcryptMode | BcryptMode[],   // 'prehash-v2' | 'prehash' | 'strict' | 'truncate'
+    limits?:     VerifyLimits,
+    limiter?:    Limiter | false,             // see /password/limiter
+  }
 ): Promise<boolean>
 ```
 
 Returns `false` on any mismatch — malformed hashes, unrecognised prefixes,
-wrong password — so login handlers never need a try/catch around it. The
-only exception raised is `MISSING_PEER_DEP`, when the stored hash's
-algorithm needs `argon2` or `bcryptjs` and neither is installed.
+wrong password — so login handlers never need a try/catch around it. It
+throws only for misconfiguration and load (see [Errors](#errors)).
+
+`bcryptMode` also takes a list, tried in order — `['prehash-v2',
+'truncate']` verifies this package's hashes and ones imported from
+another bcrypt library while a table holds both. An unknown mode throws
+`INVALID_ARGUMENT` whatever the stored hash.
 
 The cost parameters come from the stored hash, so a tampered row could
 otherwise demand gigabytes of memory per login. `verify` refuses (returns
@@ -35,9 +43,15 @@ digest outside 16–64 bytes. Raise or lower them per call with
 `options.limits` (`bcryptRounds`, `pbkdf2Sha256Iterations`,
 `pbkdf2Sha512Iterations`, `scryptMemoryBytes`, `scryptParallelism`,
 `argon2MemoryKiB`, `argon2Passes`, `argon2Parallelism`); `limits` is also
-accepted by `constantTimeVerify` and `createHistory`. Each algorithm's `hash`
-applies the same ceilings, so to go above them pass the same `limits` to both
-(see [Algorithms](/password/algorithms#cost-limits)).
+accepted by `constantTimeVerify`, `createHistory` and `needsRehash`. A limit
+set to `undefined` (an unset configuration value) keeps its default. Each
+algorithm's `hash` applies the same ceilings, so to go above them pass the
+same `limits` to both (see [Algorithms](/password/algorithms#cost-limits)).
+
+The first stored hash refused for its cost emits one process warning with
+code `EXORTEK_PASSWORD_OVER_LIMIT`, naming the limit: after lowering the
+limits, the correct password stops working for rows minted under the old
+ones. `needsRehash` reports those rows as `true`.
 
 ```js
 import { password } from '@exortek/password';
@@ -62,9 +76,16 @@ const ok = await password.constantTimeVerify(input.password, user?.pw_hash);
 if (!ok) return unauthorized();   // same message and timing either way
 ```
 
+The decoy also runs when the stored hash parses but is refused before
+the KDF — its cost is above the limits, or its parameters are malformed —
+so such accounts take the same time as any other.
+
 The decoy is minted once per process on the first missing-hash call
-(~200 ms lazy cost), then reused. See the [Timing defence](/password/timing)
-page for the full analysis.
+(~200 ms lazy cost), then reused. `options.decoy` is checked before the
+stored hash is looked at: a value that is not a verifiable hash string or
+`{ algorithm, params }` with a supported algorithm throws
+`INVALID_ARGUMENT` for every user, not only for unknown ones. See the
+[Timing defence](/password/timing) page for the full analysis.
 
 ## `needsRehash` — cross-algorithm
 
@@ -73,12 +94,14 @@ needsRehash(storedHash: string, {
   target?: 'scrypt' | 'argon2id' | 'argon2i' | 'argon2d'
          | 'bcrypt' | 'pbkdf2-sha256' | 'pbkdf2-sha512',
   params?: object,
+  limits?: VerifyLimits,
 }): boolean
 ```
 
 Returns `true` when the stored hash is either on a **different**
 algorithm than the target or on the same algorithm with **weaker**
-parameters. Default target is `scrypt` with this package's OWASP-2024
+parameters — or when its cost is above the `limits` you verify with:
+`verify` refuses such a hash, so it can never log in as is. Default target is `scrypt` with this package's OWASP-2024
 defaults — matches the zero-dep hot path.
 
 If your deployment is standardised on Argon2id:
@@ -125,6 +148,11 @@ password:
 
 - `MISSING_PEER_DEP` — the stored hash's algorithm needs a peer that
   isn't installed. Actionable message names the exact package.
+- `QUEUE_FULL` — the [limiter](/password/limiter) queue is full. Map it to
+  503 or 429.
+- `INVALID_ARGUMENT` — a bad option: an unknown `bcryptMode`, a `limiter`
+  that is neither a function nor `false`, a bad `decoy` on
+  `constantTimeVerify`, or bad `limits`.
 
 Everything else — malformed input, unrecognised prefix, tampered PHC —
 returns `false`.

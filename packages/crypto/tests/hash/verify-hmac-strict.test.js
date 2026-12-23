@@ -12,7 +12,7 @@ describe('verifyHmac — non-canonical encodings are refused (malleability)', ()
 
   it('accepts the canonical spellings', () => {
     assert.equal(verifyHmac(data, hex, secret), true);
-    assert.equal(verifyHmac(data, hex.toUpperCase(), secret), true);
+    assert.equal(verifyHmac(data, hex.toUpperCase(), secret), false);
     assert.equal(verifyHmac(data, b64, secret, { encoding: 'base64' }), true);
     assert.equal(verifyHmac(data, b64url, secret, { encoding: 'base64url' }), true);
   });
@@ -53,8 +53,9 @@ describe('verifyHmac — non-canonical encodings are refused (malleability)', ()
 describe('verifyHmac — base64url padding', () => {
   const sig = hmac('payload', 'shhh', { encoding: 'base64url' });
 
-  it('accepts only the correct padding count', () => {
-    assert.equal(verifyHmac('payload', `${sig}=`, 'shhh', { encoding: 'base64url' }), true);
+  it('accepts no padding at all', () => {
+    assert.equal(verifyHmac('payload', sig, 'shhh', { encoding: 'base64url' }), true);
+    assert.equal(verifyHmac('payload', `${sig}=`, 'shhh', { encoding: 'base64url' }), false);
     assert.equal(verifyHmac('payload', `${sig}==`, 'shhh', { encoding: 'base64url' }), false);
   });
 });

@@ -16,7 +16,7 @@ test('round-trip: create → verify returns { valid: true, payload }', async () 
     nextStep: 'login',
     expiresIn: '5m',
   });
-  assert.match(token, /^chall_v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+  assert.match(token, /^chall_v2\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
   const res = await verifyChallenge(token, { secret: SECRET });
   assert.equal(res.valid, true);
   assert.equal(res.payload.userId, 'usr_1');

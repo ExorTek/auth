@@ -29,6 +29,11 @@ const GENERATORS = Object.freeze(
 // millisecond — consecutive tokens differed only in their last character.
 const MIN_BYTES = 16;
 const MIN_ALPHANUMERIC_LENGTH = 22; // 62^22 ≈ 2^131
+// Upper bounds keep every bare token well under the 512-character limit
+// `verify` enforces (128 bytes is 256 hex characters), and keep a huge
+// value from reaching the encoder as a raw runtime error.
+const MAX_BYTES = 128;
+const MAX_ALPHANUMERIC_LENGTH = 256;
 const TIME_ORDERED = new Set(['ulid', 'uuid7']);
 
 const DEFAULT_GENERATOR = 'hex';
@@ -40,8 +45,8 @@ const DEFAULT_GENERATOR = 'hex';
 /**
  * @typedef {object} GenerateOptions
  * @property {OpaqueTokenFormat} format
- * @property {number}  [bytes=32]      Entropy size for byte-based generators (`hex`, `base64url`, `base58`, `crockford`); at least 16.
- * @property {number}  [length]        Output length for `alphanumeric` — defaults to `bytes` if omitted; at least 22.
+ * @property {number}  [bytes=32]      Entropy size for byte-based generators (`hex`, `base64url`, `base58`, `crockford`); 16 to 128.
+ * @property {number}  [length]        Output length for `alphanumeric` — defaults to `bytes` if omitted; 22 to 256.
  * @property {string} [generator='hex']  Which generator produces the entropy segment of a `prefixed` / `structured` token.
  * @property {string}  [prefix]        Required for `format: 'prefixed'` — e.g. `'usr'`.
  * @property {string}  [version]      Required for `format: 'structured'` — e.g. `'v1'`.
@@ -64,6 +69,10 @@ function assertEntropy(generator, n) {
     throw invalidArgument(
       `generate: ${isLength ? 'length' : 'bytes'} must be at least ${min} for a secret token (≥ 128 bits); got ${n}`,
     );
+  }
+  const max = isLength ? MAX_ALPHANUMERIC_LENGTH : MAX_BYTES;
+  if (n > max) {
+    throw invalidArgument(`generate: ${isLength ? 'length' : 'bytes'} must be at most ${max}; got ${n}`);
   }
 }
 

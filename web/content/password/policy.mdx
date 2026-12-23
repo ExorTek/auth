@@ -13,8 +13,9 @@ onto your form fields.
 
 ```ts
 policy(input, {
-  minLength?:       12,
-  maxLength?:       1024,
+  minLength?:       12,                 // code points after NFKC
+  maxLength?:       1024,               // UTF-8 bytes, the unit hash() caps
+  rejectCommon?:    true,
   requireClasses?:  Array<'lower' | 'upper' | 'digit' | 'symbol'>,
   denyList?:        string[],           // company / product names, etc.
   userInfo?:        string[],           // email, username, etc.
@@ -46,18 +47,38 @@ if (!result.valid) {
 
 | Value                    | Trigger                                                                      |
 | ------------------------ | ---------------------------------------------------------------------------- |
-| `too-short`              | Length &lt; `minLength` after NFKC normalization                             |
+| `too-short`              | Code points &lt; `minLength` after NFKC normalization (an emoji counts once) |
 | `too-long`               | UTF-8 bytes &gt; `maxLength` after NFKC normalization (the unit `hash()` caps)  |
+| `common-password`        | In the common-password list (also via l33t or a trailing year / digits / symbols), or almost all repeated, sequential or keyboard-walk characters — unless `rejectCommon: false` |
 | `whitespace-only`        | Nothing but whitespace                                                        |
 | `control-characters`     | Contains a control character (NUL, newline, tab, DEL, ...)                    |
 | `missing-class`          | Any class in `requireClasses` is absent                                      |
 | `in-deny-list`           | Case-insensitive substring match against any `denyList` entry (min 3 chars)  |
-| `contains-user-info`     | Case-insensitive substring match against any `userInfo` entry (min 3 chars)  |
+| `contains-user-info`     | Case-insensitive substring match against any `userInfo` entry, also through l33t spellings (`4l1c3`) |
 | `below-min-strength`     | `strength(input).score < requireMinScore`                                    |
 
 The `strength` result is only computed and included when
 `requireMinScore` is set — avoids the entropy calc on the hot path when
 you don't need it.
+
+Input longer than `maxLength` characters stops at once with
+`{ valid: false, violations: ['too-long'] }`: it is not normalised,
+scanned or scored, so an oversized request body costs nothing.
+
+## Rule validation
+
+Rules are checked before the password. A rule that is mistyped or read
+from the environment as a string throws `INVALID_ARGUMENT` instead of
+being skipped:
+
+- `minLength` (≥ 0), `maxLength` (≥ 1) and `requireMinScore` (0–4) must be
+  integers; `rejectCommon` a boolean.
+- `requireClasses` must be an array of `'lower'`, `'upper'`, `'digit'`,
+  `'symbol'`.
+- `denyList` and `userInfo` must be arrays of strings of at least 3
+  characters. `null` / `undefined` `userInfo` entries — a profile field
+  that is not set — are skipped; filter out shorter values (a two-letter
+  first name) before you pass them.
 
 ## `assertPolicy(input, rules?)`
 
@@ -83,9 +104,10 @@ was in play.
 
 ## Sensible defaults
 
-The rules are all opt-in. Passing no options yields a `minLength: 12` /
-`maxLength: 1024` check with no class requirements, deny-list, or
-strength floor. If you want the OWASP-suggested baseline:
+Passing no options yields a `minLength: 12` / `maxLength: 1024` check and
+the common-password blocklist (`rejectCommon: true`), with no class
+requirements, deny-list, or strength floor. If you want the
+OWASP-suggested baseline:
 
 ```js
 password.policy(input, {
@@ -104,9 +126,9 @@ needed for consumer accounts.
   practical entropy by forcing users into predictable patterns like
   `Password1!`. Prefer `minLength` + `requireMinScore` over
   `requireClasses` unless a compliance regime forces your hand.
-  `requireMinScore` rejects [common passwords](/password/strength); pair
-  with [`createHibpClient`](/password/hibp) (HIBP, k-anonymity) for breach
-  lookups.
+  The default `rejectCommon` covers the blocklist check SP 800-63B
+  §5.1.1.2 asks for; pair with [`createHibpClient`](/password/hibp) (HIBP,
+  k-anonymity) for breach lookups.
 </Callout>
 
 ## Recipe: signup + change-password endpoints

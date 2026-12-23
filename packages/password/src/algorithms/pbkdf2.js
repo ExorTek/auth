@@ -1,17 +1,20 @@
 import { randomBytes, pbkdf2 as pbkdf2Cb } from 'node:crypto';
 import { promisify } from 'node:util';
-import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
 import { PasswordError, ErrorCode } from '../errors.js';
 import { assertPositiveInt } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
+import { assertLimiterOption, runLimited } from '../internal/run-limited.js';
 import { parseHash, serialiseHash } from '../phc.js';
+import { verifyPbkdf2Record } from '../internal/verify-record.js';
 import {
   assertCost,
+  assertFloors,
   assertHashLength,
-  isSaneHashLength,
+  pbkdf2Shortfall,
   pbkdf2Violation,
   resolveVerifyLimits,
+  saltShortfall,
 } from '../internal/limits.js';
 
 const pbkdf2Async = promisify(pbkdf2Cb);
@@ -42,10 +45,17 @@ const SUPPORTED_HASHES = new Set(['sha256', 'sha512']);
  * @property {number} [iterations]           OWASP 2024: 600k for sha256, 210k for sha512.
  * @property {number} [keyLength=32]         Output length in bytes, 16–64.
  * @property {number} [saltLength=16]        Random salt length. 16 bytes = 128 bits.
+ * @property {boolean} [allowWeakParams=false]
+ *   Mint below the floors hash() enforces (PBKDF2 100,000 / 50,000 iterations,
+ *   scrypt N ≥ 2^14 and 16 MiB, argon2 7168 KiB, bcrypt 10 rounds, 16-byte
+ *   salt). For tests and KAT vectors only.
  * @property {Buffer} [salt]                 Pre-generated salt (KAT vectors only).
  * @property {import('../internal/limits.js').VerifyLimits} [limits]
  *                                          Ceilings the cost must stay within (same shape as
  *                                          verify's); pass the same ones to verify().
+ * @property {import('../internal/run-limited.js').LimiterOption} [limiter]
+ *                                          Concurrency cap (see `createLimiter`); default: the shared
+ *                                          limiter, `false` runs the call directly.
  */
 
 /**
@@ -74,6 +84,7 @@ export const pbkdf2OwaspIterations = HASH_ITERATIONS;
  * @returns {Promise<string>}
  */
 export async function hash(password, options = {}) {
+  assertLimiterOption(options.limiter, 'pbkdf2.options.limiter');
   const hashName = options.hash ?? DEFAULTS.hash;
   assertHash(hashName);
   const iterations = options.iterations ?? HASH_ITERATIONS[hashName];
@@ -85,10 +96,17 @@ export async function hash(password, options = {}) {
   assertPositiveInt(saltLength, 'pbkdf2.options.saltLength');
   const limits = resolveVerifyLimits(options.limits, 'pbkdf2.options.limits');
   assertCost(pbkdf2Violation({ hash: hashName, iterations }, limits), 'pbkdf2');
+  assertFloors(
+    [pbkdf2Shortfall({ hash: hashName, iterations }), saltShortfall(options.salt ? options.salt.length : saltLength)],
+    'pbkdf2',
+    options.allowWeakParams,
+  );
 
   const pwBytes = normalizePassword(password);
   const salt = options.salt ?? randomBytes(saltLength);
-  const derived = await pbkdf2Async(pwBytes, salt, iterations, keyLength, hashName);
+  const derived = await runLimited(options.limiter, 'kdf', () =>
+    pbkdf2Async(pwBytes, salt, iterations, keyLength, hashName),
+  );
   return serialiseHash({
     algorithm: `pbkdf2-${hashName}`,
     params: { i: iterations },
@@ -102,45 +120,13 @@ export async function hash(password, options = {}) {
  *
  * @param {string | Buffer | Uint8Array} password
  * @param {string} phcHash
- * @param {{ limits?: import('../internal/limits.js').VerifyLimits }} [options]
+ * @param {{ limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption }} [options]
  * @returns {Promise<boolean>}
  */
 export async function verify(password, phcHash, options = {}) {
+  assertLimiterOption(options.limiter, 'pbkdf2.verify.options.limiter');
   const record = parseHash(phcHash);
-  if (
-    !record ||
-    (record.algorithm !== 'pbkdf2-sha256' && record.algorithm !== 'pbkdf2-sha512') ||
-    !record.salt ||
-    !record.hash
-  ) {
-    return false;
-  }
-  const hashName = record.algorithm === 'pbkdf2-sha256' ? 'sha256' : 'sha512';
-  const iterations = Number(record.params.i);
-  // Ceiling on iterations read back from a stored hash: a poisoned row with
-  // i=10^9 would otherwise turn every login attempt into a CPU DoS.
-  const limits = resolveVerifyLimits(options.limits);
-  if (!Number.isInteger(iterations) || iterations < 1 || pbkdf2Violation({ hash: hashName, iterations }, limits)) {
-    return false;
-  }
-  // Each extra output block repeats all `iterations` rounds, so an
-  // oversized stored hash length multiplies the cost.
-  if (!isSaneHashLength(record.hash)) {
-    return false;
-  }
-  let pwBytes;
-  try {
-    pwBytes = normalizePassword(password);
-  } catch {
-    return false;
-  }
-  let derived;
-  try {
-    derived = await pbkdf2Async(pwBytes, record.salt, iterations, record.hash.length, hashName);
-  } catch {
-    return false;
-  }
-  return timingSafeEqual(derived, record.hash);
+  return record ? (await verifyPbkdf2Record(password, record, options)).valid : false;
 }
 
 /**

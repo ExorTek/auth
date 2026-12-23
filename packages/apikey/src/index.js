@@ -44,6 +44,11 @@ const DEFAULT_LAST_USED_THROTTLE_MS = 60_000;
 const invalidPrefix = (/** @type {string} */ msg) => new ApiKeyError(ErrorCode.INVALID_PREFIX, msg);
 
 const MIN_PEPPER_BYTES = 16;
+
+// A scope is a short token: letters, digits and `_ . * : -`. No spaces (an
+// OAuth-style scope string is space-separated), no control characters.
+const SCOPE_RE = /^[A-Za-z0-9_.*:-]{1,128}$/;
+const MAX_SCOPES = 64;
 const STORE_METHODS = ['put', 'getById', 'update', 'revoke', 'revokeAllForUser', 'listByUser'];
 
 /**
@@ -82,7 +87,7 @@ const STORE_METHODS = ['put', 'getById', 'update', 'revoke', 'revokeAllForUser',
  * @typedef {object} CreateApiKeyOptions
  * @property {string} prefix                       Stripe-style; `sk_live`, `pk_test`, `svc_prod_v2`.
  * @property {string} userId
- * @property {string[]} scopes
+ * @property {string[]} scopes                   1-64 scopes, each 1-128 characters of `A-Z a-z 0-9 _ . * : -`.
  * @property {string} [name]
  * @property {string} [environment]
  * @property {Record<string, unknown>} [metadata]
@@ -151,6 +156,7 @@ export async function createApiKey(options) {
   const userId = options.userId;
   assertStringArray(options.scopes, 'createApiKey.options.scopes');
   const scopes = options.scopes;
+  _assertScopes(scopes, 'createApiKey.options.scopes');
   assertStore(options.store, 'createApiKey.options.store', STORE_METHODS);
   assertOptionalString(options.name, 'createApiKey.options.name');
   assertOptionalString(options.environment, 'createApiKey.options.environment');
@@ -204,7 +210,8 @@ export async function createApiKey(options) {
  * On success, callers get the stored `userId` / `scopes` / `metadata`
  * and can pass them straight to their app's auth context.
  * `needsRehash: true` in the success result signals the secret matched
- * an older pepper — call `rehashApiKey(id, options)` to silently
+ * an older pepper, or the unpeppered hash of a key minted before peppers
+ * were turned on — call `rehashApiKey(rawKey, options)` to silently
  * migrate storage to the newest pepper on the next natural chance.
  *
  * @param {string} rawKey
@@ -255,17 +262,8 @@ export async function verifyApiKey(rawKey, options) {
   // The secret is checked before lifecycle state: the id is not secret (it
   // is in every masked key), so answering 'revoked' / 'expired' first
   // would tell anyone holding an id the key's status without its secret.
-  const { candidateHashes } = candidateHashesFor(parsed.secret, peppers);
-  let matched = false;
-  let matchedIndex = -1;
-  for (let i = 0; i < candidateHashes.length; i++) {
-    if (hashesMatch(candidateHashes[i], record.hash)) {
-      matched = true;
-      matchedIndex = i;
-      break;
-    }
-  }
-  if (!matched) {
+  const match = _matchSecret(parsed.secret, record, peppers);
+  if (!match.matched) {
     return { valid: false, reason: 'bad_secret' };
   }
   const now = _now(options.now);
@@ -309,9 +307,7 @@ export async function verifyApiKey(rawKey, options) {
   if (record.metadata) {
     result.metadata = record.metadata;
   }
-  // Peppers rotate newest-first; non-zero index means the secret
-  // matched an older pepper — the storage hash should migrate.
-  if (peppers && matchedIndex > 0) {
+  if (match.needsRehash) {
     result.needsRehash = true;
   }
   return result;
@@ -359,14 +355,22 @@ export async function revokeAllForUser(userId, options) {
 }
 
 /**
+ * A row of {@link listApiKeys}: the stored record, without its storage
+ * `hash` unless `includeHash: true` was passed.
+ *
+ * @typedef {Omit<ApiKeyRecord, 'hash'> & { hash?: string }} ApiKeyListEntry
+ */
+
+/**
  * List every key belonging to `userId` — for a "manage API keys" UI.
- * Callers should hide the storage `hash` before rendering; only the
- * plaintext `id` is safe to display. Returns most-recently-used first
- * (falling back to createdAt) so active keys float to the top.
+ * The storage `hash` is left out of every row unless `includeHash: true`
+ * (a migration or export job); only the plaintext `id` is safe to display.
+ * Returns most-recently-used first (falling back to createdAt) so active
+ * keys float to the top.
  *
  * @param {string} userId
- * @param {{ store: ApiKeyStore }} options
- * @returns {Promise<ApiKeyRecord[]>}
+ * @param {{ store: ApiKeyStore, includeHash?: boolean }} options
+ * @returns {Promise<ApiKeyListEntry[]>}
  */
 export async function listApiKeys(userId, options) {
   if (!isObject(options)) {
@@ -378,7 +382,11 @@ export async function listApiKeys(userId, options) {
   if (!isArray(rows)) {
     return [];
   }
-  return rows.slice().sort((a, b) => (b.lastUsedAt ?? b.createdAt) - (a.lastUsedAt ?? a.createdAt));
+  const sorted = rows.slice().sort((a, b) => (b.lastUsedAt ?? b.createdAt) - (a.lastUsedAt ?? a.createdAt));
+  if (options.includeHash === true) {
+    return sorted;
+  }
+  return sorted.map(({ hash: _hash, ...row }) => row);
 }
 
 /**
@@ -411,8 +419,7 @@ export async function rehashApiKey(rawKey, options) {
   if (!record) {
     return false;
   }
-  const { candidateHashes: existing } = candidateHashesFor(parsed.secret, peppers);
-  if (!existing.some(candidate => hashesMatch(candidate, record.hash))) {
+  if (!_matchSecret(parsed.secret, record, peppers).matched) {
     return false;
   }
   const { candidateHashes } = candidateHashesFor(parsed.secret, [peppers[0]]);
@@ -425,6 +432,51 @@ export async function rehashApiKey(rawKey, options) {
 
 // ---------------------------------------------------------------------
 // internals
+
+/**
+ * Compare a secret against a record's storage hash. Peppers are tried
+ * newest-first; a match on an older one means the hash should migrate. A
+ * record with no `pepperVersion` was minted before peppers were turned on,
+ * so its unpeppered hash is tried too — otherwise adding a pepper would lock
+ * out every existing key — and a match there also asks for a rehash.
+ *
+ * @param {string} secret
+ * @param {ApiKeyRecord} record
+ * @param {Buffer[] | null} peppers
+ * @returns {{ matched: boolean, needsRehash: boolean }}
+ */
+function _matchSecret(secret, record, peppers) {
+  const { candidateHashes } = candidateHashesFor(secret, peppers);
+  const index = candidateHashes.findIndex(candidate => hashesMatch(candidate, record.hash));
+  if (index !== -1) {
+    // Peppers rotate newest-first; a non-zero index is an older pepper.
+    return { matched: true, needsRehash: peppers !== null && index > 0 };
+  }
+  if (peppers !== null && isUndefined(record.pepperVersion)) {
+    const [plain] = candidateHashesFor(secret, null).candidateHashes;
+    if (plain !== undefined && hashesMatch(plain, record.hash)) {
+      return { matched: true, needsRehash: true };
+    }
+  }
+  return { matched: false, needsRehash: false };
+}
+
+/**
+ * @param {string[]} scopes
+ * @param {string} name
+ */
+function _assertScopes(scopes, name) {
+  if (scopes.length > MAX_SCOPES) {
+    throw invalidArgument(`${name} must hold at most ${MAX_SCOPES} scopes; got ${scopes.length}`);
+  }
+  for (let i = 0; i < scopes.length; i++) {
+    if (!SCOPE_RE.test(scopes[i])) {
+      throw invalidArgument(
+        `${name}[${i}] must be 1-128 characters of letters, digits and _ . * : - ; got ${JSON.stringify(scopes[i].slice(0, 32))}`,
+      );
+    }
+  }
+}
 
 function _now(/** @type {number | undefined} */ override) {
   return isNumber(override) ? override : Date.now();
@@ -452,6 +504,12 @@ function _isStringArray(/** @type {unknown} */ v) {
   return true;
 }
 
+// Normalised peppers per caller array. Applications pass the same array on
+// every verify, so the validation and Buffer copies run once; the entry
+// keeps the elements it was built from and is rebuilt if any has changed.
+/** @type {WeakMap<unknown[], { items: unknown[], out: Buffer[] }>} */
+const pepperCache = new WeakMap();
+
 function _normalizePeppers(/** @type {unknown} */ input, /** @type {string} */ name) {
   if (isUndefined(input)) {
     return null;
@@ -459,6 +517,16 @@ function _normalizePeppers(/** @type {unknown} */ input, /** @type {string} */ n
   if (!isArray(input) || input.length === 0) {
     throw new ApiKeyError(ErrorCode.INVALID_PEPPER, `${name} must be a non-empty array when provided (newest first)`);
   }
+  const cached = pepperCache.get(input);
+  if (cached && cached.items.length === input.length && cached.items.every((item, i) => item === input[i])) {
+    return cached.out;
+  }
+  const out = _buildPeppers(input, name);
+  pepperCache.set(input, { items: [...input], out });
+  return out;
+}
+
+function _buildPeppers(/** @type {unknown[]} */ input, /** @type {string} */ name) {
   const out = [];
   for (let i = 0; i < input.length; i++) {
     const p = input[i];

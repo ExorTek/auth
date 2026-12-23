@@ -76,9 +76,9 @@ generate({ format: 'structured', version: 'v1', type: 'ref', generator: 'base58'
 
 | `format`                        | Output                                                     |
 | -------------------------------- | ------------------------------------------------------------ |
-| `hex` / `base64url` / `base58` / `crockford` | Raw entropy, `bytes` long (default 32, minimum 16) |
+| `hex` / `base64url` / `base58` / `crockford` | Raw entropy, `bytes` long (default 32, 16 to 128) |
 | `uuid4`                           | 122 random bits                                            |
-| `alphanumeric`                    | `[A-Za-z0-9]`, `length` characters (default `bytes`, minimum 22) |
+| `alphanumeric`                    | `[A-Za-z0-9]`, `length` characters (default `bytes`, 22 to 256) |
 | `prefixed`                       | `<prefix><separator><generator output>`                    |
 | `structured`                     | `<version><separator><type><separator><generator output>` |
 
@@ -100,26 +100,29 @@ create({
   store: OpaqueStore,
   expiresIn: string | number | null, // REQUIRED — a duration, or null for a deliberately non-expiring token
   metadata?: Record<string, unknown>,
-  hashAlgo?: HashAlgorithm,          // default 'sha256'
-  now?: number,                      // override Date.now() for testing
+  hashAlgo?: 'sha256' | 'sha384' | 'sha512', // default 'sha256'
+  now?: number,                      // override Date.now() for testing; a finite number of ms
 }): Promise<{ token: string, hash: string, expiresAt?: Date }>
 ```
 
 Only the hash is written to `store` — the raw `token` is returned once and never persisted, so a leaked store row can't be turned back into a usable token.
+
+`hashAlgo` must be `'sha256'`, `'sha384'` or `'sha512'`, and `now`, when given, a finite number of milliseconds; anything else throws `INVALID_ARGUMENT` (in `verify` and `revoke` too). A token longer than 512 characters (a long `prefix`, `version` or `type`) is refused, because `verify` would never accept it. The record also stores the issue time (`_iat`) next to the expiry (`_exp`); both names are reserved in `metadata`.
 
 ### `verify(token, options)`
 
 ```ts
 verify(token: string, {
   store: OpaqueStore,
-  hashAlgo?: HashAlgorithm,
+  hashAlgo?: 'sha256' | 'sha384' | 'sha512',
+  now?: number,                      // override Date.now() for testing; a finite number of ms
 }): Promise<
   | { valid: true, metadata: Record<string, unknown> }
   | { valid: false, reason: 'not_found' | 'store_unavailable' }
 >
 ```
 
-Never throws for a bad token — unknown, malformed, expired, and revoked all collapse to `{ valid: false, reason: 'not_found' }` (`create` records the expiry inside the stored record and `verify` enforces it, so a store that ignores `expiresIn` cannot resurrect an expired token). A store that fails is `reason: 'store_unavailable'`, not a throw.
+Never throws for a bad token — unknown, malformed, expired, and revoked all collapse to `{ valid: false, reason: 'not_found' }` (`create` records the expiry inside the stored record and `verify` enforces it, so a store that ignores `expiresIn` cannot resurrect an expired token; a stored expiry that is not a number counts as expired). A token longer than 512 characters is `not_found` without being hashed or looked up. A store that fails is `reason: 'store_unavailable'`, not a throw.
 
 ### `revoke(token, options)`
 
@@ -127,7 +130,7 @@ Never throws for a bad token — unknown, malformed, expired, and revoked all co
 revoke(token: string, { store: OpaqueStore, hashAlgo?: HashAlgorithm }): Promise<boolean>
 ```
 
-Deletes the store entry. Idempotent — returns `true` on the successful delete, `false` for any subsequent revoke of the same token and for a token that never existed.
+Deletes the store entry. Idempotent — returns `true` on the successful delete, `false` for any subsequent revoke of the same token and for a token that never existed (or is longer than 512 characters).
 
 ### `mask(token)`
 
@@ -186,12 +189,12 @@ app.post(
 | Option       | Default    | Notes                                    |
 | ------------ | ---------- | ------------------------------------------ |
 | `store`      | —          | Required.                                |
-| `hashAlgo`   | `'sha256'` |                                           |
+| `hashAlgo`   | `'sha256'` | `'sha256'`, `'sha384'` or `'sha512'`; checked when the handler is built. |
 | `tokenField` | `'token'`  | Field read off the parsed request body.  |
 | `onError`    | —          | `(err) => void` called with the `OpaqueError` if `store.get`/`store.delete` fails. The handler still replies with the no-oracle default. |
 | `authorize`  | —          | `(req) => boolean \| Promise<boolean>` — authenticates the caller. **Required** for `introspectionHandler`; optional for `revocationHandler`. |
 
-Metadata is echoed verbatim by introspection, and the response's `active` field is always ours — a `metadata.active` you stored gets shadowed.
+Metadata is echoed verbatim by introspection. The response's `active` field is always ours, and so are `exp` and `iat` (seconds since epoch) when the record has an expiry / issue time — metadata keys of the same name get shadowed. Records written before `iat` was stored report `exp` only.
 
 See `@exortek/opaque/examples/express-server.js` and `fastify-server.js` for a runnable version.
 

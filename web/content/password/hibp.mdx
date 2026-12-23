@@ -107,7 +107,9 @@ An empty or non-string `password` throws `INVALID_ARGUMENT` immediately
 (a programmer bug, not a HIBP outcome) — this isn't a network call, so
 there's nothing to fail open on. Once the request is made, an
 unrecognised/no-match response simply returns `{ pwned: false, count: 0 }`
-rather than throwing.
+rather than throwing. A line that matches the password's suffix but whose
+count is not plain digits — only a broken or hostile mirror sends one —
+fails closed as `{ pwned: true, count: 1 }`.
 
 ## What HIBP sees
 

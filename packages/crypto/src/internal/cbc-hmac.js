@@ -11,11 +11,22 @@ import { CryptoError, ErrorCode } from '../errors.js';
 // separately from the encryption key, and the tag is checked before the
 // cipher ever sees the data.
 
+// The split costs a key export and two HKDF runs. A KeyObject is immutable,
+// so the result is cached per key object and goes when the key does.
+/** @type {WeakMap<KeyObject, { encKey: Buffer, macKey: Buffer }>} */
+const _subKeys = new WeakMap();
+
 /** @param {KeyObject} key */
 export function cbcKeys(key) {
+  const hit = _subKeys.get(key);
+  if (hit) {
+    return hit;
+  }
   const ikm = key.export();
   const derive = (/** @type {string} */ info) => Buffer.from(crypto.hkdfSync('sha256', ikm, Buffer.alloc(0), info, 32));
-  return { encKey: derive('exortek-cbc-enc'), macKey: derive('exortek-cbc-mac') };
+  const keys = Object.freeze({ encKey: derive('exortek-cbc-enc'), macKey: derive('exortek-cbc-mac') });
+  _subKeys.set(key, keys);
+  return keys;
 }
 
 /**

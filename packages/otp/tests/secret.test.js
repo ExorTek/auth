@@ -20,6 +20,8 @@ test('generateSecret: custom byte size + padded output', () => {
   // 32 bytes = 256 bits → 52 chars unpadded, 56 padded to multiple of 8.
   assert.equal(s.length, 56);
   assert.ok(s.endsWith('='));
+  // 20 bytes = 32 chars: already a multiple of 8, so no padding.
+  assert.match(generateSecret({ bytes: 20, encoding: 'base32padded' }), /^[A-Z2-7]{32}$/);
 });
 
 test('generateSecret: hex encoding', () => {

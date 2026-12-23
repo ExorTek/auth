@@ -14,6 +14,7 @@
  */
 
 import { isStoreFull } from '@exortek/shared/bounded-map';
+import { readIncrCount } from '@exortek/shared/incr-count';
 import { isNumber, isObject, isString, isUndefined } from '@exortek/shared/predicates';
 
 import {
@@ -24,8 +25,9 @@ import {
   assertStore,
   parseDuration,
 } from './internal/guards.js';
+import { canonicalIp } from './internal/ip.js';
 import { ChallengeError, ErrorCode } from './errors.js';
-import { DEFAULT_PREFIX, assertPrefix, decode, newJti, sign } from './token.js';
+import { DEFAULT_PREFIX, assertPrefix, decodeVersioned, newJti, signVersioned } from './token.js';
 
 export { ChallengeError, ErrorCode } from './errors.js';
 export { DEFAULT_PREFIX } from './token.js';
@@ -44,7 +46,9 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
  * @property {(key: string, ttlMs: number) => Promise<{ count: number }>} incr
  *   Atomic increment-with-expiry. First call returns `{ count: 1 }` and
  *   arms a TTL; subsequent calls before expiry return the incremented
- *   count. Used as compare-and-set for single-use enforcement.
+ *   count. Used as compare-and-set for single-use enforcement. A reply
+ *   that is not `{ count: <positive integer> }` makes the verify fail with
+ *   `store_unavailable`.
  */
 
 /**
@@ -57,7 +61,7 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
  * @property {string} [step]
  * @property {string} [nextStep]
  * @property {string} [ip]                      Only set when `ipBinding: true`.
- * @property {string} [ua]                      Only set when `ua` supplied.
+ * @property {string} [ua]                      Only set when `ua` supplied. Checked by `expectedUa`.
  * @property {Record<string, unknown>} [meta]
  * @property {1} [su]                          Set when the token is single-use.
  */
@@ -65,7 +69,8 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
 /**
  * @typedef {object} CreateChallengeOptions
  * @property {string | Buffer | Uint8Array | (string | Buffer | Uint8Array)[]} secret
- *   HMAC-SHA256 secret. **Must be at least 32 raw bytes.** A string is
+ *   HMAC-SHA256 secret. **Must be at least 32 raw bytes.** Tokens are signed
+ *   with a sub-key derived from it, never with the secret itself. A string is
  *   interpreted as UTF-8 — for a hex or base64 secret, decode to
  *   Buffer first. May be a list `[newest, …older]` for rotation: the
  *   first entry signs.
@@ -78,21 +83,23 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
  * @property {Record<string, unknown>} [metadata]
  * @property {string | number} expiresIn        Duration string (`'5m'`) or ms integer.
  * @property {boolean} [singleUse=false]
- *   When true, the returned token can only be verified once — subsequent
- *   verifies with `consume: true` fail with `reason: 'replay'`. Requires
- *   `store` to be supplied.
+ *   When true, the token must be verified with `consume: true` (else
+ *   `consume_required`), so it can only be verified once — subsequent
+ *   verifies fail with `reason: 'replay'`. Requires `store` to be
+ *   supplied.
  * @property {IncrStore} [store]
  *   Any object exposing `incr(key, ttlMs) → { count }`. Compatible with
  *   `@exortek/security`'s rate-limit stores; also easy to wrap Redis.
  * @property {boolean} [ipBinding=false]
  *   When true, the caller-supplied `ip` is stamped into the payload and
  *   `verifyChallenge` will reject a request whose `ip` differs.
- * @property {string} [prefix='chall_v1']
- *   Wire-format prefix. Defaults to `'chall_v1'` — the value shipped
- *   with this package. Callers can override to brand the token
- *   family (e.g. `'server_challenge'`, `'myapp_v1'`); must match
- *   `/^[A-Za-z0-9_-]{1,32}$/`. The same prefix must be passed at
- *   verify time or verification returns `reason: 'malformed'`.
+ * @property {string} [prefix='chall_v2']
+ *   Wire-format prefix. Defaults to `'chall_v2'` — the value shipped
+ *   with this package; `'chall_v1'` is treated as the default. Callers can
+ *   override to brand the token family (e.g. `'server_challenge'`,
+ *   `'myapp_v1'`); must match `/^[A-Za-z0-9_-]{1,32}$/`. The same prefix
+ *   must be passed at verify time or verification returns
+ *   `reason: 'malformed'`.
  * @property {number} [now]                     Override `Date.now()` for testing.
  */
 
@@ -102,27 +109,39 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
  *   The secret, or a list `[newest, …older]`: a token signed with any
  *   entry verifies.
  * @property {boolean} [consume=false]
- *   Enforce single-use. Requires `store` (typically the same one used
- *   at create time).
+ *   This verify spends the token: the token's `jti` is marked in `store`,
+ *   and any later verify with `consume: true` fails with `replay`. Applies
+ *   to every token, whether or not it was minted with `singleUse`.
+ *   Requires `store` (typically the same one used at create time). A
+ *   `singleUse` token verified without `consume` fails with
+ *   `consume_required`.
  * @property {IncrStore} [store]
  * @property {string} [expectedUserId]
  * @property {ChallengeMethod} [expectedMethod]
  * @property {string} [expectedStep]
  * @property {string} [expectedNextStep]
+ * @property {string} [expectedUa]
+ *   The current request's User-Agent. When set, the token must carry the
+ *   same `ua` (passed as `ua` to `createChallenge`), else `ua_mismatch`. A
+ *   token minted without `ua` fails too.
  * @property {string} [ip]
  *   The current request's IP. Required to verify a token that was
- *   created with `ipBinding: true`; ignored otherwise.
- * @property {string} [prefix='chall_v1']
+ *   created with `ipBinding: true`; ignored otherwise. Both addresses are
+ *   compared in canonical form: `::1` equals `0:0:0:0:0:0:0:1`, and
+ *   `::ffff:192.0.2.7` equals `192.0.2.7`. A value that is not an IP
+ *   address is compared as given.
+ * @property {string} [prefix='chall_v2']
  *   Wire-format prefix. Must match the value passed to
  *   `createChallenge` — a token minted with a different prefix will
- *   fail with `reason: 'malformed'`.
+ *   fail with `reason: 'malformed'`. With the default, both `chall_v2`
+ *   tokens and `chall_v1` tokens issued by earlier versions verify.
  * @property {number} [now]                     Override `Date.now()` for testing.
  */
 
 /**
  * @typedef {'malformed' | 'bad_signature' | 'expired' | 'not_yet_valid'
  *   | 'user_mismatch' | 'method_mismatch' | 'step_mismatch'
- *   | 'next_step_mismatch' | 'ip_mismatch' | 'ip_missing' | 'replay' | 'consume_required'
+ *   | 'next_step_mismatch' | 'ua_mismatch' | 'ip_mismatch' | 'ip_missing' | 'replay' | 'consume_required'
  *   | 'store_full' | 'store_unavailable'} VerifyFailureReason
  */
 
@@ -214,7 +233,7 @@ export async function createChallenge(options) {
     payload.su = 1;
   }
 
-  return sign(payload, secret, prefix);
+  return signVersioned(payload, secret, prefix);
 }
 
 /**
@@ -255,8 +274,9 @@ export async function verifyChallenge(token, options) {
   assertOptionalNonEmptyString(options.expectedMethod, 'verifyChallenge.options.expectedMethod');
   assertOptionalNonEmptyString(options.expectedStep, 'verifyChallenge.options.expectedStep');
   assertOptionalNonEmptyString(options.expectedNextStep, 'verifyChallenge.options.expectedNextStep');
+  assertOptionalString(options.expectedUa, 'verifyChallenge.options.expectedUa');
 
-  const parsed = decode(token, secrets, prefix);
+  const parsed = decodeVersioned(token, secrets, prefix);
   if ('reason' in parsed) {
     return { valid: false, reason: parsed.reason };
   }
@@ -283,11 +303,14 @@ export async function verifyChallenge(token, options) {
   if (!isUndefined(options.expectedNextStep) && payload.nextStep !== options.expectedNextStep) {
     return { valid: false, reason: 'next_step_mismatch' };
   }
+  if (!isUndefined(options.expectedUa) && payload.ua !== options.expectedUa) {
+    return { valid: false, reason: 'ua_mismatch' };
+  }
   if (!isUndefined(payload.ip)) {
     if (!isString(options.ip)) {
       return { valid: false, reason: 'ip_missing' };
     }
-    if (options.ip !== payload.ip) {
+    if (!isString(payload.ip) || canonicalIp(options.ip) !== canonicalIp(payload.ip)) {
       return { valid: false, reason: 'ip_mismatch' };
     }
   }
@@ -296,7 +319,9 @@ export async function verifyChallenge(token, options) {
   if (payload.su === 1 && !consume) {
     return { valid: false, reason: 'consume_required' };
   }
-  if (consume && payload.su === 1) {
+  // `consume` spends the token whatever the issuer set: every token has a
+  // `jti`, so the verifying side can enforce single use on its own.
+  if (consume) {
     const ttlMs = Math.max(1, payload.exp * 1000 - now);
     let count;
     try {
@@ -304,13 +329,15 @@ export async function verifyChallenge(token, options) {
       // to 'chall:'). verifyChallenge passes the raw jti so a store shared
       // with other purposes can prefix once — no double 'chall:chall:'.
       const res = await /** @type {NonNullable<typeof options.store>} */ (options.store).incr(payload.jti, ttlMs);
-      count = res?.count;
+      // A reply that is not `{ count: <positive integer> }` means the store
+      // does not keep the contract: it cannot vouch for the token.
+      count = readIncrCount(res, 'verifyChallenge.options.store.incr', message => new Error(message));
     } catch (err) {
       // A full memory store refuses only the new marker; everything it
       // already holds keeps working. Report it apart from a store outage.
       return { valid: false, reason: isStoreFull(err) ? 'store_full' : 'store_unavailable' };
     }
-    if (!isNumber(count) || count > 1) {
+    if (count !== 1) {
       return { valid: false, reason: 'replay' };
     }
   }

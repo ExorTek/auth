@@ -79,7 +79,7 @@ app.post(
 | Option       | Default    | Notes                                    |
 | ------------ | ---------- | ------------------------------------------ |
 | `store`      | —          | Required.                                |
-| `hashAlgo`   | `'sha256'` |                                           |
+| `hashAlgo`   | `'sha256'` | `'sha256'`, `'sha384'` or `'sha512'`; checked when the handler is built. |
 | `tokenField` | `'token'`  | Field read off the parsed request body.  |
 | `onError`    | —          | `(err) => void` — called if `store.get`/`store.delete` throws. The handler still responds with the no-oracle default so the store's health never leaks. |
 
@@ -105,14 +105,18 @@ resource server understands the response:
 | `sub`         | The user the token was issued for.                  |
 | `scope`       | Space-separated OAuth scopes.                       |
 | `client_id`   | The OAuth client the token was issued to.           |
-| `exp`         | Expiry, seconds since epoch.                        |
-| `iat`         | Issued-at, seconds since epoch.                     |
+| `exp`         | Expiry, seconds since epoch. Set by the handler from the record. |
+| `iat`         | Issued-at, seconds since epoch. Set by the handler from the record. |
 | `token_type`  | e.g. `"Bearer"`.                                    |
 | `iss`         | Issuer URL.                                         |
 | `username`    | Human-readable identifier.                          |
 
-The response's `active` field is always ours — a `metadata.active` you
-stored gets shadowed by the handler.
+The response's `active` field is always ours. So are `exp` and `iat`:
+the handler adds them (seconds since epoch) from the expiry and issue
+time `create` stored, and they shadow metadata keys of the same name.
+A non-expiring token has no `exp`; a record written before the issue
+time was stored has no `iat`. `token_type` is not added: put it in
+`metadata` if your resource servers read it.
 
 <Callout type="info">
   Both endpoints deliberately respond `200` for every outcome — RFC

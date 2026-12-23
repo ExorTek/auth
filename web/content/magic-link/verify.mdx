@@ -14,6 +14,7 @@ verifyMagicLink(token, {
   consume?:       boolean,                      // default true
   expectedEmail?: string,
   prefix?:        string,                       // must match create-time
+  acceptLegacy?:  boolean,                      // default true: also verify raw-secret mlink_v1 links
   now?:           number,
 }): Promise<
   | { valid: true, id, email, redirectTo?, metadata? }
@@ -44,6 +45,29 @@ the default prefix or the same custom prefix they were minted with. No
 store migration is needed. New links are always `mlink_v2`, which
 older releases cannot verify, so expect failures on not-yet-upgraded
 instances during a rolling deploy.
+
+Those links were signed with the raw secret. Once `maxExpiresIn` (24 h
+by default) has passed since the upgrade none of them is still valid:
+pass `acceptLegacy: false` so the raw secret is never tried again. The
+default becomes `false` in the next major.
+
+```js
+await verifyMagicLink(token, { secret, store, acceptLegacy: false });
+```
+
+## Store replies
+
+With `consume: true`, a store that implements `getAndConsume` is
+called once: it consumes the link and returns the record. Otherwise
+`verifyMagicLink` calls `getById`, then `consume`. Without an email
+hash in the token (`hashEmail: false`) and with `expectedEmail` set,
+the record is always read first, so a wrong address never consumes
+the link.
+
+`consume` must resolve to `true` or `1` (this call consumed the link)
+or `false`, `0` or `null` (already consumed). Any other reply, such as
+a driver's `'OK'`, throws `MagicLinkError` with `code: 'STORE_ERROR'`
+instead of being read as success.
 
 ## Two-phase (preview → confirm)
 
@@ -78,7 +102,7 @@ if (!done.valid) return reply.code(401).send({ error: done.reason });
 | `consumed`                | Store already saw a successful consume for this id.            |
 | `email_mismatch`          | `expectedEmail` differs from the payload's `eh` or the record. |
 | `email_binding_mismatch`  | Payload's `eh` disagrees with the stored record's email — a poisoned row was swapped under a valid id. |
-| `store_unavailable`       | `store.getById` / `store.consume` threw.                       |
+| `store_unavailable`       | `store.getById` / `store.getAndConsume` / `store.consume` threw. |
 
 The strings are stable API contracts you can `switch` on.
 

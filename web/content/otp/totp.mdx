@@ -50,7 +50,9 @@ totp(secret, { algorithm: 'SHA256' })               // server-server flow
 <Callout type="info">
   **`timestamp` is a test-only hatch.** Production code should leave it
   undefined so Node's `Date.now()` provides the wall clock. Passing a
-  fixed value defeats time-based semantics.
+  fixed value defeats time-based semantics. It must be a finite number of
+  ms in `[0, 2^53 - 1]`; a numeric string or a negative or non-finite value
+  throws `INVALID_ARGUMENT`.
 </Callout>
 
 ## `verifyTotp`
@@ -171,7 +173,12 @@ async function verify(userId, code, secret) {
 ```
 
 **How it works:** on a successful verify, the matched counter is written
-to the store with a TTL that covers the remaining acceptance window.
+to the store with a TTL that covers the remaining acceptance window. The
+store must answer `incr` with `{ count }`, a positive integer: `1` for the
+first use, more after that. Any other reply (a bare number, a
+`[count, ttl]` pair, a raw Redis client's answer) throws
+`INVALID_ARGUMENT` — a guard that read it leniently would accept every
+replay.
 Subsequent verifies inside that window with the same code will fail
 silently — the caller sees a boolean `false`, no separate reason.
 

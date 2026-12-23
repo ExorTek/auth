@@ -49,7 +49,7 @@ class PasswordError extends Error {
 | `PASSWORD_TOO_LONG`     | 400  | Password exceeds `MAX_PASSWORD_BYTES` (1024) or bcrypt strict-mode 72      |
 | `POLICY_VIOLATION`      | 400  | `assertPolicy` rejected the password — `details.violations` lists reasons  |
 | `HIBP_UNAVAILABLE`      | 500  | HIBP network / HTTP failure and `failOpen` wasn't set                      |
-| `QUEUE_FULL`            | 503  | `createLimiter` already has `maxQueue` calls waiting — shed the request    |
+| `QUEUE_FULL`            | 503  | The limiter (the default one, or yours) already has `maxQueue` calls waiting — shed the request |
 
 ## `status` field
 

@@ -49,6 +49,8 @@ const DEFAULT_MAX_BYTES = 256 * 1024;
  * @property {boolean} pwned    True when HIBP has ≥ 1 breach record.
  * @property {number} count     Occurrence count in HIBP's dataset. Higher
  *                              = more widely reused / more dangerous.
+ *                              `1` when the matching line's count is not
+ *                              a plain number (treated as pwned).
  */
 
 /**
@@ -162,7 +164,13 @@ export function createHibpClient(options = {}) {
         }
         const lineSuffix = line.slice(0, colon).trim().toUpperCase();
         if (lineSuffix === suffix) {
-          const count = Number.parseInt(line.slice(colon + 1).trim(), 10);
+          const raw = line.slice(colon + 1).trim();
+          // A count that is not plain digits comes from a broken or hostile
+          // mirror: fail closed and report the password as seen at least once.
+          if (!/^\d+$/.test(raw)) {
+            return { pwned: true, count: 1 };
+          }
+          const count = Number(raw);
           if (count > 0) {
             return { pwned: true, count };
           }

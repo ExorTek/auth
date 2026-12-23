@@ -9,7 +9,16 @@
  */
 
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
-import { isArray, isFunction, isInteger, isNumber, isObject, isString, isUndefined } from '@exortek/shared/predicates';
+import {
+  isArray,
+  isBoolean,
+  isFunction,
+  isInteger,
+  isNumber,
+  isObject,
+  isString,
+  isUndefined,
+} from '@exortek/shared/predicates';
 
 import { MagicLinkError, ErrorCode } from './errors.js';
 import { coerceSecret, invalidArgument, assertNonEmptyString, assertStore, parseDuration } from './internal/guards.js';
@@ -29,6 +38,10 @@ export { MagicLinkError, ErrorCode } from './errors.js';
 export { DEFAULT_PREFIX, hashEmailValue } from './token.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Characters no address handed to a mailer or a store key should carry: C0 and
+// C1 controls (header and log injection), angle brackets and quotes (a display
+// name or a quoted local part smuggled into the address field).
+const UNSAFE_EMAIL_CHARS = /[\p{Cc}<>"]/u;
 
 const STORE_METHODS = ['put', 'getById', 'consume'];
 const invalidPrefix = (/** @type {string} */ msg) => new MagicLinkError(ErrorCode.INVALID_PREFIX, msg);
@@ -52,6 +65,8 @@ const invalidPrefix = (/** @type {string} */ msg) => new MagicLinkError(ErrorCod
  *   Atomic compare-and-set. Returns `true` when this call marked the
  *   record consumed for the first time; `false` on every subsequent
  *   call (including when the record doesn't exist / already consumed).
+ *   `1`, `0` and `null` are read as `true`, `false` and `false`; any other
+ *   reply is a `STORE_ERROR`, never a success.
  * @property {(email: string, ttlMs: number, hint?: { limit?: number }) => Promise<{ count: number }>} [incrRate]
  *   Optional per-email rate-limit counter. First call for a fresh
  *   key returns `{ count: 1 }`; subsequent calls before expiry return
@@ -60,6 +75,12 @@ const invalidPrefix = (/** @type {string} */ msg) => new MagicLinkError(ErrorCod
  *   counter past it from eviction and ignore the hint otherwise.
  * @property {(email: string) => Promise<MagicLinkRecord[]>} [listByEmail]
  * @property {(email: string) => Promise<number>} [revokeByEmail]
+ * @property {(id: string) => Promise<{ record: MagicLinkRecord, consumed: boolean } | null>} [getAndConsume]
+ *   Optional one-step read and consume, so a consuming verify costs one
+ *   store round trip. Atomically marks the record consumed when it is not
+ *   yet, and resolves to the record as it was before the call plus whether
+ *   this call consumed it; `null` when there is no record. Without it,
+ *   `verifyMagicLink` calls `getById` and then `consume`.
  */
 
 /**
@@ -107,11 +128,12 @@ const invalidPrefix = (/** @type {string} */ msg) => new MagicLinkError(ErrorCod
  *   Opt-in per-email rate limit. `store.incrRate` is required when
  *   this is set. When the count exceeds `count` inside the window,
  *   throws `MagicLinkError` with `code: RATE_LIMITED`.
- * @property {number} [maxPendingPerEmail]
- *   Opt-in cap on pending links per email. After minting, the oldest pending
- *   links beyond the cap are revoked, which also shortens the window in
- *   which an old email can be used. Off by default so no link is revoked
- *   unless you ask. Needs `store.listByEmail`.
+ * @property {number} [maxPendingPerEmail=5]
+ *   Cap on pending links per email. After minting, the oldest pending links
+ *   beyond the cap are revoked, so a flood of requests cannot pile up valid
+ *   links (and an old email stops working sooner). Defaults to 5 when the
+ *   store implements `listByEmail`; a store without it gets no cap unless
+ *   you set one, which then fails. `Infinity` turns the cap off.
  * @property {number} [now]                   Override `Date.now()` for testing.
  */
 
@@ -139,6 +161,12 @@ const invalidPrefix = (/** @type {string} */ msg) => new MagicLinkError(ErrorCod
  *   half-authenticated session).
  * @property {string} [prefix]                Must match create-time prefix.
  *   The default also accepts unexpired `mlink_v1` tokens.
+ * @property {boolean} [acceptLegacy=true]
+ *   Also verify links issued before v2, which were signed with the raw
+ *   secret (`mlink_v1`, or a custom prefix tried with the raw secret after
+ *   the sub-key fails). Such links live at most `maxExpiresIn` (24 h by
+ *   default), so set `false` once that long has passed since upgrading.
+ *   The default will become `false` in the next major.
  * @property {number} [now]
  */
 
@@ -201,15 +229,7 @@ export async function createMagicLink(options) {
     throw invalidArgument('createMagicLink.options.metadata must be a plain object when provided');
   }
   const hashEmail = options.hashEmail !== false; // default true
-  const maxPending = options.maxPendingPerEmail;
-  if (!isUndefined(maxPending)) {
-    if (!isInteger(maxPending) || maxPending < 1) {
-      throw invalidArgument('createMagicLink.options.maxPendingPerEmail must be a positive integer');
-    }
-    if (!isFunction(options.store.listByEmail)) {
-      throw invalidArgument('createMagicLink.options.store must implement listByEmail when maxPendingPerEmail is set');
-    }
-  }
+  const maxPending = _maxPending(options.maxPendingPerEmail, options.store);
 
   if (options.maxPerEmail !== undefined) {
     await _applyRateLimit(options.maxPerEmail, email, options.store, 'createMagicLink.options.maxPerEmail');
@@ -245,11 +265,21 @@ export async function createMagicLink(options) {
     record.metadata = { ...options.metadata };
   }
 
-  await callStore('createMagicLink.store.put', () => options.store.put(record));
-  if (!isUndefined(maxPending)) {
-    // A failure here fails the mint: the token is never handed out, so the
+  const store = options.store;
+  if (maxPending === Infinity) {
+    await callStore('createMagicLink.store.put', () => store.put(record));
+  } else {
+    // The listing runs alongside the write, so it may or may not include the
+    // new link: the new link is never trimmed and counts as one of the cap.
+    // A failure in either fails the mint: the token is never handed out, so a
     // record just stored is unreachable and expires on its own.
-    await callStore('createMagicLink.store.trimPending', () => _trimPending(options.store, email, maxPending, now));
+    const [, rows] = await Promise.all([
+      callStore('createMagicLink.store.put', () => store.put(record)),
+      callStore('createMagicLink.store.listByEmail', () =>
+        /** @type {Required<MagicLinkStore>} */ (store).listByEmail(email),
+      ),
+    ]);
+    await callStore('createMagicLink.store.trimPending', () => _trimPending(store, rows, id, maxPending, now));
   }
   return { token, url, id, expiresAt: record.expiresAt, record };
 }
@@ -274,8 +304,12 @@ export async function verifyMagicLink(token, options) {
     ? DEFAULT_PREFIX
     : assertPrefix(/** @type {string} */ (options.prefix), 'verifyMagicLink.options.prefix', invalidPrefix);
   const consume = options.consume !== false; // default true
+  if (!isUndefined(options.acceptLegacy) && !isBoolean(options.acceptLegacy)) {
+    throw invalidArgument('verifyMagicLink.options.acceptLegacy must be a boolean when provided');
+  }
+  const acceptLegacy = options.acceptLegacy !== false; // default true
 
-  const parsed = decodeVersioned(token, secret, prefix);
+  const parsed = decodeVersioned(token, secret, prefix, acceptLegacy);
   if ('reason' in parsed) {
     return { valid: false, reason: parsed.reason };
   }
@@ -306,39 +340,71 @@ export async function verifyMagicLink(token, options) {
     }
   }
 
+  const expectedEmail = isUndefined(options.expectedEmail)
+    ? undefined
+    : normalizeEmail(/** @type {string} */ (options.expectedEmail));
+  // One store call when the store can read and consume in one step. Without
+  // an email hash in the token, an expectedEmail check must see the record
+  // before anything is consumed, so that case keeps the read-then-consume path.
+  const oneStep =
+    consume && isFunction(options.store.getAndConsume) && (isUndefined(expectedEmail) || isString(payload.eh));
+
   let record;
+  let consumedHere = false;
   try {
-    record = await options.store.getById(payload.id);
-  } catch {
+    if (oneStep) {
+      const reply = await /** @type {Required<MagicLinkStore>} */ (options.store).getAndConsume(payload.id);
+      if (reply !== null && !_isTakeReply(reply)) {
+        throw new MagicLinkError(
+          ErrorCode.STORE_ERROR,
+          'store.getAndConsume must resolve to null or { record, consumed: boolean }',
+        );
+      }
+      record = reply?.record ?? null;
+      consumedHere = reply?.consumed === true;
+    } else {
+      record = await options.store.getById(payload.id);
+    }
+  } catch (err) {
+    if (err instanceof MagicLinkError) {
+      throw err;
+    }
     return { valid: false, reason: 'store_unavailable' };
   }
   if (!record) {
     return { valid: false, reason: 'not_found' };
   }
-  if (record.consumedAt) {
+  if (record.consumedAt || (oneStep && !consumedHere)) {
     return { valid: false, reason: 'consumed' };
   }
   // Cross-check the stored email against the payload's hash — protects
-  // against a poisoned store row swapping the email under a valid id.
+  // against a poisoned store row swapping the email under a valid id. On the
+  // one-step path such a row has just been consumed, which is what it deserves.
   if (isString(payload.eh) && !_sameDigest(emailDigest(parsed.emailKey, record.email), payload.eh)) {
     return { valid: false, reason: 'email_binding_mismatch' };
   }
-  if (
-    !isUndefined(options.expectedEmail) &&
-    record.email !== normalizeEmail(/** @type {string} */ (options.expectedEmail))
-  ) {
+  if (!isUndefined(expectedEmail) && record.email !== expectedEmail) {
     return { valid: false, reason: 'email_mismatch' };
   }
 
-  if (consume) {
+  if (consume && !oneStep) {
+    /** @type {unknown} */
     let ok;
     try {
       ok = await options.store.consume(payload.id);
     } catch {
       return { valid: false, reason: 'store_unavailable' };
     }
-    if (!ok) {
-      return { valid: false, reason: 'consumed' };
+    if (ok !== true && ok !== 1) {
+      if (ok === false || ok === 0 || ok === null) {
+        return { valid: false, reason: 'consumed' };
+      }
+      // A driver reply passed through ('OK', a row object) is not "this call
+      // consumed the link": reading it as truthy would make every link reusable.
+      throw new MagicLinkError(
+        ErrorCode.STORE_ERROR,
+        'store.consume must resolve to true or false (1 or 0); got another value',
+      );
     }
   }
 
@@ -412,7 +478,7 @@ function _now(/** @type {number | undefined} */ override) {
 function _requireEmail(/** @type {unknown} */ v, /** @type {string} */ name) {
   // Reject over-long input before the regex (RFC 5321 caps an address at 254
   // chars) so no pathological string can reach EMAIL_RE at all.
-  if (!isString(v) || v.length > 254 || !EMAIL_RE.test(v.trim())) {
+  if (!isString(v) || v.length > 254 || UNSAFE_EMAIL_CHARS.test(v) || !EMAIL_RE.test(v.trim())) {
     throw invalidArgument(`${name} must be a well-formed email address`);
   }
   return normalizeEmail(v);
@@ -432,20 +498,46 @@ function normalizeEmail(email) {
   return email.trim().toLowerCase();
 }
 
-// Revoke the oldest pending links for an email beyond `cap`.
+const DEFAULT_MAX_PENDING_PER_EMAIL = 5;
+
+/**
+ * The pending-link cap in force: the caller's, or the default when the store
+ * can list an email's links. `Infinity` means no cap.
+ *
+ * @param {unknown} value
+ * @param {MagicLinkStore} store
+ * @returns {number}
+ */
+function _maxPending(value, store) {
+  if (isUndefined(value)) {
+    return isFunction(store.listByEmail) ? DEFAULT_MAX_PENDING_PER_EMAIL : Infinity;
+  }
+  if (value === Infinity) {
+    return Infinity;
+  }
+  if (!isInteger(value) || value < 1) {
+    throw invalidArgument('createMagicLink.options.maxPendingPerEmail must be a positive integer or Infinity');
+  }
+  if (!isFunction(store.listByEmail)) {
+    throw invalidArgument('createMagicLink.options.store must implement listByEmail when maxPendingPerEmail is set');
+  }
+  return value;
+}
+
+// Revoke the oldest of an email's other pending links so that, with the new
+// link `newId`, at most `cap` stay pending. The revocations go out together.
 async function _trimPending(
-  /** @type {any} */ store,
-  /** @type {string} */ email,
-  /** @type {any} */ cap,
+  /** @type {MagicLinkStore} */ store,
+  /** @type {MagicLinkRecord[] | null | undefined} */ rows,
+  /** @type {string} */ newId,
+  /** @type {number} */ cap,
   /** @type {number} */ now,
 ) {
-  const rows = (await store.listByEmail(email)) ?? [];
-  const pending = rows
-    .filter((/** @type {MagicLinkRecord} */ r) => !r.consumedAt && r.expiresAt > now)
-    .sort((/** @type {MagicLinkRecord} */ a, /** @type {MagicLinkRecord} */ b) => a.createdAt - b.createdAt);
-  for (const stale of pending.slice(0, Math.max(0, pending.length - cap))) {
-    await store.consume(stale.id);
-  }
+  const pending = (rows ?? [])
+    .filter(r => r.id !== newId && !r.consumedAt && r.expiresAt > now)
+    .sort((a, b) => a.createdAt - b.createdAt);
+  const stale = pending.slice(0, Math.max(0, pending.length - (cap - 1)));
+  await Promise.all(stale.map(r => store.consume(r.id)));
 }
 
 async function _applyRateLimit(
@@ -480,6 +572,14 @@ async function _applyRateLimit(
 
 const DEFAULT_MAX_EXPIRES_IN = '24h';
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * @param {unknown} reply
+ * @returns {reply is { record: MagicLinkRecord, consumed: boolean }}
+ */
+function _isTakeReply(reply) {
+  return isObject(reply) && isObject(reply.record) && isBoolean(reply.consumed);
+}
 
 function _sameDigest(/** @type {string} */ a, /** @type {string} */ b) {
   return timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));

@@ -4,6 +4,7 @@
  */
 
 import { OtpError, ErrorCode } from './errors.js';
+import { isFiniteNumber } from '@exortek/shared/predicates';
 import { invalidArgument } from './guards.js';
 
 // RFC 4226 / 6238 nominally specify SHA1, with 6238 explicitly opting
@@ -61,5 +62,19 @@ export function assertPeriod(/** @type {any} */ period) {
 export function assertT0(/** @type {any} */ t0) {
   if (!Number.isFinite(t0)) {
     throw invalidArgument(`totp.options.t0 must be a finite number of seconds; got ${t0}`);
+  }
+}
+
+/**
+ * A "now" override in ms since the epoch. A string, a negative value or one
+ * past 2^53 would reach the counter arithmetic and fail there with a raw
+ * runtime error, or be coerced silently.
+ *
+ * @param {unknown} timestamp
+ * @param {string} name
+ */
+export function assertTimestamp(timestamp, name) {
+  if (!isFiniteNumber(timestamp) || timestamp < 0 || timestamp > Number.MAX_SAFE_INTEGER) {
+    throw invalidArgument(`${name} must be a finite number of ms since the epoch in [0, 2^53 - 1]; got ${timestamp}`);
   }
 }

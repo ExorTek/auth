@@ -1,4 +1,4 @@
-import { bytes } from './bytes.js';
+import crypto from 'node:crypto';
 import { encode } from '../encode/base58.js';
 import { assertNonNegativeInt } from '../internal/guards.js';
 
@@ -15,12 +15,12 @@ import { assertNonNegativeInt } from '../internal/guards.js';
  *
  * @param {number} size  Number of random bytes of entropy. Must be a non-negative integer.
  * @returns {string}     Base58 string.
- * @throws {CryptoError} With code `INVALID_ARGUMENT` (propagated from {@link bytes}).
+ * @throws {CryptoError} With code `INVALID_ARGUMENT` if `size` is not a non-negative integer.
  *
  * @example
  * base58(16)  // 'V1StGXR8Z5jdHi6BmyT' — 128 bits of entropy, ~22 chars
  */
 export function base58(size) {
   assertNonNegativeInt(size, 'base58 size');
-  return encode(bytes(size));
+  return encode(crypto.randomBytes(size));
 }

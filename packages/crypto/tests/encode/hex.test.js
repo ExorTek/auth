@@ -47,10 +47,14 @@ describe('encode.hex.decode', () => {
     }
   });
 
-  it('is case-insensitive', () => {
-    assert.deepEqual(decode('DEADBEEF'), Buffer.from([0xde, 0xad, 0xbe, 0xef]));
+  it('is case-insensitive only with { loose: true }', () => {
     assert.deepEqual(decode('deadbeef'), Buffer.from([0xde, 0xad, 0xbe, 0xef]));
-    assert.deepEqual(decode('DeAdBeEf'), Buffer.from([0xde, 0xad, 0xbe, 0xef]));
+    assert.throws(
+      () => decode('DEADBEEF'),
+      err => err.code === ErrorCode.INVALID_ENCODING,
+    );
+    assert.deepEqual(decode('DEADBEEF', { loose: true }), Buffer.from([0xde, 0xad, 0xbe, 0xef]));
+    assert.deepEqual(decode('DeAdBeEf', { loose: true }), Buffer.from([0xde, 0xad, 0xbe, 0xef]));
   });
 
   it('accepts the empty string', () => {

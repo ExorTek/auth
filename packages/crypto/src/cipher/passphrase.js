@@ -1,7 +1,14 @@
 import crypto from 'node:crypto';
 import { CryptoError, ErrorCode } from '../errors.js';
-import { assertBytesOrString, assertOptionalObject, assertString, invalidArgument } from '../internal/guards.js';
-import { toBuffer } from '../internal/bytes.js';
+import {
+  assertBytesOrString,
+  assertOptionalObject,
+  assertString,
+  invalidArgument,
+  unsupportedAlgorithm,
+} from '../internal/guards.js';
+import { byteLength, toBuffer } from '../internal/bytes.js';
+import { SHA2_DIGESTS, isSha2Digest } from '../internal/digests.js';
 import { decodeToken } from '../internal/strict-decode.js';
 import { hashName } from '../internal/hash-name.js';
 import { GCM_IV_BYTES, GCM_TAG_BYTES, gcmDecrypt, gcmEncrypt } from '../internal/aes-gcm.js';
@@ -15,7 +22,7 @@ import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
 //   [44..]   ciphertext
 const SALT_LENGTH = 16;
 const HEADER_LENGTH = SALT_LENGTH + GCM_IV_BYTES + GCM_TAG_BYTES;
-const HEX_RE = /^(?:[0-9a-fA-F]{2})*$/;
+const HEX_RE = /^(?:[0-9a-f]{2})*$/;
 
 // KDF defaults — OWASP 2023 for PBKDF2-SHA512.
 const DEFAULT_KDF_DIGEST = 'sha512';
@@ -61,8 +68,9 @@ const MIN_ITERATIONS = PBKDF2_OWASP_ITERATIONS;
  * @param {string | Buffer | Uint8Array} passphrase Encryption passphrase.
  * @param {PassphraseOptions}            [options]
  * @returns {Promise<string>}                       Packed token: `salt || iv || tag || ciphertext`.
- * @throws {CryptoError}                            With code `INVALID_ARGUMENT` /
- *                                                  `UNSUPPORTED_ALGORITHM` on bad inputs.
+ * @throws {CryptoError}                            With code `INVALID_ARGUMENT` on bad
+ *                                                  inputs (an empty `passphrase` included),
+ *                                                  `UNSUPPORTED_ALGORITHM` for an unknown `hash`.
  *
  * @example
  * const token = await encryptWithPassphrase('secret data', 'my-passphrase')
@@ -78,9 +86,19 @@ export async function encryptWithPassphrase(data, passphrase, options) {
   assertBytesOrString(data, 'data');
   assertBytesOrString(passphrase, 'passphrase');
   assertOptionalObject(options, 'options');
+  if (byteLength(passphrase) === 0) {
+    throw invalidArgument('passphrase must not be empty — an empty passphrase protects nothing');
+  }
 
   const hash = hashName(options, 'kdf') ?? DEFAULT_KDF_DIGEST;
-  const floor = MIN_ITERATIONS[/** @type {keyof typeof MIN_ITERATIONS} */ (hash)] ?? MIN_ITERATIONS.sha256;
+  // Check the name before the floor lookup: a non-string or a prototype key
+  // ('constructor') would otherwise read through the table.
+  if (!isSha2Digest(hash) || !Object.hasOwn(MIN_ITERATIONS, hash)) {
+    throw unsupportedAlgorithm(
+      `options.hash ${JSON.stringify(hash)} is not supported for passphrase encryption. Expected one of: ${SHA2_DIGESTS.join(', ')}. sha512 is the default.`,
+    );
+  }
+  const floor = MIN_ITERATIONS[/** @type {keyof typeof MIN_ITERATIONS} */ (hash)];
   const iterations = options?.iterations ?? floor;
   if (!Number.isSafeInteger(iterations) || iterations < floor) {
     throw invalidArgument(
@@ -199,7 +217,7 @@ function decodeForEncoding(token, encoding) {
     return decodeToken(token, ErrorCode.INVALID_CIPHERTEXT);
   }
   if (!HEX_RE.test(token)) {
-    throw new CryptoError(ErrorCode.INVALID_CIPHERTEXT, 'token is not valid hex');
+    throw new CryptoError(ErrorCode.INVALID_CIPHERTEXT, 'token is not lower-case hex');
   }
   return Buffer.from(token, 'hex');
 }

@@ -37,6 +37,19 @@ test('update: patches fields, returns updated record', async () => {
   assert.equal(updated.lastUsedAt, 1234);
 });
 
+test('update: the stored record does not share the patch objects with the caller', async () => {
+  const store = memoryStore();
+  await store.put({ ...record('id1', 'u1'), scopes: ['read', 'admin'], metadata: { plan: 'free' } });
+  const scopes = ['read'];
+  const metadata = { plan: 'free' };
+  await store.update('id1', { scopes, metadata });
+  scopes.push('admin');
+  metadata.plan = 'enterprise';
+  const r = await store.getById('id1');
+  assert.deepEqual(r.scopes, ['read']);
+  assert.deepEqual(r.metadata, { plan: 'free' });
+});
+
 test('update: moving userId reshuffles the reverse index', async () => {
   const store = memoryStore();
   await store.put(record('id1', 'u1'));
@@ -60,6 +73,13 @@ test('revoke: flips revokedAt on the stored record', async () => {
   assert.equal(r.revokedReason, 'why');
   // Second revoke is a no-op.
   assert.equal(await store.revoke('id1'), false);
+});
+
+test('revoke: of concurrent callers exactly one is told it revoked the key', async () => {
+  const store = memoryStore();
+  await store.put(record('id1', 'u1'));
+  const results = await Promise.all(Array.from({ length: 10 }, () => store.revoke('id1')));
+  assert.equal(results.filter(Boolean).length, 1);
 });
 
 test('revokeAllForUser: returns count of newly-revoked rows', async () => {

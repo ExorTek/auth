@@ -4,7 +4,7 @@ import * as scrypt from '../src/algorithms/scrypt.js';
 
 // Use a low-N variant across tests to stay quick — real deployments run
 // the 2^17 default, but 2^12 is plenty for correctness assertions.
-const FAST = { N: 1 << 12 };
+const FAST = { N: 1 << 12, allowWeakParams: true };
 
 test('scrypt.hash returns a PHC string with the expected shape', async () => {
   const s = await scrypt.hash('correct horse battery staple', FAST);

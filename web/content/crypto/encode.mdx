@@ -55,11 +55,16 @@ Every codec is a module with two exports:
 
 ```ts
 encode(input: string | Buffer | Uint8Array): string
-decode(input: string): Buffer
+decode(input: string, options?: { loose?: boolean }): Buffer
 ```
 
 `encode` accepts strings (UTF-8) or bytes. `decode` accepts a string and returns a `Buffer`. Every decode rejects
 out-of-alphabet characters with `CryptoError(INVALID_ENCODING)` including the offending character and its index.
+
+`base64url`, `base64` and `hex` decode the canonical spelling only by default: exactly what `encode` emits. One byte
+string then has one accepted string, which matters for anything keyed on the string (replay caches, deny lists,
+dedupe). Pass `{ loose: true }` to read input from a third party that pads base64url, omits base64 padding or writes
+upper-case hex. Never key a cache on a string decoded loosely.
 
 ```js
 import { base64url } from '@exortek/crypto/encode';
@@ -78,7 +83,9 @@ base64url.encode('hello'); // 'aGVsbG8'
 base64url.decode('aGVsbG8'); // <Buffer 68 65 6c 6c 6f>
 ```
 
-RFC 4648 §5. URL-safe alphabet (`A-Z a-z 0-9 - _`), **no `=` padding**.
+RFC 4648 §5. URL-safe alphabet (`A-Z a-z 0-9 - _`), **no `=` padding**. `decode` refuses padding and a final
+character with stray low bits. With `{ loose: true }` it also accepts the exact `=` count the length calls for
+(`'QQ=='`).
 
 **Real-world — JWT segments:**
 
@@ -108,8 +115,9 @@ console.log(claims);
 
 **Errors:**
 
-- `INVALID_ENCODING` — `input` contains characters outside the base64url alphabet. Message spells out the allowed set
-  and points at `base64.decode` if it looks like standard base64.
+- `INVALID_ENCODING` — `input` contains characters outside the base64url alphabet, carries `=` padding (without
+  `loose`), or is not canonical. Message spells out the allowed set and points at `base64.decode` if it looks like
+  standard base64.
 
 ---
 
@@ -120,7 +128,9 @@ base64.encode('hello'); // 'aGVsbG8='
 base64.decode('aGVsbG8='); // <Buffer 68 65 6c 6c 6f>
 ```
 
-RFC 4648 §4. Standard alphabet (`A-Z a-z 0-9 + / =`), padded to a multiple of 4 chars.
+RFC 4648 §4. Standard alphabet (`A-Z a-z 0-9 + / =`), padded to a multiple of 4 chars. `decode` accepts only that
+padded, canonical form: `'QUI'` (no padding) and `'QUJ='` (stray bits in the last character) throw. With
+`{ loose: true }` padding is optional and the stray bits are ignored, so several strings decode to the same bytes.
 
 **Use for:** interop with mail (MIME), legacy protocols, external services that specifically require standard base64.
 
@@ -246,7 +256,8 @@ might type them.
 **Errors:**
 
 - `INVALID_ENCODING` — includes the offending character and its index. Also lists the alphabet so the caller can see
-  that `0OIl` are all invalid on purpose.
+  that `0OIl` are all invalid on purpose. Without `loose`, also thrown for missing or surplus padding and for a
+  non-canonical last character.
 
 ---
 
@@ -257,7 +268,8 @@ hex.encode('Hello'); // '48656c6c6f'
 hex.decode('48656c6c6f'); // <Buffer 48 65 6c 6c 6f>
 ```
 
-Lowercase hex (`0-9 a-f`). Length of the output is exactly `2 × input.length`.
+Lowercase hex (`0-9 a-f`). Length of the output is exactly `2 × input.length`. `decode` accepts lower case only;
+`hex.decode('DEADBEEF', { loose: true })` reads upper or mixed case.
 
 **Real-world — fingerprint display in logs:**
 
@@ -278,7 +290,8 @@ or compare visually.
 
 **Errors:**
 
-- `INVALID_ENCODING` — includes the allowed alphabet and the "even length" requirement.
+- `INVALID_ENCODING` — includes the allowed alphabet and the "even length" requirement. Without `loose`, also thrown
+  for upper-case digits.
 
 ---
 
@@ -301,7 +314,8 @@ or compare visually.
 
 <Callout type="warning">
   **Mixing case in a case-sensitive alphabet.** `base64`, `base64url`, and `base58` are case-sensitive — `A` and `a`
-  decode to different bytes. `base32` and `crockford` are case-insensitive. Know which one you're using.
+  decode to different bytes. `hex` decodes lower case only unless you pass `{ loose: true }`. `base32` and
+  `crockford` are case-insensitive. Know which one you're using.
 </Callout>
 
 <Callout type="warning">

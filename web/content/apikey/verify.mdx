@@ -75,7 +75,9 @@ if (res.valid && res.needsRehash) {
 }
 ```
 
-`needsRehash: true` means the secret matched an older pepper — call
+`needsRehash: true` means the secret matched an older pepper, or the
+unpeppered hash of a key minted before peppers were turned on (a record
+with no `pepperVersion`) — call
 [`rehashApiKey`](/apikey/create#pepper-rotation) opportunistically to
 migrate the storage hash to the newest pepper. `rehashApiKey` re-checks
 the secret against the stored hash first and returns `false` (writing

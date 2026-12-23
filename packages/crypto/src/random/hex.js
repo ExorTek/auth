@@ -1,4 +1,4 @@
-import { bytes } from './bytes.js';
+import crypto from 'node:crypto';
 import { assertNonNegativeInt } from '../internal/guards.js';
 
 /**
@@ -10,12 +10,12 @@ import { assertNonNegativeInt } from '../internal/guards.js';
  *
  * @param {number} size  Number of random bytes to produce. Must be a non-negative integer.
  * @returns {string}     Lowercase hex string of length `size * 2`.
- * @throws {CryptoError} With code `INVALID_ARGUMENT` (propagated from {@link bytes}).
+ * @throws {CryptoError} With code `INVALID_ARGUMENT` if `size` is not a non-negative integer.
  *
  * @example
  * hex(16) // 'a3f9b2c1...' — 32-char hex, e.g. a session id or CSRF token
  */
 export function hex(size) {
   assertNonNegativeInt(size, 'hex size');
-  return bytes(size).toString('hex');
+  return crypto.randomBytes(size).toString('hex');
 }

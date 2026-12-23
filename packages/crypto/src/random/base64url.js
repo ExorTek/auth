@@ -1,4 +1,4 @@
-import { bytes } from './bytes.js';
+import crypto from 'node:crypto';
 import { assertNonNegativeInt } from '../internal/guards.js';
 
 /**
@@ -13,12 +13,12 @@ import { assertNonNegativeInt } from '../internal/guards.js';
  *
  * @param {number} size  Number of random bytes to produce. Must be a non-negative integer.
  * @returns {string}     URL-safe base64 string, no `=` padding.
- * @throws {CryptoError} With code `INVALID_ARGUMENT` (propagated from {@link bytes}).
+ * @throws {CryptoError} With code `INVALID_ARGUMENT` if `size` is not a non-negative integer.
  *
  * @example
  * base64url(32) // 'rJ9aQ2x-K7vN_pL...' — 43 chars, URL-safe, no '=' padding
  */
 export function base64url(size) {
   assertNonNegativeInt(size, 'base64url size');
-  return bytes(size).toString('base64url');
+  return crypto.randomBytes(size).toString('base64url');
 }

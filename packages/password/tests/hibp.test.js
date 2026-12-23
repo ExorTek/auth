@@ -143,3 +143,16 @@ test('hibp: rejects an invalid maxBytes', () => {
   assert.throws(() => createHibpClient({ maxBytes: 10 }));
   assert.throws(() => createHibpClient({ maxBytes: 1.5 }));
 });
+
+test('hibp.check: a matching suffix with a malformed count fails closed as pwned', async () => {
+  const sha1 = createHash('sha1').update('password', 'utf8').digest('hex').toUpperCase();
+  const suffix = sha1.slice(5);
+  for (const count of ['abc', '1e3', '7 trailing', '-5', '']) {
+    const client = createHibpClient({ fetch: mockFetchWithSuffix(suffix, count) });
+    const r = await client.check('password');
+    assert.equal(r.pwned, true, JSON.stringify(count));
+    assert.equal(r.count, 1, JSON.stringify(count));
+  }
+  const padded = createHibpClient({ fetch: mockFetchWithSuffix(suffix, '0') });
+  assert.deepEqual(await padded.check('password'), { pwned: false, count: 0 });
+});

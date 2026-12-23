@@ -2,6 +2,7 @@ import { isArray } from '@exortek/shared/predicates';
 
 import { verify as umbrellaVerify } from './verify.js';
 import { assertNonEmptyString, invalidArgument } from './internal/guards.js';
+import { assertLimiterOption } from './internal/run-limited.js';
 
 /**
  * @typedef {object} HistoryConfig
@@ -12,6 +13,8 @@ import { assertNonEmptyString, invalidArgument } from './internal/guards.js';
  *   fine.
  * @property {import('./internal/limits.js').VerifyLimits} [limits]
  *   Verify-side cost ceilings, forwarded to `verify`.
+ * @property {import('./internal/run-limited.js').LimiterOption} [limiter]
+ *   Concurrency cap, forwarded to `verify`. Default: the shared limiter.
  */
 
 /**
@@ -40,6 +43,8 @@ export function createHistory(config = {}) {
     throw invalidArgument(`createHistory.config.keepLast must be an integer in [1, 64]; got ${keepLast}`);
   }
   const limits = config.limits;
+  const limiter = config.limiter;
+  assertLimiterOption(limiter, 'createHistory.config.limiter');
   return {
     /**
      * Check whether a candidate password matches any of the given
@@ -60,7 +65,7 @@ export function createHistory(config = {}) {
         if (typeof stored !== 'string' || stored.length === 0) {
           continue;
         }
-        const match = await umbrellaVerify(candidate, stored, { limits });
+        const match = await umbrellaVerify(candidate, stored, { limits, limiter });
         if (match) {
           reused = true;
         }

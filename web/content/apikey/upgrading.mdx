@@ -26,7 +26,7 @@ shape did not change. Most changes are in the middleware responses and in how st
 | --- | --- | --- | --- |
 | Middleware 401 body for a bad key | `{ error: 'invalid_api_key', reason }`, for example `not_found` or `bad_secret` | `{ error: 'invalid_api_key' }` | Read the reason in `onFailure`, or set `exposeReason: true` |
 | Middleware 403 body for a missing scope | `{ error: 'invalid_api_key', reason: 'missing_scope' }` | `{ error: 'insufficient_scope' }` | Match on `insufficient_scope`. With `exposeReason: true` the body also has `reason` |
-| Middleware 503 body | `{ error: 'invalid_api_key', reason: 'store_unavailable' }` | Unchanged | Nothing |
+| Middleware 503 body | `{ error: 'invalid_api_key', reason: 'store_unavailable' }` | `{ error: 'service_unavailable', reason: 'store_unavailable' }`, no `WWW-Authenticate` | Match on `service_unavailable` for a 503 |
 | `WWW-Authenticate` header | Not sent | Sent on 401 and 403 with the `bearer` scheme (the default), as RFC 6750 asks | Nothing, unless a test asserts on headers |
 | `onFailure(ctx, verifyResult)` | Did not exist | Called on every rejection with the real reason | Use it for logs |
 | `Authorization` header parsing | A tab between `Bearer` and the key was accepted | Only a space | Send `Bearer <key>` with a space |
@@ -39,6 +39,11 @@ shape did not change. Most changes are in the middleware responses and in how st
 | Unparseable Redis revocation tombstone | Ignored, so the key looked active | The key stays revoked | Nothing |
 | `@exortek/apikey/express`, `@exortek/apikey/fastify` | Did not exist | Same modules as `./middleware/express` and `./middleware/fastify` | Optional. Both paths work |
 | `maskApiKey` | Alias of `mask` | Deprecated alias. Removed in the next major | Use `mask` |
+| `createApiKey({ scopes })` | Any strings | Each scope must match `/^[A-Za-z0-9_.*:-]{1,128}$/`, at most 64 per key, else `INVALID_ARGUMENT` | Rename scopes with `/`, spaces or other characters before you mint |
+| `listApiKeys` rows | Included the storage `hash` | No `hash` unless `includeHash: true` | Pass `includeHash: true` in a migration or export job |
+| `verifyApiKey` / `rehashApiKey` with `peppers` on a key minted without one | `bad_secret` / `false`: turning peppers on locked out every existing key | Verifies with `needsRehash: true`; `rehashApiKey` moves it to the newest pepper | Nothing. Call `rehashApiKey` on `needsRehash` |
+| Redis `revoke` / `revokeAllForUser` under concurrency | Every concurrent caller got `true`; counts included keys another caller revoked | Exactly one caller gets `true`; each key is counted once | Nothing |
+| Memory store `update` | Kept the caller's arrays and objects from the patch | Copies the patch | Nothing |
 
 ## Code changes
 

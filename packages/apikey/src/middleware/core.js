@@ -193,6 +193,15 @@ export async function runApiKey(ctx, config) {
         ),
       };
     }
+    if (status === 503) {
+      // The store is down: the key was never judged, so the answer is not
+      // `invalid_api_key` and carries no challenge to retry with new
+      // credentials.
+      return {
+        verifyResult,
+        response: { status, body: { error: 'service_unavailable', reason: verifyResult.reason } },
+      };
+    }
     const response = { status, body: _body(config, 'invalid_api_key', verifyResult.reason) };
     return {
       verifyResult,
@@ -202,10 +211,11 @@ export async function runApiKey(ctx, config) {
   return { verifyResult };
 }
 
-// A 503 means the store is down, which tells a caller nothing about any key,
-// so its reason stays in the body; every key-dependent reason is hidden.
+// Every key-dependent reason is hidden unless `exposeReason` is set. (A 503
+// is answered before this: a store outage tells a caller nothing about any
+// key, so its reason is always in the body.)
 function _body(/** @type {any} */ config, /** @type {string} */ error, /** @type {string | undefined} */ reason) {
-  return config.exposeReason || reason === 'store_unavailable' ? { error, reason } : { error };
+  return config.exposeReason ? { error, reason } : { error };
 }
 
 // RFC 6750 section 3 challenge. Only for the bearer scheme: a custom header

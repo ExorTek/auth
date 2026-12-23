@@ -4,6 +4,8 @@ import { assertOptionalObject, invalidArgument } from '../internal/guards.js';
 import { GCM_IV_BYTES, GCM_TAG_BYTES, gcmDecrypt, gcmEncrypt } from '../internal/aes-gcm.js';
 import { decodeToken } from '../internal/strict-decode.js';
 import { VERSION, assertContext, assertSealSecret, deriveKey } from '../internal/seal-key.js';
+
+export { clearSealKeyCache } from '../internal/seal-key.js';
 import { resolveTtlMs } from '../internal/seal-ttl.js';
 import { describeValue } from '../internal/describe.js';
 import { isArray, isString } from '@exortek/shared/predicates';

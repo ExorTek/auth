@@ -164,3 +164,31 @@ test('revokeAllForUser: record and tombstone share one timestamp', async t => {
   assert.equal(read.revokedAt, 2_000_000);
   assert.equal((await store.getById('k1')).revokedAt, 2_000_000);
 });
+
+test('concurrent revokes: exactly one caller is told it revoked the key', async () => {
+  const store = redisStore(createFakeRedis());
+  await store.put(newRecord('id1', 'u1'));
+  const results = await Promise.all(Array.from({ length: 10 }, () => store.revoke('id1', 'race')));
+  assert.equal(results.filter(Boolean).length, 1);
+  const back = await store.getById('id1');
+  assert.ok(back.revokedAt > 0);
+  assert.equal(back.revokedReason, 'race');
+});
+
+test('revoke of an unknown id writes no tombstone', async () => {
+  const client = createFakeRedis();
+  const store = redisStore(client);
+  assert.equal(await store.revoke('ghost'), false);
+  assert.equal(await client.get('apikey:rev:ghost'), null);
+});
+
+test('concurrent revokeAllForUser: each key is counted once', async () => {
+  const store = redisStore(createFakeRedis());
+  await store.put(newRecord('a', 'u1'));
+  await store.put(newRecord('b', 'u1'));
+  const counts = await Promise.all(Array.from({ length: 5 }, () => store.revokeAllForUser('u1')));
+  assert.equal(
+    counts.reduce((sum, n) => sum + n, 0),
+    2,
+  );
+});

@@ -1,15 +1,18 @@
 import { randomBytes, scrypt as scryptCb } from 'node:crypto';
 import { promisify } from 'node:util';
-import { timingSafeEqual } from '@exortek/shared/timing-safe';
 import { isPowerOfTwo, scryptMaxmem } from '@exortek/shared/kdf-params';
 import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
+import { assertLimiterOption, runLimited } from '../internal/run-limited.js';
 import { parseHash, serialiseHash } from '../phc.js';
+import { verifyScryptRecord } from '../internal/verify-record.js';
 import {
   assertCost,
+  assertFloors,
   assertHashLength,
-  isSaneHashLength,
   resolveVerifyLimits,
+  saltShortfall,
+  scryptShortfall,
   scryptViolation,
 } from '../internal/limits.js';
 
@@ -45,6 +48,10 @@ const DEFAULTS = Object.freeze({
  *                                       full 256-bit derived key.
  * @property {number} [saltLength=16]   Random salt length in bytes. 16 bytes = 128 bits;
  *                                       the RFC 7914 recommended minimum.
+ * @property {boolean} [allowWeakParams=false]
+ *   Mint below the floors hash() enforces (PBKDF2 100,000 / 50,000 iterations,
+ *   scrypt N ≥ 2^14 and 16 MiB, argon2 7168 KiB, bcrypt 10 rounds, 16-byte
+ *   salt). For tests and KAT vectors only.
  * @property {Buffer} [salt]            Pre-generated salt. Almost always omitted —
  *                                       pass one only for reproducible tests / KAT vectors.
  * @property {number} [maxmem]          Optional cap on peak memory in bytes. When
@@ -52,6 +59,9 @@ const DEFAULTS = Object.freeze({
  * @property {import('../internal/limits.js').VerifyLimits} [limits]
  *                                      Ceilings the cost must stay within (same shape as
  *                                      verify's); pass the same ones to verify().
+ * @property {import('../internal/run-limited.js').LimiterOption} [limiter]
+ *                                      Concurrency cap (see `createLimiter`); default: the shared
+ *                                      limiter, `false` runs the call directly.
  */
 
 /**
@@ -59,6 +69,9 @@ const DEFAULTS = Object.freeze({
  * @property {number} [maxmem]          Same as {@link ScryptHashOptions.maxmem}.
  * @property {import('../internal/limits.js').VerifyLimits} [limits]
  *                                      Ceilings for the stored hash's cost parameters.
+ * @property {import('../internal/run-limited.js').LimiterOption} [limiter]
+ *                                      Concurrency cap (see `createLimiter`); default: the shared
+ *                                      limiter, `false` runs the call directly.
  */
 
 /**
@@ -88,6 +101,7 @@ export const scryptDefaults = DEFAULTS;
  * @returns {Promise<string>}   PHC-formatted hash.
  */
 export async function hash(password, options = {}) {
+  assertLimiterOption(options.limiter, 'scrypt.options.limiter');
   const N = options.N ?? DEFAULTS.N;
   const r = options.r ?? DEFAULTS.r;
   const p = options.p ?? DEFAULTS.p;
@@ -100,15 +114,18 @@ export async function hash(password, options = {}) {
   assertHashLength(keyLength, 'scrypt.options.keyLength');
   assertPositiveInt(saltLength, 'scrypt.options.saltLength');
   assertCost(scryptViolation({ N, r, p }, resolveVerifyLimits(options.limits, 'scrypt.options.limits')), 'scrypt');
+  assertFloors(
+    [scryptShortfall({ N, r }), saltShortfall(options.salt ? options.salt.length : saltLength)],
+    'scrypt',
+    options.allowWeakParams,
+  );
 
   const pwBytes = normalizePassword(password);
   const salt = options.salt ?? randomBytes(saltLength);
-  const derived = await scryptAsync(pwBytes, salt, keyLength, {
-    N,
-    r,
-    p,
-    maxmem: options.maxmem ?? scryptMaxmem(N, r),
-  });
+  const maxmem = options.maxmem ?? scryptMaxmem(N, r);
+  const derived = await runLimited(options.limiter, 'kdf', () =>
+    scryptAsync(pwBytes, salt, keyLength, { N, r, p, maxmem }),
+  );
   return serialiseHash({
     algorithm: 'scrypt',
     params: { ln: Math.log2(N), r, p },
@@ -129,51 +146,9 @@ export async function hash(password, options = {}) {
  * @returns {Promise<boolean>}
  */
 export async function verify(password, phcHash, options = {}) {
+  assertLimiterOption(options.limiter, 'scrypt.verify.options.limiter');
   const record = parseHash(phcHash);
-  if (!record || record.algorithm !== 'scrypt' || !record.salt || !record.hash) {
-    return false;
-  }
-  const ln = Number(record.params.ln);
-  const r = Number(record.params.r);
-  const p = Number(record.params.p);
-  // Cap `ln` on the verify side to the same ceiling `assertN` enforces on
-  // hash (log2 of `1 << 24`). Without this, a poisoned stored hash claiming
-  // `ln=31` triggers a multi-terabyte scrypt allocation and turns every
-  // login attempt against that row into a process-wide CPU/memory DoS.
-  // Same defensive pattern as the iteration ceiling in pbkdf2.js.
-  if (!Number.isInteger(ln) || ln < 1 || ln > 24) {
-    return false;
-  }
-  if (!Number.isInteger(r) || r < 1 || !Number.isInteger(p) || p < 1) {
-    return false;
-  }
-  const N = 1 << ln;
-  // The `ln` cap above still allows ln=24, r=32 — a 64 GiB working set.
-  // Bound r, p, memory and lanes, and the output length (scrypt's final PBKDF2 stage scales with it).
-  const limits = resolveVerifyLimits(options.limits);
-  if (scryptViolation({ N, r, p }, limits) || !isSaneHashLength(record.hash)) {
-    return false;
-  }
-  let pwBytes;
-  try {
-    pwBytes = normalizePassword(password);
-  } catch {
-    return false;
-  }
-  let derived;
-  try {
-    derived = await scryptAsync(pwBytes, record.salt, record.hash.length, {
-      N,
-      r,
-      p,
-      maxmem: options.maxmem ?? scryptMaxmem(N, r),
-    });
-  } catch {
-    // A stored hash whose parameters node:crypto rejects is a mismatch,
-    // not an exception — verify promises a boolean.
-    return false;
-  }
-  return timingSafeEqual(derived, record.hash);
+  return record ? (await verifyScryptRecord(password, record, options)).valid : false;
 }
 
 /**

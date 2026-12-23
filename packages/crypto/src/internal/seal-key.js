@@ -5,7 +5,7 @@
 import crypto from 'node:crypto';
 import { assertBytesOrString, invalidArgument } from './guards.js';
 import { hkdf } from '../kdf/hkdf.js';
-import { toBuffer } from './bytes.js';
+import { byteLength, toBuffer } from './bytes.js';
 import { describeValue } from './describe.js';
 import { isString, isUndefined } from '@exortek/shared/predicates';
 
@@ -25,7 +25,7 @@ const MIN_SECRET_BYTES = 32;
  */
 export function assertSealSecret(secret) {
   assertBytesOrString(secret, 'secret');
-  const length = isString(secret) ? Buffer.byteLength(secret, 'utf8') : /** @type {Uint8Array} */ (secret).length;
+  const length = byteLength(/** @type {string | Uint8Array} */ (secret));
   if (length < MIN_SECRET_BYTES) {
     throw invalidArgument(
       `secret must be at least ${MIN_SECRET_BYTES} bytes; got ${length}. Generate one with crypto.randomBytes(32).`,
@@ -35,10 +35,13 @@ export function assertSealSecret(secret) {
 
 // HKDF result cache. seal/unseal run on the hot path (every session
 // verify), and the secret → key derivation is fully deterministic, so
-// re-deriving per call is pure waste. Byte secrets are keyed by a SHA-256 of
-// their current contents, never by object identity: a Buffer can be mutated
-// (e.g. zeroized) after the fact, and must then miss the cache.
-const KEY_CACHE_MAX = 8;
+// re-deriving per call is pure waste. Every secret, string or bytes, is keyed
+// by a SHA-256 of its current bytes: the raw secret is never held by the
+// cache, and a Buffer mutated (e.g. zeroized) after the fact misses it.
+// Least-recently-used eviction: each context multiplies the entries (two
+// secrets in rotation × five flows is already ten), so a FIFO this small
+// would turn every call into a miss.
+const KEY_CACHE_MAX = 64;
 /** @type {Map<string, Buffer>} */
 const _keyCache = new Map();
 
@@ -70,11 +73,16 @@ export function assertContext(context) {
  * @returns {Buffer}
  */
 export function deriveKey(secret, context) {
-  const id = isString(secret) ? `s:${secret}` : `b:${crypto.hash('sha256', secret)}`;
+  // A string hashes as its UTF-8 bytes — the same bytes HKDF reads below.
+  const id = crypto.hash('sha256', secret);
   // Length-prefixed context keeps (secret, context) pairs unambiguous.
   const cacheKey = context === undefined ? `n:${id}` : `c:${context.length}:${context}:${id}`;
   const hit = _keyCache.get(cacheKey);
   if (hit) {
+    // Refresh: Map iteration order is insertion order, so re-inserting moves
+    // the entry to the most-recently-used end.
+    _keyCache.delete(cacheKey);
+    _keyCache.set(cacheKey, hit);
     return hit;
   }
   const key = /** @type {Buffer} */ (
@@ -86,11 +94,28 @@ export function deriveKey(secret, context) {
     })
   );
   if (_keyCache.size >= KEY_CACHE_MAX) {
-    // Drop the oldest entry — realistic deployments hold 1-3 secrets
-    // (current + rotation tail), so eviction is a safety valve, not a
-    // steady-state path.
+    // Drop the least recently used entry.
     _keyCache.delete(/** @type {string} */ (_keyCache.keys().next().value));
   }
   _keyCache.set(cacheKey, key);
   return key;
+}
+
+/**
+ * Drop every cached seal key. Derived keys otherwise stay in memory until
+ * evicted; call this after retiring a secret, or between tests.
+ *
+ * @returns {void}
+ */
+export function clearSealKeyCache() {
+  _keyCache.clear();
+}
+
+/**
+ * Cache keys, for tests only — not exported from the package.
+ *
+ * @returns {string[]}
+ */
+export function sealKeyCacheKeys() {
+  return [..._keyCache.keys()];
 }

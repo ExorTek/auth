@@ -1,9 +1,9 @@
 import { hotp } from './hotp.js';
-import { verifyHotpForward } from './internal/hotp-core.js';
+import { scanHotpForward } from './internal/hotp-core.js';
 import { invalidArgument, assertNonEmptyString } from './internal/guards.js';
-import { assertPeriod, assertT0 } from './internal/params.js';
-import { decodeSecret } from './secret.js';
+import { assertPeriod, assertT0, assertTimestamp } from './internal/params.js';
 import { createHash } from 'node:crypto';
+import { readIncrCount } from '@exortek/shared/incr-count';
 import { isString } from '@exortek/shared/predicates';
 
 const DEFAULT_PERIOD = 30;
@@ -35,7 +35,10 @@ const DEFAULT_PERIOD = 30;
  *   incr:   (key: string, ttlMs: number) => Promise<{ count: number }>,
  * }} store
  *   Any store shaped like the `@exortek/security` rate-limit stores —
- *   memory / Redis / custom all satisfy this duck type. The guard uses
+ *   memory / Redis / custom all satisfy this duck type. `incr` must
+ *   resolve to `{ count }` with a positive integer count; any other reply
+ *   (a bare number, a `[count, ttl]` pair, a raw Redis client's answer)
+ *   throws `INVALID_ARGUMENT`. The guard uses
  *   the store's **atomic** `incr` (Redis `INCR`) as a compare-and-set so
  *   two concurrent requests carrying the same code can't both pass — a
  *   `get`-then-`set` pair would leave a TOCTOU window open.
@@ -57,7 +60,9 @@ const DEFAULT_PERIOD = 30;
  *   `T+1` — the same tolerance Google Authenticator applies internally.
  *   `window: 0` is strict; `window: 2+` gets progressively less
  *   defensive against brute-force.
- * @property {number} [timestamp]        Override "now" (ms since epoch).
+ * @property {number} [timestamp]        Override "now" (ms since epoch). A
+ *                                       finite number in [0, 2^53 - 1];
+ *                                       anything else throws `INVALID_ARGUMENT`.
  * @property {number} [t0=0]             Epoch offset in seconds. Match the value
  *                                       used at enrollment.
  * @property {ReplayGuard} [replay]
@@ -95,6 +100,7 @@ export function totp(secret, options = {}) {
   const t0 = options.t0 ?? 0;
   assertPeriod(period);
   assertT0(t0);
+  assertTimestamp(timestamp, 'totp.options.timestamp');
   const counter = counterForTimestamp(timestamp, period, t0);
   return hotp(secret, counter, {
     digits: options.digits,
@@ -118,6 +124,7 @@ export function totp(secret, options = {}) {
 export function remainingSeconds(period = DEFAULT_PERIOD, timestamp = Date.now(), t0 = 0) {
   assertPeriod(period);
   assertT0(t0);
+  assertTimestamp(timestamp, 'remainingSeconds.timestamp');
   const secondsIntoPeriod = Math.floor(timestamp / 1000 - t0) % period;
   return period - secondsIntoPeriod;
 }
@@ -166,6 +173,7 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
   const t0 = options.t0 ?? 0;
   assertPeriod(period);
   assertT0(t0);
+  assertTimestamp(timestamp, 'verifyTotp.options.timestamp');
   if (!Number.isInteger(window) || window < 0 || window > 10) {
     throw invalidArgument(`verifyTotp.options.window must be an integer in [0, 10]; got ${window}`);
   }
@@ -187,11 +195,14 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
   const center = counterForTimestamp(timestamp, period, t0);
   const start = Math.max(0, center - window);
   const end = center + window;
+  if (!Number.isSafeInteger(end)) {
+    throw invalidArgument('verifyTotp: options.timestamp and options.t0 give a time step past 2^53 - 1');
+  }
 
   // Symmetric skew window mapped onto a forward-only HOTP scan: try every
   // counter in [start, end]. Uses the shared core directly (not verifyHotp)
   // so the span — up to 2×window — isn't rejected by HOTP's [0, 10] guard.
-  const matched = verifyHotpForward(
+  const scan = scanHotpForward(
     code,
     secret,
     start,
@@ -201,9 +212,10 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
     options.minSecretBytes,
     options.encoding,
   );
-  if (matched === null) {
+  if (scan === null) {
     return { valid: false };
   }
+  const matched = scan.counter;
 
   // A step at or before the caller's stored last step was already used.
   if (afterCounter !== undefined && matched <= afterCounter) {
@@ -216,10 +228,10 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
   //
   // Use the store's atomic `incr` as a compare-and-set: the first use
   // creates the key (count === 1) and is allowed; any concurrent or later
-  // use sees count > 1 and is rejected. This closes the TOCTOU window a
+  // use sees another count and is rejected. This closes the TOCTOU window a
   // separate get-then-set would leave open under concurrency.
   if (options.replay) {
-    const key = replayKey(options.replay.key, secret, matched, options);
+    const key = replayKey(options.replay.key, scan.key, matched);
     // TTL: until the matched counter leaves the acceptance window, i.e.
     // until the window centre passes `matched + window`. Measured from the
     // matched counter, not from now: a code matched ahead of the centre
@@ -227,8 +239,14 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
     // (window + 1) — the marker would expire first and the code replay.
     const windowEndMs = ((matched + window + 1) * period + t0) * 1000;
     const ttlMs = Math.max(1, windowEndMs - timestamp);
-    const { count } = await options.replay.store.incr(key, ttlMs);
-    if (count > 1) {
+    // A reply in any other shape would leave `count` undefined and let
+    // every replay through, so it is refused instead of read leniently.
+    const count = readIncrCount(
+      await options.replay.store.incr(key, ttlMs),
+      'verifyTotp.options.replay.store.incr',
+      invalidArgument,
+    );
+    if (count !== 1) {
       return { valid: false };
     }
   }
@@ -238,19 +256,10 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
 
 // Namespace the store key by a *hashed* secret so we never write the
 // raw secret to a shared store. The counter alone would collide across
-// users; the caller's `key` disambiguates them.
-function replayKey(
-  /** @type {string} */ callerKey,
-  /** @type {string | Buffer | Uint8Array} */ secret,
-  /** @type {number} */ counter,
-  /** @type {any} */ options,
-) {
-  // Hash the decoded key bytes, not the spelling: lowercase, spaced and
-  // padded forms of one base32 secret must land on the same marker.
-  const key = decodeSecret(secret, {
-    encoding: options.encoding,
-    minBytes: options.minSecretBytes,
-  });
+// users; the caller's `key` disambiguates them. The decoded key bytes are
+// hashed, not the spelling: lowercase, spaced and padded forms of one
+// base32 secret must land on the same marker.
+function replayKey(/** @type {string} */ callerKey, /** @type {Buffer} */ key, /** @type {number} */ counter) {
   const digest = createHash('sha256').update(key).digest('hex').slice(0, 16);
   return `otp:used:${callerKey}:${digest}:${counter}`;
 }

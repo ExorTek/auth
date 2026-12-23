@@ -1,11 +1,13 @@
 import { isBuffer } from '@exortek/shared/predicates';
 
-import { PasswordError, ErrorCode } from '../errors.js';
 import { normalizePassword } from '../internal/normalize.js';
-import { BCRYPT_MAX_INPUT_BYTES, preparePasswordForBcrypt } from '../internal/bcrypt-input.js';
+import { BCRYPT_MODES, preparePasswordForBcrypt, resolveBcryptModes } from '../internal/bcrypt-input.js';
+import { loadBcrypt } from '../internal/peer.js';
+import { verifyBcryptRecord } from '../internal/verify-record.js';
+import { assertLimiterOption, runLimited } from '../internal/run-limited.js';
 import { parseHash } from '../phc.js';
 import { invalidArgument } from '../internal/guards.js';
-import { assertCost, bcryptViolation, resolveVerifyLimits } from '../internal/limits.js';
+import { assertCost, assertFloors, bcryptShortfall, bcryptViolation, resolveVerifyLimits } from '../internal/limits.js';
 
 // OWASP Password Storage Cheat Sheet (2024): bcrypt is acceptable if
 // argon2id / scrypt are unavailable. Work factor ≥ 10 is the floor;
@@ -27,6 +29,10 @@ const DEFAULTS = Object.freeze({
  *   Work factor. Each +1 doubles the compute cost. 10 is the minimum
  *   OWASP will accept; 12 is a modern default; 14 pushes verify to
  *   ~1s on typical server hardware.
+ * @property {boolean} [allowWeakParams=false]
+ *   Mint below the floors hash() enforces (PBKDF2 100,000 / 50,000 iterations,
+ *   scrypt N ≥ 2^14 and 16 MiB, argon2 7168 KiB, bcrypt 10 rounds, 16-byte
+ *   salt). For tests and KAT vectors only.
  * @property {BcryptMode} [mode='prehash-v2']
  *   How to handle passwords longer than 72 bytes — see module notes.
  *   Default `'prehash-v2'` makes every byte contribute without making a
@@ -34,6 +40,9 @@ const DEFAULTS = Object.freeze({
  * @property {import('../internal/limits.js').VerifyLimits} [limits]
  *   Ceilings `rounds` must stay within (same shape as verify's); pass the
  *   same ones to verify().
+ * @property {import('../internal/run-limited.js').LimiterOption} [limiter]
+ *   Concurrency cap for the backend call (see `createLimiter`). Default: the
+ *   package's shared limiter; `false` runs the call directly.
  */
 
 /**
@@ -46,38 +55,6 @@ const DEFAULTS = Object.freeze({
 
 /** Immutable defaults for {@link needsRehash} and preset consumers. */
 export const bcryptDefaults = DEFAULTS;
-
-// See argon2.js for the same one-time-cache pattern.
-/** @type {any} */
-let impl = null;
-let probed = false;
-
-async function loadBcrypt() {
-  if (probed) {
-    if (impl) {
-      return impl;
-    }
-    throw missingPeerError();
-  }
-  try {
-    const mod = await import('bcryptjs');
-    impl = mod.default ?? mod;
-  } catch (cause) {
-    probed = true;
-    throw missingPeerError(cause);
-  }
-  probed = true;
-  return impl;
-}
-
-/** @param {unknown} [cause] */
-function missingPeerError(cause) {
-  return new PasswordError(
-    ErrorCode.MISSING_PEER_DEP,
-    "@exortek/password's bcrypt backend requires the 'bcryptjs' npm package. Install it as a peer:\n\n  yarn add bcryptjs\n\nbcryptjs is pure JavaScript (no native build) and works on Alpine, serverless, and edge runtimes. If you'd rather not use bcrypt at all, scrypt (Node native) or argon2 (peer) are better choices for new deployments.",
-    cause ? { cause } : undefined,
-  );
-}
 
 /**
  * Hash a password with bcrypt via the `bcryptjs` npm package. Requires
@@ -96,16 +73,22 @@ function missingPeerError(cause) {
  * @returns {Promise<string>}
  */
 export async function hash(password, options = {}) {
+  assertLimiterOption(options.limiter, 'bcrypt.options.limiter');
   const rounds = options.rounds ?? DEFAULTS.rounds;
   const mode = options.mode ?? DEFAULTS.mode;
+  if (!BCRYPT_MODES.includes(mode)) {
+    throw invalidArgument(`bcrypt.options.mode must be one of ${BCRYPT_MODES.join(', ')}; got ${JSON.stringify(mode)}`);
+  }
   assertRounds(rounds);
   assertCost(bcryptViolation({ rounds }, resolveVerifyLimits(options.limits, 'bcrypt.options.limits')), 'bcrypt');
+  assertFloors([bcryptShortfall({ rounds })], 'bcrypt', options.allowWeakParams);
   const pwBytes = normalizePassword(password);
   const prepared = preparePasswordForBcrypt(pwBytes, mode);
   const impl = await loadBcrypt();
   // bcryptjs 3.x expects a string; give it one. `prepared` is either a
   // Buffer (short input) or a base64 string (prehash mode) — normalise.
-  return impl.hash(isBuffer(prepared) ? prepared.toString('utf8') : prepared, rounds);
+  const input = isBuffer(prepared) ? prepared.toString('utf8') : prepared;
+  return runLimited(options.limiter, 'bcrypt', () => impl.hash(input, rounds));
 }
 
 /**
@@ -117,11 +100,14 @@ export async function hash(password, options = {}) {
  * omitted, passwords over 72 bytes are checked as `'prehash-v2'` first and
  * then as legacy `'prehash'`, so hashes minted before v2 keep working; use
  * {@link verifyDetailed} to learn that only the legacy form matched. An
- * explicit `mode` checks that mode only.
+ * explicit `mode` checks that mode only; a list of modes is tried in order,
+ * e.g. `['prehash-v2', 'truncate']` while a table holds both this
+ * package's hashes and ones imported from another bcrypt library. An
+ * unknown mode throws `INVALID_ARGUMENT`.
  *
  * @param {string | Buffer | Uint8Array} password
  * @param {string} bcryptHash
- * @param {{ mode?: BcryptMode, limits?: import('../internal/limits.js').VerifyLimits }} [options]
+ * @param {{ mode?: BcryptMode | BcryptMode[], limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption }} [options]
  * @returns {Promise<boolean>}
  */
 export async function verify(password, bcryptHash, options = {}) {
@@ -129,62 +115,28 @@ export async function verify(password, bcryptHash, options = {}) {
 }
 
 /**
- * Like {@link verify}, but also reports whether the hash should be
- * re-minted: `needsRehash` is `true` when the password only matched the
- * legacy `'prehash'` form (long password, hashed before `'prehash-v2'`).
+ * Like {@link verify}, but also reports which mode matched and whether the
+ * hash should be re-minted: `needsRehash` is `true` when the password
+ * matched a mode other than the first one tried — the legacy `'prehash'`
+ * form by default (long password, hashed before `'prehash-v2'`), or a later
+ * entry of a `mode` list.
  *
  * @param {string | Buffer | Uint8Array} password
  * @param {string} bcryptHash
- * @param {{ mode?: BcryptMode, limits?: import('../internal/limits.js').VerifyLimits }} [options]
- * @returns {Promise<{ valid: boolean, needsRehash: boolean }>}
+ * @param {{ mode?: BcryptMode | BcryptMode[], limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption }} [options]
+ * @returns {Promise<{ valid: boolean, needsRehash: boolean, mode?: BcryptMode }>}
  */
 export async function verifyDetailed(password, bcryptHash, options = {}) {
-  const miss = { valid: false, needsRehash: false };
+  assertLimiterOption(options.limiter, 'bcrypt.verify.options.limiter');
+  const modes = resolveBcryptModes(options.mode, 'bcrypt.verify.options.mode');
   const record = parseHash(bcryptHash);
-  if (!record || record.algorithm !== 'bcrypt') {
-    return miss;
+  if (!record) {
+    return { valid: false, needsRehash: false };
   }
-  // Cap `rounds` on the verify side. The bcrypt string format admits
-  // rounds up to 31, meaning 2^31 Blowfish key-schedule iterations
-  // computed synchronously in pure-JS bcryptjs — a single poisoned
-  // stored hash can hang the process indefinitely. The default ceiling
-  // (16) is 16x the cost of the modern default of 12; see `limits`.
-  const limits = resolveVerifyLimits(options.limits);
-  const gotRounds = Number(record.params.rounds);
-  if (!Number.isInteger(gotRounds) || gotRounds < 4 || bcryptViolation({ rounds: gotRounds }, limits)) {
-    return miss;
-  }
-  let pwBytes;
-  try {
-    pwBytes = normalizePassword(password);
-  } catch {
-    return miss;
-  }
-  // Short inputs are identical in every mode; only long ones have a legacy form.
-  const modes = options.mode
-    ? [options.mode]
-    : pwBytes.length > BCRYPT_MAX_INPUT_BYTES
-      ? ['prehash-v2', 'prehash']
-      : [DEFAULTS.mode];
-  const impl = await loadBcrypt();
-  for (const mode of modes) {
-    let prepared;
-    try {
-      prepared = preparePasswordForBcrypt(pwBytes, mode);
-    } catch {
-      return miss;
-    }
-    let ok = false;
-    try {
-      ok = await impl.compare(isBuffer(prepared) ? prepared.toString('utf8') : prepared, bcryptHash);
-    } catch {
-      return miss;
-    }
-    if (ok) {
-      return { valid: true, needsRehash: mode === 'prehash' && !options.mode };
-    }
-  }
-  return miss;
+  const outcome = await verifyBcryptRecord(password, record, { ...options, modes });
+  return outcome.valid
+    ? { valid: true, needsRehash: outcome.needsRehash === true, mode: /** @type {BcryptMode} */ (outcome.mode) }
+    : { valid: false, needsRehash: false };
 }
 
 /**

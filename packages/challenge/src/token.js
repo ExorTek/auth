@@ -16,11 +16,34 @@
  * received minus the trailing tag. Any change to prefix or payload
  * invalidates the signature; a token minted with one prefix cannot be
  * accepted under another even by the same secret.
+ *
+ * Key: the v2 format never uses the secret directly. It signs with
+ * `HMAC-SHA256(secret, 'exortek/challenge/v2/sig')` (see
+ * {@link deriveSigKey}), so a secret shared with another token family
+ * cannot make that family's tokens verify as challenges.
+ *
+ * v1 compatibility: `chall_v1` tokens (and custom-prefix tokens issued
+ * before v2) were signed with the raw secret. They still verify until they
+ * expire; they are never issued anymore. The raw-secret path is removed in
+ * the next major release.
  */
 
-import { assertPrefix as assertTokenPrefix, decodeToken, newTokenId, signToken } from '@exortek/shared/signed-token';
+import { isString } from '@exortek/shared/predicates';
+import {
+  assertPrefix as assertTokenPrefix,
+  decodeToken,
+  hmacSha256,
+  newTokenId,
+  signToken,
+} from '@exortek/shared/signed-token';
 
-export const DEFAULT_PREFIX = 'chall_v1';
+export const DEFAULT_PREFIX = 'chall_v2';
+/** Default prefix of the raw-secret format. Verified, never issued. */
+export const LEGACY_PREFIX = 'chall_v1';
+
+// Domain-separation label. Part of the wire format: changing it
+// invalidates every outstanding token.
+const SIG_LABEL = 'exortek/challenge/v2/sig';
 
 /**
  * Assert a prefix is well-shaped. Throws via the caller's `invalidArg`
@@ -49,15 +72,49 @@ export function newJti() {
 }
 
 /**
- * Sign a payload with `secret` and return the compact token string.
+ * The v2 signature key of a secret.
+ *
+ * @param {Buffer} secret
+ * @returns {Buffer}
+ */
+export function deriveSigKey(secret) {
+  return hmacSha256(secret, SIG_LABEL);
+}
+
+/**
+ * Whether `prefix` names the built-in format rather than a custom one.
+ *
+ * @param {string} prefix
+ * @returns {boolean}
+ */
+export function isDefaultPrefix(prefix) {
+  return prefix === DEFAULT_PREFIX || prefix === LEGACY_PREFIX;
+}
+
+/**
+ * Sign a payload with `key` and return the compact token string. Low-level:
+ * `key` is used as is. {@link signVersioned} is what `createChallenge` calls.
  *
  * @param {object} payload
- * @param {Buffer} secret     32+ raw bytes; caller validates length.
+ * @param {Buffer} key        The HMAC key; caller validates length.
  * @param {string} [prefix]   Wire prefix; defaults to {@link DEFAULT_PREFIX}.
  * @returns {string}
  */
-export function sign(payload, secret, prefix = DEFAULT_PREFIX) {
-  return signToken(payload, secret, prefix);
+export function sign(payload, key, prefix = DEFAULT_PREFIX) {
+  return signToken(payload, key, prefix);
+}
+
+/**
+ * Mint a v2 token: signed with the sub-key of `secret`. A default prefix
+ * (either version) always produces `chall_v2`.
+ *
+ * @param {object} payload
+ * @param {Buffer} secret     32+ raw bytes; caller validates length.
+ * @param {string} prefix
+ * @returns {string}
+ */
+export function signVersioned(payload, secret, prefix) {
+  return signToken(payload, deriveSigKey(secret), isDefaultPrefix(prefix) ? DEFAULT_PREFIX : prefix);
 }
 
 /**
@@ -72,4 +129,31 @@ export function sign(payload, secret, prefix = DEFAULT_PREFIX) {
  */
 export function decode(token, secret, prefix = DEFAULT_PREFIX) {
   return decodeToken(token, secret, prefix);
+}
+
+/**
+ * {@link decode} across both formats.
+ *
+ * With a default prefix (either version) the token's own prefix picks the
+ * key, so a tag never verifies under the other version's key. A custom
+ * prefix carries no version: the sub-keys are tried first, then the raw
+ * secrets for tokens issued before v2.
+ *
+ * @param {string} token
+ * @param {Buffer[]} secrets  Every secret still accepted.
+ * @param {string} prefix
+ * @returns {{ payload: object } | { reason: 'malformed' | 'bad_signature' }}
+ */
+export function decodeVersioned(token, secrets, prefix) {
+  const subKeys = secrets.map(deriveSigKey);
+  if (isDefaultPrefix(prefix)) {
+    return isString(token) && token.startsWith(`${DEFAULT_PREFIX}.`)
+      ? decodeToken(token, subKeys, DEFAULT_PREFIX)
+      : decodeToken(token, secrets, LEGACY_PREFIX);
+  }
+  const parsed = decodeToken(token, subKeys, prefix);
+  if (!('reason' in parsed) || parsed.reason !== 'bad_signature') {
+    return parsed;
+  }
+  return decodeToken(token, secrets, prefix);
 }
