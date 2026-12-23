@@ -32,19 +32,29 @@ defaults, input checks and cost ceilings.
 | `passphrase({ wordList })` | Not checked | Every entry a non-empty string, no duplicates, or `INVALID_ARGUMENT` | Clean up the custom list |
 | `presets.interactive` | argon2id `timeCost: 2`, scrypt `p: 1`, bcrypt `mode: 'prehash'` | argon2id `timeCost: 3`, scrypt `p: 3`, bcrypt `mode: 'prehash-v2'` | Old hashes verify. `needsRehash` with the preset's params flags them |
 | bcrypt default `mode` | `'prehash'`: plain SHA-256 for passwords over 72 bytes | `'prehash-v2'`: keyed HMAC-SHA-256. All presets use it | Nothing. `verify` tries v2, then the old form. See below |
-| `bcrypt.verifyDetailed` | Did not exist | Returns `{ valid, needsRehash }` | Use it to re-hash old long-password hashes on login |
+| `bcrypt.verifyDetailed` | Did not exist | Returns `{ valid, needsRehash, mode }` | Use it to re-hash old long-password hashes on login |
+| bcrypt `mode: 'truncate'` | Cut the bytes at 72 and decoded them, so a character split at the boundary became U+FFFD and foreign hashes of such passwords never verified | The whole input goes to bcrypt, which cuts at byte 72 like other implementations | Nothing |
+| bcrypt `mode` / `bcryptMode` on verify | One mode. An unknown mode returned `false` | One mode or a list tried in order (`['prehash-v2', 'truncate']`). An unknown mode throws `INVALID_ARGUMENT`, on `hash` too | Fix misspelt modes. Use a list while a table holds imported and own hashes |
+| Concurrency of `hash` / `verify` | Unbounded | A shared default limiter: `max(1, UV_THREADPOOL_SIZE − 1)` scrypt / PBKDF2 / argon2 calls and one bcrypt call at once, 256 waiting; past that `QUEUE_FULL` | Map `QUEUE_FULL` to 503. Pass `limiter` (your own `createLimiter()`) or `limiter: false` to change it |
+| `hash()` below a cost floor | Minted the hash | `INVALID_ARGUMENT` below PBKDF2 100,000 / 50,000 iterations, scrypt `N` 2^14 or 16 MiB, argon2 7168 KiB, bcrypt 10 rounds, a 16-byte salt | Fix the parameter unit. Tests may pass `allowWeakParams: true` |
 | `@exortek/password/bcrypt` `preparePasswordForBcrypt` | Exported | Removed | Call `bcrypt.hash` / `bcrypt.verify` |
 | `Buffer` / `Uint8Array` passwords | Invalid UTF-8 bytes became U+FFFD | `INVALID_ARGUMENT` | Hex- or base64-encode binary secrets into a string first |
 | `createHibpClient` with an `http:` endpoint | Accepted | `INVALID_ARGUMENT` | Use `https:`, or pass `allowInsecureEndpoint: true` for a mirror you trust |
 | HIBP response size | Unbounded | Capped by `maxBytes` (default 256 KiB). No redirects | Raise `maxBytes` only for a mirror that needs it |
 | HIBP check of a password with a NUL byte or over the length cap | Checked as is | Throws | Validate the password first |
-| `constantTimeVerify` decoy | Always scrypt at default params. A non-hash stored value returned in about 0 ms | `options.decoy` and `createDecoy(algorithm, params)`. Non-hash values run the decoy too | Pass a decoy that matches your real hashes |
+| `constantTimeVerify` decoy | Always scrypt at default params. A non-hash stored value, or one above the cost ceilings, returned in about 0 ms | `options.decoy` and `createDecoy(algorithm, params)`. Non-hash values, and hashes refused for their cost or malformed parameters, run the decoy too. A bad `decoy` throws `INVALID_ARGUMENT` for every user | Pass a decoy that matches your real hashes |
 | `constantTimeVerify` without `decoy` | No warning | One-time `EXORTEK_PASSWORD_DECOY` process warning | Pass `decoy` to silence it |
-| Stored hashes above the cost ceilings | Verified at any cost | Return `false` without doing the work. Defaults: bcrypt rounds 16, PBKDF2 2,000,000 (SHA-256) / 1,500,000 (SHA-512), scrypt `128 * N * r` 512 MiB and `p` 4, Argon2 memory 256 MiB, passes 6, parallelism 8 | Pass `limits` to `verify`, `constantTimeVerify` and `createHistory` if you store heavier hashes |
+| Stored hashes above the cost ceilings | Verified at any cost | Return `false` without doing the work. Defaults: bcrypt rounds 16, PBKDF2 2,000,000 (SHA-256) / 1,500,000 (SHA-512), scrypt `128 * N * r` 512 MiB and `p` 4, Argon2 memory 256 MiB, passes 6, parallelism 8 | Pass `limits` to `verify`, `constantTimeVerify`, `createHistory` and `needsRehash` if you store heavier hashes. The first refused hash emits an `EXORTEK_PASSWORD_OVER_LIMIT` warning, and `needsRehash` returns `true` for it |
 | `hash()` with options `verify()` would refuse | Stored a hash that never verified | `INVALID_ARGUMENT`: output length outside 16 to 64 bytes, cost above the ceilings, scrypt `r` or `p` above 32 | Pass the same `limits` to `hash()` and `verify()` to go higher |
 | `strength` scores | Common passwords and patterns could score high | Lower for common passwords, l33t spellings, keyboard walks and repeats. New `weaknesses` entries | Expect `policy({ requireMinScore })` and `assertPolicy` to reject more passwords |
 | `policy()` `maxLength` | Counted characters | Counts UTF-8 bytes | Check limits for non-ASCII users |
+| `policy()` `minLength` | Counted UTF-16 units: six emoji passed `minLength: 12` | Counts code points | Nothing |
 | `policy()` violations | No check for blank or control input | New `whitespace-only` and `control-characters` | Handle the new values if you map violations to messages |
+| `policy()` common passwords | Checked only through `requireMinScore` | Rejected by default with `common-password`: list passwords (also l33t and with a trailing year / digits / symbols) and almost all repeated, sequential or keyboard-walk input | Map the new violation. Pass `rejectCommon: false` to turn it off |
+| `policy()` rules of the wrong type | Skipped (`requireMinScore: '3'` turned the rule off) | `INVALID_ARGUMENT`, also for an unknown class and for `denyList` / `userInfo` entries under 3 characters (`null` / `undefined` `userInfo` entries are skipped) | Pass numbers as numbers. Filter short `userInfo` values |
+| `policy()` / `strength()` on input over the length cap | Normalised and scanned all of it | Stop at once: `policy` returns only `too-long`, `strength` returns score 0 with `too-long` | Nothing |
+| `userInfo` in `policy()` / `strength()` | Plain substring match | Also matched through l33t spellings (`4l1c3`) | Nothing |
+| HIBP line matching the password with a malformed count | `parseInt` read it leniently; a non-numeric count meant not pwned | Treated as pwned (`count: 1`) | Nothing |
 
 ## Code changes
 
@@ -96,5 +106,46 @@ for a real one.
 <Callout type="info">
   Hashes for passwords of 72 bytes or less are the same in both modes. Only longer passwords are affected.
 </Callout>
+
+### bcrypt hashes imported from another library
+
+```diff
+- const ok = await verify(input, stored, { bcryptMode: 'truncate' });
++ const ok = await verify(input, stored, { bcryptMode: ['prehash-v2', 'truncate'] });
+```
+
+Both the imported rows and the ones you mint verify. `bcrypt.verifyDetailed` with the same list returns
+`needsRehash: true` for an imported row, so you can re-hash it on login.
+
+### `QUEUE_FULL` from `verify` and `hash`
+
+```diff
+  try {
+    ok = await constantTimeVerify(input, user?.passwordHash, { decoy });
+  } catch (err) {
++   if (err instanceof PasswordError && err.code === ErrorCode.QUEUE_FULL) return res.status(503).end();
+    throw err;
+  }
+```
+
+If you wrapped calls in your own `createLimiter()`, pass it as `limiter` instead of wrapping, so calls are not
+queued twice.
+
+### `policy()` rules
+
+```diff
+- policy(input, { requireMinScore: process.env.MIN_SCORE, userInfo: [user.email, user.initials] });
++ policy(input, {
++   requireMinScore: Number(process.env.MIN_SCORE),
++   userInfo: [user.email, user.initials].filter(v => v && v.length >= 3),
++ });
+```
+
+### Weak parameters in tests
+
+```diff
+- await scrypt.hash(pw, { N: 1024 });
++ await scrypt.hash(pw, { N: 1024, allowWeakParams: true });
+```
 
 The full list of changes is in the [CHANGELOG](https://github.com/ExorTek/auth/blob/master/packages/password/CHANGELOG.md).

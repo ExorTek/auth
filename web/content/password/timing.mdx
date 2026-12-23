@@ -48,8 +48,10 @@ return signIn(user);
 The decoy is a hash of a canonical (never-user-supplied) password,
 minted **once per process** per algorithm and parameter set. It also
 runs when `storedHash` is non-empty but not a hash this package can
-verify (a `!`-locked account, a legacy format), so those rows cost the
-same as an unknown user.
+verify (a `!`-locked account, a legacy format), and when it parses but
+is refused before the KDF runs — its cost is above the
+[limits](/password/verify), or its parameters are malformed — so those
+rows cost the same as an unknown user.
 
 ### Match the decoy to your real hashes
 
@@ -66,7 +68,11 @@ await password.createDecoy(decoy.algorithm, decoy.params); // at boot
 const ok = await password.constantTimeVerify(input, user?.pw_hash, { decoy });
 ```
 
-`decoy` may also be a ready hash string.
+`decoy` may also be a ready hash string. It is validated before the
+stored hash is looked at: anything other than a hash string this package
+can verify, or `{ algorithm, params }` with a supported algorithm and an
+object `params`, throws `INVALID_ARGUMENT` for every user. A typo cannot
+make only the unknown-user path fail.
 
 ## Why not just delay the missing branch?
 

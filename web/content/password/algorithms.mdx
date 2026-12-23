@@ -39,6 +39,27 @@ const stored = await password.argon2.hash(pw, { timeCost: 8, limits });
 await password.argon2.verify(pw, stored, { limits });
 ```
 
+## Cost floors
+
+`hash` also refuses parameters far below current guidance, so a value
+read from configuration with the wrong unit (`iterations: 600` meant as
+thousands, `memoryCost` in MiB instead of KiB) cannot mint a weak hash.
+It throws `INVALID_ARGUMENT`, naming the floor, below:
+
+| Algorithm | Floor                                                  |
+| --------- | ------------------------------------------------------ |
+| pbkdf2    | 100,000 iterations (SHA-256), 50,000 (SHA-512)         |
+| scrypt    | `N` ≥ 2^14 and `128·N·r` ≥ 16 MiB                      |
+| argon2    | `memoryCost` ≥ 7168 KiB, `timeCost` ≥ 1                |
+| bcrypt    | 10 rounds                                              |
+| all       | 16-byte salt (`saltLength`, or a given `salt`)         |
+
+The argon2 floor is the lowest of OWASP's equivalent pairs (7 MiB with
+`t=5`); pick a pair from the cheat sheet, not the floor alone.
+`allowWeakParams: true` mints anyway — for tests and known-answer
+vectors only. `verify` has no floors: existing weak hashes keep working
+and `needsRehash` flags them.
+
 Decoys for `constantTimeVerify` are minted without these ceilings, so a heavy
 decoy never makes the unknown-user path throw while known users get `false`.
 Pass the same `limits` to `constantTimeVerify` that you pass to `verify()`.
@@ -133,10 +154,14 @@ password.pbkdf2.hash(pw, {
 
   Pass the same `mode` to `bcrypt.verify` — bcrypt's format has no room
   to record it inline. If you're migrating hashes minted by a different
-  library that used silent truncation, use `mode: 'truncate'` for verify
-  compatibility, then rehash with `mode: 'prehash-v2'`. Without a `mode`, `verify`
-  also accepts legacy `prehash` hashes; `bcrypt.verifyDetailed` returns
-  `needsRehash: true` when only that legacy form matched.
+  library that used silent truncation, verify with a list —
+  `{ mode: ['prehash-v2', 'truncate'] }` — so both those rows and the ones
+  you mint verify, then rehash: `bcrypt.verifyDetailed` reports the `mode`
+  that matched and `needsRehash: true` when it was not the first.
+  `truncate` hands bcrypt the whole input and lets it cut at byte 72, so a
+  character split at the boundary matches other implementations. Without a
+  `mode`, `verify` also accepts legacy `prehash` hashes, reported the same
+  way. An unknown mode throws `INVALID_ARGUMENT`.
 </Callout>
 
 ## `needsRehash`
