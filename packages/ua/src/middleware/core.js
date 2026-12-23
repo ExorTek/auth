@@ -130,6 +130,31 @@ function hintHeaders(headers, opts) {
   return Object.fromEntries(opts.hints.map(name => [name, headers[name]]));
 }
 
+/** @type {WeakMap<object, PropertyDescriptorMap>} */
+const descriptorCache = new WeakMap();
+
+/**
+ * The property descriptors of a (frozen, shared) parse result, made
+ * configurable again so each request's copy is an ordinary object.
+ *
+ * @param {object} parsed
+ * @returns {PropertyDescriptorMap}
+ */
+function descriptorsOf(parsed) {
+  let descriptors = descriptorCache.get(parsed);
+  if (!descriptors) {
+    descriptors = Object.getOwnPropertyDescriptors(parsed);
+    for (const descriptor of Object.values(descriptors)) {
+      descriptor.configurable = true;
+      if ('value' in descriptor) {
+        descriptor.writable = true;
+      }
+    }
+    descriptorCache.set(parsed, descriptors);
+  }
+  return descriptors;
+}
+
 /**
  * Parse one request and run the callbacks in order: `onBot`, `onUnknown`,
  * `onParsed`. A denied request stops after `onBot`.
@@ -147,9 +172,10 @@ export function runUa(headers, opts, req) {
 
   const bot = opts.detectBots ? detectBot(ua) : null;
   // Copy the lazy getters rather than spreading them — a spread reads every
-  // getter and runs every parser, though most handlers read one field.
+  // getter and runs every parser, though most handlers read one field. The
+  // descriptors are built once per cached parse result.
   const result = /** @type {import('../index.js').UAResult & { bot: import('../bots.js').BotInfo | null }} */ (
-    Object.defineProperties({}, Object.getOwnPropertyDescriptors(parsed))
+    Object.defineProperties({}, descriptorsOf(parsed))
   );
   result.bot = bot;
 
