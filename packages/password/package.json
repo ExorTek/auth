@@ -73,10 +73,14 @@
     "prepack": "cp ../../LICENSE ./LICENSE"
   },
   "peerDependencies": {
+    "@types/node": ">=22.7.4",
     "argon2": ">=0.44.0",
     "bcryptjs": ">=3.0.3"
   },
   "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    },
     "argon2": {
       "optional": true
     },

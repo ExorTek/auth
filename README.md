@@ -56,6 +56,10 @@ Some packages pull in **optional peers** only when you use a feature that needs 
 | `express` **or** `fastify` | middleware adapters | apikey · opaque · passkey · ua · security · session · oauth2 · oidc |
 | `argon2` / `bcrypt` | those hash algorithms | password |
 
+**TypeScript.** Types are included. They need **TypeScript 5.7+** and **`@types/node` 22.7.4+** (an optional peer of
+every package whose types use `Buffer` or `node:crypto`). The declarations reference `@types/node` themselves, so it
+only has to be installed, not listed in `compilerOptions.types`.
+
 ## Packages
 
 Numbered by **dependency order** — a lower number never imports from a higher one, so you can adopt one package at a

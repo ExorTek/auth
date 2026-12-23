@@ -83,12 +83,16 @@
     "node": ">=22.10.0"
   },
   "peerDependencies": {
+    "@types/node": ">=22.7.4",
     "express": ">=4",
     "fastify": ">=4",
     "ioredis": ">=5.0.0",
     "redis": ">=4.0.0"
   },
   "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    },
     "express": {
       "optional": true
     },

@@ -43,6 +43,28 @@ export function createConfig(pkg, options = {}) {
   };
 }
 
+// A declaration that uses a Node.js type: the `Buffer` / `NodeJS` globals or a
+// `node:*` import.
+const USES_NODE_TYPES = /\bBuffer\b|\bNodeJS\.|from ['"]node:/;
+
+/**
+ * Prefix a `/// <reference types="node" />` to every declaration bundle that
+ * uses a Node.js type. TypeScript 6 includes no `@types/*` package by default
+ * (`types: []`), so without it `Buffer` is an error in a consumer's project, or
+ * silently `any` under `skipLibCheck`. A bundle without Node types gets no
+ * reference: it would ask a consumer without `@types/node` for it.
+ *
+ * @returns {import('rollup').Plugin}
+ */
+export function nodeTypesReference() {
+  return {
+    name: 'node-types-reference',
+    renderChunk(code) {
+      return USES_NODE_TYPES.test(code) ? `/// <reference types="node" />\n${code}` : null;
+    },
+  };
+}
+
 /**
  * Second-pass config that flattens each entry's tsc-emitted `.d.ts` into a
  * single self-contained declaration file — inlining the `@exortek/shared`
@@ -79,6 +101,6 @@ export function createDtsConfig(pkg, entries) {
     input: `dist/${name}.d.ts`,
     output: { file: `dist/${name}.d.ts`, format: 'es' },
     external,
-    plugins: [plugin],
+    plugins: [plugin, nodeTypesReference()],
   }));
 }

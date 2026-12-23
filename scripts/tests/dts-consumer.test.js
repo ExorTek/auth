@@ -104,11 +104,13 @@ oidcLogin({ client, cookie: { secret }, onSuccess: ({ res, user }) => res.redire
 export {};
 `;
 
+// `types: []` is TypeScript 6's default: a project does not list `@types/node`
+// just because it is installed, so the declarations must pull it in themselves.
 test('the declarations of every subpath compile for an ESM consumer (nodenext)', () => {
   const diagnostics = compile('esm-nodenext', {
     type: 'module',
     files: { 'all.mts': esmImports + used, 'shapes.mts': shapes },
-    compilerOptions: { module: 'NodeNext', types: ['node'] },
+    compilerOptions: { module: 'NodeNext', types: [] },
   });
   assert.deepEqual(diagnostics, []);
 });

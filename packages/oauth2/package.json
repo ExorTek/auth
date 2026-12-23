@@ -187,12 +187,16 @@
     "@exortek/paseto": "workspace:^"
   },
   "peerDependencies": {
+    "@types/node": ">=22.7.4",
     "express": ">=4.0.0",
     "fastify": ">=4.0.0",
     "ioredis": ">=5.0.0",
     "redis": ">=4.0.0"
   },
   "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    },
     "express": {
       "optional": true
     },

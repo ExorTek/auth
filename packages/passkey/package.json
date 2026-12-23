@@ -41,6 +41,14 @@
     "clean": "rm -rf dist tsconfig.tsbuildinfo",
     "prepack": "cp ../../LICENSE ./LICENSE"
   },
+  "peerDependencies": {
+    "@types/node": ">=22.7.4"
+  },
+  "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    }
+  },
   "keywords": [
     "backend",
     "security",
