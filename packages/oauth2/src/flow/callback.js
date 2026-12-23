@@ -305,8 +305,10 @@ async function fetchProfile(provider, ep, tokens, idClaims) {
  */
 function resolveUser(provider, raw, idClaims, { query, unverifiedEmail }, warnings) {
   const mapped = provider.def.mapUser(raw, idClaims);
-  if (!isNonEmptyString(mapped.sub)) {
-    throw new OAuth2Error(ErrorCode.SUB_MISMATCH, `${provider.id} did not yield a stable subject id`);
+  // The one subject check for every provider: an answer without a user id
+  // (a provider error body, an empty profile) must never log anyone in.
+  if (!isObject(mapped) || !isNonEmptyString(mapped.sub)) {
+    throw new OAuth2Error(ErrorCode.INVALID_SUBJECT, `${provider.id} did not return a usable user id`);
   }
 
   /** @type {Record<string, unknown>} */

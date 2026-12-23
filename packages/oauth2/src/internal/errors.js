@@ -27,6 +27,8 @@ export const ErrorCode = Object.freeze({
   ISSUER_MISMATCH: 'ISSUER_MISMATCH',
   NONCE_MISMATCH: 'NONCE_MISMATCH',
   SUB_MISMATCH: 'SUB_MISMATCH',
+  // The provider's answer yields no user id that is a non-empty string.
+  INVALID_SUBJECT: 'INVALID_SUBJECT',
   AUDIENCE_MISMATCH: 'AUDIENCE_MISMATCH',
   ID_TOKEN_INVALID: 'ID_TOKEN_INVALID',
   CONTEXT_MISMATCH: 'CONTEXT_MISMATCH',
@@ -70,6 +72,7 @@ export class OAuth2Error extends BaseError {
     [ErrorCode.PROVIDER_ERROR]: 400,
     [ErrorCode.TOKEN_EXCHANGE_FAILED]: 502,
     [ErrorCode.USERINFO_FAILED]: 502,
+    [ErrorCode.INVALID_SUBJECT]: 502,
     [ErrorCode.DISCOVERY_FAILED]: 502,
     [ErrorCode.NETWORK_ERROR]: 502,
   };

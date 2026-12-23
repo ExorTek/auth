@@ -9,7 +9,7 @@
  * import { twitter } from '@exortek/oauth2/providers/twitter';
  * twitter({ clientId, clientSecret });
  */
-import { defineProvider } from './_base.js';
+import { defineProvider, subjectId } from './_base.js';
 
 export const twitter = defineProvider({
   id: 'twitter',
@@ -24,7 +24,8 @@ export const twitter = defineProvider({
   mapUser: raw => {
     const data = /** @type {Record<string, any>} */ (raw?.data ?? {});
     return {
-      sub: String(data.id),
+      // `undefined` when X sent no id; the callback refuses that login.
+      sub: /** @type {string} */ (subjectId(data.id)),
       name: data.name,
       picture: data.profile_image_url,
     };

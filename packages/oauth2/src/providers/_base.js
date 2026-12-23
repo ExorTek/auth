@@ -28,6 +28,23 @@ export const USER_AGENT = 'exortek-oauth2';
 export const OIDC_DEFAULT_SCOPES = /** @type {string[]} */ (Object.freeze(['openid', 'email', 'profile']));
 
 /**
+ * A provider's user id as a subject string: a non-empty string as is, a
+ * non-negative integer (GitHub's numeric ids) as its decimal string, and
+ * anything else — missing, `null`, an object, a boolean — as `undefined`,
+ * which the callback refuses. `String(raw.id)` would turn a missing id
+ * into the subject `"undefined"`.
+ *
+ * @param {unknown} value
+ * @returns {string | undefined}
+ */
+export function subjectId(value) {
+  if (isNonEmptyString(value)) {
+    return value;
+  }
+  return Number.isSafeInteger(value) && /** @type {number} */ (value) >= 0 ? String(value) : undefined;
+}
+
+/**
  * The `mapUser` for a provider that returns the registered OIDC claims
  * (OIDC Core §5.1) under their own names.
  *

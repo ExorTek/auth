@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 
+import { generate } from '@exortek/jwk/generate';
+import { sign } from '@exortek/jwt';
+
 import { createOAuth, ErrorCode, OAuth2Error } from '../src/index.js';
 
 const OKTA = 'https://okta.test/oauth2/default';
@@ -17,10 +20,12 @@ const NAMES = readdirSync(new URL('../src/providers/', import.meta.url))
 
 /** @type {Record<string, Function>} */
 const factories = {};
+let keys;
 before(async () => {
   for (const name of NAMES) {
     factories[name] = (await import(`../src/providers/${name}.js`))[name];
   }
+  keys = await generate('RSA', { modulusLength: 2048, kid: 'k1', alg: 'RS256', use: 'sig' });
 });
 
 /** @type {{ token: (body: URLSearchParams) => unknown, profile?: unknown }} */
@@ -43,6 +48,9 @@ before(() => {
     if ((init.method ?? 'GET') === 'POST') {
       return json(await scenario.token(new URLSearchParams(init.body)));
     }
+    if (/keys|certs|jwks/.test(pathname)) {
+      return json({ keys: [keys.publicJwk] });
+    }
     if (/emails/.test(pathname)) {
       return json([]);
     }
@@ -53,6 +61,8 @@ after(() => {
   globalThis.fetch = realFetch;
 });
 
+let nonce;
+
 /** Start a flow for one preset and complete it against the current scenario. */
 async function login(name, sc) {
   scenario = sc;
@@ -62,7 +72,9 @@ async function login(name, sc) {
     providers: [factories[name]({ ...CREDS, ...EXTRA[name] })],
   });
   const { url, session } = await oauth.authorize(name);
-  const state = new URL(url).searchParams.get('state');
+  const params = new URL(url).searchParams;
+  nonce = params.get('nonce');
+  const state = params.get('state');
   return oauth.callback(name, { code: 'code', state }, { session });
 }
 
@@ -109,4 +121,112 @@ test('a refused token response never copies a token into the error details', asy
     login('github', { token: () => ({ error: 'invalid_grant', access_token: 'AT', refresh_token: 'RT' }) }),
     err => !JSON.stringify(err.details).includes('AT') && !JSON.stringify(err.details).includes('RT'),
   );
+});
+
+const isOidc = name => factories[name](CREDS_FOR(name)).def.kind === 'oidc';
+const CREDS_FOR = name => ({ ...CREDS, ...EXTRA[name] });
+const issuerOf = name => {
+  if (name === 'okta') {
+    return OKTA;
+  }
+  const def = factories[name](CREDS_FOR(name)).def;
+  return typeof def.issuer === 'string' ? def.issuer : `${new URL(def.authorizationEndpoint).origin}/${TID}/v2.0`;
+};
+const idTokenResponse = (name, claims) => async () => ({
+  access_token: 'AT',
+  token_type: 'Bearer',
+  id_token: await sign({ nonce, tid: TID, ...claims }, keys.privateJwk, {
+    alg: 'RS256',
+    kid: 'k1',
+    issuer: issuerOf(name),
+    audience: CREDS.clientId,
+    expiresIn: 300,
+  }),
+});
+
+// Where each plain OAuth 2.0 preset reads the user id from its profile.
+const ID_FIELD = {
+  twitter: v => ({ data: { id: v, name: 'n' } }),
+  amazon: v => ({ user_id: v }),
+  bitbucket: v => ({ uuid: v }),
+};
+const profileWith = (name, v) => (ID_FIELD[name] ? ID_FIELD[name](v) : { id: v });
+const tokenOk = () => ({ access_token: 'AT', token_type: 'bearer' });
+
+const BAD_IDS = [
+  ['no id', undefined],
+  ['id null', null],
+  ['id {}', {}],
+  ['id []', []],
+  ['id false', false],
+  ['id ""', ''],
+  ['id 1.5', 1.5],
+  ['id -1', -1],
+];
+
+for (const name of NAMES) {
+  test(`${name}: a profile without a usable user id refuses the login`, async () => {
+    if (isOidc(name)) {
+      // The subject comes from the verified id_token; a UserInfo answer may
+      // not replace it with something that is not a non-empty string.
+      await assert.rejects(
+        login(name, { token: idTokenResponse(name, {}), profile: {} }),
+        refusedWith(ErrorCode.ID_TOKEN_INVALID),
+        'id_token without sub',
+      );
+      if (!factories[name](CREDS_FOR(name)).def.userinfoEndpoint && name !== 'okta') {
+        return;
+      }
+      for (const sub of [123, null, '', {}]) {
+        await assert.rejects(
+          login(name, { token: idTokenResponse(name, { sub: 'sub-1' }), profile: { sub } }),
+          refusedWith(ErrorCode.INVALID_SUBJECT),
+          `userinfo sub ${JSON.stringify(sub)}`,
+        );
+      }
+      return;
+    }
+    for (const [label, id] of BAD_IDS) {
+      await assert.rejects(
+        login(name, { token: tokenOk, profile: profileWith(name, id) }),
+        refusedWith(ErrorCode.INVALID_SUBJECT),
+        label,
+      );
+    }
+    await assert.rejects(
+      login(name, { token: tokenOk, profile: { message: 'Bad credentials' } }),
+      refusedWith(ErrorCode.INVALID_SUBJECT),
+      'error body as profile',
+    );
+  });
+
+  test(`${name}: a genuine user id still logs in`, async () => {
+    if (isOidc(name)) {
+      const { user } = await login(name, { token: idTokenResponse(name, { sub: 'sub-1' }), profile: {} });
+      assert.equal(user.sub, 'sub-1');
+      return;
+    }
+    const { user } = await login(name, { token: tokenOk, profile: profileWith(name, 'abc') });
+    assert.equal(user.sub, 'abc');
+  });
+}
+
+test('github: a numeric user id becomes its decimal string', async () => {
+  const { user } = await login('github', { token: tokenOk, profile: { id: 123 } });
+  assert.equal(user.sub, '123');
+});
+
+test('a custom provider whose mapUser yields no subject is refused', async () => {
+  const { defineProvider } = await import('../src/index.js');
+  const custom = defineProvider({
+    id: 'custom',
+    kind: 'oauth2',
+    authorizationEndpoint: 'https://idp.test/authorize',
+    tokenEndpoint: 'https://idp.test/token',
+    userinfoEndpoint: 'https://idp.test/me',
+    mapUser: raw => ({ sub: /** @type {any} */ (raw.id) }),
+  });
+  factories.custom = custom;
+  await assert.rejects(login('custom', { token: tokenOk, profile: { id: 7 } }), refusedWith(ErrorCode.INVALID_SUBJECT));
+  delete factories.custom;
 });

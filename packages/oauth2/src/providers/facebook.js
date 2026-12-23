@@ -12,7 +12,7 @@
  * facebook({ clientId, clientSecret });                  // default version
  * facebook({ clientId, clientSecret, version: 'v25.0' }); // pin a version
  */
-import { defineProvider } from './_base.js';
+import { defineProvider, subjectId } from './_base.js';
 
 // A recent, well-supported Graph version. Overridable per app so callers
 // can match whatever their Meta app is pinned to without waiting on us.
@@ -28,7 +28,7 @@ export const facebook = defineProvider(({ version = DEFAULT_VERSION }) => ({
   defaultScopes: ['email', 'public_profile'],
   mapUser: raw =>
     /** @type {import('./_base.js').NormalizedUserFields} */ ({
-      sub: String(raw.id),
+      sub: subjectId(raw.id),
       email: raw.email,
       name: raw.name,
       picture: /** @type {any} */ (raw.picture)?.data?.url,

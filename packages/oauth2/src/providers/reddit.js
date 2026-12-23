@@ -9,7 +9,7 @@
  * import { reddit } from '@exortek/oauth2/providers/reddit';
  * reddit({ clientId, clientSecret });
  */
-import { defineProvider, USER_AGENT } from './_base.js';
+import { defineProvider, USER_AGENT, subjectId } from './_base.js';
 import { isString } from '@exortek/shared/predicates';
 
 export const reddit = defineProvider({
@@ -28,7 +28,7 @@ export const reddit = defineProvider({
   userinfoHeaders: { 'user-agent': USER_AGENT },
   mapUser: raw =>
     /** @type {import('./_base.js').NormalizedUserFields} */ ({
-      sub: String(raw.id),
+      sub: subjectId(raw.id),
       name: raw.name,
       picture: (isString(raw.icon_img) ? raw.icon_img.split('?')[0] : undefined) ?? raw.snoovatar_img,
     }),

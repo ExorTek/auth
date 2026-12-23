@@ -5,7 +5,7 @@
  * import { discord } from '@exortek/oauth2/providers/discord';
  * discord({ clientId, clientSecret });
  */
-import { defineProvider } from './_base.js';
+import { defineProvider, subjectId } from './_base.js';
 
 export const discord = defineProvider({
   id: 'discord',
@@ -17,7 +17,7 @@ export const discord = defineProvider({
   defaultScopes: ['identify', 'email'],
   mapUser: raw =>
     /** @type {import('./_base.js').NormalizedUserFields} */ ({
-      sub: String(raw.id),
+      sub: subjectId(raw.id),
       email: raw.email,
       emailVerified: raw.verified,
       name: raw.global_name ?? raw.username,
