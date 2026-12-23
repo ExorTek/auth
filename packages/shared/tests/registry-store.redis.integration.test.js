@@ -123,6 +123,16 @@ forEachRedisDriver('registry store over redis', ({ test, client, ns, raw }) => {
     });
   });
 
+  test('add with a family and deleteAll({ familyId }) work on this topology', async () => {
+    // On a cluster the record and its family index sit in different slots,
+    // so add must not write both from one script, whichever driver it is.
+    const store = mkStore('fam-topo');
+    await store.add('a', future(), { familyId: 'f', usedAt: null });
+    await store.add('b', future(), { familyId: 'f', usedAt: null });
+    assert.equal(await store.deleteAll({ familyId: 'f' }), 2);
+    assert.equal(await store.has('a'), false);
+  });
+
   test('markUsed on a missing key returns null', async () => {
     assert.equal(await mkStore('missing').markUsed('nope', 1), null);
   });

@@ -62,7 +62,7 @@
 import { createBoundedMap, isStoreFull } from './bounded-map.js';
 import { isObject, isNonEmptyString, isFiniteNumber, isInteger, isFunction } from './predicates.js';
 import { assertRedisClient } from './redis-guard.js';
-import { createRedisHelpers, detectDialect, evalScript } from './redis-helpers.js';
+import { createRedisHelpers, detectDialect, evalScript, isClusterClient } from './redis-helpers.js';
 import { createSweeper } from './sweeper.js';
 import { attemptId } from './random.js';
 import { errorMessage } from './errors.js';
@@ -571,7 +571,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
   const helpers = createRedisHelpers(client, dialect, msg => fail(`redis-store: ${msg}`));
   // A record key and its family index hash to different cluster slots, so a
   // cluster client cannot write both from one script.
-  const cluster = isFunction(client.nodes);
+  const cluster = isClusterClient(client);
   // One SREM for many members (helpers.srem takes one).
   const sremMany = (/** @type {string} */ key, /** @type {string[]} */ members) =>
     isFunction(client.srem) ? client.srem(key, ...members) : client.sRem(key, members);
