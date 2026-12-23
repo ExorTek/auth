@@ -184,7 +184,7 @@ if (res.valid && res.needsRehash) {
 }
 ```
 
-Rotate a pepper by prepending the new one and keeping the old until every key has drifted to the new hash (either via `rehashApiKey` on natural verifies or via a batch job on a maintenance window). Then drop the old pepper.
+Rotate a pepper by prepending the new one and keeping the old until every key has moved to the new hash. Only the raw key can be rehashed, so keys move one at a time, through `rehashApiKey` when they are next verified; a batch job over the stored records cannot do it. A key that is not used before you drop the old pepper stops verifying, so revoke and reissue those keys instead.
 
 Turning peppers on for keys minted without one works the same way. A record with no `pepperVersion` is also checked against its unpeppered hash; a match verifies with `needsRehash: true`, and `rehashApiKey` moves it to the newest pepper.
 
