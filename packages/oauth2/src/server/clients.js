@@ -86,8 +86,31 @@ export function defineClient(config) {
     throw invalidArgument(`client ${config.clientId}: requireSignedRequestObject must be a boolean`);
   }
 
-  if (config.skipConsent !== undefined && !isBoolean(config.skipConsent)) {
-    throw invalidArgument(`client ${config.clientId}: skipConsent must be a boolean`);
+  // Every flag and list is type-checked: a record in another shape (a
+  // space-separated scope string, a flag stored as 1 or "true") would
+  // otherwise read as "no restriction" and run with wider rights.
+  const fields = /** @type {Record<string, unknown>} */ (config);
+  for (const flag of ['skipConsent', 'requirePushedAuthorizationRequests', 'dpopBoundAccessTokens']) {
+    if (fields[flag] !== undefined && !isBoolean(fields[flag])) {
+      throw invalidArgument(`client ${config.clientId}: ${flag} must be a boolean`);
+    }
+  }
+  for (const list of ['scope', 'grantTypes', 'responseTypes']) {
+    if (fields[list] !== undefined && !isStringList(fields[list])) {
+      throw invalidArgument(`client ${config.clientId}: ${list} must be an array of non-empty strings`);
+    }
+  }
+  if (config.responseTypes !== undefined && config.responseTypes.some(type => type !== 'code')) {
+    throw invalidArgument(`client ${config.clientId}: responseTypes may only contain "code"`);
+  }
+  if (config.jwksUri !== undefined && !isNonEmptyString(config.jwksUri)) {
+    throw invalidArgument(`client ${config.clientId}: jwksUri must be a non-empty string`);
+  }
+  if (
+    config.jwks !== undefined &&
+    !(isObject(config.jwks) && isArray(config.jwks.keys) && config.jwks.keys.every(isObject))
+  ) {
+    throw invalidArgument(`client ${config.clientId}: jwks must be a JWK Set ({ keys: object[] })`);
   }
   if (config.resources !== undefined) {
     assertResourceList(config.resources, `client ${config.clientId}: resources`);
@@ -128,6 +151,14 @@ export function defineClient(config) {
     isPublic,
     skipConsent: config.skipConsent === true,
   });
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is string[]}
+ */
+function isStringList(value) {
+  return isArray(value) && value.every(isNonEmptyString);
 }
 
 // Two or more dot-separated DNS-style labels, e.g. com.example.app.
