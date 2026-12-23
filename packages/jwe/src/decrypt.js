@@ -16,6 +16,7 @@ import { assertAllowed, requireAllowlist } from './internal/allowlist.js';
 import { resolveKey } from './internal/resolver.js';
 import { contentDecrypt } from './internal/content.js';
 import {
+  assertHeaderKid,
   assertHeaderObject,
   assertKnownCriticalHeaders,
   checkCrit,
@@ -87,6 +88,7 @@ export async function decrypt(token, key, options) {
 
   const { encHeader, encKey, encIv, encCiphertext, encTag } = splitCompact(token);
   const header = assertHeaderObject(b64uDecodeJson(encHeader));
+  assertHeaderKid(header);
 
   assertAllowed(header, algAllowlist, encAllowlist, 'token');
   checkCrit(header, options);

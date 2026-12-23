@@ -221,3 +221,28 @@ test('knownCriticalHeaders refuses a string instead of iterating its characters'
   assert.equal((await decrypt(token, key, { ...opts, knownCriticalHeaders: ['e'] })).payload.a, 1);
   assert.equal((await decrypt(token, key, { ...opts, knownCriticalHeaders: new Set(['e']) })).payload.a, 1);
 });
+
+// kid must be a string (RFC 7516 §4.1.6) before any resolver sees it
+
+test('a non-string kid is INVALID_HEADER and never reaches the resolver', async () => {
+  const key = randomBytes(32);
+  let calls = 0;
+  const resolver = () => {
+    calls += 1;
+    return key;
+  };
+  const opts = { alg: ['dir', 'A256KW'], enc: ['A256GCM'] };
+  for (const kid of [{ $ne: null }, ['a'], 5, null, true]) {
+    const token = forgeDir({ alg: 'dir', enc: 'A256GCM', kid }, key);
+    await assert.rejects(decrypt(token, resolver, opts), isCode(ErrorCode.INVALID_HEADER), JSON.stringify(kid));
+
+    const jwe = await encryptJson({ a: 1 }, [{ key, alg: 'A256KW' }], { enc: 'A256GCM' });
+    const perRecipient = { ...jwe, recipients: [{ ...jwe.recipients[0], header: { alg: 'A256KW', kid } }] };
+    await assert.rejects(decryptJson(perRecipient, resolver, opts), isCode(ErrorCode.INVALID_HEADER));
+    const shared = { ...jwe, unprotected: { kid } };
+    await assert.rejects(decryptJson(shared, resolver, opts), isCode(ErrorCode.INVALID_HEADER));
+    const prot = { ...jwe, protected: b64u(JSON.stringify({ enc: 'A256GCM', kid })) };
+    await assert.rejects(decryptJson(prot, resolver, opts), isCode(ErrorCode.INVALID_HEADER));
+  }
+  assert.equal(calls, 0);
+});

@@ -264,3 +264,17 @@ export function assertKnownCriticalHeaders(value, fnName) {
     throw invalidArgument(`${fnName}.options.knownCriticalHeaders must be an array of strings.`);
   }
 }
+
+/**
+ * Refuse a header whose `kid` is present but not a string (RFC 7516
+ * §4.1.6). The header is attacker-chosen and reaches the caller's key
+ * resolver before any tag is checked: an object or array there could
+ * turn a lookup such as `db.keys.findOne({ kid })` into a query operator.
+ *
+ * @param {Record<string, unknown>} header
+ */
+export function assertHeaderKid(header) {
+  if (header.kid !== undefined && !isString(header.kid)) {
+    throw new JweError(ErrorCode.INVALID_HEADER, '"kid" header parameter must be a string.');
+  }
+}

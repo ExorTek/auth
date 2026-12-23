@@ -20,6 +20,7 @@ import { resolveKey } from './internal/resolver.js';
 import { contentEncrypt, contentDecrypt } from './internal/content.js';
 import {
   assertCritForEncrypt,
+  assertHeaderKid,
   assertHeaderObject,
   assertKnownCriticalHeaders,
   checkCrit,
@@ -251,6 +252,7 @@ export async function decryptJson(jwe, key, options) {
       throw new JweError(ErrorCode.INVALID_HEADER, '"crit" must appear in the protected header only.');
     }
     const header = { ...protectedHeader, ...sharedUnprotected, ...perRecipient };
+    assertHeaderKid(header);
     try {
       assertAllowed(header, algAllowlist, encAllowlist, 'recipient');
       checkCrit(header, options);
@@ -333,8 +335,7 @@ export async function decryptJson(jwe, key, options) {
  */
 function isKeyNotFound(err) {
   return (
-    isObject(err) &&
-    /** @type {any} */ ((err).code === 'KEY_NOT_FOUND' || /** @type {any} */ (err).keyNotFound === true)
+    isObject(err) && /** @type {any} */ (err.code === 'KEY_NOT_FOUND' || /** @type {any} */ (err).keyNotFound === true)
   );
 }
 
