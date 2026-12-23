@@ -424,6 +424,101 @@ describe('client fastify onError', () => {
   });
 });
 
+describe('client express async onSuccess', () => {
+  const SECRET = 'oidc-flow-secret-0123456789abcdef-xyz';
+  const client = {
+    authorize: async () => ({ url: 'https://op.example/auth', session: '{"state":"s","createdAt":1}' }),
+    handleCallback: async () => ({ claims: { sub: 'user-1' } }),
+  };
+  const failing = async () => {
+    throw new Error('db down');
+  };
+
+  /**
+   * Run start for a sealed flow cookie, then call the callback the way
+   * Express 4 does: its returned promise is ignored.
+   */
+  async function dispatch(config) {
+    const login = oidcLogin({ client, cookie: { secret: SECRET }, ...config });
+    const started = mockRes();
+    started.redirect = () => {};
+    await login.start({}, started, () => {});
+    const cookie = String(started.headers['Set-Cookie']).split(';')[0];
+
+    const rejections = [];
+    const onRejection = reason => rejections.push(reason);
+    process.on('unhandledRejection', onRejection);
+    const nextCalls = [];
+    try {
+      login.callback({ headers: { cookie }, query: { code: 'c', state: 's' } }, mockRes(), err => nextCalls.push(err));
+      await new Promise(resolve => setTimeout(resolve, 20));
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+    return { nextCalls, rejections };
+  }
+
+  it('routes a rejecting async onSuccess to onError', async () => {
+    const seen = [];
+    const { nextCalls, rejections } = await dispatch({
+      onSuccess: failing,
+      onError: ({ error }) => seen.push(error.message),
+    });
+    assert.deepEqual(seen, ['db down']);
+    assert.deepEqual(nextCalls, []);
+    assert.deepEqual(rejections, []);
+  });
+
+  it('routes a rejecting async onSuccess to next without onError', async () => {
+    const { nextCalls, rejections } = await dispatch({ onSuccess: failing });
+    assert.deepEqual(
+      nextCalls.map(e => e.message),
+      ['db down'],
+    );
+    assert.deepEqual(rejections, []);
+  });
+
+  it('routes a rejecting async onError to next', async () => {
+    const { nextCalls, rejections } = await dispatch({
+      onSuccess: failing,
+      onError: async () => {
+        throw new Error('logger down');
+      },
+    });
+    assert.deepEqual(
+      nextCalls.map(e => e.message),
+      ['logger down'],
+    );
+    assert.deepEqual(rejections, []);
+  });
+
+  it('does not touch the cookie header again once onSuccess has answered', async () => {
+    const login = oidcLogin({
+      client,
+      cookie: { secret: SECRET },
+      onSuccess: async ({ res }) => {
+        res.headersSent = true;
+        throw new Error('after send');
+      },
+      onError: () => {},
+    });
+    const started = mockRes();
+    started.redirect = () => {};
+    await login.start({}, started, () => {});
+    const cookie = String(started.headers['Set-Cookie']).split(';')[0];
+    const res = mockRes();
+    const writes = [];
+    res.setHeader = (name, value) => {
+      if (res.headersSent) {
+        throw new Error('ERR_HTTP_HEADERS_SENT');
+      }
+      writes.push(value);
+    };
+    await login.callback({ headers: { cookie }, query: {} }, res, () => {});
+    assert.equal(writes.length, 1);
+  });
+});
+
 describe('provider fastify plugin with a slow onSend hook', () => {
   it('sends each response once', async () => {
     // An async route handler that sends without returning the reply makes

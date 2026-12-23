@@ -43,9 +43,10 @@ export function oauthLogin(config) {
   const flow = createLoginFlow(config);
   const cfg = flow.config;
   return {
-    start: async (/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) =>
+    start: settled(async (req, res, next) =>
       send(cfg, await flow.start({ provider: req.params.provider }), req, res, next),
-    callback: async (/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) => {
+    ),
+    callback: settled(async (req, res, next) => {
       const outcome = await flow.callback({
         provider: req.params.provider,
         method: req.method,
@@ -55,7 +56,7 @@ export function oauthLogin(config) {
         form: req,
       });
       return send(cfg, outcome, req, res, next);
-    },
+    }),
     method: cfg.mode === 'api' ? 'post' : 'get',
     loginPath: cfg.loginPath,
     callbackPath: cfg.callbackPath,
@@ -81,13 +82,32 @@ export function mountOAuthLogin(app, config) {
 // SEND
 
 /**
+ * Wrap an async handler so it never hands a rejected promise to the router:
+ * Express 4 ignores the promise a handler returns, so a rejection left in it
+ * is unhandled and ends the process. Whatever escapes goes to `next(err)`.
+ *
+ * @param {(req: any, res: any, next: Function) => Promise<unknown>} handler
+ * @returns {(req: any, res: any, next: Function) => Promise<void>}
+ */
+function settled(handler) {
+  return async (req, res, next) => {
+    try {
+      await handler(req, res, next);
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+/**
  * Apply a {@link import('./core.js').LoginOutcome} to an Express response.
  *
  * @param {ReturnType<typeof createLoginFlow>['config']} cfg
  * @param {import('./core.js').LoginOutcome} outcome
  * @param {any} req @param {any} res @param {Function} next
+ * @returns {Promise<unknown>}  an error thrown by `onError` rejects it; {@link settled} passes it to `next`
  */
-function send(cfg, outcome, req, res, next) {
+async function send(cfg, outcome, req, res, next) {
   for (const cookie of outcome.setCookies) {
     appendSetCookieExpress(res, cookie);
   }
@@ -102,7 +122,8 @@ function send(cfg, outcome, req, res, next) {
   }
   try {
     if (isFunction(cfg.onSuccess)) {
-      return cfg.onSuccess({ req, res, ...outcome.result });
+      // Awaited, so an async onSuccess that rejects reaches onError too.
+      return await cfg.onSuccess({ req, res, ...outcome.result });
     }
     // api: the client receives the resolved identity; web: attach and continue.
     if (cfg.mode === 'api') {

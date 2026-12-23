@@ -9,7 +9,7 @@
  * import { github } from '@exortek/oauth2/providers/github';
  * github({ clientId, clientSecret });
  */
-import { defineProvider, USER_AGENT } from './_base.js';
+import { defineProvider, USER_AGENT, subjectId } from './_base.js';
 import { isArray, isString } from '@exortek/shared/predicates';
 
 export const github = defineProvider({
@@ -26,7 +26,7 @@ export const github = defineProvider({
     const emails = isArray(raw.emails) ? raw.emails : [];
     const primary = emails.find(e => e && e.primary) ?? emails.find(e => e && e.verified) ?? emails[0];
     return /** @type {import('./_base.js').NormalizedUserFields} */ ({
-      sub: String(raw.id),
+      sub: subjectId(raw.id),
       email: primary?.email ?? (isString(raw.email) ? raw.email : undefined),
       emailVerified: primary ? primary.verified === true : undefined,
       name: raw.name ?? raw.login,

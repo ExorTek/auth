@@ -494,6 +494,8 @@ export function createLoginFlow(config) {
    * @returns {Promise<LoginOutcome>}
    */
   async function callback({ provider, method, query, body, cookieHeader, form }) {
+    /** @type {unknown} */
+    let state;
     try {
       let done;
       if (api) {
@@ -502,6 +504,7 @@ export function createLoginFlow(config) {
       } else {
         const cookies = parseCookies(cookieHeader);
         const fields = method === 'POST' ? await readFormBody(form) : query;
+        state = /** @type {Record<string, unknown>} */ (fields)?.state;
         done = await completeLogin(cfg, provider, /** @type {Record<string, unknown>} */ (fields), {
           cookieValue: cookies[cfg.cookieName],
           bindingValue: cookies[cfg.bindingCookieName],
@@ -513,12 +516,25 @@ export function createLoginFlow(config) {
       const json = { user: result.user, warnings: result.warnings, provider: result.provider };
       return { type: 'result', result, json, setCookies: done.clearCookie ? [expire(done.clearCookie)] : [] };
     } catch (error) {
-      const setCookies = cfg.failureClearCookie ? [expire(cfg.failureClearCookie)] : [];
+      const keep = notThisFlow(error) || !isNonEmptyString(state);
+      const setCookies = cfg.failureClearCookie && !keep ? [expire(cfg.failureClearCookie)] : [];
       return { type: 'error', error, setCookies };
     }
   }
 
   return { config: cfg, start, callback };
+}
+
+// A callback refused for one of these, or one that carries no `state`, was
+// never tied to the flow cookie this browser holds: it is a link from
+// someone else's flow or from none. Expiring the cookie would cancel the
+// login this browser has in progress.
+/** @type {Set<string>} */
+const NOT_THIS_FLOW = new Set([ErrorCode.STATE_MISMATCH, ErrorCode.SESSION_MISMATCH, ErrorCode.CONTEXT_MISMATCH]);
+
+/** @param {unknown} error @returns {boolean} */
+function notThisFlow(error) {
+  return error instanceof OAuth2Error && NOT_THIS_FLOW.has(error.code);
 }
 
 /**

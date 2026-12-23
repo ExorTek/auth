@@ -16,7 +16,7 @@ import { resolveRedirectUri } from './internal/redirect-uri.js';
 import { serializeSession, deserializeSession } from './internal/session.js';
 import { resolveEndpoints } from './flow/endpoints.js';
 import { buildAuthorization } from './flow/authorize.js';
-import { handleCallback } from './flow/callback.js';
+import { assertSessionBinding, handleCallback } from './flow/callback.js';
 import { tokenEndpointRequest } from './flow/client-auth.js';
 import { invalidArgument } from './internal/guards.js';
 
@@ -228,7 +228,7 @@ export function createOAuth(config) {
 
   /**
    * @param {Record<string, unknown>} query
-   * @param {{ session?: string }} options
+   * @param {{ session?: string, sessionBinding?: string }} options
    * @returns {Promise<import('./internal/session.js').FlowSession>}
    */
   async function loadSession(query, options) {
@@ -244,9 +244,13 @@ export function createOAuth(config) {
       if (!isNonEmptyString(stored)) {
         throw new OAuth2Error(ErrorCode.STATE_MISMATCH, 'no stored session for this `state` (expired or replayed)');
       }
+      const session = deserializeSession(stored);
+      // `state` is in a URL anyone can hand on: a callback from another
+      // browser is refused before it can consume the flow it names.
+      assertSessionBinding(session, options.sessionBinding);
       // Single-use: consume the stored session so a replayed callback fails.
       await store.delete(key);
-      return assertFresh(deserializeSession(stored));
+      return assertFresh(session);
     }
     throw new OAuth2Error(ErrorCode.MISSING_STATE, 'no session provided and no store configured');
   }

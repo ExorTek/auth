@@ -4,7 +4,7 @@
  * control here is on by default with no off-switch.
  */
 import { timingSafeEqualString } from '@exortek/shared/timing-safe';
-import { isArray, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
+import { isArray, isFunction, isNonEmptyString, isObject, isString } from '@exortek/shared/predicates';
 import { createRemoteJWKS } from '@exortek/jwks';
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
@@ -91,24 +91,35 @@ function validateSession(provider, opts) {
     throw new OAuth2Error(ErrorCode.STATE_MISMATCH, 'callback `state` does not match the flow session');
   }
 
+  // The same browser that started the flow must finish it. Checked before
+  // the callback's own content is read: in store mode `state` alone finds
+  // the flow, and it travels in a URL anyone can hand on.
+  assertSessionBinding(session, opts.sessionBinding);
+
   // The provider bounced back an error, not a code. Only interpreted once
-  // the callback is proven to belong to this flow, so a forged cross-site
-  // link cannot plant text in the victim's error; the free-text description
-  // stays in `details`, out of `message`.
+  // the callback is proven to belong to this flow and this browser, so a
+  // forged cross-site link cannot plant text in the victim's error; the
+  // free-text description stays in `details`, out of `message`.
   if (isNonEmptyString(query.error)) {
     throw new OAuth2Error(ErrorCode.PROVIDER_ERROR, `${provider.id} returned ${query.error}`, {
       details: { error: query.error, error_description: query.error_description },
     });
   }
+}
 
-  // the same user who started the flow must finish it.
-  if (session.sessionBinding !== undefined) {
-    if (
-      !isNonEmptyString(opts.sessionBinding) ||
-      !timingSafeEqualString(opts.sessionBinding, String(session.sessionBinding))
-    ) {
-      throw new OAuth2Error(ErrorCode.SESSION_MISMATCH, 'callback session binding does not match the flow session');
-    }
+/**
+ * The flow session, when it was bound to a browser, must come back with
+ * that browser's binding. Compared in constant time.
+ *
+ * @param {FlowSession} session
+ * @param {unknown} sessionBinding  the binding the callback request carried
+ */
+export function assertSessionBinding(session, sessionBinding) {
+  if (session.sessionBinding === undefined) {
+    return;
+  }
+  if (!isNonEmptyString(sessionBinding) || !timingSafeEqualString(sessionBinding, String(session.sessionBinding))) {
+    throw new OAuth2Error(ErrorCode.SESSION_MISMATCH, 'callback session binding does not match the flow session');
   }
 }
 
@@ -158,7 +169,7 @@ function validateResponse(provider, ep, query) {
  * @param {CallbackOptions} opts
  * @returns {Promise<Record<string, unknown>>} the token response
  */
-function exchangeCode(provider, ep, { query, session, redirectUri }) {
+async function exchangeCode(provider, ep, { query, session, redirectUri }) {
   // token exchange replays the exact redirect_uri.
   /** @type {Record<string, string>} */
   const params = {
@@ -169,7 +180,35 @@ function exchangeCode(provider, ep, { query, session, redirectUri }) {
   if (session.codeVerifier) {
     params.code_verifier = session.codeVerifier;
   }
-  return tokenEndpointRequest(provider, ep.tokenEndpoint, params, ErrorCode.TOKEN_EXCHANGE_FAILED);
+  const tokens = await tokenEndpointRequest(provider, ep.tokenEndpoint, params, ErrorCode.TOKEN_EXCHANGE_FAILED);
+  assertTokenResponse(provider, tokens);
+  return tokens;
+}
+
+// An RFC 6749 §5.2 `error` code: printable ASCII without `"` and `\`.
+const ERROR_CODE = /^[\x20\x21\x23-\x5B\x5D-\x7E]{1,64}$/;
+
+/**
+ * A 2xx status does not make a token response usable: some providers
+ * (GitHub) answer a bad, expired or replayed code with `200` and an `error`
+ * member. A response that carries `error`, or no `access_token` (RFC 6749
+ * §5.1 makes it REQUIRED), ends the login here, before any profile or
+ * subject is derived from it.
+ *
+ * @param {ResolvedProvider} provider
+ * @param {Record<string, unknown>} tokens
+ */
+function assertTokenResponse(provider, tokens) {
+  if (tokens.error !== undefined) {
+    const { error, error_description } = tokens;
+    const quoted = isString(error) && ERROR_CODE.test(error) ? `: ${error}` : '';
+    throw new OAuth2Error(ErrorCode.TOKEN_EXCHANGE_FAILED, `${provider.id} token endpoint returned an error${quoted}`, {
+      details: { error, error_description },
+    });
+  }
+  if (!isNonEmptyString(tokens.access_token)) {
+    throw new OAuth2Error(ErrorCode.TOKEN_EXCHANGE_FAILED, `${provider.id} token endpoint returned no access_token`);
+  }
 }
 
 /**
@@ -277,8 +316,10 @@ async function fetchProfile(provider, ep, tokens, idClaims) {
  */
 function resolveUser(provider, raw, idClaims, { query, unverifiedEmail }, warnings) {
   const mapped = provider.def.mapUser(raw, idClaims);
-  if (!isNonEmptyString(mapped.sub)) {
-    throw new OAuth2Error(ErrorCode.SUB_MISMATCH, `${provider.id} did not yield a stable subject id`);
+  // The one subject check for every provider: an answer without a user id
+  // (a provider error body, an empty profile) must never log anyone in.
+  if (!isObject(mapped) || !isNonEmptyString(mapped.sub)) {
+    throw new OAuth2Error(ErrorCode.INVALID_SUBJECT, `${provider.id} did not return a usable user id`);
   }
 
   /** @type {Record<string, unknown>} */

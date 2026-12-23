@@ -151,9 +151,14 @@ export const acme = defineProvider({
   userinfoEndpoint: 'https://api.acme.com/me',
   defaultScopes: ['profile'],
   // clientAuth: 'basic', tokenHeaders: { 'user-agent': 'my-app' } // if the provider needs them
-  mapUser: raw => ({ sub: String(raw.id), email: raw.email, name: raw.name }),
+  mapUser: raw => ({ sub: raw.id, email: raw.email, name: raw.name }),
 });
 ```
+
+`sub` must be a non-empty string, or the login is refused with
+`INVALID_SUBJECT`. If the provider sends a numeric id, convert it only when
+it is one (`Number.isSafeInteger(raw.id) ? String(raw.id) : raw.id`):
+`String(raw.id)` turns a missing id into the subject `"undefined"`.
 
 A provider that returns the standard OIDC claims can use
 `mapStandardClaims` (exported from `@exortek/oauth2`) as its `mapUser`.
