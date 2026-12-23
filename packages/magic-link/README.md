@@ -56,6 +56,8 @@ emailKey = HMAC-SHA256(secret, 'exortek/magic-link/v2/email')   // eh
 
 `mlink_v1` tokens used the raw secret for both. `verifyMagicLink` still accepts them until they expire, with the default prefix or your own custom one; nothing new is issued in that format. Passing `prefix: 'mlink_v1'` is treated as the default, so new links are `mlink_v2`. No store migration is needed.
 
+Once `maxExpiresIn` (24 h by default) has passed since the upgrade, no `mlink_v1` link is still valid: pass `acceptLegacy: false` to `verifyMagicLink` so the raw secret is never tried again. The default becomes `false` in the next major.
+
 Older releases cannot verify `mlink_v2` links. During a rolling deploy, a link minted by an upgraded instance fails on one that has not been upgraded yet.
 
 The email never appears in the URL — only in the store. `redirectTo` (if any) also stays in the store, so it cannot be tampered with by editing the link. `createMagicLink` accepts only a same-origin path (`/dashboard`) by default and throws `INVALID_ARGUMENT` for anything else (`https://…`, `//host`, `javascript:`, backslashes, control characters); list trusted absolute targets in `allowedRedirectOrigins: ['https://app.example']`. `baseUrl` must be `https:` (plain `http:` only for `localhost`, or with `allowInsecureBaseUrl`).
@@ -120,13 +122,17 @@ createMagicLink({
 
   store:       MagicLinkStore,
   maxPerEmail?: { count: number, window: string | number },
-  maxPendingPerEmail?: number,   // opt-in: revoke the oldest pending links beyond this
+  maxPendingPerEmail?: number,   // default 5 when the store has listByEmail; Infinity turns it off
 
   now?:        number,                          // override Date.now() for tests
 }): Promise<{ token, url, id, expiresAt, record }>
 ```
 
 `url` is `baseUrl` + `?token=<token>` (or `&token=` when `baseUrl` already has a query string). Everything except the token is stored server-side.
+
+`email` must be a plain address: control characters, `<`, `>` and `"` throw `INVALID_ARGUMENT`, so nothing that could inject a mail header or a log line reaches the store or your mailer.
+
+At most `maxPendingPerEmail` links per email stay valid (5 by default, when the store implements `listByEmail` as the memory and Redis stores do). Minting another revokes the oldest, so a flood of requests cannot pile up valid links for one address. Pass `maxPendingPerEmail: Infinity` to keep every link.
 
 ### `verifyMagicLink(token, options)`
 
@@ -137,6 +143,7 @@ verifyMagicLink(token, {
   consume?:       boolean,                      // default true
   expectedEmail?: string,
   prefix?:        string,                       // must match create-time prefix
+  acceptLegacy?:  boolean,                      // default true: also verify raw-secret mlink_v1 links
   now?:           number,
 }): Promise<
   | { valid: true, id, email, redirectTo?, metadata? }
@@ -156,7 +163,9 @@ Never throws on a bad token — a wrong / stale / used link is a normal auth out
 | `consumed`                | Store already saw a successful consume for this id.            |
 | `email_mismatch`          | `expectedEmail` differs from the payload's `eh` or the record. |
 | `email_binding_mismatch`  | Payload's `eh` disagrees with the stored record's email — a poisoned row was swapped under a valid id. |
-| `store_unavailable`       | `store.getById` / `store.consume` threw.                       |
+| `store_unavailable`       | `store.getById` / `store.getAndConsume` / `store.consume` threw. |
+
+A store whose `consume` resolves to anything other than `true`/`1` (consumed now) or `false`/`0`/`null` (already consumed), or whose `getAndConsume` reply has another shape, makes `verifyMagicLink` throw `STORE_ERROR`: a driver reply such as `'OK'` is never read as success.
 
 ### Two-phase preview → confirm flow
 
@@ -269,9 +278,9 @@ Whatever driver you pick, make the link clickable — plain-text URLs sometimes 
 
 `@exortek/magic-link/stores` ships two implementations. Any object matching the `MagicLinkStore` interface works — bring your own if you already have an appropriate table in your DB.
 
-- **`memoryStore()`** — in-process Map with `structuredClone` semantics (deep-copy on read + write so caller mutation cannot escape). Reverse index by email + a per-email rate counter. Never evicts a pending link: when `maxRecords` is full of pending links, `createMagicLink` throws `STORE_FULL`. `maxRateKeys` bounds the rate counters. Not cluster-safe.
-- **`redisStore(client, { keyPrefix? })`** — JSON blob per id + SADD-set per email + Lua CAS `consume` + Lua INCR-with-PEXPIRE `incrRate`. `keyPrefix` defaults to `'mlink:'`. Works with `ioredis`, `node-redis@4+`, `@upstash/redis`.
-- **`customStore(impl)`** — wrap your own DB-backed implementation. Validates `put`/`getById`/`consume` exist at construction time; `incrRate`/`listByEmail`/`revokeByEmail` are passed through only when present.
+- **`memoryStore()`** — in-process Map with `structuredClone` semantics (deep-copy on read + write so caller mutation cannot escape). Reverse index by email + a per-email rate counter. Never evicts a pending link: when `maxRecords` is full of pending links, `createMagicLink` throws `STORE_FULL`. `maxRateKeys` (default: `maxRecords`) bounds the rate counters; when it is full, the least used counter under its cap goes first. Under key pressure the per-email cap is best effort: enough filler addresses can still push a counter out. Not cluster-safe.
+- **`redisStore(client, { keyPrefix? })`** — JSON blob per id + SADD-set per email + Lua CAS `consume` + Lua INCR-with-PEXPIRE `incrRate`. `put` is one script, a consuming verify one script (`getAndConsume`), `revokeByEmail` two `SMEMBERS` and one script. `keyPrefix` defaults to `'mlink:'`. Works with `ioredis`, `node-redis@4+`, `@upstash/redis`. Not for Redis Cluster: `put`, `listByEmail` and `revokeByEmail` touch keys in several hash slots.
+- **`customStore(impl)`** — wrap your own DB-backed implementation. Validates `put`/`getById`/`consume` exist at construction time; `incrRate`/`listByEmail`/`revokeByEmail`/`getAndConsume` are passed through only when present.
 
 ### The interface
 
@@ -279,14 +288,15 @@ Whatever driver you pick, make the link clickable — plain-text URLs sometimes 
 interface MagicLinkStore {
   put(record: MagicLinkRecord): Promise<void>;
   getById(id: string): Promise<MagicLinkRecord | null>;
-  consume(id: string): Promise<boolean>; // atomic CAS
+  consume(id: string): Promise<boolean>; // atomic CAS: true = consumed by this call
   incrRate?(email: string, ttlMs: number): Promise<{ count: number }>;
   listByEmail?(email: string): Promise<MagicLinkRecord[]>;
   revokeByEmail?(email: string): Promise<number>;
+  getAndConsume?(id: string): Promise<{ record: MagicLinkRecord, consumed: boolean } | null>;
 }
 ```
 
-`incrRate` is required only when the caller sets `maxPerEmail`. `listByEmail` / `revokeByEmail` are required only for `listPendingForEmail` / `revokeAllForEmail`.
+`incrRate` is required only when the caller sets `maxPerEmail`. `listByEmail` / `revokeByEmail` are required only for `listPendingForEmail` / `revokeAllForEmail`; with `listByEmail` present, `createMagicLink` applies the default pending-link cap. `getAndConsume` atomically consumes the record and returns it as it was before the call, with `consumed: true` when this call consumed it; `verifyMagicLink` then needs one store call instead of `getById` + `consume`.
 
 ## Errors
 

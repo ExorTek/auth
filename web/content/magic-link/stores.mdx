@@ -3,6 +3,8 @@ title: 'Stores — @exortek/magic-link'
 sidebarTitle: Stores
 ---
 
+import { Callout } from 'nextra/components';
+
 # Stores
 
 `@exortek/magic-link/stores` ships two implementations. Any object
@@ -16,22 +18,32 @@ shipped stores.
 interface MagicLinkStore {
   put(record: MagicLinkRecord): Promise<void>;
   getById(id: string): Promise<MagicLinkRecord | null>;
-  consume(id: string): Promise<boolean>;         // atomic CAS
+  consume(id: string): Promise<boolean>;         // atomic CAS: true = consumed by this call
   incrRate?(email: string, ttlMs: number): Promise<{ count: number }>;
   listByEmail?(email: string): Promise<MagicLinkRecord[]>;
   revokeByEmail?(email: string): Promise<number>;
+  getAndConsume?(id: string): Promise<{ record: MagicLinkRecord, consumed: boolean } | null>;
 }
 ```
 
 `incrRate` is required only when the caller sets `maxPerEmail` on
 `createMagicLink`. `listByEmail` / `revokeByEmail` are required
-only for `listPendingForEmail` / `revokeAllForEmail`.
+only for `listPendingForEmail` / `revokeAllForEmail`; with
+`listByEmail` present, `createMagicLink` applies the default cap of 5
+pending links per email.
+
+`consume` resolves to `true` (or `1`) when this call consumed the
+record, and `false`, `0` or `null` otherwise; any other value is a
+`STORE_ERROR`. `getAndConsume` is optional: it consumes the record
+atomically and returns it as it was before the call, with
+`consumed: true` when this call consumed it, or `null` when there is no
+record. With it a consuming `verifyMagicLink` needs one store call.
 
 ## `memoryStore(options?)`
 
 ```js
 import { memoryStore } from '@exortek/magic-link/stores';
-const store = memoryStore({ maxRecords: 100_000, maxRateKeys: 10_000, sweepMs: 60_000 }); // defaults
+const store = memoryStore({ maxRecords: 100_000, sweepMs: 60_000 }); // defaults; maxRateKeys defaults to maxRecords
 ```
 
 Expired links are swept in the background. A pending link is never
@@ -39,9 +51,15 @@ evicted: when `maxRecords` is reached the store reclaims consumed and
 expired records, and if every record is still pending it refuses the new
 one with `STORE_FULL` (`createMagicLink` throws a `MagicLinkError` with
 `code: 'STORE_FULL'`, status 503). `maxRateKeys` bounds the per-email
-rate counters the same way: a counter past its `maxPerEmail` cap is
-kept, one under it can be evicted, and only a table full of capped
-counters refuses a new email.
+rate counters the same way (default: `maxRecords`): a counter past its
+`maxPerEmail` cap is kept, one under it can be evicted (the least used
+first), and only a table full of capped counters refuses a new email.
+
+<Callout type="warning">
+  The per-email cap is best effort under key pressure: enough filler
+  addresses, each sent as many requests as the target, can still push a
+  counter under its cap out of the table. Put an IP rate limit in front.
+</Callout>
 
 Size both for your peak request rate and put an IP rate limit in front of
 the endpoint that requests links. The memory store is single-process; use
@@ -75,8 +93,17 @@ separate indexes. Index entries written by an earlier version under the old name
 are still read for this release. Even so, give each store its own `keyPrefix`.
 
 `consume` runs a Lua CAS that flips `consumedAt` in-place — atomic
-across workers, no TOCTOU. `incrRate` runs a Lua INCR + PEXPIRE so
+across workers, no TOCTOU. `put` is one script (record, index entry,
+index expiry), a consuming verify is one script (`getAndConsume`), and
+`revokeByEmail` is two `SMEMBERS` sent together plus one script for every
+link of the email. `incrRate` runs a Lua INCR + PEXPIRE so
 the TTL is bound to the first hit only, matching every other
 rate-limit store in the ecosystem.
 
 Works with `ioredis`, `node-redis@4+`, and `@upstash/redis`.
+
+<Callout type="warning">
+  **Redis Cluster.** `put`, `listByEmail` and `revokeByEmail` touch keys
+  in several hash slots, so Redis Cluster refuses them with `CROSSSLOT`.
+  Use a single instance or a primary with replicas.
+</Callout>

@@ -25,7 +25,7 @@ createMagicLink({
 
   store:       MagicLinkStore,
   maxPerEmail?: { count: number, window: string | number },
-  maxPendingPerEmail?: number,   // opt-in: revoke the oldest pending links beyond this
+  maxPendingPerEmail?: number,   // default 5 when the store has listByEmail; Infinity turns it off
 
   now?:        number,
 }): Promise<{ token, url, id, expiresAt, record }>
@@ -85,6 +85,20 @@ budget without external rate-limit infrastructure.
   the route.
 </Callout>
 
+## Pending links per email
+
+At most `maxPendingPerEmail` links per email stay valid: 5 by default
+when the store implements `listByEmail` (the memory and Redis stores
+do). Minting another revokes the oldest, so a flood of requests cannot
+pile up valid links for one address, and an old email stops working
+sooner. A store without `listByEmail` gets no cap unless you set one,
+which then throws `INVALID_ARGUMENT`.
+
+```js
+await createMagicLink({ /* ... */ maxPendingPerEmail: 1 });        // only the newest link works
+await createMagicLink({ /* ... */ maxPendingPerEmail: Infinity }); // keep every link
+```
+
 ## Custom wire prefix
 
 ```js
@@ -105,8 +119,9 @@ Throws `MagicLinkError`:
 
 - `INVALID_SECRET` — secret under 32 bytes.
 - `INVALID_PREFIX` — `prefix` doesn't match the grammar.
-- `INVALID_ARGUMENT` — bad email shape, missing `baseUrl`, `expiresIn`
+- `INVALID_ARGUMENT` — bad email shape (including control characters,
+  `<`, `>` or `"` anywhere in it), missing `baseUrl`, `expiresIn`
   non-positive, `metadata` not a plain object.
 - `RATE_LIMITED` — `maxPerEmail` cap exceeded.
-- `STORE_ERROR` — `store.put` threw.
+- `STORE_ERROR` — `store.put`, `store.incrRate` or the pending-link trim threw.
 - `STORE_FULL` — the store has no room for a new link or rate counter (memory store).
