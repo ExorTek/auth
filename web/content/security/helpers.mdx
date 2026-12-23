@@ -418,7 +418,8 @@ req.body = parsed;
 
 - `mode: 'reject'` (default) — returns `null` on any failure (parse error, banned key, oversize).
 - `mode: 'strip'` — silently drops the banned keys, keeps the rest.
-- `mode: 'throw'` — raises `SecurityError` for actionable failure.
+- `mode: 'throw'` — raises `SecurityError`: `BODY_TOO_LARGE` over `maxBytes`, `INVALID_ARGUMENT` for a banned key or
+  nesting over `maxDepth`. A JSON syntax error still returns `null`, so check for it in this mode too.
 - **Never** mutates `Object.prototype`, even on adversarial input.
 
 ## `constantTimeEqual`

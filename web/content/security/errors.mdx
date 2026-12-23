@@ -90,9 +90,15 @@ decision (`false`, an `{ allowed: false }` object, a deny), never a throw — se
 | `safeRedirect`, `createSafeRedirect` | `INVALID_ARGUMENT` (bad `defaultTo`, non-string `allowedHosts` entries) — the _input_ never throws    |
 | `rateLimit.*`                        | `INVALID_ARGUMENT` (bad options); `STORE_ERROR` from `check()` when a Redis store command fails       |
 | `safeJoin`                           | `PATH_TRAVERSAL`                                                                                       |
-| `safeJsonParse` (`mode: 'throw'`)    | `BODY_TOO_LARGE`                                                                                       |
-| `timeout()`                          | `REQUEST_TIMEOUT`                                                                                       |
-| Middleware adapters                  | Wrap the above; adapter-level config errors are `INVALID_ARGUMENT` (bad options, missing cookie plugin for CSRF) |
+| `safeJsonParse` (`mode: 'throw'`)    | `BODY_TOO_LARGE` (over `maxBytes`), `INVALID_ARGUMENT` (banned key, over `maxDepth`); a JSON syntax error returns `null` in every mode |
+| `sanitizeBody`                       | `INVALID_ARGUMENT` (`mode: 'reject'`: banned or suspicious key; nesting over `maxDepth`)              |
+| `sanitizeParams`                     | `INVALID_ARGUMENT` (more than `maxParams` keys)                                                        |
+| `webhookVerify`, `webhookVerifyStripe` | `INVALID_ARGUMENT` (missing secret, bad algorithm or tolerance); a bad signature returns `false`     |
+| `getClientIp`                        | `INVALID_ARGUMENT` (bad `proxyCount`, a `trustProxy` entry that is no address or range)               |
+| `bodyLimit`                          | `INVALID_ARGUMENT` (bad `maxBytes`)                                                                    |
+| `slowDown`                           | `INVALID_ARGUMENT` (bad options)                                                                       |
+| `timeout()`                          | `REQUEST_TIMEOUT`; `INVALID_ARGUMENT` for a bad `ms`                                                   |
+| Middleware adapters                  | Wrap the above; adapter-level config errors are `INVALID_ARGUMENT` (bad options)                       |
 
 ## Mapping to your own HTTP statuses
 
@@ -107,10 +113,8 @@ function toHttpStatus(err) {
       return 413; // reinterpreted — the package itself reports 400
     case ErrorCode.REQUEST_TIMEOUT:
       return 504; // reinterpreted — the package itself reports 400
-    case ErrorCode.PATH_TRAVERSAL:
-    case ErrorCode.INVALID_ARGUMENT:
     default:
-      return 400;
+      return err.status; // 400, or 500 for STORE_ERROR: a store outage is not the client's fault
   }
 }
 ```
