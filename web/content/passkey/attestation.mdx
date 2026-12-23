@@ -99,6 +99,12 @@ window.
 
 ## Format-specific checks
 
+`packed`, `android-key` and `tpm` check that the attestation certificate's
+key fits `attStmt.alg` (WebAuthn §8.2 step 2): an EC key on the curve the
+algorithm names, an Ed25519 key for EdDSA, an `rsa` key for RS256 / RS384 /
+RS512, and an `rsa` or `rsa-pss` key for PS256 / PS384 / PS512. A mismatch
+is `ATTESTATION_INVALID`.
+
 `packed` full attestation requires the leaf subject to carry non-empty
 `C`, `O` and `CN` next to `OU=Authenticator Attestation` (WebAuthn §8.2
 step 2.3) and refuses an AAGUID extension marked critical (§8.2.1). A

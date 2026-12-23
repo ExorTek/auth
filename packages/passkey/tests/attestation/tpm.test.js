@@ -251,6 +251,23 @@ describe('tpm attestation — rejections', { skip: !HAS_OPENSSL ? 'openssl not i
     );
   });
 
+  test('rejects an RSA AIK declared as ES256 (-7): the key must fit attStmt.alg', () => {
+    const f = buildFullFixture();
+    const attStmt = new Map([
+      ['ver', '2.0'],
+      ['alg', -7],
+      ['sig', new Uint8Array(f.sig)],
+      ['x5c', [f.aik.der]],
+      ['pubArea', new Uint8Array(f.pubArea)],
+      ['certInfo', new Uint8Array(f.certInfo)],
+    ]);
+    assert.throws(
+      () => verifyTpm({ attStmt, ...f.inputs }),
+      err =>
+        err instanceof PasskeyError && err.code === ErrorCode.ATTESTATION_INVALID && /attStmt\.alg/.test(err.message),
+    );
+  });
+
   test('accepts an AIK cert whose AAGUID extension matches authData', () => {
     const f = buildFullFixture({ aaguidExt: new Uint8Array(16) });
     const attStmt = new Map([

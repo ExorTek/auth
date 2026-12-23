@@ -4,7 +4,8 @@
  */
 
 import { findExtension, readTlv, TAG } from '../asn1/der.js';
-import { COSE_EC2, COSE_KTY, COSE_LABEL, EC_CURVE } from '../cose/key.js';
+import { COSE_EC2, COSE_KTY, COSE_LABEL, EC_CURVE, assertKeyMatchesAlgorithm } from '../cose/key.js';
+import { PasskeyError } from '../errors.js';
 import { chainFailure, verifyChain, toCertificates } from '../x509/chain.js';
 import { bytesEqual } from '../internal/bytes.js';
 import { isArray } from '@exortek/shared/predicates';
@@ -59,6 +60,28 @@ export function readAlgAndSig(attStmt, label) {
     throw attestationInvalid(`${label}: attStmt.alg missing or not an integer`);
   }
   return { alg, sig: readSig(attStmt, label) };
+}
+
+/**
+ * WebAuthn L3 §8.2 step 2: the attestation certificate's key must fit
+ * `attStmt.alg`. Node verifies with whatever the key is, so an ECDSA leaf
+ * declared as RS256 would otherwise verify.
+ *
+ * @param {import('node:crypto').KeyObject} publicKey  leaf certificate key
+ * @param {number} alg  `attStmt.alg`
+ * @param {string} label
+ */
+export function assertLeafKeyFitsAlg(publicKey, alg, label) {
+  try {
+    assertKeyMatchesAlgorithm(publicKey, alg);
+  } catch (err) {
+    if (!(err instanceof PasskeyError)) {
+      throw err;
+    }
+    throw attestationInvalid(`${label}: attestation certificate key does not fit attStmt.alg (${err.message})`, {
+      cause: err,
+    });
+  }
 }
 
 /**

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createHash, createPrivateKey, createSign, X509Certificate } from 'node:crypto';
+import { createHash, createPrivateKey, createSign, sign as signRaw, X509Certificate } from 'node:crypto';
 import * as base64url from '../../src/internal/base64url.js';
 import { verifyPacked } from '../../src/attestation/packed.js';
 import { PasskeyError, ErrorCode } from '../../src/errors.js';
@@ -29,11 +29,18 @@ function encodeAaguidExt(aaguid16) {
  *   aaguidExt       — 16-byte Uint8Array to embed in the AAGUID extension,
  *                     or null to omit the extension
  */
-function mintPackedLeaf({ tag, subject, ca = false, aaguidExt = null, aaguidCritical = false }) {
+const KEYGEN = {
+  p256: path => `${OPENSSL} ecparam -name P-256 -genkey -noout -out ${path}`,
+  p384: path => `${OPENSSL} ecparam -name P-384 -genkey -noout -out ${path}`,
+  rsa: path => `${OPENSSL} genrsa -out ${path} 2048`,
+  ed25519: path => `${OPENSSL} genpkey -algorithm ed25519 -out ${path}`,
+};
+
+function mintPackedLeaf({ tag, subject, ca = false, aaguidExt = null, aaguidCritical = false, keyType = 'p256' }) {
   const keyPath = join(WORK, `pk-${tag}.key`);
   const certPath = join(WORK, `pk-${tag}.pem`);
   const cnfPath = join(WORK, `pk-${tag}.cnf`);
-  execSync(`${OPENSSL} ecparam -name P-256 -genkey -noout -out ${keyPath}`, { stdio: 'ignore' });
+  execSync(KEYGEN[keyType](keyPath), { stdio: 'ignore' });
 
   const extLines = ['[v3_ext]', `basicConstraints = critical, CA:${ca ? 'TRUE' : 'FALSE'}`];
   if (aaguidExt) {
@@ -50,19 +57,22 @@ function mintPackedLeaf({ tag, subject, ca = false, aaguidExt = null, aaguidCrit
   const csrPath = join(WORK, `pk-${tag}.csr`);
   execSync(`${OPENSSL} req -new -key ${keyPath} -out ${csrPath} -config ${cnfPath}`, { stdio: 'ignore' });
   execSync(
-    `${OPENSSL} x509 -req -in ${csrPath} -signkey ${keyPath} -days 3650 -sha256 -out ${certPath} -extfile ${cnfPath} -extensions v3_ext`,
+    `${OPENSSL} x509 -req -in ${csrPath} -signkey ${keyPath} -days 3650 ${keyType === 'ed25519' ? '' : '-sha256'} -out ${certPath} -extfile ${cnfPath} -extensions v3_ext`,
     { stdio: 'ignore' },
   );
   const pem = readFileSync(certPath, 'utf8');
   const keyPem = readFileSync(keyPath, 'utf8');
   const cert = new X509Certificate(pem);
   const jwk = cert.publicKey.export({ format: 'jwk' });
+  // The credential key: the leaf's own for P-256, a stand-in otherwise (the
+  // packed full verifier never compares the two).
+  const point = jwk.kty === 'EC' && jwk.crv === 'P-256' ? jwk : { x: 'A'.repeat(43), y: 'A'.repeat(43) };
   return {
     keyPem,
     pem,
     der: cert.raw,
-    x: new Uint8Array(base64url.decode(jwk.x)),
-    y: new Uint8Array(base64url.decode(jwk.y)),
+    x: new Uint8Array(base64url.decode(point.x)),
+    y: new Uint8Array(base64url.decode(point.y)),
   };
 }
 
@@ -91,6 +101,10 @@ function signPackedAttestation({ authDataBytes, clientDataHash, cert }) {
   const signed = new Uint8Array(authDataBytes.byteLength + clientDataHash.byteLength);
   signed.set(authDataBytes, 0);
   signed.set(clientDataHash, authDataBytes.byteLength);
+  const key = createPrivateKey(cert.keyPem);
+  if (key.asymmetricKeyType === 'ed25519') {
+    return new Uint8Array(signRaw(null, signed, key));
+  }
   const sig = createSign('SHA256')
     .update(signed)
     .sign({ key: createPrivateKey(cert.keyPem), dsaEncoding: 'der' });
@@ -294,5 +308,43 @@ describe('packed attestation — full mode (x5c)', { skip: !HAS_OPENSSL ? 'opens
     ]);
     const out = verifyPacked({ attStmt, ...inputs, trustAnchors: [cert.pem] });
     assert.equal(out.trustPath, 'trust-anchor');
+  });
+
+  describe('the leaf key must fit attStmt.alg', () => {
+    // Each signature below is valid for the leaf key: only the declared alg is wrong.
+    const signedBy = (tag, keyType, alg) => {
+      const cert = mintPackedLeaf({ tag, subject: SUBJECT, keyType });
+      const inputs = buildPackedInputs({ rpId: 'example.com', credentialId, cert, aaguid });
+      const sig = signPackedAttestation({ ...inputs, cert });
+      const attStmt = new Map([
+        ['alg', alg],
+        ['sig', sig],
+        ['x5c', [cert.der]],
+      ]);
+      return () => verifyPacked({ attStmt, ...inputs });
+    };
+
+    for (const alg of [-257, -8, -37, -35]) {
+      test(`a P-256 leaf declared as ${alg} is refused`, () => {
+        assert.throws(signedBy(`p256-as-${-alg}`, 'p256', alg), invalid);
+      });
+    }
+
+    test('a P-384 leaf declared as ES256 (-7) is refused', () => {
+      assert.throws(signedBy('p384-as-7', 'p384', -7), invalid);
+    });
+
+    test('an RSA leaf declared as ES256 (-7) is refused', () => {
+      assert.throws(signedBy('rsa-as-7', 'rsa', -7), invalid);
+    });
+
+    test('an Ed25519 leaf declared as ES256 (-7) is a PasskeyError, not a raw OpenSSL error', () => {
+      assert.throws(signedBy('ed25519-as-7', 'ed25519', -7), invalid);
+    });
+
+    test('the matching alg still verifies', () => {
+      assert.equal(signedBy('rsa-as-257', 'rsa', -257)().format, 'packed');
+      assert.equal(signedBy('p256-as-7', 'p256', -7)().format, 'packed');
+    });
   });
 });

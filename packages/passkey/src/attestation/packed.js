@@ -26,7 +26,14 @@ const AAGUID_EXTENSION_OID = '1.3.6.1.4.1.45724.1.1.4';
 import { hasSubjectAttribute, parseSubject } from '../x509/subject.js';
 import { isBoolean } from '@exortek/shared/predicates';
 import { invalidArgument, attestationInvalid } from '../internal/guards.js';
-import { assertAttStmtMap, readAlgAndSig, readX5c, assertCertAaguidMatches, resolveTrustPath } from './_common.js';
+import {
+  assertAttStmtMap,
+  assertLeafKeyFitsAlg,
+  readAlgAndSig,
+  readX5c,
+  assertCertAaguidMatches,
+  resolveTrustPath,
+} from './_common.js';
 
 /**
  * Self attestation: the credential key signs for itself.
@@ -148,7 +155,9 @@ export function verifyPacked({
   const chain = x5cRaw.map(der => parseCert(der, 'packed'));
   const leaf = chain[0];
 
-  // Signature verifies with the leaf certificate's public key.
+  // Signature verifies with the leaf certificate's public key, which must
+  // fit the declared alg.
+  assertLeafKeyFitsAlg(leaf.publicKey, alg, 'packed attestation');
   if (!verifyCoseSignature(leaf.publicKey, algParams, signed, sig)) {
     throw new PasskeyError(
       ErrorCode.SIGNATURE_INVALID,

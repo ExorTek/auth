@@ -59,3 +59,23 @@ describe('COSE — fully-specified algorithms (RFC 9864)', () => {
     );
   });
 });
+
+describe('assertKeyMatchesAlgorithm — RSA padding', () => {
+  const mismatch = err => err instanceof PasskeyError && err.code === ErrorCode.UNSUPPORTED_ALGORITHM;
+  const { publicKey: rsa } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const { publicKey: pss } = generateKeyPairSync('rsa-pss', { modulusLength: 2048 });
+
+  test('RS256 / RS384 / RS512 take an rsa key only', () => {
+    for (const alg of [-257, -258, -259]) {
+      assertKeyMatchesAlgorithm(rsa, alg);
+      assert.throws(() => assertKeyMatchesAlgorithm(pss, alg), mismatch);
+    }
+  });
+
+  test('PS256 / PS384 / PS512 take an rsa or an rsa-pss key', () => {
+    for (const alg of [-37, -38, -39]) {
+      assertKeyMatchesAlgorithm(rsa, alg);
+      assertKeyMatchesAlgorithm(pss, alg);
+    }
+  });
+});
