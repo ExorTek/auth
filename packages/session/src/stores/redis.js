@@ -46,6 +46,7 @@ const remainingMs = (/** @type {Record<string, any>} */ record) => Math.max(1, r
  *   `<prefix>rev:<sid>`      — revocation tombstone (see below)
  *   `<prefix>u:sess:<uid>`   — SADD-set of sids belonging to the user
  *   `<prefix>rb:<uid>`       — per-user revocation cut-off (see `setUserCutoff`)
+ *   `<prefix>seen:<sid>`     — last-seen time written by the rolling touch, read with the record
  *   `<prefix>events`         — PUB/SUB channel for revocation events (optional)
  *
  * Every write sets an EXPIRE to the record's absolute TTL so revoked /
@@ -77,6 +78,10 @@ export function redisStore(client, options = {}) {
     tombstones: true,
     ttl: true,
     bestEffortIndexTtl: true,
+    // The rolling touch writes lastSeenAt to its own key: rewriting the
+    // record from the copy verify() read would undo a change another worker
+    // made in between (a role removed, a fresh-auth stamp).
+    touch: { field: 'lastSeenAt', prefix: 'seen:' },
     wrap: msg => invalidArgument(`redisStore.client: ${msg}`),
     wrapRuntime: storeError,
     applyTombstone(record, tomb) {
@@ -158,10 +163,22 @@ export function redisStore(client, options = {}) {
       await records.put(record, remainingMs(record));
     },
 
-    // `current` (the record the caller just read) saves the re-read on the
-    // hot rolling-touch path.
+    // A patch of only `lastSeenAt` (the rolling touch) goes to the touch key
+    // and never rewrites the record; `current` (the record the caller just
+    // read) saves the read on that hot path. Any other patch is merged into
+    // a fresh read and written only if the record did not change meanwhile,
+    // so two crossing updates both land.
     async update(sid, patch, current) {
-      return /** @type {Promise<SessionRecord | null>} */ (records.update(sid, patch, remainingMs, current));
+      const keys = Object.keys(patch ?? {});
+      if (keys.length === 1 && keys[0] === 'lastSeenAt' && typeof patch.lastSeenAt === 'number') {
+        const base = current?.sid === sid ? current : await records.getById(sid);
+        if (!base) {
+          return null;
+        }
+        await records.touch(sid, patch.lastSeenAt, remainingMs(base));
+        return /** @type {SessionRecord} */ ({ ...base, lastSeenAt: Math.max(base.lastSeenAt, patch.lastSeenAt) });
+      }
+      return /** @type {Promise<SessionRecord | null>} */ (records.update(sid, patch, remainingMs));
     },
 
     async revoke(sid, reason) {

@@ -219,10 +219,30 @@ test('redisStore: update with the current record skips the re-read', async () =>
       };
     }
   }
-  const next = await store.update('a', { lastSeenAt: 42 }, current);
-  assert.equal(next.lastSeenAt, 42);
+  const seen = current.lastSeenAt + 1000;
+  const next = await store.update('a', { lastSeenAt: seen }, current);
+  assert.equal(next.lastSeenAt, seen);
   assert.equal(reads, 0);
-  assert.equal((await store.get('a')).lastSeenAt, 42);
+  assert.equal((await store.get('a')).lastSeenAt, seen);
+});
+
+test('redisStore: a rolling touch from a stale read does not undo a concurrent change', async () => {
+  const client = fakeIoredis();
+  const store = redisStore(client);
+  await store.put(makeRecord({ sid: 'a', claims: { role: 'admin' } }));
+  // Worker A reads the record to verify a request...
+  const staleRead = await store.get('a');
+  // ...worker B demotes the user and stamps a fresh-auth...
+  await store.update('a', { claims: { role: 'user' } });
+  await store.update('a', { freshAt: staleRead.lastSeenAt + 1 });
+  // ...and worker A's rolling touch lands with the copy it read.
+  await store.update('a', { lastSeenAt: staleRead.lastSeenAt + 5000 }, staleRead);
+  const after = await store.get('a');
+  assert.deepEqual(after.claims, { role: 'user' });
+  assert.equal(after.freshAt, staleRead.lastSeenAt + 1);
+  assert.equal(after.lastSeenAt, staleRead.lastSeenAt + 5000);
+  // The touch key expires with the session.
+  assert.ok(client.expiry.get('sess:seen:a') > Date.now());
 });
 
 test('redisStore: consume claims a session exactly once', async () => {
