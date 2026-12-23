@@ -1,5 +1,5 @@
 /**
- * Duck-type guard for a Redis-compatible client. Every `@exortek/*`
+ * Duck-type guard for a Redis client (ioredis or node-redis). Every `@exortek/*`
  * package that ships a Redis store (jwt blacklist, session store,
  * security rate-limit) does the same "not null + required methods
  * are functions" check up front so a missing dependency surfaces as

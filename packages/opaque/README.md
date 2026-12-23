@@ -203,7 +203,7 @@ See `@exortek/opaque/examples/express-server.js` and `fastify-server.js` for a r
 `@exortek/opaque/stores` ships two implementations. Any object matching the `OpaqueStore` interface works.
 
 - **`memoryStore(options?)`** — in-process, lazy expiry check on `get` plus a background sweep (`sweepMs`, default 60000). Records are copied in and out. At `maxEntries` (default 100000) expired entries are dropped first; if it is still full of live tokens, `set` throws `STORE_FULL` (branch on `err.code`) rather than evicting one. Not cluster-safe. Fine for dev / single-node prod / tests.
-- **`redisStore(client, options?)`** — one key per token (`<keyPrefix><hash>`), native Redis `PX` TTL. Cluster-safe. Works with `ioredis`, `node-redis@4+`, `@upstash/redis`. `options.keyPrefix` defaults to `'opaque:'`.
+- **`redisStore(client, options?)`** — one key per token (`<keyPrefix><hash>`), native Redis `PX` TTL. Cluster-safe. Takes an `ioredis` or `node-redis@4+` client; any other client is refused. `options.keyPrefix` defaults to `'opaque:'`.
 - **`customStore(impl)`** — wrap your own DB-backed implementation. Validates `set`/`get`/`delete` exist at construction time and wraps sync return values in a Promise.
 
 ### The interface

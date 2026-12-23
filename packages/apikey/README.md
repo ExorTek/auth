@@ -283,7 +283,7 @@ See `@exortek/apikey/examples/express-server.js` and `fastify-server.js` for a r
 `@exortek/apikey/stores` ships two implementations. Any object matching the `ApiKeyStore` interface works — bring your own if you already have a keys table in your DB.
 
 - **`memoryStore({ maxKeys? })`** — in-process Map with a reverse index by `userId`. Records are deep-copied in (`put`, and the patch of `update`) and out. Holds at most `maxKeys` records (default 100000): expired keys are reclaimed first, then a new key is refused with `STORE_FULL`. Not cluster-safe. Fine for dev / single-node prod / tests.
-- **`redisStore(client, { keyPrefix? })`** — layout: `<keyPrefix><id>` (JSON blob) + `<keyPrefix>u:<userId>` (SADD-set of ids). `revoke` claims the tombstone with `SET NX`, so exactly one concurrent caller gets `true`. Cluster-safe. Works with `ioredis`, `node-redis@4+`, `@upstash/redis`.
+- **`redisStore(client, { keyPrefix? })`** — layout: `<keyPrefix><id>` (JSON blob) + `<keyPrefix>u:<userId>` (SADD-set of ids). `revoke` claims the tombstone with `SET NX`, so exactly one concurrent caller gets `true`. Cluster-safe. Takes an `ioredis` or `node-redis@4+` client; any other client is refused.
 - **`customStore(impl)`** — wrap your own DB-backed implementation. Validates the required methods exist at construction time (not on the first `createApiKey` call) and wraps sync return values in a Promise, so `impl` can be sync or async.
 
 ### The interface

@@ -75,13 +75,8 @@ return 1
 `.trim();
 
 /**
- * Redis-compatible store. Works with any client that exposes:
- *   - `eval` (ioredis positional or node-redis `{ keys, arguments }` form)
- *   - `set(key, value, 'PX', ms)`       → 'OK'
- *   - `del(key)`                        → number
- *
- * Verified compat: `ioredis`, `node-redis` (v4+), `@upstash/redis` (HTTP,
- * works on Cloudflare Workers / Vercel Edge / Deno Deploy).
+ * Redis store. Takes an `ioredis` or `node-redis` (v4+) client, which must
+ * expose `eval`, `set` and `del`; any other client is refused.
  *
  * Atomicity:
  *   - `incr` runs a single Lua script that INCR's the key and PEXPIRE's it
@@ -100,7 +95,7 @@ return 1
  * Namespacing: every key is prefixed with `rl:` by default so this adapter
  * doesn't collide with your application keys. Configurable via `prefix`.
  *
- * @param {object} client                 Redis-compatible client instance.
+ * @param {object} client                 ioredis or node-redis client instance.
  * @param {{ prefix?: string }} [options]
  * @returns {import('../index.js').RateLimitStore}
  */
@@ -170,7 +165,7 @@ export function redisStore(client, options = {}) {
    * @param {unknown} raw
    */
   function parsePair(raw) {
-    // Response shape: [count, ttl] but Upstash may return strings.
+    // Response shape: [count, ttl], read as numbers whatever the reply type.
     // A scalar or an empty array is not a pair: it parses as count NaN.
     const [countRaw, ttlRaw] = isArray(raw) ? raw : [NaN, -1];
     return { count: Number(countRaw), ttl: Number(ttlRaw) };

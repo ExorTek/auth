@@ -62,9 +62,8 @@ const store = redisStore(client, { keyPrefix: 'chall:' });
   the client asks for a fresh challenge. `node-redis` does not resend.
 </Callout>
 
-Works with any client exposing `eval(script, numKeys, ...args)` —
-verified against `ioredis`, `node-redis@4+`, and `@upstash/redis` (HTTP
-client, runs on Cloudflare Workers / Vercel Edge / Deno Deploy).
+Takes an `ioredis` or `node-redis@4+` client: the two drivers whose `eval`
+calling convention the store speaks.
 
 ## Bring your own
 

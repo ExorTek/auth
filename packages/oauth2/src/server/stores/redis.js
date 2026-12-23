@@ -20,9 +20,8 @@
  * limit and the per-client PAR cap count across nodes.
  *
  * State lives in Redis, so a code issued on one node redeems on any other
- * and the in-memory single-process caveat is gone. Works with any client
- * exposing `get / set / del / mget / sadd / srem / smembers` — `ioredis`,
- * `node-redis@4+`, and `@upstash/redis` are the verified targets.
+ * and the in-memory single-process caveat is gone. Takes an `ioredis` or
+ * `node-redis@4+` client; any other client is refused.
  *
  * The short-lived single-use records (auth code / PAR / device) ride
  * Redis key TTLs, so eviction is the server's job, not ours. The refresh

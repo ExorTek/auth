@@ -112,7 +112,7 @@ import { presets } from './presets.js';
  * Stores:
  *   - `stores.memory({ maxKeys, sweepMs })`        in-process, single node
  *   - `stores.custom(impl)`                        bring-your-own backend
- *   - `stores.redis(client, { prefix })`           ioredis/node-redis/Upstash
+ *   - `stores.redis(client, { prefix })`           ioredis / node-redis
  */
 export const rateLimit = {
   fixed,

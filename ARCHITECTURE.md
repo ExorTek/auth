@@ -218,7 +218,7 @@ family**; a package binds it once and layers its domain methods on top:
 - **`custom-store`** — `createCustomStoreValidator` / `assertStoreShape`:
   validate a caller-supplied store and promote its sync methods to the async
   interface.
-- **`redis-helpers`** — the single ioredis / node-redis / Upstash dialect layer
+- **`redis-helpers`** — the single ioredis / node-redis dialect layer
   (`detectDialect`, `evalScript`, `setWithTTL`); every Redis store dispatches
   through it, so a driver quirk is fixed in one place.
 

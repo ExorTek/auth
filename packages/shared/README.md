@@ -50,8 +50,8 @@ src/
   predicates.js      non-throwing type predicates for dispatch/branch sites
   random.js          CSPRNG randomBuffer(size) with validation
   record-store.js    owner-indexed record store (memory / Redis)
-  redis-guard.js     duck-type check for Redis-compatible clients
-  redis-helpers.js   Redis client-shape compatibility (ioredis, node-redis, Upstash)
+  redis-guard.js     duck-type check for Redis clients
+  redis-helpers.js   Redis client-shape compatibility (ioredis, node-redis)
   registry-store.js  token blacklist / refresh registry (jwt, paseto)
   polymorphic.js     resolveOrCall / resolveHashFn / resolveEncoding
   sample.js          bias-free rejection sampling (alphabet + uint16)

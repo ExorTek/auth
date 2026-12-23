@@ -15,13 +15,13 @@ multi-region deployment.
 
 ### Which client?
 
-Any Redis-compatible client with `eval`, `get`, `set`, `del` works. Verified compat:
+The store takes an `ioredis` or `node-redis` client with `eval`, `get`, `set`, `del`; any other client is refused at
+construction:
 
 | Client                 | Notes                                                                                                                              |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | **`ioredis`**          | Best fit for Node servers. `defineCommand` is auto-detected — subsequent Lua calls go out as `EVALSHA`, saving 1–2 KB per request. |
 | **`node-redis` (v4+)** | Same wire protocol, options-object `eval`. Falls back to `EVAL`.                                                                   |
-| **`@upstash/redis`**   | HTTP-based — runs on Cloudflare Workers, Vercel Edge, Deno Deploy. Falls back to `EVAL`.                                           |
 
 ### Bare minimum
 

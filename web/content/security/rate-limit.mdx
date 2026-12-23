@@ -257,8 +257,7 @@ deployments.
 rateLimit.stores.redis(client, { prefix? }): RateLimitStore
 ```
 
-Redis-compatible. Verified against **`ioredis`**, **`node-redis` (v4+)**, and **`@upstash/redis`** (HTTP — works on
-Cloudflare Workers / Vercel Edge / Deno Deploy).
+Takes an **`ioredis`** or **`node-redis` (v4+)** client; any other client is refused at construction.
 
 - `incr` runs one Lua script (`INCR` + `PEXPIRE`-when-fresh) so atomicity across concurrent callers is guaranteed by
   Redis.

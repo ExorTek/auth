@@ -79,10 +79,8 @@ concurrent revocations, across processes, exactly one returns `true`. `revokeAll
 the keys whose tombstone it claimed. A custom store should keep the same contract: `revoke` returns
 `true` only to the caller that actually revoked the key.
 
-Cluster-safe. Works with any client exposing `get / set / del / sadd /
-srem / smembers / mget` — verified against `ioredis`,
-`node-redis@4+`, and `@upstash/redis` (HTTP client, runs on Cloudflare
-Workers / Vercel Edge / Deno Deploy).
+Cluster-safe. Takes an `ioredis` or `node-redis@4+` client; any other
+client is refused at construction.
 
 ## Bring your own
 

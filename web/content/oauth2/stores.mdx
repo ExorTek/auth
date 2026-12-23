@@ -66,9 +66,8 @@ createServer({
 token family only on the node that handled the revocation. `attempts` makes the user_code
 attempt limit and the per-client PAR cap count across nodes.
 
-Works with any client exposing `get / set / del / mget / sadd / srem /
-smembers` — `ioredis`, `node-redis@4+`, and `@upstash/redis` are the
-verified targets. Pass `{ keyPrefix }` to namespace the keys.
+Takes an `ioredis` or `node-redis@4+` client; any other client is refused
+at construction. Pass `{ keyPrefix }` to namespace the keys.
 
 ## Bring your own
 

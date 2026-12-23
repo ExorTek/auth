@@ -277,7 +277,7 @@ const UPDATE_ATTEMPTS = 5;
  */
 
 /**
- * @param {any} client  Any Redis-compatible client.
+ * @param {any} client  An ioredis or node-redis client.
  * @param {RedisRecordStoreConfig} config
  * `update` without `ttlMs` keeps the key's remaining expiry on a TTL store.
  *

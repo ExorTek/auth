@@ -32,9 +32,8 @@ const remainingMs = (/** @type {Record<string, any>} */ record) => Math.max(1, r
  */
 
 /**
- * Redis session store. Works with any client that exposes the SET / GET /
- * DEL / SADD / SREM / SMEMBERS / PUBLISH commands — verified against
- * `ioredis` and `node-redis@4+`; `@upstash/redis` (HTTP client) also works.
+ * Redis session store. Takes an `ioredis` or `node-redis@4+` client; any
+ * other client is refused.
  * MGET is used when the client has it. The user index's expiry is extended
  * with a small Lua script (`eval`), or PTTL / PEXPIRE without it.
  *
