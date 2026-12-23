@@ -46,6 +46,7 @@ const remainingMs = (/** @type {Record<string, any>} */ record) => Math.max(1, r
  *   `<prefix><sid>`          — JSON blob of the session record
  *   `<prefix>rev:<sid>`      — revocation tombstone (see below)
  *   `<prefix>u:sess:<uid>`   — SADD-set of sids belonging to the user
+ *   `<prefix>rb:<uid>`       — per-user revocation cut-off (see `setUserCutoff`)
  *   `<prefix>events`         — PUB/SUB channel for revocation events (optional)
  *
  * Every write sets an EXPIRE to the record's absolute TTL so revoked /
@@ -89,6 +90,8 @@ export function redisStore(client, options = {}) {
   });
 
   const tombstone = (/** @type {string | undefined} */ reason) => ({ reason: reason ?? null, at: Date.now() });
+  // Session ids are base64url, so `rb:` never collides with a record key.
+  const cutoffKey = (/** @type {string} */ uid) => `${keyPrefix}rb:${uid}`;
 
   /**
    * @param {string} sid
@@ -191,6 +194,27 @@ export function redisStore(client, options = {}) {
 
     async revokeAllForUser(uid, reason) {
       return revokeMatching(uid, reason, () => true);
+    },
+
+    async setUserCutoff(uid, cutoff, ttlMs) {
+      await records.helpers.setWithTTL(
+        cutoffKey(uid),
+        JSON.stringify({ at: cutoff.at, keep: cutoff.keep ?? null }),
+        ttlMs,
+      );
+    },
+
+    async getUserCutoff(uid) {
+      const [raw] = await records.helpers.mget([cutoffKey(uid)]);
+      if (raw == null) {
+        return null;
+      }
+      // An unreadable cut-off still revokes: it must not let a session back in.
+      const parsed = records.helpers.parseRecord(raw) ?? {};
+      return {
+        at: typeof parsed.at === 'number' ? parsed.at : Number.MAX_SAFE_INTEGER,
+        keep: typeof parsed.keep === 'string' ? parsed.keep : null,
+      };
     },
 
     async revokeAllExcept(uid, keepSid, reason) {

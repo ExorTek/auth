@@ -6,6 +6,12 @@ import { createEviction } from './memory/eviction.js';
 import { createSessionIndex } from './memory/session-index.js';
 
 /**
+ * @typedef {object} UserCutoff
+ * @property {number} at              ms epoch of the revocation
+ * @property {string | null} keep     sid whose lineage the revocation kept, if any
+ */
+
+/**
  * @typedef {object} SessionRecord
  * @property {string} sid
  * @property {string | null} uid
@@ -23,6 +29,7 @@ import { createSessionIndex } from './memory/session-index.js';
  * @property {boolean} isAnonymous
  * @property {boolean} revoked          `true` once `revoke` has been called.
  * @property {string} [revokedReason]
+ * @property {number} [authAt]           When the login behind this session happened (ms); rotations keep it.
  */
 
 /**
@@ -53,6 +60,12 @@ import { createSessionIndex } from './memory/session-index.js';
  * @property {(uid: string) => Promise<SessionRecord[]>} listByUser
  *   Return every non-revoked, non-expired session for `uid`, newest first.
  * @property {(uid: string, hint?: { limit?: number }) => Promise<number>} countActive
+ * @property {(uid: string, cutoff: UserCutoff, ttlMs: number) => Promise<void>} [setUserCutoff]
+ *   Record that every session of `uid` from a login at or before
+ *   `cutoff.at` is revoked (except the lineage of `cutoff.keep`). rotate()
+ *   reads it to revoke a successor stored after the revocation listed the
+ *   user's sessions.
+ * @property {(uid: string) => Promise<UserCutoff | null>} [getUserCutoff]
  *   Number of non-revoked, non-expired sessions for `uid`. Cheaper than
  *   materialising the array when you only need the count. With `hint.limit` a
  *   store may return any upper bound that is below the limit instead.
@@ -117,6 +130,16 @@ export function memoryStore(options = {}) {
   const { sweep, ensureRoom } = createEviction(map, index, maxSessions);
   const sweeper = createSweeper(sweep, sweepMs);
   sweeper.start();
+
+  /** @type {Map<string, UserCutoff & { until: number }>} */
+  const cutoffs = new Map();
+  const dropExpiredCutoffs = (/** @type {number} */ now) => {
+    for (const [uid, entry] of cutoffs) {
+      if (entry.until <= now) {
+        cutoffs.delete(uid);
+      }
+    }
+  };
 
   /**
    * @param {SessionRecord} rec
@@ -222,6 +245,27 @@ export function memoryStore(options = {}) {
 
     async revokeAllForUser(uid, reason) {
       return revokeUserSessions(uid, reason);
+    },
+
+    async setUserCutoff(uid, cutoff, ttlMs) {
+      const now = Date.now();
+      // Entries live for minutes; prune before the map can grow.
+      if (cutoffs.size >= 1024) {
+        dropExpiredCutoffs(now);
+      }
+      cutoffs.set(uid, { at: cutoff.at, keep: cutoff.keep ?? null, until: now + ttlMs });
+    },
+
+    async getUserCutoff(uid) {
+      const entry = cutoffs.get(uid);
+      if (!entry) {
+        return null;
+      }
+      if (entry.until <= Date.now()) {
+        cutoffs.delete(uid);
+        return null;
+      }
+      return { at: entry.at, keep: entry.keep };
     },
 
     async revokeAllExcept(uid, keepSid, reason) {

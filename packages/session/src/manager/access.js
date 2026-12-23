@@ -7,6 +7,7 @@ import { fire } from '../internal/events.js';
 import { SESSION_CACHE } from '../internal/request.js';
 import { decodeToken } from '../token.js';
 import { projectSession } from './project.js';
+import { recordUserCutoff } from '../internal/cutoff.js';
 
 /**
  * @param {import('./types.js').ManagerContext} ctx
@@ -86,6 +87,9 @@ export function createAccess(ctx, { verify, extractToken }) {
    */
   async function revokeAllForUser(userId, options = {}) {
     assertNonEmptyString(userId, 'revokeAllForUser.userId');
+    // Cut-off first: a rotate() in flight that stores its successor after the
+    // store has listed the user's sessions sees it and revokes the successor.
+    await recordUserCutoff(store, userId, null);
     const count = await store.revokeAllForUser(userId, options.reason);
     if (count > 0) {
       await fire(events.onRevoke, `user:${userId}`, options.reason ?? 'revoke-all-for-user');
@@ -106,6 +110,7 @@ export function createAccess(ctx, { verify, extractToken }) {
     if (!session || !session.userId) {
       return 0;
     }
+    await recordUserCutoff(store, session.userId, session.id);
     const count = await store.revokeAllExcept(session.userId, session.id, options.reason);
     if (count > 0) {
       await fire(events.onRevoke, `user:${session.userId}:except:${session.id}`, options.reason ?? 'revoke-all-except');
