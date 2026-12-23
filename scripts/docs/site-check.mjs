@@ -76,6 +76,15 @@ for (const file of mdxFiles(content)) {
   if (/<meta name="robots" content="index/.test(notFound)) problems.push('404 page asks to be indexed');
 }
 
+// The feedback link opens the documentation issue template. Blank issues are
+// disabled, so the theme's default (a blank issue labelled "feedback", a label
+// the repository does not define) lands on the chooser without the page.
+{
+  const page = readFileSync(join(app, 'jwt.html'), 'utf8');
+  if (/issues\/new\?title=|labels=feedback/.test(page)) problems.push('feedback link opens a blank issue');
+  if (!page.includes('issues/new?template=documentation.yml')) problems.push('no feedback link to the docs template');
+}
+
 /** Every file under dir, relative to it. */
 function listFiles(dir) {
   return readdirSync(dir, { recursive: true }).filter(path => statSync(join(dir, path)).isFile());

@@ -109,6 +109,13 @@ export default async function RootLayout({ children }) {
           pageMap={await getPageMap()}
           docsRepositoryBase="https://github.com/ExorTek/auth/tree/master/web"
           sidebar={{ defaultMenuCollapseLevel: 1 }}
+          // The theme's default opens a blank issue with a "feedback" label;
+          // blank issues are disabled and that label does not exist.
+          feedback={{
+            content: 'Question? Give us feedback',
+            labels: 'type:docs,status:needs-triage',
+            link: 'https://github.com/ExorTek/auth/issues/new?template=documentation.yml',
+          }}
         >
           {children}
         </Layout>
