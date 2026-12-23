@@ -9,6 +9,7 @@ import { buildAuthenticationExtensions } from '../webauthn/extensions.js';
 import {
   DEFAULT_CHALLENGE_TTL,
   assertChallengeConfig,
+  assertCredentialDescriptors,
   assertHints,
   resolveTimeout,
   toCredentialDescriptors,
@@ -48,8 +49,11 @@ export async function begin(params) {
     throw invalidArgument('authentication.begin: options object required');
   }
   const rpId = params.rpId;
-  if (!rpId || (!isString(rpId) && !isArray(rpId))) {
-    throw invalidArgument('authentication.begin: rpId (string or string[]) is required');
+  const rpIdOk = isArray(rpId)
+    ? rpId.length > 0 && rpId.every(id => isString(id) && id.length > 0)
+    : isString(rpId) && rpId.length > 0;
+  if (!rpIdOk) {
+    throw invalidArgument('authentication.begin: rpId (a non-empty string or a non-empty array of them) is required');
   }
   assertChallengeConfig(params, 'authentication.begin');
   if (params.userVerification !== undefined && !UV_VALUES.has(params.userVerification)) {
@@ -58,6 +62,7 @@ export async function begin(params) {
     );
   }
   assertHints(params.hints, 'authentication.begin');
+  assertCredentialDescriptors(params.allowCredentials, 'allowCredentials', 'authentication.begin');
 
   const primaryRpId = isArray(rpId) ? rpId[0] : rpId;
   const timeout = resolveTimeout(params.timeoutMs, 'authentication.begin');
@@ -81,7 +86,7 @@ export async function begin(params) {
     userVerification: params.userVerification ?? 'preferred',
   };
   if (params.hints !== undefined) {
-    options.hints = params.hints;
+    options.hints = [...new Set(params.hints)];
   }
   if (Object.keys(extensions).length > 0) {
     options.extensions = extensions;

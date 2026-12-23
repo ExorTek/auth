@@ -15,7 +15,15 @@ import { assertTopOrigin, matchesOrigin } from '../webauthn/origin-check.js';
 import { matchRpId } from '../webauthn/rp-id-match.js';
 import { enforceFlags, deviceTypeFromFlags } from '../webauthn/flags.js';
 import { readClientExtensionResults, readAuthenticatorExtensions } from '../webauthn/extensions.js';
-import { isString, isArray, isObject, isFunction, isInteger, isBoolean } from '@exortek/shared/predicates';
+import {
+  isString,
+  isArray,
+  isObject,
+  isFunction,
+  isInteger,
+  isBoolean,
+  isUint8Array,
+} from '@exortek/shared/predicates';
 
 const HINT_VALUES = new Set(['security-key', 'client-device', 'hybrid']);
 const ATTACHMENTS = new Set(['platform', 'cross-platform']);
@@ -304,6 +312,41 @@ export function resolveTimeout(timeoutMs, caller) {
     throw invalidArgument(`${caller}: timeoutMs must be a positive integer`);
   }
   return /** @type {number} */ (timeout);
+}
+
+const DESCRIPTOR_ID = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * `excludeCredentials` / `allowCredentials` as the caller passes them: the
+ * entries go to the browser as they are.
+ *
+ * @param {unknown} list
+ * @param {'excludeCredentials' | 'allowCredentials'} name
+ * @param {string} caller
+ */
+export function assertCredentialDescriptors(list, name, caller) {
+  if (list === undefined) {
+    return;
+  }
+  if (!isArray(list)) {
+    throw invalidArgument(`${caller}: ${name} must be an array`);
+  }
+  list.forEach((c, i) => {
+    const at = `${caller}: ${name}[${i}]`;
+    if (!isObject(c)) {
+      throw invalidArgument(`${at} must be an object`);
+    }
+    const ok = isUint8Array(c.id) ? c.id.byteLength > 0 : isString(c.id) && DESCRIPTOR_ID.test(c.id);
+    if (!ok) {
+      throw invalidArgument(`${at}.id must be non-empty bytes or a base64url string`);
+    }
+    if (c.type !== undefined && c.type !== 'public-key') {
+      throw invalidArgument(`${at}.type must be 'public-key'`);
+    }
+    if (c.transports !== undefined && !(isArray(c.transports) && c.transports.every(isString))) {
+      throw invalidArgument(`${at}.transports must be an array of strings`);
+    }
+  });
 }
 
 /**

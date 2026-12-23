@@ -18,20 +18,13 @@ import { ALGORITHMS, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
 import {
   DEFAULT_CHALLENGE_TTL,
   assertChallengeConfig,
+  assertCredentialDescriptors,
   assertHints,
   resolveTimeout,
   toCredentialDescriptors,
 } from '../internal/ceremony.js';
 import { invalidArgument } from '../internal/guards.js';
-import {
-  isString,
-  isNonEmptyString,
-  isArray,
-  isObject,
-  isBoolean,
-  isInteger,
-  isUint8Array,
-} from '@exortek/shared/predicates';
+import { isString, isNonEmptyString, isArray, isObject, isBoolean, isInteger } from '@exortek/shared/predicates';
 
 // 'indirect' is deliberately absent: it has no meaning to a server that
 // verifies the statement itself, and browsers treat it like 'direct'.
@@ -39,7 +32,6 @@ const ATTESTATION_VALUES = new Set(['none', 'direct', 'enterprise']);
 const ATTACHMENT_VALUES = new Set(['platform', 'cross-platform']);
 const RESIDENT_KEY_VALUES = new Set(['discouraged', 'preferred', 'required']);
 const UV_VALUES = new Set(['required', 'preferred', 'discouraged']);
-const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
 /** @param {string} message */
 const invalid = message => invalidArgument(`registration.begin: ${message}`);
@@ -69,32 +61,6 @@ function checkAuthenticatorSelection(selection) {
   if (selection.requireResidentKey !== undefined && !isBoolean(selection.requireResidentKey)) {
     throw invalid('authenticatorSelection.requireResidentKey must be a boolean');
   }
-}
-
-/** @param {unknown} list */
-function checkExcludeCredentials(list) {
-  if (list === undefined) {
-    return;
-  }
-  if (!isArray(list)) {
-    throw invalid('excludeCredentials must be an array');
-  }
-  list.forEach((c, i) => {
-    const at = `excludeCredentials[${i}]`;
-    if (!isObject(c)) {
-      throw invalid(`${at} must be an object`);
-    }
-    const ok = isUint8Array(c.id) ? c.id.byteLength > 0 : isNonEmptyString(c.id) && BASE64URL.test(c.id);
-    if (!ok) {
-      throw invalid(`${at}.id must be non-empty bytes or a base64url string`);
-    }
-    if (c.type !== undefined && c.type !== 'public-key') {
-      throw invalid(`${at}.type must be 'public-key'`);
-    }
-    if (c.transports !== undefined && !(isArray(c.transports) && c.transports.every(isString))) {
-      throw invalid(`${at}.transports must be an array of strings`);
-    }
-  });
 }
 
 /**
@@ -155,7 +121,7 @@ export async function begin(params) {
   assertHints(hints, 'registration.begin');
   const timeout = resolveTimeout(params.timeoutMs, 'registration.begin');
   checkAuthenticatorSelection(params.authenticatorSelection);
-  checkExcludeCredentials(params.excludeCredentials);
+  assertCredentialDescriptors(params.excludeCredentials, 'excludeCredentials', 'registration.begin');
   const supported = params.supportedAlgorithms;
   if (
     supported !== undefined &&
