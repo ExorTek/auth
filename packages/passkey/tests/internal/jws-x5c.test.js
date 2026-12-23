@@ -2,6 +2,9 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync, sign, X509Certificate } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { parseCompactJwsWithX5c, verifyJwsSignature } from '../../src/internal/jws-x5c.js';
 import { HAS_OPENSSL } from '../_helpers/openssl.js';
 
@@ -78,13 +81,23 @@ describe(
     const fixture = () => {
       if (cached === undefined) {
         const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-        const pemOut = execFileSync(
-          'openssl',
-          ['req', '-x509', '-new', '-key', '/dev/stdin', '-subj', '/CN=x5c', '-days', '1'],
-          {
-            input: privateKey.export({ format: 'pem', type: 'pkcs8' }),
-          },
-        );
+        // A key file, not /dev/stdin: where stdin is a socket (CI runners),
+        // openssl cannot open /dev/stdin.
+        const dir = mkdtempSync(join(tmpdir(), 'passkey-x5c-'));
+        let pemOut;
+        try {
+          const keyPath = join(dir, 'key.pem');
+          writeFileSync(keyPath, privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 });
+          pemOut = execFileSync(
+            'openssl',
+            ['req', '-x509', '-new', '-key', keyPath, '-subj', '/CN=x5c', '-days', '1'],
+            {
+              stdio: ['ignore', 'pipe', 'pipe'],
+            },
+          );
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
         const der = Buffer.from(new X509Certificate(pemOut).raw);
         cached = { der, pem: `-----BEGIN CERTIFICATE-----\n${der.toString('base64')}\n-----END CERTIFICATE-----\n` };
       }
