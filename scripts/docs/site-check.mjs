@@ -136,6 +136,25 @@ const serverChecks = [
     if (!html.includes('/og?path=%2Fjwt%2Fsign'))
       problems.push('/jwt/sign does not point its share image at /og?path=');
   },
+  // Response headers: HSTS and nosniff come from the app, not only from a
+  // CDN setting outside the repository; no framework banner; the full CSP is
+  // reported (Report-Only) beside the enforced framing / base / object policy.
+  async url => {
+    const res = await fetch(`${url}/jwt`);
+    await res.arrayBuffer();
+    const { headers } = res;
+    if (!/max-age=\d+/.test(headers.get('strict-transport-security') ?? '')) {
+      problems.push('no Strict-Transport-Security header');
+    }
+    if (headers.get('x-content-type-options') !== 'nosniff') problems.push('no X-Content-Type-Options: nosniff');
+    if (headers.has('x-powered-by')) problems.push(`X-Powered-By is sent: ${headers.get('x-powered-by')}`);
+    if (!/frame-ancestors 'none'/.test(headers.get('content-security-policy') ?? '')) {
+      problems.push('enforced CSP lost frame-ancestors');
+    }
+    if (!/default-src 'self'/.test(headers.get('content-security-policy-report-only') ?? '')) {
+      problems.push('no Content-Security-Policy-Report-Only with default-src');
+    }
+  },
 ];
 
 await withServer(async url => {
