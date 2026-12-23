@@ -9,6 +9,7 @@ import {
   makeAssertPositiveInt,
   makeAssertStore,
   makeParseDuration,
+  makeAssertKnownOptions,
 } from '@exortek/shared/asserts';
 import { makeCoerceSecret } from '@exortek/shared/secret';
 import { MagicLinkError, ErrorCode } from '../errors.js';
@@ -22,6 +23,7 @@ import { MagicLinkError, ErrorCode } from '../errors.js';
 const wrap = (message, extra) => new MagicLinkError(ErrorCode.INVALID_ARGUMENT, message, extra);
 
 export const invalidArgument = makeInvalidArgument(wrap);
+export const assertKnownOptions = makeAssertKnownOptions(wrap);
 export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 export const assertPositiveInt = makeAssertPositiveInt(wrap);
 export const assertStore = makeAssertStore(wrap);
