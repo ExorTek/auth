@@ -24,6 +24,7 @@ shape did not change. Most changes are in the middleware responses and in how st
 
 | Change | Before (1.2.0) | Now (2.0.0) | What to do |
 | --- | --- | --- | --- |
+| Peer dependency ranges | No upper bound: every future major of a peer installed without a warning; the Fastify plugins declared `>=4` | `express` `^4.21.0 \|\| ^5.0.0`, `fastify` `^4.28.0 \|\| ^5.0.0`, `ioredis` `^5.0.0 \|\| ^6.0.0`, `redis` `^4.6.0 \|\| ^5.0.0 \|\| ^6.0.0`. The Fastify plugins declare the same Fastify range, so Fastify refuses to register them on another major. | Keep each peer inside its range. A peer older than the lower bound or on a newer major now gives a peer warning, or ERESOLVE with npm: update it within a supported major. |
 | Middleware 401 body for a bad key | `{ error: 'invalid_api_key', reason }`, for example `not_found` or `bad_secret` | `{ error: 'invalid_api_key' }` | Read the reason in `onFailure`, or set `exposeReason: true` |
 | Middleware 403 body for a missing scope | `{ error: 'invalid_api_key', reason: 'missing_scope' }` | `{ error: 'insufficient_scope' }` | Match on `insufficient_scope`. With `exposeReason: true` the body also has `reason` |
 | Middleware 503 body | `{ error: 'invalid_api_key', reason: 'store_unavailable' }` | `{ error: 'service_unavailable', reason: 'store_unavailable' }`, no `WWW-Authenticate` | Match on `service_unavailable` for a 503 |

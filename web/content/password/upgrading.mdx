@@ -25,6 +25,7 @@ defaults, input checks and cost ceilings.
 
 | Change | Before (2.0.0) | Now (3.0.0) | What to do |
 | --- | --- | --- | --- |
+| Peer dependency ranges | No upper bound: every future major of a peer installed without a warning | `argon2` `>=0.44.0 <1`, `bcryptjs` `^3.0.3`. | Keep each peer inside its range. A peer older than the lower bound or on a newer major now gives a peer warning, or ERESOLVE with npm: update it within a supported major. |
 | `needsRehash(stored)` without `target` | Target defaulted to `'scrypt'`, so every argon2id, bcrypt and PBKDF2 hash was flagged | Keeps the stored algorithm and compares parameters only | Pass `{ target }` if you want a cross-algorithm migration |
 | `generate({ length })` below 8 | Allowed down to 1 | `INVALID_ARGUMENT` | Use 8 or more, or pass `allowShort: true` |
 | `generate` alphabet with a repeated character | Accepted, with a skewed draw | `INVALID_ARGUMENT` | Remove duplicates from the alphabet |

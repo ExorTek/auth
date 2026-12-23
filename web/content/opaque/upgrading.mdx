@@ -29,6 +29,7 @@ still accepted.
 
 | Change | Before (2.0.0) | Now (3.0.0) | What to do |
 | --- | --- | --- | --- |
+| Peer dependency ranges | No upper bound: every future major of a peer installed without a warning | `ioredis` `^5.0.0 \|\| ^6.0.0`, `redis` `^4.6.0 \|\| ^5.0.0 \|\| ^6.0.0`. | Keep each peer inside its range. A peer older than the lower bound or on a newer major now gives a peer warning, or ERESOLVE with npm: update it within a supported major. |
 | `verify` when the store fails | Rejects with the store's own error | Resolves `{ valid: false, reason: 'store_unavailable' }` | Drop the `try` / `catch` around `verify` and check `reason`. |
 | `create` and `revoke` when the store fails | Reject with the store's own error | Throw `OpaqueError` `STORE_ERROR` (HTTP 500), original error on `err.cause` | Read driver details from `err.cause`. |
 | `redisStore` command failure | Raw driver error | `OpaqueError` `STORE_ERROR`, driver error on `err.cause` | Same as above. |

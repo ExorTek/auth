@@ -24,6 +24,7 @@ on npm. Most apps need one or two small edits: the default Client Hints shrank,
 
 | Change | Before (1.0.4) | Now (2.0.0) | What to do |
 | --- | --- | --- | --- |
+| Peer dependency ranges | No upper bound: every future major of a peer installed without a warning; the Fastify plugins declared `>=4` | `express` `^4.21.0 \|\| ^5.0.0`, `fastify` `^4.28.0 \|\| ^5.0.0`. The Fastify plugins declare the same Fastify range, so Fastify refuses to register them on another major. | Keep each peer inside its range. A peer older than the lower bound or on a newer major now gives a peer warning, or ERESOLVE with npm: update it within a supported major. |
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Run Node 22.10 or later. |
 | Client Hints the middleware asks for | `Accept-CH` and `Vary` listed every hint in `ACCEPT_CH` | Only `sec-ch-ua`, `sec-ch-ua-mobile` and `sec-ch-ua-platform` | Pass `hints: 'all'`, or a list of header names, to ask for more. |
 | Client Hints the middleware parses | Every hint header on the request | Only the hints in `hints` (all of them when `sendAcceptCH: false`) | Full version, platform version, model, architecture and form factor are no longer applied by default. Pass `hints: 'all'` if you read them. |
