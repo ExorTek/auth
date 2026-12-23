@@ -365,7 +365,7 @@ for (const [label, register] of [
     const setCookies = [issued.headers['set-cookie']].flat();
     assert.ok(setCookies.includes('other=1'), 'other cookies are kept');
     const csrfCookie = setCookies.find(c => c.startsWith('__Host-csrf='));
-    for (const flag of [/; Path=\//i, /; HttpOnly/i, /; Secure/i, /; SameSite=Strict/i]) {
+    for (const flag of [/; Path=\//i, /; HttpOnly/i, /; Secure/i, /; SameSite=Lax/i]) {
       assert.match(csrfCookie, flag);
     }
     const cookie = csrfCookie.split(';')[0];

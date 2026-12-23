@@ -248,7 +248,7 @@ After a week of quiet reports, flip `reportOnly: false`.
 
 | Deployment                           | Cookie config                                                                      |
 | ------------------------------------ | ---------------------------------------------------------------------------------- |
-| HTTPS + first-party                  | `__Host-csrf` with `Secure` + `SameSite=Strict` + `HttpOnly` (defaults)            |
+| HTTPS + first-party                  | `__Host-csrf` with `Secure` + `SameSite=Lax` + `HttpOnly` (defaults)               |
 | HTTPS + cross-origin API (JS client) | Drop `HttpOnly` so JS can echo it, keep everything else                            |
 | Local http dev                       | Strip `__Host-` prefix, drop `Secure`, keep the rest                               |
 | Mobile-first app (no cookies)        | Use `csrf.generateForSession(req.session.id, secret)` and skip the cookie entirely |

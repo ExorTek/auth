@@ -59,3 +59,16 @@ for (const [name, run] of [
     assert.equal(res.cacheControl, 'private, no-store');
   });
 }
+
+test('the CSRF cookie defaults to SameSite=Lax, and strict stays available', async () => {
+  const issue = async options => {
+    const app = Fastify();
+    await app.register(csrfPlugin, { secret: SECRET, ...options });
+    app.get('/', async req => ({ token: req.csrfToken() }));
+    const res = await app.inject({ url: '/' });
+    await app.close();
+    return String(res.headers['set-cookie']);
+  };
+  assert.match(await issue({}), /; SameSite=Lax/i);
+  assert.match(await issue({ cookieOptions: { sameSite: 'strict' } }), /; SameSite=Strict/i);
+});

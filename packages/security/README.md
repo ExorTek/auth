@@ -93,14 +93,14 @@ headers({
 
 ### CSRF cookie and `SameSite`
 
-The CSRF cookie defaults to `SameSite=Strict`. A cross-site top-level navigation, such as a link from an email or
-another site, then arrives without the cookie. The middleware mints a new token, and forms already open in other tabs
-fail on submit. The signed token is the CSRF defence, so if your app hits this, relax the cookie:
+The CSRF cookie defaults to `SameSite=Lax`. The signed token is the CSRF defence, not the cookie's `SameSite`; with
+`Strict`, a link from an email or another site arrived without the cookie, a new token replaced it, and forms already
+open in other tabs failed on submit. To keep `Strict` anyway:
 
 ```js
 csrfMiddleware({
   secret: process.env.CSRF_SECRET,
-  cookieOptions: { sameSite: 'lax' }, // bundle: csrf: { secret, cookieOptions }
+  cookieOptions: { sameSite: 'strict' }, // bundle: csrf: { secret, cookieOptions }
 });
 ```
 

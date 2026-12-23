@@ -89,7 +89,10 @@ import { serializeCookie } from './cookies.js';
 const CSRF_DEFAULT_COOKIE_FLAGS = Object.freeze({
   httpOnly: true,
   secure: true,
-  sameSite: 'strict',
+  // Lax: the signed token is the defence. Strict drops the cookie on a
+  // link from another site, and the token minted then breaks forms open in
+  // other tabs.
+  sameSite: 'lax',
   path: '/',
 });
 
