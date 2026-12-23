@@ -26,7 +26,8 @@ const DEFAULT_MAX_AUTH_AGE = '10m';
  * @typedef {Object} OAuthConfig
  * @property {string} [baseUrl]                     app origin, e.g. `https://app.com`; required unless every provider sets `redirectUri`
  * @property {string} [callback]                    callback template, e.g. `/auth/{provider}/callback`; required unless every provider sets `redirectUri`
- * @property {SessionStore} [store]                 optional server-side session store (keyed by `state`)
+ * @property {SessionStore} [store]                 optional server-side session store (keyed by `state`); it must
+ *   drop each entry after `ttlMs` itself — anonymous requests to the login route write to it
  * @property {{ maxAuthAge?: string|number, clockTolerance?: string|number, allowUnboundStore?: boolean, unverifiedEmail?: 'omit'|'warn'|'reject' }} [security]
  *   `unverifiedEmail` decides what a callback does with an email the provider
  *   does not positively report as verified (the nOAuth account-linking class):
@@ -39,8 +40,9 @@ const DEFAULT_MAX_AUTH_AGE = '10m';
  *   finished by anyone holding the callback URL (login CSRF).
  * @property {ResolvedProvider[]} providers         provider descriptors from `./providers/*`
  *
- * @typedef {Object} SessionStore
- * @property {(key: string, value: string, ttlMs: number) => unknown} set
+ * @typedef {Object} SessionStore  the flow-session store contract
+ * @property {(key: string, value: string, ttlMs: number) => unknown} set   store `value` under `key` for `ttlMs`
+ *   milliseconds (Redis: `SET key value PX ttlMs`); may return a promise
  * @property {(key: string) => (string | null | undefined) | Promise<string | null | undefined>} get
  * @property {(key: string) => unknown} delete
  *
@@ -61,6 +63,14 @@ export function createOAuth(config) {
   }
   if (store !== undefined && !isStoreShaped(store, ['set', 'get', 'delete'])) {
     throw invalidArgument('store must expose set / get / delete');
+  }
+  // A Map ignores ttlMs, and the login route writes one entry per anonymous
+  // request: memory would grow without bound.
+  if (store instanceof Map) {
+    throw invalidArgument(
+      'a Map cannot be the flow store: it never expires its entries; pass a store whose set(key, value, ttlMs) ' +
+        'drops the entry after ttlMs (Redis SET … PX, or a TTL cache)',
+    );
   }
 
   const maxAuthAgeMs = parseDuration(security.maxAuthAge ?? DEFAULT_MAX_AUTH_AGE);
@@ -106,13 +116,18 @@ export function createOAuth(config) {
     /** How long a flow session is accepted, in ms (`security.maxAuthAge`). */
     maxAuthAgeMs,
 
+    /** Whether the hub has a flow store (`config.store`). */
+    hasStore: store !== undefined,
+
     /**
      * Begin the flow. Returns the authorization `url` to redirect to and
      * an opaque `session` string to stash (cookie / store). When a store
-     * is configured the session is also persisted keyed by `state`.
+     * is configured the session is also persisted keyed by `state`, unless
+     * `persist: false` says the caller carries it itself (a cookie, a
+     * client).
      *
      * @param {string} name
-     * @param {{ scope?: string[], sessionBinding?: string, params?: Record<string,string> }} [options]
+     * @param {{ scope?: string[], sessionBinding?: string, params?: Record<string,string>, persist?: boolean }} [options]
      */
     async authorize(name, options = {}) {
       const provider = getProvider(name);
@@ -123,7 +138,7 @@ export function createOAuth(config) {
         params: options.params,
       });
       const serialized = serializeSession(session);
-      if (store) {
+      if (store && options.persist !== false) {
         await store.set(session.state, serialized, maxAuthAgeMs);
       }
       return { url, session: serialized, warnings };
@@ -239,7 +254,12 @@ export function createOAuth(config) {
    */
   async function loadSession(query, options) {
     if (isNonEmptyString(options.session)) {
-      return assertFresh(deserializeSession(options.session));
+      const session = assertFresh(deserializeSession(options.session));
+      // A copy authorize() stored is spent too: it must not outlive the flow.
+      if (store) {
+        await store.delete(session.state);
+      }
+      return session;
     }
     if (store) {
       const key = query?.state;

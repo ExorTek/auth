@@ -112,7 +112,16 @@ Without `cookie.secret`, web mode keeps the flow in the `createOAuth` store and
 binds it to the browser with a random HttpOnly cookie (`__Host-oauth_bind`), so
 a callback URL handed to someone else cannot complete the login. Calling
 `oauth.callback(name, query)` yourself on a store-backed flow requires the same
-`sessionBinding` (or `security: { allowUnboundStore: true }`).
+`sessionBinding` (or `security: { allowUnboundStore: true }`). Web mode with
+neither `cookie.secret` nor a store throws when the middleware is built.
+
+The store is any object with `set(key, value, ttlMs)`, `get(key)` and
+`delete(key)` (each may return a promise), keyed by `state`. It must drop an
+entry after `ttlMs` itself, because every anonymous request to the login route
+writes one: Redis `SET key value PX ttlMs` does, a `Map` does not and is
+refused. The store is written only in store mode; in cookie and `api` mode the
+session travels with the browser or the client (`authorize(name, { persist:
+false })` does the same when you call the hub yourself).
 
 `oauthLogin` returns the `{ start, callback }` handlers — drop them on your
 own routes (the same factory idiom as `apiKeyMiddleware`):

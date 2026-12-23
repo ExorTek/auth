@@ -103,6 +103,16 @@ export function normalizeLoginConfig(config) {
   if (isNonEmptyString(secret) && Buffer.byteLength(secret, 'utf8') < MIN_SECRET_BYTES) {
     throw invalidArgument(`the flow-session secret must be at least ${MIN_SECRET_BYTES} bytes`);
   }
+  if (mode === 'web' && !isNonEmptyString(secret)) {
+    // web mode carries the flow in a cookie (cookie.secret) or in the hub's
+    // store; with neither, the login would fail only after the provider.
+    if (isNonEmptyString(config.secret)) {
+      throw invalidArgument("web mode takes its secret as cookie.secret; the top-level secret is for mode: 'api'");
+    }
+    if (config.oauth.hasStore === false) {
+      throw invalidArgument('web mode needs cookie.secret, or a store on createOAuth to keep the flow session');
+    }
+  }
 
   const cookieMode = mode === 'web' && isNonEmptyString(secret);
   const cookiePath = isNonEmptyString(cookie.path) ? cookie.path : '/';
@@ -192,6 +202,9 @@ export async function startLogin(config, provider, options = {}) {
   const { url, session, warnings } = await config.oauth.authorize(provider, {
     scope: options.scope ?? config.scope,
     sessionBinding: binding,
+    // Only store mode needs the hub's store; a cookie or the client carries
+    // the session otherwise, and a stored copy would only pile up.
+    persist: config.bindBrowser,
   });
   const carried = await protectSession(config, session);
   const cookieOptions = flowCookieOptions(config, provider);
