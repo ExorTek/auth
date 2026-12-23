@@ -96,6 +96,12 @@ The token is signed and returned even without touching the store —
 enforcement happens on `verifyChallenge` with `consume: true`. The
 store is required at create time to fail fast on misconfiguration.
 
+`singleUse: true` makes `consume: true` mandatory: a verify without it
+fails with `reason: 'consume_required'`. A token minted without
+`singleUse` can still be spent: any verify with `consume: true` marks it
+in the store, and later verifies with `consume: true` fail with
+`reason: 'replay'`. See [single-use consumption](/challenge/verify#single-use-consumption).
+
 ## Custom wire prefix
 
 ```js

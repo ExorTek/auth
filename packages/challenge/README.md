@@ -38,11 +38,12 @@ Node.js 22.10 or newer.
 
 ```js
 import { createChallenge, verifyChallenge } from '@exortek/challenge';
+import { memoryStore } from '@exortek/challenge/stores';
 
-// One 32-byte secret, per environment. Rotate via env var, not code.
 const SECRET = process.env.CHALLENGE_SECRET; // ≥ 32 UTF-8 bytes
+const store = memoryStore(); // redisStore(client) when several workers verify
 
-// 1) After password succeeds
+// After password succeeds — issue a single-use challenge
 const token = await createChallenge({
   secret: SECRET,
   userId: 'usr_123',
@@ -50,20 +51,31 @@ const token = await createChallenge({
   step: 'pw_verified',
   nextStep: 'mfa',
   expiresIn: '5m',
+  singleUse: true,
+  store,
 });
-res.redirect(`/mfa?c=${token}`);
+// Not in the URL: an HttpOnly cookie for the MFA route only
+res.cookie('mfa_challenge', token, {
+  httpOnly: true, secure: true, sameSite: 'lax', path: '/mfa', maxAge: 5 * 60 * 1000,
+});
+res.redirect('/mfa');
 
-// 2) On the /mfa POST handler
-const res = await verifyChallenge(req.body.c, {
+// On /mfa POST — verify and spend the challenge (cookie-parser fills req.cookies)
+const check = await verifyChallenge(req.cookies.mfa_challenge, {
   secret: SECRET,
+  consume: true, // a second submit of the same token fails with 'replay'
+  store,
   expectedMethod: 'password',
   expectedStep: 'pw_verified',
-  expectedUserId: pendingUserIdFromCookie,
 });
-if (!res.valid) {
-  return reply.code(401).send({ error: res.reason });
+if (!check.valid) {
+  console.warn('challenge rejected:', check.reason);
+  return res.status(401).json({ error: 'challenge_invalid' });
 }
+// check.payload.userId is your pending user: verify the OTP for it next
 ```
+
+The verify spends the token, so a wrong OTP sends the user back to the password step. To allow retries, mint without `singleUse`, verify without `consume` to read the pending user, and verify again with `consume: true` once the OTP is right: only one request can spend it.
 
 Always pass `expectedStep` (and `expectedMethod`) when you verify. A verifier that omits it accepts a token minted for any step of the flow, so a token from an earlier step could be presented to a later one.
 
@@ -77,7 +89,7 @@ The default prefix is `chall_v2`. It's deliberately **not** a JWT: the versioned
 
 The tag is keyed with a sub-key derived from your secret, `HMAC-SHA256(secret, 'exortek/challenge/v2/sig')`, never with the secret itself, so a secret shared with another token family cannot make that family's tokens verify as challenges. Tokens in the older `chall_v1` format, signed with the raw secret, still verify until they expire (also with a custom `prefix`); they are never issued anymore. That raw-secret path is removed in the next major release.
 
-The payload is **signed, not encrypted**: anyone holding the token can base64url-decode it and read `userId`, `ip`, `ua` and `metadata`. Keep the token server-side or in an encrypted cookie, and do not put anything in `metadata` that the holder should not see.
+The payload is **signed, not encrypted**: anyone holding the token can base64url-decode it and read `userId`, `ip`, `ua` and `metadata`. Keep the token out of URLs, where it ends up in the browser history, access logs and `Referer` headers: carry it in an `HttpOnly` cookie or a hidden form field, and do not put anything in `metadata` that the holder should not see.
 
 You can override the prefix at both `createChallenge` and `verifyChallenge` — e.g. `prefix: 'server_challenge'` or `prefix: 'myapp_v1'` — to brand the wire format for your service. The value must match `/^[A-Za-z0-9_-]{1,32}$/` (no `.` since it's the delimiter), and the same prefix must be used on both sides or verification returns `reason: 'malformed'`.
 
