@@ -34,6 +34,8 @@
  * create and verify time or verification returns `reason: 'malformed'`.
  */
 
+import { createHash } from 'node:crypto';
+
 import * as b64u from '@exortek/shared/base64url';
 import { isString } from '@exortek/shared/predicates';
 import {
@@ -74,14 +76,35 @@ export function newId() {
   return newTokenId();
 }
 
+/** How many secrets' sub-keys {@link deriveKeys} keeps. */
+export const KEY_CACHE_SIZE = 16;
+
+// SHA-256 of the secret → its sub-keys, least recently used first. Keyed by a
+// digest so the raw secret is never held as a map key.
+/** @type {Map<string, Readonly<{ sig: Buffer, email: Buffer }>>} */
+const keyCache = new Map();
+
 /**
- * Derive the v2 sub-keys from the link secret.
+ * Derive the v2 sub-keys from the link secret. An app uses one secret (two
+ * during a rotation), so the sub-keys of the last {@link KEY_CACHE_SIZE}
+ * secrets are kept instead of re-derived on every create and verify.
  *
  * @param {string | Buffer} secret
- * @returns {{ sig: Buffer, email: Buffer }}
+ * @returns {Readonly<{ sig: Buffer, email: Buffer }>}
  */
 export function deriveKeys(secret) {
-  return { sig: hmacSha256(secret, SIG_LABEL), email: hmacSha256(secret, EMAIL_LABEL) };
+  const id = createHash('sha256').update(secret).digest('base64');
+  let keys = keyCache.get(id);
+  if (keys) {
+    keyCache.delete(id);
+  } else {
+    keys = Object.freeze({ sig: hmacSha256(secret, SIG_LABEL), email: hmacSha256(secret, EMAIL_LABEL) });
+    if (keyCache.size >= KEY_CACHE_SIZE) {
+      keyCache.delete(/** @type {string} */ (keyCache.keys().next().value));
+    }
+  }
+  keyCache.set(id, keys);
+  return keys;
 }
 
 /**

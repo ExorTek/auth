@@ -65,3 +65,18 @@ test('hashEmailValue: deterministic + case-sensitive', () => {
   assert.equal(a, b);
   assert.notEqual(a, c);
 });
+
+test('deriveKeys caches the sub-keys of recent secrets, keyed by a digest', async () => {
+  const { deriveKeys, KEY_CACHE_SIZE } = await import('../src/token.js');
+  const secret = 'derive-cache-secret-0123456789abcdef';
+  const first = deriveKeys(secret);
+  assert.equal(deriveKeys(secret), first, 'same secret: no new derivation');
+  assert.equal(deriveKeys(Buffer.from(secret)), first, 'same bytes as a Buffer: same entry');
+  assert.notEqual(deriveKeys(`${secret}!`), first);
+  for (let i = 0; i < KEY_CACHE_SIZE; i++) {
+    deriveKeys(`${secret}-${i}`);
+  }
+  const again = deriveKeys(secret);
+  assert.notEqual(again, first, 'least recently used entry was dropped');
+  assert.deepEqual(again, first, 'and derives the same keys');
+});
