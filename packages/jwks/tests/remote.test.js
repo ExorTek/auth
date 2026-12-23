@@ -735,3 +735,34 @@ describe('createRemoteJWKS — credentials and failure causes', () => {
     assert.equal(err.cause, original);
   });
 });
+
+describe('createRemoteJWKS — numeric options are type-checked', () => {
+  const BAD = ['1mb', '5000', NaN, -1, 1.5, Infinity, null, true];
+
+  for (const name of ['maxResponseSize', 'timeout', 'cooldownMs', 'maxCacheKeys']) {
+    test(`${name} must be a non-negative safe integer`, () => {
+      for (const value of BAD) {
+        assert.throws(
+          () => createRemoteJWKS('https://example.com/jwks', { [name]: value }),
+          err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT,
+          `${name}=${String(value)}`,
+        );
+      }
+      assert.equal(typeof createRemoteJWKS('https://example.com/jwks', { [name]: 0 }), 'function');
+    });
+  }
+
+  for (const name of ['cacheTtl', 'maxStale']) {
+    test(`${name} must be a duration`, () => {
+      for (const value of ['ten minutes', NaN, -1, '-5m', null, true, {}]) {
+        assert.throws(
+          () => createRemoteJWKS('https://example.com/jwks', { [name]: value }),
+          err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT,
+          `${name}=${String(value)}`,
+        );
+      }
+      assert.equal(typeof createRemoteJWKS('https://example.com/jwks', { [name]: '5m' }), 'function');
+      assert.equal(typeof createRemoteJWKS('https://example.com/jwks', { [name]: 60_000 }), 'function');
+    });
+  }
+});

@@ -12,10 +12,9 @@ import { importJWK } from '@exortek/jwk/import';
 import { createPrivateKey } from 'node:crypto';
 import { toPublic } from '@exortek/jwk/export';
 import { lookupOwn } from '@exortek/shared/lookup-own';
-import { parseDuration } from '@exortek/shared/duration';
 import { isString } from '@exortek/shared/predicates';
 import { JwksError, ErrorCode } from './errors.js';
-import { assertNonEmptyString, assertObject, invalidArgument } from './internal/guards.js';
+import { assertNonEmptyString, assertObject, invalidArgument, parseNonNegativeDuration } from './internal/guards.js';
 
 /** @type {WeakMap<object, Promise<import('node:crypto').KeyObject>>} */
 const importedKeys = new WeakMap();
@@ -173,7 +172,7 @@ export async function createLocalKeySet(specs, options = {}) {
     throw invalidArgument('createLocalKeySet.specs must be a non-empty array of key specifications');
   }
 
-  const gracePeriod = parseDuration(options.gracePeriod ?? '24h');
+  const gracePeriod = parseNonNegativeDuration(options.gracePeriod ?? '24h', 'createLocalKeySet.options.gracePeriod');
 
   /** @type {KeyEntry[]} */
   const keys = [];

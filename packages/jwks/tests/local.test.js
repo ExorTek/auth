@@ -265,3 +265,16 @@ describe('ES256K and rotate use', () => {
     assert.equal(rotated.privateJwk.use, 'enc');
   });
 });
+
+describe('createLocalKeySet — gracePeriod is type-checked', () => {
+  test('a gracePeriod that is not a non-negative duration is INVALID_ARGUMENT', async () => {
+    for (const gracePeriod of ['one day', NaN, -1, '-1h', {}]) {
+      await assert.rejects(
+        createLocalKeySet([{ alg: 'ES256' }], { gracePeriod }),
+        err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT,
+        String(gracePeriod),
+      );
+    }
+    assert.equal((await createLocalKeySet([{ alg: 'ES256' }], { gracePeriod: '1h' })).size, 1);
+  });
+});

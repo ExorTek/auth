@@ -7,11 +7,15 @@
 
 import { importJWK } from '@exortek/jwk/import';
 import { validate } from '@exortek/jwk/validate';
-import { parseDuration } from '@exortek/shared/duration';
 import { fetchJsonCapped, redactUrl } from '@exortek/shared/fetch-capped';
 import { isString, isFunction, isObject } from '@exortek/shared/predicates';
 import { JwksError, ErrorCode } from './errors.js';
-import { assertNonEmptyString, invalidArgument } from './internal/guards.js';
+import {
+  assertNonEmptyString,
+  assertNonNegativeInt,
+  invalidArgument,
+  parseNonNegativeDuration,
+} from './internal/guards.js';
 
 /**
  * @typedef {object} RemoteJWKSOptions
@@ -97,20 +101,20 @@ export function createRemoteJWKS(uri, options = {}) {
     }
   }
 
-  const cacheTtl = parseDuration(cacheTtlInput);
-
-  /** @type {number} */
-  let maxStale = Infinity;
-  if (maxStaleInput !== Infinity) {
-    try {
-      maxStale = parseDuration(maxStaleInput);
-    } catch (cause) {
-      throw invalidArgument('createRemoteJWKS.options.maxStale must be a duration', { cause });
-    }
-    if (!(maxStale >= 0)) {
-      throw invalidArgument('createRemoteJWKS.options.maxStale must be non-negative');
-    }
+  // A string or NaN here would compare as NaN and switch the bound off.
+  for (const [name, value] of /** @type {const} */ ([
+    ['maxResponseSize', maxResponseSize],
+    ['timeout', timeout],
+    ['cooldownMs', cooldownMs],
+    ['maxCacheKeys', maxCacheKeys],
+  ])) {
+    assertNonNegativeInt(value, `createRemoteJWKS.options.${name}`);
   }
+  const cacheTtl = parseNonNegativeDuration(cacheTtlInput, 'createRemoteJWKS.options.cacheTtl');
+  const maxStale =
+    maxStaleInput === Infinity
+      ? Infinity
+      : parseNonNegativeDuration(maxStaleInput, 'createRemoteJWKS.options.maxStale');
 
   /** @type {Record<string, unknown>[] | null} */
   let jwksCache = null;

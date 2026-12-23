@@ -1,4 +1,10 @@
-import { makeAssertNonEmptyString, makeAssertObject, makeInvalidArgument } from '@exortek/shared/asserts';
+import {
+  makeAssertNonEmptyString,
+  makeAssertNonNegativeInt,
+  makeAssertObject,
+  makeInvalidArgument,
+} from '@exortek/shared/asserts';
+import { parseDuration } from '@exortek/shared/duration';
 import { JwksError, ErrorCode } from '../errors.js';
 
 /**
@@ -12,3 +18,27 @@ const wrap = (message, extra) => new JwksError(ErrorCode.INVALID_ARGUMENT, messa
 export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 export const assertObject = makeAssertObject(wrap);
 export const invalidArgument = makeInvalidArgument(wrap);
+export const assertNonNegativeInt = makeAssertNonNegativeInt(wrap);
+
+/**
+ * Parse a duration option (`'10m'`, or a number of milliseconds) that must
+ * be non-negative. A value the parser refuses, `NaN` or a negative duration
+ * is an `INVALID_ARGUMENT`, never a comparison against `NaN` that switches
+ * the bound off.
+ *
+ * @param {unknown} value
+ * @param {string} name
+ * @returns {number} milliseconds
+ */
+export function parseNonNegativeDuration(value, name) {
+  let ms;
+  try {
+    ms = parseDuration(/** @type {string | number} */ (value));
+  } catch (cause) {
+    throw invalidArgument(`${name} must be a duration (e.g. '10m' or a number of milliseconds)`, { cause });
+  }
+  if (!(ms >= 0)) {
+    throw invalidArgument(`${name} must be a non-negative duration`);
+  }
+  return ms;
+}
