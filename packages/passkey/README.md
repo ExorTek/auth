@@ -60,7 +60,7 @@ app.post('/passkey/register/begin', async (req, res) => {
 
 // 2. Browser calls navigator.credentials.create(...), posts the response back
 app.post('/passkey/register/finish', async (req, res) => {
-  const { credential, aaguid, deviceType, backedUp, attestation } = await registration.finish({
+  const { credential, userHandle, aaguid, deviceType, backedUp, attestation } = await registration.finish({
     response: req.body,
     challengeToken: req.session.passkey.challengeToken,
     expectedRpId: RP.id,
@@ -78,6 +78,7 @@ app.post('/passkey/register/finish', async (req, res) => {
     algorithm: credential.algorithm,
     counter: credential.counter,
     transports: credential.transports,
+    userHandle, // the WebAuthn user.id, compared with the assertion's at login
     aaguid,
     deviceType,
     backedUp,
