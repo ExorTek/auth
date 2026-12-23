@@ -89,3 +89,17 @@ test('options.header: must be an object, own members only, typed members', async
   const { header } = await verify(token, SECRET, { alg: ['HS256'] });
   assert.deepEqual(header, { alg: 'HS256', typ: 'x+jwt', cty: 'json', x: 1 });
 });
+
+test('EdDSA: a small-order Ed25519 public JWK is refused as a verification key', async () => {
+  const identity = Buffer.alloc(32);
+  identity[0] = 1;
+  const header = b64uJson({ alg: 'EdDSA' });
+  const payload = b64uJson({ admin: true });
+  // R = identity point, S = 0: verifies for every message under a small-order key
+  const sig = Buffer.concat([identity, Buffer.alloc(32)]).toString('base64url');
+  const jwk = { kty: 'OKP', crv: 'Ed25519', x: identity.toString('base64url') };
+  await assert.rejects(
+    () => verify(`${header}.${payload}.${sig}`, jwk, { alg: ['EdDSA'] }),
+    isCode(ErrorCode.INVALID_KEY),
+  );
+});

@@ -21,7 +21,7 @@
  * package can share them from its PEM branch too.
  */
 
-import { EC_CURVES } from './curves.js';
+import { EC_CURVES, isSmallOrderEd25519 } from './curves.js';
 import { KeyObject, createPrivateKey, createPublicKey, createSecretKey } from 'node:crypto';
 import { errorMessage } from './errors.js';
 
@@ -294,6 +294,11 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
         ErrorCode.INVALID_KEY,
         `alg ${alg} expects JWK crv ${EDDSA_CURVES.join(' | ')}; got ${JSON.stringify(jwk.crv)}`,
       );
+    }
+    if (meta.family === 'EdDSA' && jwk.crv === 'Ed25519' && typeof jwk.x === 'string') {
+      if (isSmallOrderEd25519(Buffer.from(jwk.x, 'base64url'))) {
+        throw new ErrorClass(ErrorCode.INVALID_KEY, `alg ${alg}: Ed25519 public key is a point of small order`);
+      }
     }
     if (meta.kty === 'oct') {
       if (typeof jwk.k !== 'string') {

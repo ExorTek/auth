@@ -12,7 +12,7 @@ import { isArray, isObject } from '@exortek/shared/predicates';
 
 import { JwkError, ErrorCode } from './internal/errors.js';
 import { decodeMember } from './internal/base64url.js';
-import { EC_COORD_BYTES, EC_CURVES, OKP_CURVES, OKP_KEY_BYTES } from './internal/curves.js';
+import { EC_COORD_BYTES, EC_CURVES, OKP_CURVES, OKP_KEY_BYTES, isSmallOrderEd25519 } from './internal/curves.js';
 
 const DEFAULT_MIN_MODULUS_BITS = 2048;
 const VALID_USE = new Set(['sig', 'enc']);
@@ -278,7 +278,11 @@ function _validateOKP(j) {
   }
   const size = OKP_KEY_BYTES[/** @type {keyof typeof OKP_KEY_BYTES} */ (crv)];
   _requireString(j, 'x');
-  decodeMember(/** @type {string} */ (j.x), 'OKP.x', size);
+  const x = decodeMember(/** @type {string} */ (j.x), 'OKP.x', size);
+  // One fixed signature verifies every message under a small-order key
+  if (crv === 'Ed25519' && isSmallOrderEd25519(x)) {
+    throw new JwkError(ErrorCode.INVALID_JWK, 'validate: Ed25519 public key `x` is a point of small order');
+  }
   if (j.d !== undefined) {
     _requireString(j, 'd');
     decodeMember(/** @type {string} */ (j.d), 'OKP.d', size);
