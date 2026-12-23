@@ -19,6 +19,7 @@ import { buildAuthorization } from './flow/authorize.js';
 import { assertSessionBinding, handleCallback } from './flow/callback.js';
 import { assertNoErrorMember, assertTokenResponse, tokenEndpointRequest } from './flow/client-auth.js';
 import { invalidArgument } from './internal/guards.js';
+import { DEFAULT_ID_TOKEN_ALGS, verifyIdToken } from './internal/id-token.js';
 
 const DEFAULT_MAX_AUTH_AGE = '10m';
 
@@ -175,11 +176,17 @@ export function createOAuth(config) {
     /**
      * Exchange a refresh token for a fresh access token (RFC 6749 §6).
      *
+     * An `id_token` in the answer is verified as at login (OIDC Core
+     * §12.2): the provider's signature, `iss`, `aud`, `exp` / `iat`, and
+     * `at_hash` with the new access token. No nonce: a refresh carries none.
+     * Pass the `sub` of the original login to require the same user.
+     *
      * @param {string} name
      * @param {string} refreshToken
+     * @param {{ sub?: string }} [options]
      * @returns {Promise<Record<string, unknown>>}
      */
-    async refresh(name, refreshToken) {
+    async refresh(name, refreshToken, options = {}) {
       if (!isNonEmptyString(refreshToken)) {
         throw invalidArgument('refresh requires a refresh token');
       }
@@ -194,6 +201,21 @@ export function createOAuth(config) {
       // The same checks as the code exchange: a 200 with `error`, no
       // access token, or a token type other than bearer is not a token set.
       assertTokenResponse(provider, tokens);
+      if (provider.def.kind === 'oidc' && tokens.id_token !== undefined) {
+        const { claims } = await verifyIdToken(/** @type {string} */ (tokens.id_token), {
+          jwks: /** @type {import('./internal/id-token.js').JwksResolver} */ (provider._jwks),
+          issuer: /** @type {string} */ (ep.issuer),
+          clientId: provider.clientId,
+          clockTolerance,
+          algs: provider.def.idTokenAlgs ?? DEFAULT_ID_TOKEN_ALGS,
+          requireAtHash: provider.def.requireAtHash,
+          maxAge: provider.def.idTokenMaxAge,
+          accessToken: isNonEmptyString(tokens.access_token) ? tokens.access_token : undefined,
+        });
+        if (options?.sub !== undefined && claims.sub !== options.sub) {
+          throw new OAuth2Error(ErrorCode.SUB_MISMATCH, 'the refreshed id_token names another user');
+        }
+      }
       return tokens;
     },
 
