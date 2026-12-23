@@ -366,3 +366,32 @@ test('ECDH-ES works with X448 in both directions', async () => {
     assert.equal(protectedHeader.epk.crv, 'X448');
   }
 });
+
+// key import cache
+
+test('a JWK or PEM key is imported once and re-imported after a mutation', async () => {
+  const { normalizePublicKey, normalizePrivateKey } = await import('../src/internal/keys.js');
+  const kp = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const jwk = kp.privateKey.export({ format: 'jwk' });
+  const first = normalizePrivateKey(jwk);
+  assert.equal(normalizePrivateKey(jwk), first, 'second decrypt reuses the import');
+  assert.equal(normalizePublicKey(jwk), normalizePublicKey(jwk));
+  assert.notEqual(normalizePublicKey(jwk), first, 'public and private imports are cached apart');
+
+  const pem = kp.privateKey.export({ format: 'pem', type: 'pkcs8' });
+  assert.equal(normalizePrivateKey(pem), normalizePrivateKey(pem));
+  assert.equal(normalizePublicKey(pem), normalizePublicKey(pem));
+
+  // a key rotated in place is re-imported, not served stale
+  const other = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' });
+  Object.assign(jwk, { d: other.d, x: other.x, y: other.y });
+  const rotated = normalizePrivateKey(jwk);
+  assert.notEqual(rotated, first);
+  assert.equal(rotated.export({ format: 'jwk' }).d, other.d);
+
+  // a failed import is not cached
+  const broken = { ...jwk, d: 'AAAA' };
+  assert.throws(() => normalizePrivateKey(broken), isCode(ErrorCode.INVALID_KEY));
+  broken.d = other.d;
+  assert.equal(normalizePrivateKey(broken).export({ format: 'jwk' }).d, other.d);
+});
