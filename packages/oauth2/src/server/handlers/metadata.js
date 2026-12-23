@@ -10,6 +10,8 @@
  */
 import { isArray, isNonEmptyString } from '@exortek/shared/predicates';
 
+import { CLIENT_JWS_ALGS } from '../../internal/algs.js';
+
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 
 /**
@@ -39,6 +41,8 @@ export function buildMetadata(config) {
       : {}),
     grant_types_supported: grantTypes,
     token_endpoint_auth_methods_supported: authMethods,
+    // RFC 8414 §2: required once a JWT-based client authentication is offered.
+    ...clientJwtAlgs(authMethods),
     // PKCE S256 only — `plain` is never offered (OAuth 2.1).
     code_challenge_methods_supported: ['S256'],
     // RFC 9207 — this server always returns `iss` on the authorization
@@ -69,8 +73,11 @@ export function buildMetadata(config) {
     }
   }
   // JAR (RFC 9101) request objects are accepted; the OIDC `claims`
-  // parameter is not.
+  // parameter is not. A `request_uri` is accepted only as a PAR URN, never
+  // fetched from the client (OIDC Discovery defaults it to true otherwise).
   doc.request_parameter_supported = true;
+  doc.request_uri_parameter_supported = false;
+  doc.require_request_uri_registration = false;
   doc.claims_parameter_supported = false;
   // RFC 9101 §10.5: advertised only when every client must send one.
   if (config.requireSignedRequestObject === true) {
@@ -84,8 +91,9 @@ export function buildMetadata(config) {
   if (isArray(config.authorizationDetailsTypes) && config.authorizationDetailsTypes.length > 0) {
     doc.authorization_details_types_supported = config.authorizationDetailsTypes;
   }
-  // Both endpoints authenticate the client like the token endpoint does, but
-  // an unauthenticated (`none`) caller may not use them.
+  // Introspection authenticates the client like the token endpoint does, but
+  // an unauthenticated (`none`) caller may not use it. Revocation accepts a
+  // public client too, which must be able to revoke its own tokens.
   const authenticatedMethods = authMethods.filter(method => method !== 'none');
   if (isNonEmptyString(endpoints.introspection)) {
     doc.introspection_endpoint = endpoints.introspection;
@@ -93,7 +101,7 @@ export function buildMetadata(config) {
   }
   if (isNonEmptyString(endpoints.revocation)) {
     doc.revocation_endpoint = endpoints.revocation;
-    doc.revocation_endpoint_auth_methods_supported = authenticatedMethods;
+    doc.revocation_endpoint_auth_methods_supported = authMethods;
   }
   if (isNonEmptyString(endpoints.par)) {
     doc.pushed_authorization_request_endpoint = endpoints.par;
@@ -125,6 +133,22 @@ export function buildMetadata(config) {
 function withOpenid(scopes) {
   const base = isArray(scopes) ? scopes : [];
   return base.includes('openid') ? base : ['openid', ...base];
+}
+
+/**
+ * `token_endpoint_auth_signing_alg_values_supported` for the JWT-based
+ * methods on offer: the asymmetric algorithms for `private_key_jwt`, HS256
+ * for `client_secret_jwt`.
+ *
+ * @param {string[]} authMethods
+ * @returns {{ token_endpoint_auth_signing_alg_values_supported?: string[] }}
+ */
+function clientJwtAlgs(authMethods) {
+  const algs = [
+    ...(authMethods.includes('private_key_jwt') ? CLIENT_JWS_ALGS : []),
+    ...(authMethods.includes('client_secret_jwt') ? ['HS256'] : []),
+  ];
+  return algs.length > 0 ? { token_endpoint_auth_signing_alg_values_supported: algs } : {};
 }
 
 /**

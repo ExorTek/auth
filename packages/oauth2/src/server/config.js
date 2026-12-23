@@ -235,7 +235,8 @@ export function resolveServerConfig(config, sweepers) {
         : config.scopes,
     resources: config.resources,
     authMethods: collectAuthMethods(config.clients, registrationEnabled, config.registration),
-    dpopAlgs: security.dpop?.algs ?? ['ES256', 'RS256', 'EdDSA'],
+    // Advertised as accepted: the configured list, or every asymmetric alg.
+    dpopAlgs: security.dpop?.algs ?? [...CLIENT_JWS_ALGS],
     // Enforced on proofs only when the operator set `security.dpop.algs`.
     dpopAllowedAlgs: isArray(security.dpop?.algs) ? security.dpop.algs : undefined,
     requirePar,
