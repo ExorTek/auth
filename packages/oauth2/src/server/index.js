@@ -95,7 +95,7 @@ export {
  * @typedef {Object} UserAuthn
  * @property {string} subject                      resource-owner identifier → `sub`
  * @property {boolean} [consent]                   `true` once the user approved what this request asks for; required unless `ctx.skipConsent`
- * @property {number} [authTime]                   unix seconds of the authentication event (`auth_time`); required when the request carried `max_age`
+ * @property {number} [authTime]                   whole unix seconds of the authentication event (`auth_time`), not in the future; required when the request carried `max_age`. Any other value fails the request with `server_error`
  * @property {string} [acr]                        authentication context class reference (id_token `acr`)
  * @property {string[]} [amr]                      authentication methods references (id_token `amr`)
  * @property {string} [sid]                        session identifier (id_token `sid`)

@@ -142,6 +142,7 @@ export function createAuthorizeHandler(config) {
           state,
         });
       }
+      assertAuthTime(authn.authTime);
       enforceMaxAge(oidc?.maxAge, authn.authTime, state);
       // Signing in is not consenting: without an explicit `true`, no code.
       if (!skipConsent && authn.consent !== true) {
@@ -277,6 +278,30 @@ function parseClaimsParam(raw, fail) {
     throw fail('claims must be a JSON object');
   }
   return /** @type {Record<string, unknown>} */ (parsed);
+}
+
+// Clock skew allowed between the host's clock and this server's.
+const AUTH_TIME_SKEW_SEC = 60;
+
+/**
+ * `authTime` is stored and signed into the id_token as `auth_time`, so a
+ * value that is not whole unix seconds or lies in the future (milliseconds,
+ * typically) is a host bug: it would satisfy every `max_age`. Reported as a
+ * non-redirectable `server_error`, so `onError` sees it and no code is issued.
+ *
+ * @param {unknown} authTime
+ */
+function assertAuthTime(authTime) {
+  if (authTime === undefined) {
+    return;
+  }
+  if (!isInteger(authTime) || authTime > Date.now() / 1000 + AUTH_TIME_SKEW_SEC) {
+    throw new ServerError(
+      ProtocolError.SERVER_ERROR,
+      'authenticateUser returned an authTime that is not unix seconds in the past',
+      { status: 500 },
+    );
+  }
 }
 
 /**

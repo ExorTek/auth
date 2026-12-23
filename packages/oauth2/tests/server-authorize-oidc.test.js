@@ -218,3 +218,27 @@ test('an OpenID Provider whose scopes list omits openid still accepts openid req
   );
   assert.ok(tokens.id_token);
 });
+
+test('an authTime in the future or in milliseconds is a host error, never a code', async () => {
+  for (const [authTime, extra] of [
+    [Date.now(), {}],
+    [Date.now(), { max_age: '0' }],
+    [NOW() + 3600, {}],
+    [NOW() - 1.5, {}],
+    ['123', {}],
+  ]) {
+    const { server } = oidcServer(() => ({ subject: 'user-1', consent: true, authTime }));
+    const { res, code } = await getAuthorizationCode(server, { scope: 'openid', extra });
+    assert.equal(code ?? null, null, `authTime ${authTime}`);
+    assert.equal(res.status, 500);
+    assert.equal(JSON.parse(res.body).error, 'server_error');
+  }
+});
+
+test('a fresh-enough authTime passes max_age, an older one is login_required', async () => {
+  const fresh = oidcServer(() => ({ subject: 'user-1', consent: true, authTime: NOW() - 2 })).server;
+  assert.ok((await getAuthorizationCode(fresh, { scope: 'openid', extra: { max_age: '5' } })).code);
+  const stale = oidcServer(() => ({ subject: 'user-1', consent: true, authTime: NOW() - 10 })).server;
+  const { res } = await getAuthorizationCode(stale, { scope: 'openid', extra: { max_age: '5' } });
+  assert.equal(errorOf(res), 'login_required');
+});
