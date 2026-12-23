@@ -13,4 +13,5 @@ export default {
   hibp: 'hibp — breach lookup',
   timing: 'timing — enumeration defence',
   errors: 'errors — PasswordError',
+  upgrading: 'upgrading — from 2.x',
 };

@@ -1,0 +1,100 @@
+---
+title: 'password/upgrading — from 2.x to 3.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading `@exortek/password` from 2.x to 3.0.0
+
+This page covers the move from `@exortek/password` 2.0.0, the last version on npm before 3.0.0, to 3.0.0. Every
+older line is end of life and is deprecated on npm. Stored hashes made by 2.0.0 keep verifying. The changes are in
+defaults, input checks and cost ceilings.
+
+## Before you upgrade
+
+- **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0`. Package managers that enforce `engines` refuse the
+  install on Node 22.0 to 22.9.
+- **Peer dependencies are unchanged.** `argon2` (`>=0.44.0`) and `bcryptjs` (`>=3.0.3`) are optional peers. Install
+  the one you use.
+- **Rolling deploys with bcrypt.** 3.0.0 hashes passwords over 72 bytes with `mode: 'prehash-v2'`. 2.0.0 cannot
+  verify those hashes. Finish the rollout before such users change their password, or pass `mode: 'prehash'` to
+  `hash` until every instance runs 3.0.0.
+
+## What changed
+
+| Change | Before (2.0.0) | Now (3.0.0) | What to do |
+| --- | --- | --- | --- |
+| `needsRehash(stored)` without `target` | Target defaulted to `'scrypt'`, so every argon2id, bcrypt and PBKDF2 hash was flagged | Keeps the stored algorithm and compares parameters only | Pass `{ target }` if you want a cross-algorithm migration |
+| `generate({ length })` below 8 | Allowed down to 1 | `INVALID_ARGUMENT` | Use 8 or more, or pass `allowShort: true` |
+| `generate` alphabet with a repeated character | Accepted, with a skewed draw | `INVALID_ARGUMENT` | Remove duplicates from the alphabet |
+| `passphrase()` default length | 6 words | 8 words | Pass `words: 6` to keep the old length |
+| `passphrase({ wordList })` | Not checked | Every entry a non-empty string, no duplicates, or `INVALID_ARGUMENT` | Clean up the custom list |
+| `presets.interactive` | argon2id `timeCost: 2`, scrypt `p: 1`, bcrypt `mode: 'prehash'` | argon2id `timeCost: 3`, scrypt `p: 3`, bcrypt `mode: 'prehash-v2'` | Old hashes verify. `needsRehash` with the preset's params flags them |
+| bcrypt default `mode` | `'prehash'`: plain SHA-256 for passwords over 72 bytes | `'prehash-v2'`: keyed HMAC-SHA-256. All presets use it | Nothing. `verify` tries v2, then the old form. See below |
+| `bcrypt.verifyDetailed` | Did not exist | Returns `{ valid, needsRehash }` | Use it to re-hash old long-password hashes on login |
+| `@exortek/password/bcrypt` `preparePasswordForBcrypt` | Exported | Removed | Call `bcrypt.hash` / `bcrypt.verify` |
+| `Buffer` / `Uint8Array` passwords | Invalid UTF-8 bytes became U+FFFD | `INVALID_ARGUMENT` | Hex- or base64-encode binary secrets into a string first |
+| `createHibpClient` with an `http:` endpoint | Accepted | `INVALID_ARGUMENT` | Use `https:`, or pass `allowInsecureEndpoint: true` for a mirror you trust |
+| HIBP response size | Unbounded | Capped by `maxBytes` (default 256 KiB). No redirects | Raise `maxBytes` only for a mirror that needs it |
+| HIBP check of a password with a NUL byte or over the length cap | Checked as is | Throws | Validate the password first |
+| `constantTimeVerify` decoy | Always scrypt at default params. A non-hash stored value returned in about 0 ms | `options.decoy` and `createDecoy(algorithm, params)`. Non-hash values run the decoy too | Pass a decoy that matches your real hashes |
+| `constantTimeVerify` without `decoy` | No warning | One-time `EXORTEK_PASSWORD_DECOY` process warning | Pass `decoy` to silence it |
+| Stored hashes above the cost ceilings | Verified at any cost | Return `false` without doing the work. Defaults: bcrypt rounds 16, PBKDF2 2,000,000 (SHA-256) / 1,500,000 (SHA-512), scrypt `128 * N * r` 512 MiB and `p` 4, Argon2 memory 256 MiB, passes 6, parallelism 8 | Pass `limits` to `verify`, `constantTimeVerify` and `createHistory` if you store heavier hashes |
+| `hash()` with options `verify()` would refuse | Stored a hash that never verified | `INVALID_ARGUMENT`: output length outside 16 to 64 bytes, cost above the ceilings, scrypt `r` or `p` above 32 | Pass the same `limits` to `hash()` and `verify()` to go higher |
+| `strength` scores | Common passwords and patterns could score high | Lower for common passwords, l33t spellings, keyboard walks and repeats. New `weaknesses` entries | Expect `policy({ requireMinScore })` and `assertPolicy` to reject more passwords |
+| `policy()` `maxLength` | Counted characters | Counts UTF-8 bytes | Check limits for non-ASCII users |
+| `policy()` violations | No check for blank or control input | New `whitespace-only` and `control-characters` | Handle the new values if you map violations to messages |
+
+## Code changes
+
+### `needsRehash` target
+
+```diff
+- if (needsRehash(stored)) {
+-   // 2.0.0: true for every non-scrypt hash
++ if (needsRehash(stored, { target: 'argon2id' })) {
++   // only if you are moving users to another algorithm
+```
+
+Without `target`, 3.0.0 only flags hashes whose parameters are below the current defaults of their own algorithm.
+
+### Short generated strings
+
+```diff
+- const code = generate({ length: 6, alphabet: alphabets.hex });
++ const code = generate({ length: 6, alphabet: alphabets.hex, allowShort: true });
+```
+
+### HIBP over `http:`
+
+```diff
+- const hibp = createHibpClient({ endpoint: 'http://hibp-mirror.internal/range/' });
++ const hibp = createHibpClient({ endpoint: 'https://hibp-mirror.internal/range/' });
++ // or keep http: and add allowInsecureEndpoint: true
+```
+
+### Decoy for `constantTimeVerify`
+
+```diff
+- const ok = await constantTimeVerify(input, user?.passwordHash);
++ const decoy = await createDecoy('argon2id', argonParams); // once, at boot
++ const ok = await constantTimeVerify(input, user?.passwordHash, { decoy });
+```
+
+Use the algorithm and parameters of your real hashes. Then a login for an unknown account takes as long as a login
+for a real one.
+
+### Re-hash old bcrypt long-password hashes
+
+```diff
+- const valid = await bcrypt.verify(input, stored);
++ const { valid, needsRehash } = await bcrypt.verifyDetailed(input, stored);
++ if (valid && needsRehash) await saveHash(await bcrypt.hash(input));
+```
+
+<Callout type="info">
+  Hashes for passwords of 72 bytes or less are the same in both modes. Only longer passwords are affected.
+</Callout>
+
+The full list of changes is in the [CHANGELOG](https://github.com/ExorTek/auth/blob/master/packages/password/CHANGELOG.md).

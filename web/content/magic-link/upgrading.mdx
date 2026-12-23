@@ -1,0 +1,122 @@
+---
+title: 'magic-link/upgrading — from 3.x to 4.0.0'
+sidebarTitle: upgrading
+---
+
+import { Callout } from 'nextra/components';
+
+# Upgrading `@exortek/magic-link` from 3.x to 4.0.0
+
+This page covers the move from `@exortek/magic-link` 3.0.0, the last version on npm before 4.0.0, to 4.0.0. Every
+older line is end of life and is deprecated on npm. Links issued by 3.0.0 still verify on 4.0.0 until they expire.
+Links issued by 4.0.0 do not verify on 3.0.0.
+
+## Before you upgrade
+
+- **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0`. Package managers that enforce `engines` refuse the
+  install on Node 22.0 to 22.9.
+- **Redis 6.0 or later** for the Redis store. `consume` and `revokeByEmail` use `SET … KEEPTTL`.
+- **Optional peers.** `ioredis` (`>=5.0.0`) and `redis` (`>=4.0.0`) are declared as optional peer dependencies.
+  Install the one you use.
+- **Rolling deploys.** Finish the rollout to 4.0.0 on every instance before you rely on new links. See below.
+
+## What changed
+
+| Change | Before (3.0.0) | Now (4.0.0) | What to do |
+| --- | --- | --- | --- |
+| Token format | `mlink_v1`, signed with the raw secret | `mlink_v2`, signed with a sub-key derived from the secret | Finish the rollout before you rely on new links |
+| `mlink_v1` links on 4.0.0 | — | Still verify until they expire, also with a custom `prefix` | Nothing. No store migration |
+| `mlink_v2` links on 3.0.0 | — | Fail with `bad_signature` or `malformed` | Upgrade every instance |
+| `DEFAULT_PREFIX` | `'mlink_v1'` | `'mlink_v2'`. `prefix: 'mlink_v1'` is treated as the default | Nothing |
+| `hashEmailValue(secret, email)` | `HMAC(secret, email)` | `HMAC(HMAC(secret, 'exortek/magic-link/v2/email'), email)`. The output differs | Recompute any value you stored from it |
+| `redirectTo` | Any string, stored and returned as is | Same-origin path such as `/dashboard`, or an absolute URL on an origin in `allowedRedirectOrigins`. Otherwise `INVALID_ARGUMENT` | Pass a path, or list the origin |
+| `baseUrl` | Any URL | `https:`. `http:` only for localhost or with `allowInsecureBaseUrl: true`. Otherwise `INVALID_ARGUMENT` | Use `https:` |
+| `expiresIn` | No ceiling | Above `maxExpiresIn` (default `'24h'`) throws `INVALID_ARGUMENT`. A bare number is milliseconds | Raise `maxExpiresIn` for longer links |
+| Store errors in `createMagicLink` (rate counter, pending-link trim), `listPendingForEmail`, `revokeAllForEmail` | The store's own error escaped | `MagicLinkError` with `code: 'STORE_ERROR'`. The original is on `err.cause` | Catch `MagicLinkError` and read `err.cause` |
+| Redis store command and `EVAL` failures | Raw driver error, or `INVALID_ARGUMENT` for `EVAL` | `STORE_ERROR` (500) | Same as above |
+| Full memory store | Dropped the oldest record, even a pending link | Reclaims used and expired records, else throws `STORE_FULL` (503) | Handle `STORE_FULL`. Size `maxRecords` and `maxRateKeys` |
+| Memory store rate counters | 10,000 distinct emails could lock every `createMagicLink` call | Counters under the cap can be evicted. `memoryStore({ maxRateKeys })` sizes the table | Nothing |
+| Memory store record without `expiresAt` | Lived forever | Lives 60 s, as in the Redis store | Always set `expiresAt` in custom code that calls `put` |
+| Memory store `put` without a string `id` | Accepted | Rejected | Pass a string `id` |
+| Memory store `sweepMs`, `maxRecords`, `maxRateKeys` | Invalid values accepted or a raw `TypeError` | `INVALID_ARGUMENT` | Use positive integers |
+| Memory store `revokeByEmail` count | Counted expired records | Counts only live records | Nothing |
+| `maxPendingPerEmail` | Did not exist | Opt-in. Revokes the oldest pending links beyond the cap. Needs `store.listByEmail` | Optional |
+| Redis per-email index | `<keyPrefix>e:<email>`, no TTL | `<keyPrefix>e:mlink:<email>`, expires with its records. The old set is still read, never written | Nothing |
+| Redis `revokeByEmail` destructured from the store | Threw `TypeError` | Works | Nothing |
+| Redis `consume` / `revokeByEmail` record encoding | Empty arrays in `metadata` became objects, long numbers were rounded | Record kept as stored | Nothing |
+
+## Code changes
+
+### `redirectTo`
+
+```diff
+  await createMagicLink({
+    ...linkOptions,
+-   redirectTo: 'https://app.example.com/dashboard',
++   redirectTo: '/dashboard',
+  });
+```
+
+For an absolute URL on another origin you own, list that origin:
+
+```diff
+  await createMagicLink({
+    ...linkOptions,
+    redirectTo: 'https://admin.example.com/home',
++   allowedRedirectOrigins: ['https://admin.example.com'],
+  });
+```
+
+<Callout type="warning">
+  Links created by 3.0.0 keep the `redirectTo` they were stored with, and `verifyMagicLink` returns it as is. Until
+  those links expire, check `redirectTo` before you redirect to it.
+</Callout>
+
+### `baseUrl` and `expiresIn`
+
+```diff
+  await createMagicLink({
+    ...linkOptions,
+-   baseUrl: 'http://app.example.com/auth/verify',
+-   expiresIn: '7d',
++   baseUrl: 'https://app.example.com/auth/verify',
++   expiresIn: '7d',
++   maxExpiresIn: '7d',
+  });
+```
+
+Keep login links short. Raise `maxExpiresIn` only when you mean it.
+
+### Store errors
+
+```diff
+  try {
+    await createMagicLink(linkOptions);
+  } catch (err) {
+-   if (err instanceof RedisError) return retryLater();
++   if (err instanceof MagicLinkError && (err.code === 'STORE_ERROR' || err.code === 'STORE_FULL')) {
++     return retryLater();
++   }
+    throw err;
+  }
+```
+
+### `hashEmailValue`
+
+`hashEmailValue(secret, email)` returns a different value for the same input. If you stored its output, for
+example to look up links by email, recompute every stored value with 4.0.0. Comparing a 3.0.0 value with a 4.0.0
+value never matches.
+
+## Rolling deploys
+
+A link minted by a 4.0.0 instance uses `mlink_v2`. A 3.0.0 instance cannot verify it, so the user sees a failed
+login if the click lands on an old instance. Finish the rollout before you send links from new instances, or route
+the verify endpoint only to upgraded instances.
+
+`mlink_v1` links minted before the upgrade keep working on 4.0.0 until they expire.
+
+On Redis, 4.0.0 adds new link ids to `<keyPrefix>e:mlink:<email>` and reads the old `<keyPrefix>e:<email>` set too.
+A 3.0.0 instance does not read the new set, so `listPendingForEmail` and `revokeAllForEmail` on 3.0.0 miss links
+created by 4.0.0.
+
+The full list of changes is in the [CHANGELOG](https://github.com/ExorTek/auth/blob/master/packages/magic-link/CHANGELOG.md).
