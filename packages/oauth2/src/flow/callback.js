@@ -5,7 +5,6 @@
  */
 import { timingSafeEqualString } from '@exortek/shared/timing-safe';
 import { isArray, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
-import { createRemoteJWKS } from '@exortek/jwks';
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { getJson } from '../internal/http.js';
@@ -229,10 +228,9 @@ async function verifyIdentity(provider, ep, tokens, { query, session, clockToler
   if (!isNonEmptyString(session.nonce)) {
     throw new OAuth2Error(ErrorCode.NONCE_MISMATCH, 'flow session carries no nonce to bind the id_token to');
   }
-  // One resolver per provider: its TTL cache and kid-miss refetch survive key rotation.
-  provider._jwks ??= createRemoteJWKS(ep.jwksUri, provider.def.jwksOptions);
   const verified = await verifyIdToken(tokens.id_token, {
-    jwks: provider._jwks,
+    // Built by resolveEndpoints for every oidc provider.
+    jwks: /** @type {import('../internal/id-token.js').JwksResolver} */ (provider._jwks),
     issuer: /** @type {string} */ (ep.issuer),
     clientId: provider.clientId,
     nonce: session.nonce,

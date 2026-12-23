@@ -89,6 +89,11 @@ export async function verifyIdToken(idToken, options) {
       requiredClaims: ['exp', 'iat'],
     });
   } catch (err) {
+    // The provider's key endpoint failed: an upstream outage, not a forged
+    // token. Its URL and status stay in `cause`, out of the message.
+    if (causedBy(err, 'FETCH_FAILED')) {
+      throw new OAuth2Error(ErrorCode.NETWORK_ERROR, 'could not load the provider signing keys', { cause: err });
+    }
     const mapped =
       isObject(err) && 'code' in err ? JWT_CODE_MAP[/** @type {keyof typeof JWT_CODE_MAP} */ (err.code)] : undefined;
     throw new OAuth2Error(
@@ -130,6 +135,22 @@ export async function verifyIdToken(idToken, options) {
   }
 
   return { claims: payload, header, sub: payload.sub };
+}
+
+/**
+ * Whether `err` or an error in its `cause` chain carries `code`.
+ *
+ * @param {unknown} err
+ * @param {string} code
+ * @returns {boolean}
+ */
+function causedBy(err, code) {
+  for (let e = err, depth = 0; isObject(e) && depth < 5; e = /** @type {any} */ (e).cause, depth++) {
+    if (/** @type {any} */ (e).code === code) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
