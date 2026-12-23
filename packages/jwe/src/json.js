@@ -14,7 +14,7 @@ import { DEFAULT_MAX_JSON_SIZE, assertTokenSize } from '@exortek/shared/token-si
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { lookup as lookupEnc } from './internal/encryptions.js';
 import { wrapCek, unwrapCek } from './internal/keymgmt.js';
-import { requireAllowlist } from './internal/allowlist.js';
+import { assertAllowed, requireAllowlist } from './internal/allowlist.js';
 import { optionalBytes } from './internal/bytes.js';
 import { resolveKey } from './internal/resolver.js';
 import { contentEncrypt, contentDecrypt } from './internal/content.js';
@@ -232,18 +232,7 @@ export async function decryptJson(jwe, key, options) {
     }
     const header = { ...protectedHeader, ...sharedUnprotected, ...perRecipient };
     try {
-      if (!isString(header.alg) || !algAllowlist.includes(/** @type {string} */ (header.alg))) {
-        throw new JweError(
-          ErrorCode.ALGORITHM_MISMATCH,
-          `recipient "alg" ${JSON.stringify(header.alg)} is not in the allowlist.`,
-        );
-      }
-      if (!isString(header.enc) || !encAllowlist.includes(/** @type {string} */ (header.enc))) {
-        throw new JweError(
-          ErrorCode.ENCRYPTION_MISMATCH,
-          `"enc" ${JSON.stringify(header.enc)} is not in the allowlist.`,
-        );
-      }
+      assertAllowed(header, algAllowlist, encAllowlist, 'recipient');
       checkCrit(header, options);
       const alg = lookupAlg(/** @type {string} */ (header.alg));
       const enc = lookupEnc(/** @type {string} */ (header.enc));

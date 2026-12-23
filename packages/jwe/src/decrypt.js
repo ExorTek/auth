@@ -8,12 +8,11 @@
  * {@link ErrorCode.DECRYPTION_FAILED} so nothing leaks to an attacker.
  */
 
-import { isString } from '@exortek/shared/predicates';
 import { DEFAULT_MAX_TOKEN_SIZE, assertTokenSize } from '@exortek/shared/token-size';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { lookup as lookupEnc } from './internal/encryptions.js';
 import { unwrapCek } from './internal/keymgmt.js';
-import { requireAllowlist } from './internal/allowlist.js';
+import { assertAllowed, requireAllowlist } from './internal/allowlist.js';
 import { resolveKey } from './internal/resolver.js';
 import { contentDecrypt } from './internal/content.js';
 import {
@@ -83,18 +82,7 @@ export async function decrypt(token, key, options) {
   const { encHeader, encKey, encIv, encCiphertext, encTag } = splitCompact(token);
   const header = assertHeaderObject(b64uDecodeJson(encHeader));
 
-  if (!isString(header.alg) || !algAllowlist.includes(/** @type {string} */ (header.alg))) {
-    throw new JweError(
-      ErrorCode.ALGORITHM_MISMATCH,
-      `token "alg" ${JSON.stringify(header.alg)} is not in the allowlist [${algAllowlist.join(', ')}].`,
-    );
-  }
-  if (!isString(header.enc) || !encAllowlist.includes(/** @type {string} */ (header.enc))) {
-    throw new JweError(
-      ErrorCode.ENCRYPTION_MISMATCH,
-      `token "enc" ${JSON.stringify(header.enc)} is not in the allowlist [${encAllowlist.join(', ')}].`,
-    );
-  }
+  assertAllowed(header, algAllowlist, encAllowlist, 'token');
   checkCrit(header, options);
 
   const alg = lookupAlg(/** @type {string} */ (header.alg));
