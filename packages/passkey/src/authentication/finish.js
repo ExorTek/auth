@@ -28,6 +28,7 @@ import {
   sha256,
   verifyClientData,
   verifyRpAndFlags,
+  assertKnownOptions,
 } from '../internal/ceremony.js';
 import { invalidArgument } from '../internal/guards.js';
 import { assertStoredCredential, importCredentialKey, lookUpCredential, matchUserHandle } from './stored-credential.js';
@@ -166,6 +167,27 @@ function checkCounter(received, stored, onCounterRollback) {
   return cloneWarning;
 }
 
+const KNOWN_OPTIONS = new Set([
+  'response',
+  'challengeToken',
+  'expectedRpId',
+  'expectedOrigin',
+  'challengeSecret',
+  'challengeStore',
+  'credential',
+  'resolveCredential',
+  'expectedUserId',
+  'requireUserVerification',
+  'requireBackupEligible',
+  'requireBackedUp',
+  'allowCrossOriginCeremony',
+  'expectedTopOrigin',
+  'allowAnyTopOrigin',
+  'returnUnverifiedUserHandle',
+  'onCounterRollback',
+  'challengePrefix',
+]);
+
 /**
  * @param {object} params
  * @param {object} params.response
@@ -269,6 +291,7 @@ export async function finish(params) {
     onCounterRollback = 'throw',
     challengePrefix,
   } = params;
+  assertKnownOptions(params, KNOWN_OPTIONS, CALLER);
 
   assertCredentialEnvelope(response, CALLER);
   assertCeremonyConfig(params, CALLER, ['returnUnverifiedUserHandle']);

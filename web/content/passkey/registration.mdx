@@ -87,6 +87,10 @@ Persist `credential` (at minimum `id`, `publicKeyBase64Url`, `algorithm`,
 `counter`, `transports`). `publicKeyBase64Url` is a plain string, so it
 survives a JSON/JSONB column; the `Map` and `KeyObject` forms do not.
 
+An option `finish` does not take — a misspelling, or a `begin` option
+such as `rp` or `user` — is `INVALID_ARGUMENT`, naming the option, before
+the challenge is consumed. `authentication.finish` does the same.
+
 ## Conditional create
 
 A conditional create upgrades a user who just signed in with a password to a
@@ -96,14 +100,14 @@ L3 §7.1).
 
 ```js
 // server
-const { options, challengeToken, mediation } = await registration.begin({ ...params, conditional: true });
+const { options, challengeToken, mediation } = await registration.begin({ ...beginParams, conditional: true });
 // browser
 const credential = await navigator.credentials.create({
   publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options),
   mediation, // 'conditional'
 });
 // server
-const result = await registration.finish({ ...params, conditional: true });
+const result = await registration.finish({ ...finishParams, conditional: true });
 ```
 
 `finish({ conditional: true })` accepts UP = 0 and defaults

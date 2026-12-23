@@ -128,6 +128,25 @@ function isStringOrList(value) {
 }
 
 /**
+ * Refuse an option the ceremony does not take. A misspelt or invented option
+ * used to be ignored, so the setting it meant never applied (a relaxation as
+ * much as a tightening) and nothing said so.
+ *
+ * @param {Record<string, unknown>} params
+ * @param {ReadonlySet<string>} known
+ * @param {string} caller
+ */
+export function assertKnownOptions(params, known, caller) {
+  for (const key of Object.keys(params)) {
+    if (!known.has(key)) {
+      throw invalidArgument(
+        `${caller}: unknown option ${JSON.stringify(key)}; known options: ${[...known].join(', ')}`,
+      );
+    }
+  }
+}
+
+/**
  * Server configuration every `finish` needs, checked before anything is
  * decoded or the single-use challenge is consumed. A policy flag that is not
  * a boolean (a `"false"` from an environment variable, a `null` from JSON

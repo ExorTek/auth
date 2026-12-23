@@ -23,6 +23,7 @@ import {
   sha256,
   verifyClientData,
   verifyRpAndFlags,
+  assertKnownOptions,
 } from '../internal/ceremony.js';
 import { invalidArgument } from '../internal/guards.js';
 import { assertMetadataOptions } from './metadata.js';
@@ -75,6 +76,37 @@ function assertRegistrationConfig(options) {
     }
   }
 }
+
+const KNOWN_OPTIONS = new Set([
+  'response',
+  'challengeToken',
+  'expectedRpId',
+  'expectedOrigin',
+  'challengeSecret',
+  'challengeStore',
+  'expectedUserId',
+  'conditional',
+  'requireUserVerification',
+  'requireBackupEligible',
+  'requireBackedUp',
+  'allowCrossOriginCeremony',
+  'expectedTopOrigin',
+  'allowAnyTopOrigin',
+  'supportedAlgorithms',
+  'trustAnchors',
+  'attestationOptions',
+  'requireTrustAnchor',
+  'allowedAttestationFormats',
+  'maxAttestationObjectBytes',
+  'maxX5c',
+  'maxX5cCertBytes',
+  'metadata',
+  'rejectStatuses',
+  'requireMetadata',
+  'allowCriticalExtensions',
+  'allowWeakCertAlgorithms',
+  'challengePrefix',
+]);
 
 /**
  * @param {object} params
@@ -229,6 +261,7 @@ export async function finish(params) {
     allowWeakCertAlgorithms,
     challengePrefix,
   } = params;
+  assertKnownOptions(params, KNOWN_OPTIONS, CALLER);
   assertMetadataOptions({ metadata, rejectStatuses, requireMetadata });
   const trustAnchors = normaliseFormatConfig(trustAnchorsOption, 'trustAnchors');
   const attestationOptions = normaliseFormatConfig(attestationOptionsOption, 'attestationOptions');
