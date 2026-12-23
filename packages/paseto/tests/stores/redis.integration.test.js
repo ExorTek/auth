@@ -48,4 +48,14 @@ forEachRedisDriver('paseto token-pair over redis', ({ test, client, ns }) => {
       err => err instanceof PasetoError && err.code === ErrorCode.REFRESH_REUSED,
     );
   });
+
+  test('a failed mint of the successor leaves the refresh token usable', async () => {
+    const opts = mkOpts('c');
+    const first = await create({ userId: 3 }, opts);
+    const circular = {};
+    circular.self = circular;
+    await assert.rejects(() => rotate(first.refreshToken, { ...opts, payload: circular }));
+    const retried = await rotate(first.refreshToken, opts);
+    assert.equal(retried.familyId, first.familyId);
+  });
 });

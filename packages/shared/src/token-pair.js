@@ -30,7 +30,7 @@ const tombstoneKey = (/** @type {string} */ familyId) => `fam-revoked:${familyId
 /**
  * @typedef {Object} TokenPairBinding
  * @property {new (code: string, message: string, extra?: any) => Error} ErrorClass
- * @property {{ REVOKED: string, REFRESH_REUSED: string }} codes
+ * @property {{ REVOKED: string, REFRESH_REUSED: string, STORE_ERROR: string }} codes
  * @property {{
  *   invalidArgument: (message: string, extra?: any) => Error,
  *   assertObject: (value: unknown, name: string) => void,
@@ -59,6 +59,30 @@ export function createTokenPair(binding) {
 
   const reused = () =>
     new ErrorClass(codes.REFRESH_REUSED, 'rotate: refresh token family was revoked (reuse detected, RFC 6749 §10.4)');
+
+  /**
+   * Run one store call. A custom store may throw anything; hand the caller
+   * the package's own STORE_ERROR with the original as `cause`.
+   *
+   * @template T
+   * @param {string} what
+   * @param {() => Promise<T> | T} call
+   * @returns {Promise<T>}
+   */
+  async function storeOp(what, call) {
+    try {
+      return await call();
+    } catch (err) {
+      if (err instanceof ErrorClass) {
+        throw err;
+      }
+      throw new ErrorClass(
+        codes.STORE_ERROR,
+        `${what}: store failed — ${err instanceof Error ? err.message : String(err)}`,
+        { cause: err },
+      );
+    }
+  }
 
   const tombstoneExpiry = (/** @type {any} */ refresh) =>
     Math.floor(Date.now() / 1000) + Math.floor(parseDurationSeconds(refresh.expiresIn));
@@ -135,13 +159,16 @@ export function createTokenPair(binding) {
   }
 
   /**
+   * Mint an access token and a refresh token, and describe the refresh
+   * record to store. Nothing is written.
+   *
    * @param {Record<string, unknown>} payload
    * @param {any} options
+   * @param {string | undefined} familyId
    */
-  async function create(payload, options) {
-    await assertFormatOptions(options);
+  async function mintPair(payload, options, familyId) {
     const { secret, access, refresh } = options;
-    const familyId = options.familyId || randomBytes(8).toString('hex');
+    const family = familyId || randomBytes(8).toString('hex');
 
     const now = Math.floor(Date.now() / 1000);
     const refreshExpiresAtSec = now + Math.floor(parseDurationSeconds(refresh.expiresIn));
@@ -154,15 +181,31 @@ export function createTokenPair(binding) {
       refreshExpiresAtSec,
     );
 
-    await refresh.store.add(refreshStoreKey, refreshExpiresAtSec, { familyId, payload, usedAt: null });
-
     return {
-      accessToken: minted.token,
-      refreshToken: refreshPlaintext,
-      accessExpiresAt: minted.expiresAt,
-      refreshExpiresAt: new Date(refreshExpiresAtSec * 1000),
-      familyId,
+      pair: {
+        accessToken: minted.token,
+        refreshToken: refreshPlaintext,
+        accessExpiresAt: minted.expiresAt,
+        refreshExpiresAt: new Date(refreshExpiresAtSec * 1000),
+        familyId: family,
+      },
+      child: {
+        key: refreshStoreKey,
+        expiresAt: refreshExpiresAtSec,
+        metadata: { familyId: family, payload, usedAt: null },
+      },
     };
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {any} options
+   */
+  async function create(payload, options) {
+    await assertFormatOptions(options);
+    const { pair, child } = await mintPair(payload, options, options.familyId);
+    await storeOp('create', () => options.refresh.store.add(child.key, child.expiresAt, child.metadata));
+    return pair;
   }
 
   /**
@@ -180,7 +223,10 @@ export function createTokenPair(binding) {
       // record predates this field): no second lineage may be minted for it.
       throw new ErrorClass(codes.REVOKED, 'rotate: refresh token was just rotated; retry with the new token');
     }
-    if (isString(meta.familyId) && (await options.refresh.store.has(tombstoneKey(meta.familyId)))) {
+    if (
+      isString(meta.familyId) &&
+      (await storeOp('rotate', () => options.refresh.store.has(tombstoneKey(meta.familyId))))
+    ) {
       throw reused();
     }
     const payload = options.payload || meta.payload || {};
@@ -218,7 +264,9 @@ export function createTokenPair(binding) {
 
     const hashFn = resolveHashFn(refresh, invalidArgument);
     const storeKey = await hashFn(oldRefreshToken);
-    const hasAtomicMarkUsed = isFunction(refresh.store.markUsed);
+    const { store } = refresh;
+    const hasAtomicRotate = isFunction(store.rotate);
+    const hasAtomicMarkUsed = isFunction(store.markUsed);
 
     const unknownToken = () =>
       new ErrorClass(
@@ -226,93 +274,189 @@ export function createTokenPair(binding) {
         'rotate: refresh token is unknown or already revoked (family may have been invalidated)',
       );
 
-    const doRotate = async () => {
+    /**
+     * A token that was already used: reuse detection, or the grace-window
+     * answer. Returns `null` when reuse detection is off, so the caller mints
+     * a fresh pair for the spent token.
+     *
+     * @param {Record<string, any>} meta
+     * @param {number} nowSec
+     */
+    const onReplay = async (meta, nowSec) => {
+      const ageSec = nowSec - meta.usedAt;
+      const outsideGrace = graceSec === 0 ? true : ageSec > graceSec;
+      if (detectReuse && outsideGrace) {
+        if (isString(meta.familyId)) {
+          // Tombstone first, so a concurrent rotation that is still minting
+          // its child token sees the revoked family and discards it.
+          const addTombstone = async () =>
+            store.add(tombstoneKey(meta.familyId), tombstoneExpiry(refresh), { revoked: true });
+          // A store with no room for the tombstone must not keep the family
+          // alive: revoke it first, which frees room, then write it again.
+          const marked = await addTombstone().then(
+            () => true,
+            () => false,
+          );
+          await storeOp('rotate', () => store.deleteAll({ familyId: meta.familyId }));
+          if (!marked) {
+            await storeOp('rotate', addTombstone);
+          }
+        } else {
+          await storeOp('rotate', () => store.delete(storeKey));
+        }
+        throw new ErrorClass(
+          codes.REFRESH_REUSED,
+          `rotate: refresh token reuse detected (used ${ageSec}s ago, outside ${graceSec}s grace) — family revoked (RFC 6749 §10.4)`,
+        );
+      }
+      if (detectReuse) {
+        return graceReplay(oldRefreshToken, meta, options);
+      }
+      return null;
+    };
+
+    // The store stamps the parent and stores its successor in one step, after
+    // the successor is minted: a failure anywhere leaves the parent unused,
+    // so the client's retry is not mistaken for reuse.
+    const atomicRotate = async () => {
       const nowSec = Math.floor(Date.now() / 1000);
+      const record = await storeOp('rotate', () => store.get(storeKey));
+      if (!record) {
+        throw unknownToken();
+      }
+      const meta = record.metadata || {};
+      if (isNumber(meta.usedAt)) {
+        const answer = await onReplay(meta, nowSec);
+        if (answer !== null) {
+          return answer;
+        }
+        return mintAndStore(meta, nowSec);
+      }
+
+      const familyId = isString(meta.familyId) ? meta.familyId : undefined;
+      const { pair, child } = await mintPair(options.payload || meta.payload || {}, options, familyId);
+      const result = await storeOp('rotate', () =>
+        store.rotate(storeKey, nowSec, child, {
+          ...(familyId ? { revokedKey: tombstoneKey(familyId) } : {}),
+          // Kept on the parent so a replay inside the grace window gets this
+          // same pair back, not a second lineage.
+          ...(graceSec > 0
+            ? { successor: sealSuccessor(oldRefreshToken, pair.refreshToken, pair.refreshExpiresAt) }
+            : {}),
+        }),
+      );
+      if (!result) {
+        throw unknownToken();
+      }
+      if (result.outcome === 'revoked') {
+        throw reused();
+      }
+      if (result.outcome === 'used') {
+        const answer = await onReplay(result.record.metadata || {}, nowSec);
+        return answer ?? mintAndStore(result.record.metadata || {}, nowSec);
+      }
+      return pair;
+    };
+
+    /**
+     * Mint and store a successor outside the atomic step: stores without
+     * `rotate`, and spent tokens when reuse detection is off.
+     *
+     * @param {Record<string, any>} meta        the parent's metadata
+     * @param {number} nowSec
+     * @param {number | null} [parentExpiresAt]  set to keep the grace successor on the parent
+     * @param {(() => Promise<unknown>) | null} [undoStamp]  puts the parent back to unused
+     */
+    const mintAndStore = async (meta, nowSec, parentExpiresAt = null, undoStamp = null) => {
+      const payload = options.payload || meta.payload || {};
+      const familyId = isString(meta.familyId) ? meta.familyId : undefined;
+      const familyRevoked = async () =>
+        familyId !== undefined && (await storeOp('rotate', () => store.has(tombstoneKey(familyId))));
+
+      let pair;
+      try {
+        if (await familyRevoked()) {
+          throw reused();
+        }
+        pair = await create(payload, { ...options, familyId });
+      } catch (err) {
+        // No successor was issued: put the parent back so the client's retry
+        // is not mistaken for reuse. A revoked family stays revoked.
+        if (undoStamp && !(err instanceof ErrorClass && /** @type {any} */ (err).code === codes.REFRESH_REUSED)) {
+          await Promise.resolve()
+            .then(undoStamp)
+            .catch(() => {});
+        }
+        throw err;
+      }
+      if (await familyRevoked()) {
+        await storeOp('rotate', () => store.deleteAll({ familyId }));
+        throw reused();
+      }
+      if (graceSec > 0 && detectReuse && parentExpiresAt !== null) {
+        // Keep the successor (sealed to the parent token) so a replay inside the
+        // grace window gets this same pair back, not a second lineage.
+        await storeOp('rotate', () =>
+          store.add(storeKey, parentExpiresAt, {
+            ...meta,
+            usedAt: isNumber(meta.usedAt) ? meta.usedAt : nowSec,
+            successor: sealSuccessor(oldRefreshToken, pair.refreshToken, pair.refreshExpiresAt),
+          }),
+        );
+      }
+      return pair;
+    };
+
+    const legacyRotate = async () => {
+      const nowSec = Math.floor(Date.now() / 1000);
+      /** @type {{ expiresAt: number, metadata?: Record<string, any> }} */
       let record;
       let isReplay;
 
       if (hasAtomicMarkUsed) {
-        const cas = await refresh.store.markUsed(storeKey, nowSec);
+        const cas = await storeOp('rotate', () => store.markUsed(storeKey, nowSec));
         if (!cas) {
           throw unknownToken();
         }
         record = cas.record;
         isReplay = !cas.swapped;
       } else {
-        record = await refresh.store.get(storeKey);
+        record = await storeOp('rotate', () => store.get(storeKey));
         if (!record) {
           throw unknownToken();
         }
         const meta = record.metadata || {};
         isReplay = isNumber(meta.usedAt);
         if (!isReplay) {
-          await refresh.store.add(storeKey, record.expiresAt, { ...meta, usedAt: nowSec });
+          await storeOp('rotate', () => store.add(storeKey, record.expiresAt, { ...meta, usedAt: nowSec }));
         }
       }
 
       const meta = record.metadata || {};
-
       if (isReplay) {
-        const ageSec = nowSec - meta.usedAt;
-        const outsideGrace = graceSec === 0 ? true : ageSec > graceSec;
-        if (detectReuse && outsideGrace) {
-          if (isString(meta.familyId)) {
-            // Tombstone first, so a concurrent rotation that is still minting
-            // its child token sees the revoked family and discards it.
-            const addTombstone = async () =>
-              refresh.store.add(tombstoneKey(meta.familyId), tombstoneExpiry(refresh), { revoked: true });
-            // A store with no room for the tombstone must not keep the family
-            // alive: revoke it first, which frees room, then write it again.
-            const marked = await addTombstone().then(
-              () => true,
-              () => false,
-            );
-            await refresh.store.deleteAll({ familyId: meta.familyId });
-            if (!marked) {
-              await addTombstone();
-            }
-          } else {
-            await refresh.store.delete(storeKey);
-          }
-          throw new ErrorClass(
-            codes.REFRESH_REUSED,
-            `rotate: refresh token reuse detected (used ${ageSec}s ago, outside ${graceSec}s grace) — family revoked (RFC 6749 §10.4)`,
-          );
-        }
-        if (detectReuse) {
-          return graceReplay(oldRefreshToken, meta, options);
+        const answer = await onReplay(meta, nowSec);
+        if (answer !== null) {
+          return answer;
         }
       }
-
-      const payload = options.payload || meta.payload || {};
-      const familyId = isString(meta.familyId) ? meta.familyId : undefined;
-
-      if (familyId && (await refresh.store.has(tombstoneKey(familyId)))) {
-        throw reused();
-      }
-      const pair = await create(payload, { ...options, familyId });
-      if (familyId && (await refresh.store.has(tombstoneKey(familyId)))) {
-        await refresh.store.deleteAll({ familyId });
-        throw reused();
-      }
-      if (graceSec > 0) {
-        // Keep the successor (sealed to the parent token) so a replay inside the
-        // grace window gets this same pair back, not a second lineage.
-        await refresh.store.add(storeKey, record.expiresAt, {
-          ...meta,
-          usedAt: isNumber(meta.usedAt) ? meta.usedAt : nowSec,
-          successor: sealSuccessor(oldRefreshToken, pair.refreshToken, pair.refreshExpiresAt),
-        });
-      }
-      return pair;
+      const undoStamp = isReplay
+        ? null
+        : () => {
+            const { successor: _successor, ...unused } = meta;
+            return store.add(storeKey, record.expiresAt, { ...unused, usedAt: null });
+          };
+      return mintAndStore(meta, nowSec, record.expiresAt, undoStamp);
     };
 
+    if (hasAtomicRotate) {
+      return atomicRotate();
+    }
     // Stores with atomic markUsed don't need the in-process mutex — the CAS
     // itself serialises. Legacy/custom stores still rely on it.
     if (hasAtomicMarkUsed) {
-      return doRotate();
+      return legacyRotate();
     }
-    return rotateLock.withLock(storeKey, doRotate);
+    return rotateLock.withLock(storeKey, legacyRotate);
   }
 
   /**

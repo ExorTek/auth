@@ -10,6 +10,9 @@
  *   deleteAll(filter)              → number   (metadata-match delete; a
  *                                    `familyId` filter uses a family index)
  *   markUsed(key, nowSec)          → { swapped, record } | null   (atomic CAS)
+ *   rotate(key, nowSec, child, guard) → RotateResult | null  (atomic: stamp
+ *                                    the parent used and store its successor
+ *                                    in one step, unless the family is revoked)
  *   size()                         → number   (memory only; Redis throws)
  *   _stop()                        → void
  *
@@ -26,6 +29,23 @@
  * @property {boolean} swapped   true if this call stamped usedAt (was null before)
  * @property {StoreRecord} record
  *
+ * @typedef {Object} RotateChild
+ * @property {string} key                        store key of the successor record
+ * @property {number} expiresAt                  NumericDate
+ * @property {Record<string, unknown>} metadata
+ *
+ * @typedef {Object} RotateGuard
+ * @property {string} [revokedKey]   key of the family's revocation record; when present it blocks the rotation
+ * @property {number} [startedAt]    ms epoch the lineage started; a revocation recorded before it does not block
+ * @property {string} [successor]    base64url value kept on the parent for grace-window replays
+ *
+ * @typedef {Object} RotateResult
+ * @property {'rotated' | 'used' | 'revoked'} outcome
+ *   `rotated`: the parent is stamped used and the successor is stored.
+ *   `used`: the parent was already used; nothing changed.
+ *   `revoked`: the family is revoked; nothing changed.
+ * @property {StoreRecord} record   the parent record after the operation
+ *
  * @typedef {Object} Store
  * @property {(key: string, expiresAt: number, metadata?: Record<string, unknown>) => Promise<void>} add
  * @property {(key: string) => Promise<boolean>} has
@@ -33,6 +53,7 @@
  * @property {(key: string) => Promise<void>} delete
  * @property {(filter: Record<string, unknown>) => Promise<number>} deleteAll
  * @property {(key: string, nowSec: number) => Promise<MarkUsedResult | null>} [markUsed]
+ * @property {(key: string, nowSec: number, child: RotateChild, guard?: RotateGuard) => Promise<RotateResult | null>} [rotate]
  * @property {() => number} size
  * @property {number} [maxSize]   memory store only
  * @property {() => void} _stop
@@ -53,6 +74,28 @@ const familyOf = (/** @type {{ metadata?: Record<string, unknown> | null }} */ r
   const id = record.metadata?.familyId;
   return isNonEmptyString(id) ? id : undefined;
 };
+
+/**
+ * Whether a family revocation record blocks a lineage that started at
+ * `startedAt` (ms epoch). A record without a usable `revokedAt`, or a lineage
+ * without a start time, is always blocked: an unreadable revocation must not
+ * let a family back in. A lineage started after the revocation (a new login
+ * reusing the family id) is not blocked.
+ *
+ * @param {{ metadata?: Record<string, unknown> } | null | undefined} revocation
+ * @param {unknown} startedAt
+ * @returns {boolean}
+ */
+export function revocationBlocks(revocation, startedAt) {
+  if (!revocation) {
+    return false;
+  }
+  const revokedAt = revocation.metadata?.revokedAt;
+  return !(isFiniteNumber(revokedAt) && isFiniteNumber(startedAt) && startedAt > revokedAt);
+}
+
+// A sealed successor is base64url; anything else would break the stored JSON.
+const SUCCESSOR_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 /**
  * Whether a record's metadata matches every `filter` entry: the one filter
@@ -90,6 +133,27 @@ function errorKit(StoreError, code) {
     fail: (msg, cause) => new StoreError(code, msg, cause === undefined ? undefined : { cause }),
     isOwn: err => err instanceof StoreError,
   };
+}
+
+/**
+ * @param {(msg: string) => Error} fail
+ * @param {string} name
+ * @param {RotateChild} child
+ * @param {RotateGuard} guard
+ */
+function assertRotateArgs(fail, name, child, guard) {
+  if (!isObject(child) || !isNonEmptyString(child.key) || !isFiniteNumber(child.expiresAt)) {
+    throw fail(`${name}.rotate: child must be { key, expiresAt, metadata }`);
+  }
+  if (!isObject(guard)) {
+    throw fail(`${name}.rotate: guard must be an object`);
+  }
+  if (
+    guard.successor !== undefined &&
+    !(isNonEmptyString(guard.successor) && SUCCESSOR_PATTERN.test(guard.successor))
+  ) {
+    throw fail(`${name}.rotate: guard.successor must be a base64url string`);
+  }
 }
 
 // MEMORY
@@ -242,6 +306,36 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       put(key, updated);
       return { swapped: true, record: updated };
     },
+    async rotate(key, markNowSec, child, guard = {}) {
+      assertRotateArgs(fail, 'memory-store', child, guard);
+      const record = records.get(key);
+      if (!record) {
+        return null;
+      }
+      const meta = record.metadata || {};
+      if (meta.usedAt != null) {
+        return { outcome: 'used', record };
+      }
+      if (guard.revokedKey && revocationBlocks(records.get(guard.revokedKey), guard.startedAt)) {
+        return { outcome: 'revoked', record };
+      }
+      // Successor first: a full store refuses it before the parent is spent.
+      try {
+        put(child.key, { expiresAt: child.expiresAt, metadata: child.metadata });
+      } catch (err) {
+        if (isStoreFull(err)) {
+          throw fail(
+            `memory-store.rotate: store is full (maxSize ${maxSize}); raise maxSize or use a Redis store`,
+            err,
+          );
+        }
+        throw err;
+      }
+      const stamped = { ...meta, usedAt: markNowSec, ...(guard.successor ? { successor: guard.successor } : {}) };
+      const updated = { ...record, metadata: stamped };
+      put(key, updated);
+      return { outcome: 'rotated', record: updated };
+    },
     size() {
       return records.size;
     },
@@ -274,6 +368,66 @@ redis.call('SET', KEYS[1], stamped, 'KEEPTTL')
 return {1, stamped}
 `;
 
+// One refresh rotation as a single atomic step. Nothing changes unless the
+// parent exists, is unused and its family is not revoked; then the parent is
+// stamped used (with its sealed successor, for grace-window replays) and the
+// successor is stored and added to the family index.
+//
+// KEYS: parent, successor, family index set, family revocation record.
+// ARGV: usedAt, successor JSON, successor TTL in ms, lineage start (ms, or ''),
+//       sealed successor (or ''), '1' to index the successor, '1' to check the
+//       revocation record.
+// Returns nil (no parent), {1, raw} (already used), {2, raw} (revoked) or
+// {3, stamped}.
+//
+// The parent is stamped the way MARK_USED_LUA does it, by splicing onto the
+// front of the stored JSON, so its metadata is never re-encoded. The decode
+// below only reads: a parent stamped inside its metadata by an earlier version
+// is already used.
+const ROTATE_LUA = `
+local raw = redis.call('GET', KEYS[1])
+if not raw then return nil end
+if string.sub(raw, 1, 10) == '{"usedAt":' then
+  return {1, raw}
+end
+local okParent, parent = pcall(cjson.decode, raw)
+if okParent and type(parent) == 'table' and type(parent.metadata) == 'table'
+  and type(parent.metadata.usedAt) == 'number' then
+  return {1, raw}
+end
+if ARGV[7] == '1' then
+  local rev = redis.call('GET', KEYS[4])
+  if rev then
+    local revokedAt = nil
+    local ok, decoded = pcall(cjson.decode, rev)
+    if ok and type(decoded) == 'table' and type(decoded.metadata) == 'table' then
+      revokedAt = tonumber(decoded.metadata.revokedAt)
+    end
+    local startedAt = tonumber(ARGV[4])
+    if not (revokedAt and startedAt and startedAt > revokedAt) then
+      return {2, raw}
+    end
+  end
+end
+local ttl = tonumber(ARGV[3])
+if ARGV[6] == '1' then
+  redis.call('SADD', KEYS[3], KEYS[2])
+  if redis.call('PTTL', KEYS[3]) < ttl then
+    redis.call('PEXPIRE', KEYS[3], ttl)
+  end
+end
+redis.call('SET', KEYS[2], ARGV[2], 'PX', ttl)
+local head = '{"usedAt":' .. ARGV[1]
+if ARGV[5] ~= '' then
+  head = head .. ',"successor":"' .. ARGV[5] .. '"'
+end
+local stamped = head .. ',' .. string.sub(raw, 2)
+redis.call('SET', KEYS[1], stamped, 'KEEPTTL')
+return {3, stamped}
+`;
+
+const ROTATE_OUTCOMES = /** @type {const} */ ({ 1: 'used', 2: 'revoked', 3: 'rotated' });
+
 /**
  * Decode a stored Redis record. A `usedAt` stamped by {@link MARK_USED_LUA}
  * sits at the top level and is folded into `metadata`, the shape the memory
@@ -289,6 +443,9 @@ function decodeRecord(parsed) {
   let metadata = isObject(parsed.metadata) ? parsed.metadata : null;
   if (parsed.usedAt != null && (metadata === null || metadata.usedAt == null)) {
     metadata = { ...metadata, usedAt: parsed.usedAt };
+  }
+  if (typeof parsed.successor === 'string' && metadata !== null && metadata.successor == null) {
+    metadata = { ...metadata, successor: parsed.successor };
   }
   return { expiresAt: parsed.expiresAt, ...(metadata ? { metadata } : {}) };
 }
@@ -495,6 +652,44 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
           throw err;
         }
         throw fail(`redis-store.markUsed: EVAL failed — ${errorMessage(err)}`, err);
+      }
+    },
+    async rotate(key, markNowSec, child, guard = {}) {
+      assertRotateArgs(fail, 'redis-store', child, guard);
+      const ttlMs = Math.max(1, Math.floor(child.expiresAt - nowSeconds())) * 1000;
+      const fam = familyOf({ metadata: child.metadata });
+      const childKey = build(child.key);
+      const keys = [
+        build(key),
+        childKey,
+        fam === undefined ? childKey : familyKey(fam),
+        guard.revokedKey ? build(guard.revokedKey) : childKey,
+      ];
+      const args = [
+        String(markNowSec),
+        JSON.stringify({ expiresAt: child.expiresAt, metadata: child.metadata || null }),
+        String(ttlMs),
+        isFiniteNumber(guard.startedAt) ? String(guard.startedAt) : '',
+        guard.successor ?? '',
+        fam === undefined ? '0' : '1',
+        guard.revokedKey ? '1' : '0',
+      ];
+      try {
+        const result = await evalScript(client, ROTATE_LUA, keys, args, dialect);
+        if (result == null) {
+          return null;
+        }
+        const [code, raw] = result;
+        const outcome = ROTATE_OUTCOMES[/** @type {1 | 2 | 3} */ (Number(code))];
+        if (outcome === undefined) {
+          throw fail(`redis-store.rotate: unexpected script result ${JSON.stringify(code)}`);
+        }
+        return { outcome, record: decodeRecord(JSON.parse(raw)) };
+      } catch (err) {
+        if (isOwn(err)) {
+          throw err;
+        }
+        throw fail(`redis-store.rotate: EVAL failed — ${errorMessage(err)}`, err);
       }
     },
     size() {

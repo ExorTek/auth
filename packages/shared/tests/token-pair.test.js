@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createTokenPair } from '../src/token-pair.js';
+import { createMemoryRegistryStore } from '../src/registry-store.js';
 
 class FakeError extends Error {
   constructor(code, message) {
@@ -26,9 +27,11 @@ const guards = {
 };
 
 let minted = 0;
+// Set to make the next access-token mint throw, as a signer or KMS outage would.
+let failNextMint = false;
 const pairApi = createTokenPair({
   ErrorClass: FakeError,
-  codes: { REVOKED: 'REVOKED', REFRESH_REUSED: 'REFRESH_REUSED' },
+  codes: { REVOKED: 'REVOKED', REFRESH_REUSED: 'REFRESH_REUSED', STORE_ERROR: 'STORE_ERROR' },
   guards,
   graceLabel: 'exortek-test-grace-successor',
   assertFormatOptions(options) {
@@ -40,6 +43,10 @@ const pairApi = createTokenPair({
     }
   },
   mintAccess(payload, _secret, access) {
+    if (failNextMint) {
+      failNextMint = false;
+      throw new Error('signer unavailable');
+    }
     minted += 1;
     const ttl = Number.parseInt(access.expiresIn, 10);
     return { token: `access.${minted}`, expiresAt: new Date((Math.floor(Date.now() / 1000) + ttl) * 1000) };
@@ -249,4 +256,64 @@ test('rotate: reuse still revokes the family when the store has no room for the 
   );
   assert.equal(await store.has(`fam-revoked:${first.familyId}`), true);
   assert.equal(store.size(), 1); // only the tombstone is left
+});
+
+const registryStore = () =>
+  createMemoryRegistryStore(
+    { StoreError: FakeError, storeErrorCode: 'STORE_ERROR', parseIntervalSeconds: () => 300 },
+    { gc: { strategy: 'lazy' } },
+  );
+
+const storeKinds = [
+  ['registry memory store', registryStore],
+  ['custom store with markUsed', () => makeStore({ atomic: true })],
+  ['custom store without markUsed', () => makeStore({ atomic: false })],
+];
+
+for (const [label, mk] of storeKinds) {
+  test(`rotate: a failed mint of the successor leaves the refresh token usable (${label})`, async () => {
+    const store = mk();
+    const first = await pairApi.create({ sub: 'u1' }, opts(store));
+    failNextMint = true;
+    await assert.rejects(() => pairApi.rotate(first.refreshToken, opts(store)), /signer unavailable/);
+    const retried = await pairApi.rotate(first.refreshToken, opts(store));
+    assert.equal(retried.familyId, first.familyId);
+    // The parent is spent now: a replay is reuse.
+    await assert.rejects(() => pairApi.rotate(first.refreshToken, opts(store)), { code: 'REFRESH_REUSED' });
+  });
+}
+
+for (const atomic of [true, false]) {
+  test(`rotate: a failed write of the successor leaves the refresh token usable (custom store, atomic ${atomic})`, async () => {
+    const store = makeStore({ atomic });
+    const first = await pairApi.create({ sub: 'u1' }, opts(store));
+    const add = store.add;
+    let failed = false;
+    store.add = async (key, expiresAt, metadata) => {
+      // The successor is the only new unused record the rotation writes.
+      if (!failed && metadata?.usedAt === null && !(await store.has(key))) {
+        failed = true;
+        throw new Error('ECONNRESET');
+      }
+      return add(key, expiresAt, metadata);
+    };
+    await assert.rejects(() => pairApi.rotate(first.refreshToken, opts(store)), { code: 'STORE_ERROR' });
+    const retried = await pairApi.rotate(first.refreshToken, opts(store));
+    assert.equal(retried.familyId, first.familyId);
+  });
+}
+
+test('rotate: the registry store rotates in one atomic step', async () => {
+  const store = registryStore();
+  const first = await pairApi.create({ sub: 'u1' }, opts(store));
+  const calls = [];
+  for (const name of ['add', 'markUsed', 'get', 'has', 'rotate']) {
+    const original = store[name];
+    store[name] = (...args) => {
+      calls.push(name);
+      return original(...args);
+    };
+  }
+  await pairApi.rotate(first.refreshToken, opts(store));
+  assert.deepEqual(calls, ['get', 'rotate']);
 });

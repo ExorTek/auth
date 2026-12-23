@@ -91,7 +91,7 @@ function mintToken(payload, secret, access) {
 
 const pair = createTokenPair({
   ErrorClass: PasetoError,
-  codes: { REVOKED: ErrorCode.REVOKED, REFRESH_REUSED: ErrorCode.REFRESH_REUSED },
+  codes: { REVOKED: ErrorCode.REVOKED, REFRESH_REUSED: ErrorCode.REFRESH_REUSED, STORE_ERROR: ErrorCode.STORE_ERROR },
   guards: { assertObject, assertNonEmptyString, invalidArgument },
   graceLabel: 'exortek-paseto-grace-successor',
   assertFormatOptions: _assertCreateOptions,

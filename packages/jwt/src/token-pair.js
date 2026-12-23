@@ -70,7 +70,7 @@ const REFRESH_TYP = 'refresh+jwt';
 
 const pair = createTokenPair({
   ErrorClass: JwtError,
-  codes: { REVOKED: ErrorCode.REVOKED, REFRESH_REUSED: ErrorCode.REFRESH_REUSED },
+  codes: { REVOKED: ErrorCode.REVOKED, REFRESH_REUSED: ErrorCode.REFRESH_REUSED, STORE_ERROR: ErrorCode.STORE_ERROR },
   guards: { assertObject, assertNonEmptyString, invalidArgument },
   graceLabel: 'exortek-jwt-grace-successor',
   assertFormatOptions: _assertCreateOptions,

@@ -30,6 +30,23 @@ import { parseDurationSeconds } from './duration.js';
  * @property {boolean} swapped
  * @property {StoreRecord} record
  *
+ * @typedef {Object} RotateChild
+ * @property {string} key                        store key of the successor record
+ * @property {number} expiresAt                  NumericDate
+ * @property {Record<string, unknown>} metadata
+ *
+ * @typedef {Object} RotateGuard
+ * @property {string} [revokedKey]   key of the family's revocation record; when present it blocks the rotation
+ * @property {number} [startedAt]    ms epoch the lineage started; a revocation recorded before it does not block
+ * @property {string} [successor]    base64url value kept on the parent for grace-window replays
+ *
+ * @typedef {Object} RotateResult
+ * @property {'rotated' | 'used' | 'revoked'} outcome
+ *   `rotated`: the parent is stamped used and the successor is stored.
+ *   `used`: the parent was already used. `revoked`: the family is revoked.
+ *   Nothing changes unless the outcome is `rotated`.
+ * @property {StoreRecord} record    the parent record after the operation
+ *
  * @typedef {Object} Store
  * @property {(key: string, expiresAt: number, metadata?: Record<string, unknown>) => Promise<void>} add
  * @property {(key: string) => Promise<boolean>} has
@@ -37,6 +54,9 @@ import { parseDurationSeconds } from './duration.js';
  * @property {(key: string) => Promise<void>} delete
  * @property {(filter: Record<string, unknown>) => Promise<number>} deleteAll
  * @property {(key: string, nowSec: number) => Promise<MarkUsedResult | null>} [markUsed]
+ * @property {(key: string, nowSec: number, child: RotateChild, guard?: RotateGuard) => Promise<RotateResult | null>} [rotate]
+ *   Atomic refresh rotation: stamp `key` used and store `child` in one step.
+ *   Without it, rotation falls back to `markUsed` (or `get` + `add`).
  * @property {() => number} size
  * @property {() => void} _stop
  *

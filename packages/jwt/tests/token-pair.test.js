@@ -238,9 +238,26 @@ test('rotate: grace-window replay does not slide the window forward', async () =
   store._stop();
 });
 
+// atomic rotate path
+test("rotate: uses the store's atomic rotate when it provides one", async () => {
+  const { options, store } = fresh();
+  let rotateCalls = 0;
+  const origRotate = store.rotate.bind(store);
+  store.rotate = async (...args) => {
+    rotateCalls++;
+    return origRotate(...args);
+  };
+  store.markUsed = async () => assert.fail('markUsed must not be called when rotate is available');
+  const pair = await create({ userId: 1 }, options);
+  await rotate(pair.refreshToken, options);
+  assert.equal(rotateCalls, 1);
+  store._stop();
+});
+
 // markUsed CAS path
 test('rotate: uses atomic markUsed when store provides it (no mutex)', async () => {
   const { options, store } = fresh();
+  delete store.rotate;
   let markUsedCalls = 0;
   const origMarkUsed = store.markUsed.bind(store);
   store.markUsed = async (key, nowSec) => {
@@ -255,6 +272,7 @@ test('rotate: uses atomic markUsed when store provides it (no mutex)', async () 
 
 test('rotate: falls back to get+add when markUsed is absent', async () => {
   const { options, store } = fresh();
+  delete store.rotate;
   delete store.markUsed;
   const pair = await create({ userId: 1 }, options);
   const rotated = await rotate(pair.refreshToken, options);
