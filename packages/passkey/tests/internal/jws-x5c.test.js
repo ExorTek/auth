@@ -1,7 +1,9 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { generateKeyPairSync, sign, X509Certificate } from 'node:crypto';
 import { parseCompactJwsWithX5c, verifyJwsSignature } from '../../src/internal/jws-x5c.js';
+import { HAS_OPENSSL } from '../_helpers/openssl.js';
 
 const INPUT = new TextEncoder().encode('header.payload');
 const ec = namedCurve => generateKeyPairSync('ec', { namedCurve });
@@ -66,3 +68,48 @@ describe('parseCompactJwsWithX5c — header.x5c shape is checked before any allo
     });
   }
 });
+
+describe(
+  'parseCompactJwsWithX5c — every x5c entry is exactly one DER certificate',
+  { skip: !HAS_OPENSSL ? 'openssl not installed' : false },
+  () => {
+    const b64u = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+    let cached;
+    const fixture = () => {
+      if (cached === undefined) {
+        const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+        const pemOut = execFileSync(
+          'openssl',
+          ['req', '-x509', '-new', '-key', '/dev/stdin', '-subj', '/CN=x5c', '-days', '1'],
+          {
+            input: privateKey.export({ format: 'pem', type: 'pkcs8' }),
+          },
+        );
+        const der = Buffer.from(new X509Certificate(pemOut).raw);
+        cached = { der, pem: `-----BEGIN CERTIFICATE-----\n${der.toString('base64')}\n-----END CERTIFICATE-----\n` };
+      }
+      return cached;
+    };
+    const parse = entry =>
+      parseCompactJwsWithX5c(`${b64u({ alg: 'ES256', x5c: [entry.toString('base64')] })}.${b64u({})}.AA`, {
+        code: 'TEST_CODE',
+        label: 'test',
+        algs: ['ES256'],
+      });
+
+    test('accepts plain DER', () => {
+      assert.equal(parse(fixture().der).chain.length, 1);
+    });
+    const cases = {
+      'DER skeleton followed by a PEM certificate': ({ der, pem }) =>
+        Buffer.concat([der, Buffer.from('\n'), Buffer.from(pem)]),
+      'DER followed by one trailing byte': ({ der }) => Buffer.concat([der, Buffer.from([0])]),
+      'PEM text': ({ pem }) => Buffer.from(pem),
+    };
+    for (const [name, build] of Object.entries(cases)) {
+      test(`refuses ${name}`, () => {
+        assert.throws(() => parse(build(fixture())), { code: 'TEST_CODE' });
+      });
+    }
+  },
+);

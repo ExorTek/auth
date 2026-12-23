@@ -1,7 +1,8 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { X509Certificate } from 'node:crypto';
-import { toCertificate, toCertificates, verifyChain } from '../../src/x509/chain.js';
+import { parseCert, toCertificate, toCertificates, verifyChain } from '../../src/x509/chain.js';
+import { ErrorCode } from '../../src/errors.js';
 
 // PEM fixtures generated once with OpenSSL 3.6:
 //   Root CA (P-256, self-signed) → issues Intermediate (P-256, CA)
@@ -170,4 +171,27 @@ describe('x509 — verifyChain rejections', () => {
       /outside validity window/,
     );
   });
+});
+
+describe('x509 — parseCert takes exactly one DER certificate', () => {
+  const leafDer = Buffer.from(new X509Certificate(LEAF_PEM).raw);
+  const rootDer = Buffer.from(new X509Certificate(ROOT_PEM).raw);
+
+  test('accepts plain DER', () => {
+    assert.equal(parseCert(new Uint8Array(leafDer), 'test').subject, new X509Certificate(LEAF_PEM).subject);
+  });
+
+  const smuggled = {
+    'DER skeleton followed by a PEM certificate': Buffer.concat([rootDer, Buffer.from('\n'), Buffer.from(LEAF_PEM)]),
+    'DER followed by one trailing byte': Buffer.concat([leafDer, Buffer.from([0])]),
+    'PEM text as bytes': Buffer.from(LEAF_PEM),
+  };
+  for (const [name, bytes] of Object.entries(smuggled)) {
+    test(`refuses ${name}`, () => {
+      assert.throws(
+        () => parseCert(new Uint8Array(bytes), 'test'),
+        err => err.code === ErrorCode.ATTESTATION_INVALID,
+      );
+    });
+  }
 });

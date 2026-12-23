@@ -4,9 +4,10 @@
  * is not a sanctioned dependency of this package.
  */
 
-import { createVerify, X509Certificate } from 'node:crypto';
+import { createVerify } from 'node:crypto';
 import * as base64url from './base64url.js';
 import { PasskeyError } from '../errors.js';
+import { parseExactDer } from '../x509/chain.js';
 import { isArray, isObject, isString } from '@exortek/shared/predicates';
 
 // Real chains are two or three certificates of one to two kilobytes each.
@@ -28,7 +29,7 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
  *   payload: Record<string, any>,
  *   signature: Uint8Array,
  *   signingInput: Uint8Array,
- *   chain: X509Certificate[],
+ *   chain: import('node:crypto').X509Certificate[],
  * }}
  */
 export function parseCompactJwsWithX5c(compact, { code, label, algs }) {
@@ -88,11 +89,16 @@ export function parseCompactJwsWithX5c(compact, { code, label, algs }) {
     }
   });
   const chain = header.x5c.map((b64, i) => {
+    let cert;
     try {
-      return new X509Certificate(Buffer.from(b64, 'base64'));
+      cert = parseExactDer(new Uint8Array(Buffer.from(b64, 'base64')));
     } catch (err) {
       throw fail(`header.x5c[${i}] not a valid certificate (${/** @type {Error} */ (err).message})`);
     }
+    if (cert === undefined) {
+      throw fail(`header.x5c[${i}] is not exactly one DER certificate`);
+    }
+    return cert;
   });
 
   // The signature covers the ASCII bytes of `<header>.<payload>`.

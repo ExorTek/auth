@@ -33,6 +33,7 @@ import { PasskeyError, ErrorCode } from '../errors.js';
 import { findExtension, listExtensions, readChildren, readTlv, signatureAlgorithmOid, TAG } from '../asn1/der.js';
 import { isString, isArray, isBoolean } from '@exortek/shared/predicates';
 import { invalidArgument, attestationInvalid } from '../internal/guards.js';
+import { bytesEqual } from '../internal/bytes.js';
 
 /**
  * Parse a DER certificate taken from an attestation statement. Malformed
@@ -44,13 +45,39 @@ import { invalidArgument, attestationInvalid } from '../internal/guards.js';
  * @returns {X509Certificate}
  */
 export function parseCert(der, fmt) {
+  let cert;
   try {
-    return new X509Certificate(der);
+    cert = parseExactDer(der);
   } catch (err) {
     throw attestationInvalid(`${fmt} attestation: x5c certificate is not valid DER`, {
       cause: err,
     });
   }
+  if (cert === undefined) {
+    throw attestationInvalid(`${fmt} attestation: x5c entry is not exactly one DER certificate`);
+  }
+  return cert;
+}
+
+/**
+ * Parse bytes that must be exactly one DER certificate. OpenSSL also reads
+ * PEM, skips anything before the PEM header and ignores bytes after a DER
+ * certificate, while the extension walkers in this package read the first
+ * TLV of the same bytes. Without this check one x5c entry could be one
+ * certificate for the signature and the chain, and another for the
+ * extension checks.
+ *
+ * @param {unknown} der
+ * @returns {X509Certificate | undefined}  undefined when the bytes hold more
+ *   or other than the certificate OpenSSL parsed
+ * @throws {Error} when OpenSSL cannot parse the bytes
+ */
+export function parseExactDer(der) {
+  if (!(der instanceof Uint8Array) || der[0] !== 0x30) {
+    return undefined;
+  }
+  const cert = new X509Certificate(der);
+  return bytesEqual(new Uint8Array(cert.raw), der) ? cert : undefined;
 }
 
 /**
