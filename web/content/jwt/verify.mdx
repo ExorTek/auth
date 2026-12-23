@@ -85,15 +85,16 @@ Same polymorphic surface as `sign`, plus **JWK array with kid dispatch**
 and **async resolver function**:
 
 <Callout type="info">
-  **Hot path tip.** `verify` re-normalises the input key on every call
-  — PEM parsing runs `crypto.createPrivateKey` / `createPublicKey`, JWK
-  input runs `crypto.createSecretKey` / `crypto.createPublicKey`. On a
-  request-per-second service that's per-request work. Pass a Node
-  `KeyObject` directly (build it once at boot with `createPublicKey` or
-  `createPrivateKey`) and the fast path skips normalisation entirely.
+  **Keys are imported once.** JWK objects are cached by object identity,
+  PEM and secret strings in a small LRU, so a `KeyObject`, a PEM string and
+  a JWK cost the same per call. Reuse the same JWK object across calls: a
+  JWK freshly parsed per request is a new object and is imported again
+  every time.
 </Callout>
 
 ```js
+import { verify, JwtError, ErrorCode } from '@exortek/jwt'
+
 // Single key (any shape)
 await verify(token, publicKey, opts)
 await verify(token, jwk, opts)
@@ -105,9 +106,22 @@ await verify(token, [
   { kty: 'EC', crv: 'P-256', x: '…', y: '…', kid: 'k2' },
 ], opts)
 
-// Async resolver — full custom logic
-await verify(token, async header => await kmsClient.getKey(header.kid), opts)
+// KeyObjects carry no kid: wrap them as { kid, key } entries
+await verify(token, [{ kid: 'k1', key: publicKey }], opts)
+
+// Async resolver — full custom logic; throw KEY_NOT_FOUND on a miss
+await verify(token, async header => {
+  const key = await kmsClient.getKey(header.kid)
+  if (!key) throw new JwtError(ErrorCode.KEY_NOT_FOUND, `no key for ${header.kid}`)
+  return key
+}, opts)
 ```
+
+The token's `kid` selects the key in an array. A lone key without a `kid` of
+its own is used as is; a lone key with a different `kid` is `KEY_NOT_FOUND`,
+and so is a token without `kid` against an array of two or more keys. A
+resolver that returns `undefined` fails with `INVALID_KEY`, not
+`KEY_NOT_FOUND`, so throw on a miss.
 
 ## Security invariants
 
@@ -162,19 +176,22 @@ is skipped. Never gate authorisation on this — use `verify` for that.
 | `MISSING_CLAIM`            | `requiredClaims` name absent, no `exp` (unless `requireExp: false`), or `maxAge` set without `iat` in token. |
 | `INSUFFICIENT_SCOPE`       | `requiredScopes` entry not in `payload.scope` / `payload.scp`.                                     |
 | `CRIT_UNSUPPORTED`         | Token's `crit` lists a name the verifier doesn't understand.                                      |
-| `KEY_NOT_FOUND`            | Resolver couldn't find a key.                                                                     |
+| `KEY_NOT_FOUND`            | No key in the array has the token's `kid`, the array is empty, a token without `kid` meets a multi-key array, or the resolver threw `KEY_NOT_FOUND`. |
 
 ### Resolver errors
 
 Resolver failures are not wrapped. When the `key` argument is a resolver from
 `@exortek/jwks`, an error the resolver throws (`KEY_NOT_FOUND`, `ALG_MISMATCH`,
 `FETCH_FAILED`) reaches the caller as a `JwksError`, not a `JwtError`. Only
-`KEY_NOT_FOUND` (empty or kid-less key array) and key-shape failures such as
+`KEY_NOT_FOUND` from a key array (no entry matches) and key-shape failures such as
 `INVALID_KEY` are `JwtError`s. Check both classes and branch on `err.code`:
 
 ```js
-import { JwtError } from '@exortek/jwt';
+import { verify, JwtError } from '@exortek/jwt';
 import { JwksError } from '@exortek/jwks';
+import { createRemoteJWKS } from '@exortek/jwks/remote';
+
+const resolver = createRemoteJWKS('https://issuer.example/.well-known/jwks.json');
 
 try {
   await verify(token, resolver, { alg: ['ES256'] });

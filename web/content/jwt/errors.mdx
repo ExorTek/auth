@@ -38,7 +38,7 @@ try {
 
 | Code                       | Meaning                                                                                | Default `status` |
 | -------------------------- | -------------------------------------------------------------------------------------- | :--------------: |
-| `INVALID_ARGUMENT`         | Bad input shape unrelated to a token (missing options, malformed store, …).             | 400              |
+| `INVALID_ARGUMENT`         | Bad input shape unrelated to a token (missing options, a `custom` store `impl` without a required method, …). | 400              |
 | `UNSUPPORTED_ALGORITHM`    | `alg` outside our matrix.                                                                | 400              |
 | `MISSING_ALG_ALLOWLIST`    | `verify` called without `options.alg` (or empty / malformed).                            | 400              |
 | `INVALID_TOKEN`            | Not three dot-separated segments, or the signature segment isn't base64url.                                                         | 401              |

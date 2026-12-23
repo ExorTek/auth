@@ -1,0 +1,67 @@
+---
+title: 'decode / decodeProtectedHeader — UNSAFE inspection'
+sidebarTitle: decode
+---
+
+import { Callout } from 'nextra/components';
+
+# `decode` / `decodeProtectedHeader`
+
+Parse a compact JWT **without verifying the signature or any claim**. For
+`kid` extraction before choosing a key, or for debugging a token pulled out
+of a log.
+
+<Callout type="warning">
+  **Never gate authorisation on `decode`.** It returns whatever the token
+  says. A well-formed but forged or expired token decodes cleanly. Run every
+  authorised path through [`verify`](/jwt/verify). For signature-checked
+  inspection of an expired token, use `peek`.
+</Callout>
+
+## `decode(token)`
+
+```js
+import { decode } from '@exortek/jwt'
+
+const { header, payload, signature } = decode(token)
+// header:    { alg: 'ES256', typ: 'JWT', kid: 'k1', ... }
+// payload:   the parsed claims
+// signature: raw bytes as a Buffer
+```
+
+Synchronous. The header must be a JSON object; the payload must be JSON.
+
+## `decodeProtectedHeader(token)`
+
+Reads only the header — handy when the next step is picking a key by `kid`:
+
+```js
+import { decodeProtectedHeader, verify } from '@exortek/jwt'
+
+const { kid } = decodeProtectedHeader(token)
+const key = await store.get(kid)
+await verify(token, key, { alg: ['ES256'] })
+```
+
+Read `kid` from the header, never `alg`. The header is not verified yet, so
+an allowlist built from it (`{ alg: [header.alg] }`) lets the token pick its
+own algorithm. The allowlist is configuration: list the algorithms your keys
+use. A resolver function does the same lookup without decoding first:
+
+```js
+import { verify, JwtError, ErrorCode } from '@exortek/jwt'
+
+await verify(token, async header => {
+  const key = await store.get(header.kid)
+  if (!key) throw new JwtError(ErrorCode.KEY_NOT_FOUND, `no key for ${header.kid}`)
+  return key
+}, { alg: ['ES256'] })
+```
+
+## Errors
+
+| Code              | When                                                         |
+| ----------------- | ------------------------------------------------------------ |
+| `INVALID_TOKEN`   | Not three `.`-separated segments, or a segment that is not base64url. |
+| `INVALID_HEADER`  | The header segment is not JSON, or not a JSON object.        |
+| `INVALID_PAYLOAD` | The payload segment is not JSON.                             |
