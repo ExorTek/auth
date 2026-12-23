@@ -20,8 +20,10 @@ generate({
 }): string
 ```
 
-Default output is 24 characters of Crockford Base32 — no `0/O/1/I/L` and
-no glyphs a shell or JSON parser will trip over.
+Default output is 24 characters from a Crockford-like alphabet of 30
+characters — no `0/O/1/I/L/U` and no glyphs a shell or JSON parser will
+trip over. It is not Crockford Base32 itself (that alphabet has 32
+characters, with `0` and `1`), so the output does not decode as Base32.
 
 ```js
 import { password } from '@exortek/password';
@@ -46,7 +48,7 @@ password.generate({ length: 6, allowShort: true });
 
 | Name         | Characters                                                                                                | Notes                                          |
 | ------------ | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `crockford`  | `23456789ABCDEFGHJKMNPQRSTVWXYZ`                                                                          | No 0/O/1/I/L — terminal-safe, human-unambiguous |
+| `crockford`  | `23456789ABCDEFGHJKMNPQRSTVWXYZ`                                                                          | No 0/O/1/I/L/U — terminal-safe, human-unambiguous |
 | `urlSafe`    | `abcdefghjkmnpqrstuvwxyz23456789`                                                                          | Lowercase Crockford — URL-friendly              |
 | `alnum`      | `a-zA-Z0-9`                                                                                                | 62 characters, no punctuation                   |
 | `hex`        | `0123456789abcdef`                                                                                         | For token labels / IDs                          |

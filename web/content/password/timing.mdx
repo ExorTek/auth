@@ -13,7 +13,7 @@ Every naïve login handler looks like this:
 // ❌ Leaks user existence via response time
 const user = await db.users.findByEmail(email);
 if (!user) return unauthorized();                          // ~5 ms
-const ok = await password.verify(password, user.pw_hash);  // ~200 ms
+const ok = await password.verify(input, user.pw_hash);     // ~200 ms
 if (!ok) return unauthorized();
 return signIn(user);
 ```
@@ -40,7 +40,7 @@ against an internal **decoy hash** if you don't:
 import { password } from '@exortek/password';
 
 const user = await db.users.findByEmail(email);
-const ok = await password.constantTimeVerify(password, user?.pw_hash);
+const ok = await password.constantTimeVerify(input, user?.pw_hash);
 if (!ok) return unauthorized();   // same wall-clock time either way
 return signIn(user);
 ```

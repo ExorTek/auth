@@ -220,8 +220,9 @@ generate({
 passphrase({ words?: 8, separator?: '-', capitalize?: false, wordList?: string[] }): string
 ```
 
-CSPRNG rejection-sampling generator (no modulo bias) and a diceware-style passphrase producer. Default alphabet is
-Crockford Base32 minus `0/O/1/I/L` — terminal-safe and human-unambiguous.
+CSPRNG rejection-sampling generator (no modulo bias) and a diceware-style passphrase producer. The default alphabet is
+Crockford-like: 30 characters, no `0/O/1/I/L/U` — terminal-safe and human-unambiguous. It is not Crockford Base32 (32
+characters, with `0` and `1`), so the output does not decode as Base32.
 
 `generate` rejects a `length` under 8 with `INVALID_ARGUMENT`. Pass `allowShort: true` if you need a shorter string,
 and put a strict attempt limit in front of it.
@@ -266,8 +267,9 @@ lives in your KMS / secrets manager, **not** next to the hash table.
 ```ts
 const history = createHistory({ keepLast: 5 });
 if (await history.isReused(newPw, user.previousHashes)) return badRequest('reused');
+const freshHash = await password.scrypt.hash(newPw);
 await db.users.update(user.id, {
-  pw_hash: await password.scrypt.hash(newPw),
+  pw_hash: freshHash,
   previous_hashes: history.append(freshHash, user.previousHashes),
 });
 ```
@@ -394,7 +396,7 @@ UTF-8 and then normalized the same way. Normalization is not configurable: no `h
 - **Silent rehash on login.** `needsRehash` reports parameter drift and cross-algorithm rehashes, so old users
   transparently upgrade to your current defaults.
 - **NFKC always.** Same password across composed / decomposed Unicode inputs.
-- **Bcrypt 72-byte trap handled.** SHA-256 pre-hash by default — every byte contributes.
+- **Bcrypt 72-byte trap handled.** Keyed HMAC-SHA-256 pre-hash (`prehash-v2`) by default — every byte contributes.
 - **PHC-format everywhere.** Argon2, scrypt, and PBKDF2 emit self-describing strings; bcrypt uses its native format. No
   side database of params.
 - **Timing-safe compare.** All native `crypto.timingSafeEqual`.

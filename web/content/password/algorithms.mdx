@@ -74,7 +74,7 @@ password.argon2.hash(pw, {
   parallelism?:  number,                                // lanes, default 1
   hashLength?:   number,                                // bytes, default 32
   saltLength?:   number,                                // bytes, default 16
-}): Promise<string>   // $argon2id$v=19$m=…$t=…$p=…$…$…
+}): Promise<string>   // $argon2id$v=19$m=…,t=…,p=…$…$…
 ```
 
 - **argon2id** is the recommended variant — hybrid of `argon2i`

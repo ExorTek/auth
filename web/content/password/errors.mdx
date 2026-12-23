@@ -82,8 +82,9 @@ throw new PasswordError(ErrorCode.INVALID_ARGUMENT, 'nope', { status: 418 });
   A hash on another algorithm is not an error: `needsRehash` returns
   `true` for it.
 - `verify` and `constantTimeVerify` **never throw** for a wrong
-  password. They return `false`. The only exception is
-  `MISSING_PEER_DEP` propagating from the algorithm layer.
+  password. They return `false`. They throw only for configuration and
+  load: `MISSING_PEER_DEP` from the algorithm layer, `QUEUE_FULL` when the
+  limiter queue is full, and `INVALID_ARGUMENT` for a bad option.
 - `assertPolicy` throws `POLICY_VIOLATION`; `policy` (without assert)
   returns a structured verdict.
 - `createHibpClient().check` throws `HIBP_UNAVAILABLE` on network
@@ -94,7 +95,9 @@ throw new PasswordError(ErrorCode.INVALID_ARGUMENT, 'nope', { status: 418 });
 Some errors carry a structured `details` payload:
 
 - `POLICY_VIOLATION` → `{ violations: string[], strength?: StrengthResult }`
-- `PASSWORD_TOO_LONG` → `{ bytes: number, maxBytes: number }`
+- `PASSWORD_TOO_LONG` → `{ maxBytes: number, bytes?: number }` — `bytes`
+  is missing when a string is refused before it is encoded, because it is
+  already longer than `maxBytes` characters (UTF-16 code units)
 
 ```js
 try {
