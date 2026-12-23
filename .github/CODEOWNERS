@@ -1,0 +1,16 @@
+# Changes to CI, release scripts, the build configuration and the dependency
+# settings need the owner's review. GitHub enforces this only when the master
+# branch protection has "Require review from Code Owners" turned on.
+
+/.github/ @ExorTek
+/scripts/ @ExorTek
+/rollup*.js @ExorTek
+/rollup*.mjs @ExorTek
+/package.json @ExorTek
+/yarn.lock @ExorTek
+/.yarnrc.yml @ExorTek
+/tsconfig.base.json @ExorTek
+/eslint.config.js @ExorTek
+/.jscpd.json @ExorTek
+/.jscpd-baseline.json @ExorTek
+/netlify.toml @ExorTek
