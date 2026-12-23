@@ -13,6 +13,8 @@ async function makeProvider(overrides = {}) {
     signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
     jwks: [signer.publicJwk],
     endpoints: { authorization: '/authorize', token: '/token' },
+    grantTypes: ['authorization_code', 'refresh_token'],
+    authMethods: ['client_secret_basic'],
     claims: { supported: ['sub', 'email', 'email_verified', 'name'] },
     userinfo: { resolve: () => null },
     ...overrides,
@@ -222,6 +224,8 @@ describe('discovery document honesty', () => {
           server: { metadataDocument: () => ({ issuer: 'https://other.example.com' }) },
           signing: { key: signer.privateJwk, alg: signer.alg },
           endpoints: { authorization: '/a', token: '/t' },
+          grantTypes: ['authorization_code', 'refresh_token'],
+          authMethods: ['client_secret_basic'],
         }),
       { code: ErrorCode.INVALID_ARGUMENT },
     );
@@ -372,5 +376,34 @@ describe('published JWKS', () => {
     for (const jwks of ['nope', [null], { keys: 'x' }]) {
       await assert.rejects(() => makeProvider({ jwks }), { code: ErrorCode.INVALID_ARGUMENT });
     }
+  });
+});
+
+describe('provider without a server', () => {
+  it('requires the grant types and auth methods it advertises', async () => {
+    const signer = await makeSigner();
+    const base = {
+      issuer: ISSUER,
+      signing: { key: signer.privateJwk, alg: signer.alg },
+      jwks: [signer.publicJwk],
+      endpoints: { authorization: '/authorize', token: '/token' },
+      grantTypes: ['authorization_code', 'refresh_token'],
+      authMethods: ['client_secret_basic'],
+    };
+    for (const missing of ['grantTypes', 'authMethods']) {
+      const config = { ...base, grantTypes: ['authorization_code'], authMethods: ['private_key_jwt'] };
+      delete config[missing];
+      assert.throws(
+        () => createProvider(config),
+        err => err.code === ErrorCode.INVALID_ARGUMENT && err.message.includes(missing),
+      );
+    }
+    const doc = createProvider({
+      ...base,
+      grantTypes: ['authorization_code'],
+      authMethods: ['private_key_jwt'],
+    }).metadata();
+    assert.deepEqual(doc.grant_types_supported, ['authorization_code']);
+    assert.deepEqual(doc.token_endpoint_auth_methods_supported, ['private_key_jwt']);
   });
 });

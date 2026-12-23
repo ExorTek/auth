@@ -33,6 +33,8 @@ test('userinfo answers a request without a token with a plain Bearer challenge t
     signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
     jwks: [signer.publicJwk],
     endpoints: { authorization: '/authorize', token: '/token' },
+    grantTypes: ['authorization_code', 'refresh_token'],
+    authMethods: ['client_secret_basic'],
     userinfo: { resolve: () => null, cors: ['https://spa.example.com'] },
   });
   const handler = provider.userinfoHandler();

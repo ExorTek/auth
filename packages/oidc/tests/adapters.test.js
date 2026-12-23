@@ -29,6 +29,8 @@ async function providerFor(extra = {}) {
     signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
     jwks: [signer.publicJwk],
     endpoints: { authorization: '/authorize', token: '/token' },
+    grantTypes: ['authorization_code', 'refresh_token'],
+    authMethods: ['client_secret_basic'],
     userinfo: {
       resolve: t => (t === 'ok' ? { sub: 'u1', scope: 'openid email', claims: { email: 'u@e.com' } } : null),
     },

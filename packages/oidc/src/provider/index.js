@@ -39,7 +39,8 @@ const DEFAULT_HINT_MAX_AGE = '1d';
  * @property {{ metadataDocument: () => Record<string, unknown> }} [server]  the `createServer` result from `@exortek/oauth2/server`; the discovery document extends its metadata (grant types, auth methods, response modes, endpoints) instead of restating them.
  * @property {{ supported?: string[], id_token?: string[], userinfo?: string[] }} [claims]  claim policy.
  * @property {string[]} [scopes]                    advertised scopes (default openid/profile/email).
- * @property {string[]} [authMethods]              token_endpoint_auth_methods_supported.
+ * @property {string[]} [authMethods]              token_endpoint_auth_methods_supported. Required without `server`.
+ * @property {string[]} [grantTypes]               grant_types_supported. Required without `server`.
  * @property {{ cors?: string[], dpop?: { replayStore?: { incr: (key: string, ttlMs: number) => number | Promise<number> }, algs?: string[] }, resolve: (accessToken: string, context: { scheme: 'Bearer' | 'DPoP', req: import('../internal/http-io.js').OidcRequest }) => (Promise<UserInfoGrant | null> | UserInfoGrant | null) }} [userinfo]
  *   access-token resolver for the UserInfo endpoint; `cors` lists the exact browser origins allowed to call it from a SPA.
  *   When the resolver returns `cnf.jkt` (as introspection does for a DPoP-bound token), or the token is a JWT that carries
@@ -132,6 +133,18 @@ export function createProvider(config) {
   if (!isObject(endpoints) || !isNonEmptyString(endpoints.authorization) || !isNonEmptyString(endpoints.token)) {
     throw invalidArgument('createProvider(config): `endpoints` must include `authorization` and `token`.');
   }
+  // Without the server's own document, what the provider advertises about
+  // the token endpoint must come from the caller, not from a guess.
+  if (!serverDoc) {
+    for (const list of /** @type {const} */ (['grantTypes', 'authMethods'])) {
+      const value = config[list];
+      if (!isArray(value) || value.length === 0 || !value.every(isNonEmptyString)) {
+        throw invalidArgument(
+          `createProvider(config): \`${list}\` (a non-empty string list) is required without \`server\`, so discovery advertises what the authorization server accepts.`,
+        );
+      }
+    }
+  }
   assertOptionalObject(config.claims, 'createProvider.config.claims');
 
   assertOptionalObject(config.userinfo?.dpop, 'createProvider.config.userinfo.dpop');
@@ -186,6 +199,7 @@ export function createProvider(config) {
         : DEFAULT_CLAIMS_SUPPORTED,
     idTokenAlgs: signing ? [signing.alg] : /** @type {string[]} */ (serverAlgs),
     authMethods: config.authMethods,
+    grantTypes: config.grantTypes,
     base: serverDoc,
   });
 

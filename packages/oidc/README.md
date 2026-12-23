@@ -118,6 +118,9 @@ const provider = createProvider({
   signing: { key: signingPrivateJwk, alg: 'ES256', kid: 'key-1' },
   jwks: [publicJwk],                       // published at jwks_uri
   endpoints: { authorization: '/authorize', token: '/token' },
+  // without `server`: what your token endpoint accepts (with `server`, taken from it)
+  grantTypes: ['authorization_code', 'refresh_token'],
+  authMethods: ['client_secret_basic'],
   claims: {
     supported: ['sub', 'email', 'email_verified', 'name', 'picture'],
     userinfo: ['email', 'name', 'picture'],

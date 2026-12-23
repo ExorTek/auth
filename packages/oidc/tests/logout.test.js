@@ -23,6 +23,8 @@ async function makeProvider() {
     signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
     jwks: [signer.publicJwk],
     endpoints: { authorization: '/authorize', token: '/token' },
+    grantTypes: ['authorization_code', 'refresh_token'],
+    authMethods: ['client_secret_basic'],
     logout: { postLogoutRedirectUris: [POST_LOGOUT] },
   });
   return { provider, signer };
@@ -127,6 +129,8 @@ describe('provider.endSessionHandler', () => {
       signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
       jwks: [signer.publicJwk],
       endpoints: { authorization: '/authorize', token: '/token' },
+      grantTypes: ['authorization_code', 'refresh_token'],
+      authMethods: ['client_secret_basic'],
       logout: { postLogoutRedirectUris: [POST_LOGOUT], onLogout: ctx => seen.push(ctx.sub) },
     });
     const hint = await signer.mint({ iss: ISSUER, sub: 'user-9', aud: CLIENT_ID });
@@ -166,6 +170,8 @@ describe('provider.endSessionHandler — id_token_hint verification', () => {
       signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
       jwks: [signer.publicJwk],
       endpoints: { authorization: '/authorize', token: '/token' },
+      grantTypes: ['authorization_code', 'refresh_token'],
+      authMethods: ['client_secret_basic'],
       logout: { onLogout: ctx => seen.push(ctx), ...logout },
     });
     return { provider, signer, seen };
@@ -291,6 +297,8 @@ describe('provider.endSessionHandler — only an id_token is a hint', () => {
       signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
       jwks: [signer.publicJwk],
       endpoints: { authorization: '/authorize', token: '/token' },
+      grantTypes: ['authorization_code', 'refresh_token'],
+      authMethods: ['client_secret_basic'],
       logout: { onLogout: ctx => seen.push(ctx), postLogoutRedirectUris: { [CLIENT_ID]: [POST_LOGOUT] } },
     });
     const handler = provider.endSessionHandler();
@@ -325,6 +333,8 @@ describe('provider.endSessionHandler — the onLogout hook', () => {
       signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
       jwks: [signer.publicJwk],
       endpoints: { authorization: '/authorize', token: '/token' },
+      grantTypes: ['authorization_code', 'refresh_token'],
+      authMethods: ['client_secret_basic'],
       logout: { onLogout, postLogoutRedirectUris: [POST_LOGOUT] },
     });
     const hint = await signer.mint({ iss: ISSUER, sub: 'alice', aud: CLIENT_ID, sid: 'session-1' });
