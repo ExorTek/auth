@@ -6,12 +6,14 @@ import {
   verifyBcryptRecord,
   verifyPbkdf2Record,
   verifyScryptRecord,
+  recordViolation,
 } from './internal/verify-record.js';
+import { resolveVerifyLimits } from './internal/limits.js';
 import * as pbkdf2 from './algorithms/pbkdf2.js';
 import * as argon2 from './algorithms/argon2.js';
 import * as bcrypt from './algorithms/bcrypt.js';
 import { isString } from '@exortek/shared/predicates';
-import { createDecoy, resolveDecoy } from './internal/decoy.js';
+import { assertDecoyOption, createDecoy, resolveDecoy } from './internal/decoy.js';
 import { assertLimiterOption } from './internal/run-limited.js';
 
 // Static route table: one lookup per call, the parsed record handed through
@@ -104,7 +106,30 @@ export async function verify(password, storedHash, options = {}) {
   if (!record || !route) {
     return false;
   }
-  return (await route(password, record, options)).valid;
+  return settle(await route(password, record, options));
+}
+
+let overLimitWarned = false;
+
+/**
+ * A stored hash above the active cost limits is refused without running the
+ * KDF, so the correct password stops working for that account. Say so once
+ * per process: after lowering the limits, rows minted under the old ones
+ * would otherwise fail silently.
+ *
+ * @param {import('./internal/verify-record.js').VerifyOutcome} outcome
+ * @returns {boolean}
+ */
+function settle(outcome) {
+  if (outcome.refused === 'limits' && !overLimitWarned) {
+    overLimitWarned = true;
+    process.emitWarning(
+      `A stored password hash exceeds the verify limit ${outcome.limit}, so it was refused without checking ` +
+        'the password. Raise options.limits if you minted such hashes on purpose; needsRehash() reports these rows.',
+      { code: 'EXORTEK_PASSWORD_OVER_LIMIT' },
+    );
+  }
+  return outcome.valid;
 }
 
 /**
@@ -155,13 +180,21 @@ export function identifyAlgorithm(storedHash) {
  */
 export async function constantTimeVerify(input, storedHash, options = {}) {
   assertLimiterOption(options.limiter, 'constantTimeVerify.options.limiter');
+  // Checked before the stored hash: a bad decoy must fail for every user,
+  // not only on the unknown-user path.
+  assertDecoyOption(options.decoy, 'constantTimeVerify.options.decoy');
   const record = isString(storedHash) && storedHash.length > 0 ? parseHash(storedHash) : null;
   const route = record && ROUTES[record.algorithm];
   if (record && route) {
-    return (await route(input, record, options)).valid;
+    const outcome = await route(input, record, options);
+    const valid = settle(outcome);
+    if (!outcome.refused) {
+      return valid;
+    }
   }
-  // No usable hash — run the decoy verify to burn the same time budget.
-  // We always return `false` regardless of the decoy's result.
+  // No usable hash, or one refused before the KDF ran (above the limits,
+  // malformed parameters) — run the decoy verify to burn the same time
+  // budget. We always return `false` regardless of the decoy's result.
   const decoy = await resolveDecoy(options.decoy);
   await verify(input, decoy, options);
   return false;
@@ -177,6 +210,9 @@ export async function constantTimeVerify(input, storedHash, options = {}) {
  * @property {object} [params]
  *   Target parameters — forwarded to the target algorithm's
  *   `needsRehash`. See the individual algo modules for the shape.
+ * @property {import('./internal/limits.js').VerifyLimits} [limits]
+ *   The limits you pass to `verify`. A stored hash above them is reported
+ *   as needing a rehash: verify refuses it, so it can never log in as is.
  */
 
 /**
@@ -197,6 +233,9 @@ export function needsRehash(storedHash, options = {}) {
   const params = options.params ?? {};
   const record = parseHash(storedHash);
   if (!record) {
+    return true;
+  }
+  if (recordViolation(record, resolveVerifyLimits(options.limits, 'needsRehash.options.limits'))) {
     return true;
   }
   // No explicit target means "same algorithm, current default parameters".

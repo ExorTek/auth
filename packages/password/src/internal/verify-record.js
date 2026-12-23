@@ -262,3 +262,36 @@ export async function verifyBcryptRecord(password, record, options = {}) {
   }
   return MISS;
 }
+
+/**
+ * The cost ceiling a parsed record exceeds under `limits`, if any. Records
+ * whose cost parameters are not positive integers report `null`: they are
+ * malformed, not over a limit.
+ *
+ * @param {ParsedHash} record
+ * @param {Readonly<Required<VerifyLimits>>} limits
+ * @returns {import('./limits.js').CostViolation | null}
+ */
+export function recordViolation(record, limits) {
+  const num = (/** @type {string} */ key) => {
+    const value = Number(record.params[key]);
+    return Number.isInteger(value) && value >= 1 ? value : null;
+  };
+  if (record.algorithm === 'bcrypt') {
+    const rounds = num('rounds');
+    return rounds === null ? null : bcryptViolation({ rounds }, limits);
+  }
+  if (record.algorithm === 'pbkdf2-sha256' || record.algorithm === 'pbkdf2-sha512') {
+    const iterations = num('i');
+    const hash = record.algorithm === 'pbkdf2-sha256' ? 'sha256' : 'sha512';
+    return iterations === null ? null : pbkdf2Violation({ hash, iterations }, limits);
+  }
+  if (record.algorithm === 'scrypt') {
+    const [ln, r, p] = [num('ln'), num('r'), num('p')];
+    return ln === null || ln > 24 || r === null || p === null ? null : scryptViolation({ N: 2 ** ln, r, p }, limits);
+  }
+  const [m, t, p] = [num('m'), num('t'), num('p')];
+  return m === null || t === null || p === null
+    ? null
+    : argon2Violation({ memoryCost: m, timeCost: t, parallelism: p }, limits);
+}

@@ -2,7 +2,8 @@ import * as scrypt from '../algorithms/scrypt.js';
 import * as pbkdf2 from '../algorithms/pbkdf2.js';
 import * as argon2 from '../algorithms/argon2.js';
 import * as bcrypt from '../algorithms/bcrypt.js';
-import { isString } from '@exortek/shared/predicates';
+import { isObject, isString } from '@exortek/shared/predicates';
+import { parseHash } from '../phc.js';
 import { invalidArgument } from './guards.js';
 import { DEFAULT_VERIFY_LIMITS } from './limits.js';
 
@@ -92,6 +93,37 @@ export function createDecoy(algorithm, params = {}) {
     decoyCache.set(cacheKey, pending);
   }
   return pending;
+}
+
+/**
+ * Throw INVALID_ARGUMENT unless `decoy` is absent, a hash string this
+ * package can verify, or `{ algorithm, params? }` with a supported
+ * algorithm. Checked before the stored hash is looked at, so a
+ * misconfigured decoy fails for every user, not only for unknown ones.
+ *
+ * @param {unknown} decoy
+ * @param {string} path
+ */
+export function assertDecoyOption(decoy, path) {
+  if (decoy === undefined || decoy === null) {
+    return;
+  }
+  if (isString(decoy)) {
+    const record = parseHash(decoy);
+    if (!record) {
+      throw invalidArgument(`${path} must be a hash string this package can verify (see createDecoy)`);
+    }
+    return;
+  }
+  if (!isObject(decoy) || !DECOY_ALGORITHMS.includes(/** @type {any} */ (decoy).algorithm)) {
+    throw invalidArgument(
+      `${path} must be a hash string or { algorithm, params } with algorithm one of ${DECOY_ALGORITHMS.join(', ')}`,
+    );
+  }
+  const { params } = /** @type {{ params?: unknown }} */ (decoy);
+  if (params !== undefined && !isObject(params)) {
+    throw invalidArgument(`${path}.params must be an object`);
+  }
 }
 
 /**

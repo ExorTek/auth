@@ -119,3 +119,14 @@ test('needsRehash with an explicit target still migrates across algorithms', asy
   const s = await scrypt.hash('pw');
   assert.equal(needsRehash(s, { target: 'bcrypt' }), true);
 });
+
+test('needsRehash is true for a stored hash above the active limits', async () => {
+  const salt = Buffer.alloc(16, 1).toString('base64').replace(/=+$/, '');
+  const digest = Buffer.alloc(32, 2).toString('base64').replace(/=+$/, '');
+  const over = `$pbkdf2-sha256$i=2000001$${salt}$${digest}`;
+  assert.equal(needsRehash(over), true);
+  assert.equal(needsRehash(over, { limits: { pbkdf2Sha256Iterations: 3_000_000 } }), false);
+  const atDefault = `$pbkdf2-sha256$i=600000$${salt}$${digest}`;
+  assert.equal(needsRehash(atDefault), false);
+  assert.equal(needsRehash(atDefault, { limits: { pbkdf2Sha256Iterations: 500_000 } }), true);
+});

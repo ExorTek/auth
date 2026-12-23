@@ -166,3 +166,34 @@ test('constantTimeVerify: no decoy option warns once', async () => {
   const ours = warnings.filter(w => w.code === 'EXORTEK_PASSWORD_DECOY');
   assert.ok(ours.length <= 1);
 });
+
+// A stored hash that parses but is refused before the KDF runs: above the
+// active cost limits, or malformed inside a valid shape.
+const OVER_LIMIT = `$pbkdf2-sha256$i=2000001$${Buffer.alloc(16, 1).toString('base64').replace(/=+$/, '')}$${Buffer.alloc(32, 2).toString('base64').replace(/=+$/, '')}`;
+const MALFORMED_SCRYPT = `$scrypt$ln=99,r=8,p=1$${Buffer.alloc(16, 1).toString('base64').replace(/=+$/, '')}$${Buffer.alloc(32, 2).toString('base64').replace(/=+$/, '')}`;
+
+for (const [name, stored] of [
+  ['over the cost limits', OVER_LIMIT],
+  ['malformed parameters', MALFORMED_SCRYPT],
+]) {
+  test(`constantTimeVerify: a stored hash with ${name} burns decoy time`, async () => {
+    const decoy = await createDecoy(PBKDF2.algorithm, PBKDF2.params);
+    const ratio = await minTimeRatio(
+      () => constantTimeVerify('pw', null, { decoy }),
+      () => constantTimeVerify('pw', stored, { decoy }),
+    );
+    assert.ok(ratio >= 0.5, `refused hash took ${ratio}x the decoy path`);
+    assert.equal(await constantTimeVerify('pw', stored, { decoy }), false);
+  });
+}
+
+test('constantTimeVerify: a bad decoy option throws for a known user too', async () => {
+  const real = await mint(SCRYPT);
+  for (const decoy of [{ algorithm: 'nope' }, { algorithm: 'argon2' }, '', 'not-a-hash', 42, { params: {} }]) {
+    await assert.rejects(
+      constantTimeVerify('real', real, { decoy }),
+      err => err instanceof PasswordError && err.code === 'INVALID_ARGUMENT',
+      JSON.stringify(decoy),
+    );
+  }
+});
