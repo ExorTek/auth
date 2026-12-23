@@ -30,10 +30,34 @@ try {
 }
 ```
 
-Callback-validation failures (`STATE_MISMATCH`, `ISSUER_MISMATCH`,
-`NONCE_MISMATCH`, `SESSION_EXPIRED`, …) map to `400`; upstream failures
-talking to the provider (`TOKEN_EXCHANGE_FAILED`, `USERINFO_FAILED`,
-`INVALID_SUBJECT`, `DISCOVERY_FAILED`, `NETWORK_ERROR`) map to `502`.
+Callback-validation failures map to `400`; upstream failures talking to the
+provider map to `502`. Every code and its `status`:
+
+| Code                    | Status | Raised when |
+| ----------------------- | ------ | ----------- |
+| `INVALID_ARGUMENT`      | 400    | a configuration or argument is invalid; also a callback the login middleware cannot read |
+| `EMAIL_UNVERIFIED`      | 403    | `security.unverifiedEmail: 'reject'` and the provider did not report the email as verified |
+| `RATE_LIMITED`          | 429    | too many failed device `user_code` lookups from one caller |
+| `STORE_ERROR`           | 500    | a Redis store command failed |
+| `MISSING_STATE`         | 400    | no flow session, a tampered one, or a callback without `state` |
+| `STATE_MISMATCH`        | 400    | the callback `state` does not match the flow session, or no stored session has it |
+| `ISSUER_MISMATCH`       | 400    | the RFC 9207 `iss` callback parameter, or the `id_token` `iss`, does not match |
+| `NONCE_MISMATCH`        | 400    | the `id_token` `nonce` does not match the flow |
+| `SUB_MISMATCH`          | 400    | the userinfo `sub`, or a refreshed `id_token`, names another user |
+| `AUDIENCE_MISMATCH`     | 400    | the `id_token` `aud` or `azp` is not this client |
+| `ID_TOKEN_INVALID`      | 400    | the `id_token` is missing, fails verification, or (Entra) names a tenant that is not allowed |
+| `CONTEXT_MISMATCH`      | 400    | the flow session was started for another provider |
+| `SESSION_MISMATCH`      | 400    | the browser binding does not match, or a stored flow has none |
+| `SESSION_EXPIRED`       | 400    | the flow session is older than `security.maxAuthAge` |
+| `PROVIDER_ERROR`        | 400    | the provider answered the callback with `error=…`, or without a code |
+| `TOKEN_EXCHANGE_FAILED` | 502    | the token, refresh or revoke call failed or answered an error |
+| `USERINFO_FAILED`       | 502    | the userinfo call failed |
+| `INVALID_SUBJECT`       | 502    | the provider's answer yields no user id that is a non-empty string |
+| `DISCOVERY_FAILED`      | 502    | the provider's discovery document could not be fetched or used |
+| `NETWORK_ERROR`         | 502    | a request to the provider did not complete |
+
+In the JSON error answers of the [login middleware](/oauth2/middleware), a
+`5xx` code reads `server_error` with a fixed description.
 
 A token response is refused with `TOKEN_EXCHANGE_FAILED` when it carries an
 `error` member or no `access_token`, whatever its HTTP status: GitHub, for
@@ -43,7 +67,7 @@ provider answer yields no user id that is a non-empty string is refused with
 
 The Redis stores (`createRedisAuthCodeStore`, `createRedisRefreshStore`,
 `createRedisParStore`, `createRedisDeviceStore`, `createRedisRevocationStore`,
-`createRedisReplayStore`) reject with `STORE_ERROR` (`500`) when a Redis
+`createRedisAttemptStore`, `createRedisReplayStore`) reject with `STORE_ERROR` (`500`) when a Redis
 command fails; the driver error is on `err.cause`.
 
 ## Authorization server — `ServerError` / `ProtocolError`
