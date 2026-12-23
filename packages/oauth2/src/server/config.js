@@ -21,6 +21,7 @@ import {
 import { KNOWN_GRANTS } from './handlers/token.js';
 import { DEFAULT_ALLOWED_AUTH_METHODS as DEFAULT_REGISTRATION_AUTH_METHODS } from './handlers/register.js';
 import { applyFapiProfile } from './security/fapi.js';
+import { CLIENT_JWS_ALGS } from '../internal/algs.js';
 import { createIdTokenSigner } from './issuers/id-token.js';
 import { createClientKeyResolver } from './security/client-keys.js';
 import { createDpopNonces } from './security/dpop.js';
@@ -177,6 +178,31 @@ export function resolveServerConfig(config, sweepers) {
     throw invalidArgument('stores.replay must implement incr(key, ttlMs)');
   }
 
+  // Every switch is read with `=== true`, so a truthy non-boolean (an
+  // environment variable passed through) would leave the protection off.
+  for (const [name, value] of /** @type {Array<[string, unknown]>} */ ([
+    ['security.fapi', security.fapi],
+    ['security.par.required', security.par?.required],
+    ['security.dpop.required', security.dpop?.required],
+    ['security.dpop.nonce', security.dpop?.nonce],
+  ])) {
+    if (value !== undefined && !isBoolean(value)) {
+      throw invalidArgument(`${name} must be a boolean`);
+    }
+  }
+  if (
+    security.dpop?.algs !== undefined &&
+    !(
+      isArray(security.dpop.algs) &&
+      security.dpop.algs.length > 0 &&
+      security.dpop.algs.every(alg => CLIENT_JWS_ALGS.has(alg))
+    )
+  ) {
+    throw invalidArgument(`security.dpop.algs must be a non-empty array of: ${[...CLIENT_JWS_ALGS].join(', ')}`);
+  }
+  if (config.device?.interval !== undefined) {
+    requireIntegerAtLeast(config.device.interval, 'device.interval', 0);
+  }
   // FAPI 2.0 tightens several defaults at once.
   const { fapi, requirePar, dpopRequired } = applyFapiProfile(security);
 
