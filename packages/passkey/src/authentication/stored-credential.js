@@ -28,6 +28,15 @@ import { isString, isObject, isInteger, isBytes, isBoolean } from '@exortek/shar
  * @property {boolean} [backupEligible]  BE at registration; an assertion that differs is refused
  */
 
+// Imported keys by their stored base64url string, so repeated logins with the
+// same row skip the base64url and CBOR decode and createPublicKey. Bounded,
+// least recently used first out; only strings of a stored key's usual size
+// are kept, so an oversized row never pins memory.
+const KEY_CACHE_MAX_ENTRIES = 1000;
+const KEY_CACHE_MAX_LENGTH = 4096;
+/** @type {Map<string, { publicKey: import('node:crypto').KeyObject, algorithm: number }>} */
+const keyCache = new Map();
+
 /** @param {any} credential  the stored record */
 export function importCredentialKey(credential) {
   // The RP hands back whatever it stored at registration. Forms, in order:
@@ -44,20 +53,44 @@ export function importCredentialKey(credential) {
     return { publicKey: credential.publicKey, algorithm: credential.algorithm };
   }
   let cose = credential.publicKeyCose instanceof Map ? credential.publicKeyCose : undefined;
-  if (cose === undefined && (credential.publicKeyBytes !== undefined || credential.publicKeyBase64Url !== undefined)) {
+  const cacheKey =
+    cose === undefined &&
+    credential.publicKeyBytes === undefined &&
+    isString(credential.publicKeyBase64Url) &&
+    credential.publicKeyBase64Url.length <= KEY_CACHE_MAX_LENGTH
+      ? credential.publicKeyBase64Url
+      : undefined;
+  let imported = cacheKey === undefined ? undefined : keyCache.get(cacheKey);
+  if (imported !== undefined) {
+    // Move to the newest position.
+    keyCache.delete(/** @type {string} */ (cacheKey));
+    keyCache.set(/** @type {string} */ (cacheKey), imported);
+  } else if (
+    cose === undefined &&
+    (credential.publicKeyBytes !== undefined || credential.publicKeyBase64Url !== undefined)
+  ) {
     cose = decodeStoredCose(credential);
   }
-  if (cose !== undefined) {
-    let imported;
+  if (imported === undefined && cose !== undefined) {
+    let fresh;
     try {
-      imported = importCoseKey(cose);
+      fresh = importCoseKey(cose);
     } catch (err) {
       throw new PasskeyError(
         ErrorCode.PUBLIC_KEY_UNSUPPORTED,
         `authentication.finish: stored credential public key is unusable (${/** @type {Error} */ (err).message})`,
       );
     }
-    // The COSE key names its own algorithm; a stored one must agree.
+    imported = { publicKey: fresh.publicKey, algorithm: fresh.algorithm };
+    if (cacheKey !== undefined) {
+      keyCache.set(cacheKey, imported);
+      if (keyCache.size > KEY_CACHE_MAX_ENTRIES) {
+        keyCache.delete(/** @type {string} */ (keyCache.keys().next().value));
+      }
+    }
+  }
+  if (imported !== undefined) {
+    // The COSE key names its own algorithm; a stored one must agree, also on a cached key.
     if (credential.algorithm !== undefined && credential.algorithm !== imported.algorithm) {
       throw new PasskeyError(
         ErrorCode.UNSUPPORTED_ALGORITHM,
