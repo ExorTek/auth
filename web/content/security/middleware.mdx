@@ -92,18 +92,21 @@ Individual middleware:
 import { headersMiddleware, corsMiddleware, csrfMiddleware, rateLimitMiddleware } from '@exortek/security/express';
 ```
 
-## Bring your own framework
+## Other frameworks
 
-Under the hood both adapters build an `AdapterContext` from the incoming request/response and hand it to the
-framework-neutral runners in `@exortek/security/middleware/core`. If your stack isn't Express or Fastify, write a ~60-line
-adapter that:
+Only the Express and Fastify adapters are public; their internal runners are not exported. On another framework (Koa,
+Hono, `node:http`) compose the pure functions the adapters are built on:
 
-1. Reads cookies / headers / method / URL off your framework's request object.
-2. Delegates to `runHeaders`, `runCors`, `runCsrf`, `runRateLimit` from `middleware/core.js`.
-3. Writes the resulting `Set-Cookie`, response headers, and status back onto your framework's reply object.
+- `headers(options)` returns the response headers as a `{ name: value }` object to copy onto the reply.
+- `cors(options)` returns a function that takes the request's origin and method and returns the decision: the headers
+  to set, and whether to answer a preflight.
+- `csrf.generate(secret)` / `csrf.verify(fromCookie, fromHeader, secret)` (or `generateForSession` /
+  `verifyForSession`) do the token exchange; set and read the cookie yourself.
+- `await limiter.check({ key })` returns `{ allowed, remaining, reset, retryAfter, … }`; answer `429` with
+  `Retry-After` when `allowed` is `false`.
 
-The `AdapterContext` typedef lives in `packages/security/src/middleware/core.js`. The two shipped adapters
-(`middleware/express.js`, `middleware/fastify.js`) are the reference implementations.
+See [headers](/security/headers), [CORS](/security/cors), [CSRF](/security/csrf) and
+[rate limiting](/security/rate-limit) for each.
 
 ## Unified options
 
