@@ -50,7 +50,7 @@ sigKey   = HMAC-SHA256(secret, 'exortek/magic-link/v2/sig')     // token tag
 emailKey = HMAC-SHA256(secret, 'exortek/magic-link/v2/email')   // eh
 ```
 
-`hashEmailValue(secret, email)` returns the `eh` value of a newly issued token.
+`hashEmailValue(secret, email)` returns the `eh` value of a newly issued token. Pass the address trimmed and lower-cased, as `createMagicLink` stores it.
 
 ### Upgrading from `mlink_v1`
 
@@ -93,7 +93,10 @@ const res = await verifyMagicLink(req.query.token, {
   secret: SECRET,
   store,
 });
-if (!res.valid) return reply.code(401).send({ error: res.reason });
+if (!res.valid) {
+  console.warn('magic link rejected:', res.reason); // not_found / consumed / expired: for your logs only
+  return reply.code(401).send({ error: 'link_invalid_or_expired' });
+}
 
 // res = { valid: true, id, email, redirectTo?, metadata? }
 // Issue your session cookie / JWT / whatever, then redirect:
