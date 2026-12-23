@@ -46,6 +46,11 @@ await registration.finish({
 });
 ```
 
+Format keys are matched ignoring case and dashes: `androidKey`, `androidkey`
+and `'android-key'` all name the `android-key` format. A key that names no
+known format, or a value that is not an array, throws `INVALID_ARGUMENT`, so
+a typo cannot leave a format silently unanchored.
+
 If no anchor is supplied for a format, chain verification is skipped
 (signature still verifies but `attestation.trustPath = 'no-anchor'`).
 This lets you start permissively and tighten later.
@@ -109,7 +114,10 @@ Older or grey-market devices sometimes fail CTS while remaining
 otherwise legitimate; disable the enforcement with:
 
 ```js
-attestation.androidSafetynet = { enforceCtsCheck: false };
+await registration.finish({
+  // ...
+  attestationOptions: { 'android-safetynet': { enforceCtsCheck: false } },
+});
 ```
 
 Timestamp skew tolerance defaults to ±5 minutes; override via
