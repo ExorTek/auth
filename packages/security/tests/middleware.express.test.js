@@ -104,7 +104,7 @@ test('express: rateLimitMiddleware denies over limit', async () => {
 test('express: csrfMiddleware issues + verifies', async () => {
   const app = makeApp(a => {
     a.use(cookieParser());
-    a.use(csrfMiddleware({ secret: SECRET }));
+    a.use(csrfMiddleware({ secret: SECRET, eager: true }));
   });
 
   const g = await fetchTest(app, { path: '/ping' });
@@ -388,7 +388,7 @@ test('express: the draft rate-limit preset sends delta-seconds and the limit, no
 test('express: csrf cookie response is marked private, no-store', async () => {
   const app = makeApp(a => {
     a.use(cookieParser());
-    a.use(csrfMiddleware({ secret: SECRET }));
+    a.use(csrfMiddleware({ secret: SECRET, eager: true }));
   });
   const g = await fetchTest(app, { path: '/ping' });
   assert.match(g.headers['set-cookie'], /__Host-csrf=/);
@@ -431,7 +431,7 @@ test('csrfMiddleware accepts a Uint8Array secret, like csrf.generate', () => {
 });
 
 test('express: csrf fetchMetadata trusts Sec-Fetch-Site and falls back to the token', async () => {
-  const app = makeApp(a => a.use(csrfMiddleware({ secret: SECRET, fetchMetadata: true })));
+  const app = makeApp(a => a.use(csrfMiddleware({ secret: SECRET, fetchMetadata: true, eager: true })));
   const post = site =>
     fetchTest(app, { method: 'POST', path: '/echo', headers: site ? { 'sec-fetch-site': site } : {} });
   assert.equal((await post('same-origin')).status, 200);

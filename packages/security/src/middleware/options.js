@@ -31,6 +31,9 @@ import { serializeCookie } from './cookies.js';
  * @property {string[]} [ignoreMethods=['GET','HEAD','OPTIONS']]
  * @property {object} [cookieOptions]       Overrides for the Set-Cookie flags, e.g. `{ partitioned: true }` (needs secure).
  * @property {(req: unknown) => string | undefined} [tokenFromRequest]
+ * @property {boolean} [eager=false]  Issue the cookie on every safe request that arrives
+ *   without one. By default it is issued only when the handler calls
+ *   `req.csrfToken()`, so pages that render no form set no cookie and stay cacheable.
  * @property {boolean} [fetchMetadata=false]  Decide unsafe requests by `Sec-Fetch-Site`
  *   where the browser sends it: `same-origin` / `none` pass without a token,
  *   `cross-site` is refused. `same-site`, or no header, needs the token.
@@ -124,6 +127,10 @@ export function normalizeCsrf(options) {
   if (!isBoolean(fetchMetadata)) {
     throw invalidArgument('csrf.fetchMetadata must be a boolean');
   }
+  const eager = options.eager ?? false;
+  if (!isBoolean(eager)) {
+    throw invalidArgument('csrf.eager must be a boolean');
+  }
   const cookieOptions = { ...CSRF_DEFAULT_COOKIE_FLAGS, ...(options.cookieOptions ?? {}) };
   // Serialise once and discard: a bad name or attribute throws at boot, not on the first request.
   if (!session) {
@@ -141,6 +148,7 @@ export function normalizeCsrf(options) {
     cookieOptions,
     tokenFromRequest: options.tokenFromRequest,
     fetchMetadata,
+    eager,
   };
 }
 

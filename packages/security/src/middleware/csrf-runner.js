@@ -27,6 +27,18 @@ function verifyCsrfPair(csrfConfig, cookie, headerValue) {
 }
 
 /**
+ * A response that carries a CSRF token must not be cached: a shared cache
+ * would hand one visitor's token to the next. Set at send time, so a
+ * handler or static middleware that sets its own policy afterwards does not
+ * undo it.
+ *
+ * @param {import('./runners.js').AdapterContext} ctx
+ */
+function keepUncached(ctx) {
+  ctx.setHeaderAtSend('Cache-Control', 'private, no-store');
+}
+
+/**
  * @param {CsrfConfig} csrf
  * @param {import('./runners.js').AdapterContext} ctx
  * @returns {Promise<string | undefined>}
@@ -126,7 +138,7 @@ async function runSessionCsrf(csrf, ctx) {
     if (id === undefined) {
       return undefined;
     }
-    ctx.setHeaderIfAbsent('Cache-Control', 'private, no-store');
+    keepUncached(ctx);
     return csrfGenerateForSession(id, csrf.secret);
   });
 
@@ -159,29 +171,31 @@ export async function runCsrf(csrf, ctx) {
 
   /** @type {string | null} */
   let pending = null;
-  const scheduleSetCookie = (/** @type {string} */ value) => {
-    ctx.setCookie(csrf.cookieName, value, csrf.cookieOptions);
-    // A cached copy of this response would hand one visitor's token to the next.
-    ctx.setHeaderIfAbsent('Cache-Control', 'private, no-store');
+  const issue = () => {
+    pending = issueCsrfToken(csrf);
+    ctx.setCookie(csrf.cookieName, pending, csrf.cookieOptions);
+    keepUncached(ctx);
+    return pending;
   };
   ctx.decorate('csrfToken', () => {
+    if (pending) {
+      return pending;
+    }
     // A cookie the caller already holds and whose HMAC checks out is reused,
     // so a second page render does not invalidate forms open in other tabs.
-    if (!pending && cookieToken && verifyCsrfPair(csrf, cookieToken, cookieToken)) {
+    if (cookieToken && verifyCsrfPair(csrf, cookieToken, cookieToken)) {
+      keepUncached(ctx);
       return cookieToken;
     }
-    if (!pending) {
-      pending = issueCsrfToken(csrf);
-      scheduleSetCookie(pending);
-    }
-    return pending;
+    return issue();
   });
 
   if (csrf.ignoreMethods.has(ctx.method().toUpperCase())) {
-    if (!cookieToken) {
-      const t = issueCsrfToken(csrf);
-      scheduleSetCookie(t);
-      pending = t;
+    // Issued when a page asks for it: a response that never renders a token
+    // (a landing page, a crawler hit, a health check) sets no cookie and
+    // stays cacheable. `eager` issues one on every safe request without it.
+    if (csrf.eager && !cookieToken) {
+      issue();
     }
     return null;
   }

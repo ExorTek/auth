@@ -164,9 +164,13 @@ Middleware options:
 | `cookieOptions`    | `{ httpOnly, secure, sameSite: 'strict', path: '/' }` | Override individual flags (`partitioned: true` for CHIPS, needs `secure`) |
 | `tokenFromRequest` | header → form body                                    | Custom extractor                                     |
 | `fetchMetadata`    | `false`                                               | Decide unsafe requests by `Sec-Fetch-Site` first     |
+| `eager`            | `false`                                               | Issue the cookie on every safe request without one   |
 
-On safe methods, the middleware ensures the browser has a cookie for the next unsafe request. On unsafe methods, it
-verifies the cookie-vs-header pair.
+The cookie is issued when a handler calls `req.csrfToken()` to render a form. A response that carries a token gets
+`Cache-Control: private, no-store`, set again as the response is sent, so a handler or static middleware that sets its
+own policy cannot let a shared cache store one visitor's token. Pages that render no token set no cookie and keep their
+cache policy. `eager: true` issues the cookie on every safe request that arrives without one, as earlier versions did.
+On unsafe methods, the middleware verifies the cookie-vs-header pair.
 
 ### Session mode
 

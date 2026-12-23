@@ -33,6 +33,27 @@ import {
  *   })
  */
 
+// Headers an `onSend` hook sets again as the response goes out.
+const AT_SEND = Symbol('exortek.security.atSend');
+
+/**
+ * Re-apply the headers a runner asked to keep, over whatever the handler
+ * set. Registered once per plugin that may ask.
+ *
+ * @param {import('fastify').FastifyInstance} fastify
+ */
+function attachAtSendHeaders(fastify) {
+  fastify.addHook('onSend', async (_req, reply, payload) => {
+    const forced = /** @type {Map<string, string> | undefined} */ (/** @type {any} */ (reply)[AT_SEND]);
+    if (forced) {
+      for (const [name, value] of forced) {
+        reply.header(name, value);
+      }
+    }
+    return payload;
+  });
+}
+
 /**
  * Build the framework-neutral `AdapterContext` from Fastify's
  * `(request, reply)`. Runners in `core.js` do the actual work.
@@ -80,6 +101,10 @@ function makeFastifyContext(request, reply) {
     },
     // `@fastify/cookie` is optional. Without it, Fastify appends each
     // `set-cookie` header to the ones already set.
+    setHeaderAtSend: (name, value) => {
+      reply.header(name, value);
+      (reply[AT_SEND] ??= new Map()).set(name, value);
+    },
     setCookie: (name, value, opts) => {
       if (isFunction(reply.setCookie)) {
         reply.setCookie(name, value, opts);
@@ -180,6 +205,7 @@ export const csrfPlugin = definePlugin(async function csrfPluginImpl(
   /** @type {import('./core.js').CsrfMiddlewareOptions} */ options,
 ) {
   const csrf = normalizeCsrf(options);
+  attachAtSendHeaders(fastify);
   // preHandler, not onRequest: the form-field token lives in the body,
   // which Fastify has not parsed yet during onRequest.
   attachRunner(fastify, ctx => runCsrf(csrf, ctx), 'preHandler');
@@ -221,6 +247,7 @@ export const securityPlugin = definePlugin(async function securityPluginImpl(
     attachRunner(fastify, ctx => runRateLimit(rateLimit, ctx), rateLimit.hook);
   }
   if (csrf) {
+    attachAtSendHeaders(fastify);
     attachRunner(fastify, ctx => runCsrf(csrf, ctx), 'preHandler');
   }
 }, '@exortek/security');

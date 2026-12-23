@@ -141,7 +141,7 @@ test('fastify: rateLimitPlugin honors custom header names via object', async () 
 test('fastify: csrfPlugin issues cookie on GET, verifies on POST', async () => {
   const app = await build(async a => {
     await a.register(fastifyCookie);
-    await a.register(csrfPlugin, { secret: SECRET });
+    await a.register(csrfPlugin, { secret: SECRET, eager: true });
   });
 
   // GET issues cookie.
@@ -205,7 +205,7 @@ test('fastify: securityPlugin composes all four when enabled', async () => {
     await a.register(securityPlugin, {
       headers: {},
       cors: { origin: 'https://app.example.com' },
-      csrf: { secret: SECRET },
+      csrf: { secret: SECRET, eager: true },
       rateLimit: {
         limiter: rateLimit.fixed({ requests: 10, window: '1m', store }),
         keyGenerator: () => 'user',
@@ -229,7 +229,7 @@ test('fastify: securityPlugin composes all four when enabled', async () => {
 test('fastify: csrfPlugin accepts the token from the parsed body', async () => {
   const app = await build(async a => {
     await a.register(fastifyCookie);
-    await a.register(csrfPlugin, { secret: SECRET, formField: '_csrf' });
+    await a.register(csrfPlugin, { secret: SECRET, formField: '_csrf', eager: true });
   });
   const get = await app.inject({ method: 'GET', url: '/ping' });
   const token = get.headers['set-cookie'].match(/__Host-csrf=([^;]+)/)?.[1];
@@ -310,7 +310,7 @@ test('fastify: CORS keeps a Vary an earlier hook already set, on allowed and den
 test('fastify: csrf cookie response is marked private, no-store', async () => {
   const app = await build(async a => {
     await a.register(fastifyCookie);
-    await a.register(csrfPlugin, { secret: SECRET });
+    await a.register(csrfPlugin, { secret: SECRET, eager: true });
   });
   const res = await app.inject({ method: 'GET', url: '/ping' });
   assert.match(String(res.headers['set-cookie']), /__Host-csrf=/);
@@ -348,8 +348,8 @@ test("fastify: csrf mode 'session' works without @fastify/cookie", async () => {
 });
 
 for (const [label, register] of [
-  ['csrfPlugin', app => app.register(csrfPlugin, { secret: SECRET })],
-  ['securityPlugin', app => app.register(securityPlugin, { csrf: { secret: SECRET } })],
+  ['csrfPlugin', app => app.register(csrfPlugin, { secret: SECRET, eager: true })],
+  ['securityPlugin', app => app.register(securityPlugin, { csrf: { secret: SECRET, eager: true } })],
 ]) {
   test(`fastify: ${label} issues and verifies the CSRF cookie without @fastify/cookie`, async () => {
     const app = Fastify();

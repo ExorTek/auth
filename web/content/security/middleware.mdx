@@ -123,6 +123,7 @@ Both adapters accept the same `securityMiddleware(options)` shape:
     cookieOptions?:  object,                    // override Set-Cookie flags
     tokenFromRequest?: (req) => string | undefined,
     fetchMetadata?:  boolean,                   // default false — see /security/csrf
+    eager?:          boolean,                   // default false — cookie only when req.csrfToken() is called
   } | false,
   rateLimit?: {
     limiter:       Limiter,

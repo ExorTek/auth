@@ -55,6 +55,28 @@ function makeExpressContext(req, res) {
   const put = (/** @type {string} */ name, /** @type {string} */ value) => {
     res.setHeader(name, name.toLowerCase() === 'vary' ? mergeVary(res.getHeader('Vary'), value) : value);
   };
+  /** @type {Map<string, string> | null} */
+  let atSend = null;
+  // Every response, explicit writeHead or implicit header write alike,
+  // passes through res.writeHead, so it is wrapped once, on first use.
+  const setHeaderAtSend = (/** @type {string} */ name, /** @type {string} */ value) => {
+    res.setHeader(name, value);
+    if (!atSend) {
+      atSend = new Map();
+      const writeHead = res.writeHead;
+      const forced = atSend;
+      /** @this {any} */
+      res.writeHead = function writeHeadWithForced(/** @type {unknown[]} */ ...args) {
+        if (!this.headersSent) {
+          for (const [n, v] of forced) {
+            this.setHeader(n, v);
+          }
+        }
+        return writeHead.apply(this, args);
+      };
+    }
+    atSend.set(name, value);
+  };
   return {
     method: () => req.method,
     getHeader: name => readHeader(req.headers, name),
@@ -67,6 +89,7 @@ function makeExpressContext(req, res) {
         res.setHeader(name, value);
       }
     },
+    setHeaderAtSend,
     setCookie: (name, value, opts) => {
       appendSetCookieExpress(res, serializeCookie(name, value, opts));
     },
