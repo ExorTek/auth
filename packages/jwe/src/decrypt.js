@@ -53,6 +53,8 @@ import { JweError, ErrorCode } from './internal/errors.js';
  * @property {string | undefined} kid  `header.kid`. In JSON serialization it may come from an unprotected
  *   header, so treat it as a hint.
  * @property {unknown} payload  Parsed JSON when the plaintext is JSON, else the raw `Buffer`.
+ * @property {Buffer} [aad]  JSON serialization only: the JWE AAD the tag authenticated, decoded. Read the
+ *   AAD from here, never from the `aad` member of the object you received.
  */
 
 /**
@@ -92,7 +94,8 @@ export async function decrypt(token, key, options) {
   const recipientKey = await resolveKey(key, header, alg.alg);
   const cek = unwrapCek(alg, enc, recipientKey, header, encryptedKey);
 
-  const aad = Buffer.from(encHeader, 'ascii');
+  // `encHeader` passed the strict base64url decoder above, so it is ASCII.
+  const aad = Buffer.from(encHeader, 'utf8');
   const plaintext = contentDecrypt(enc, cek, b64uDecode(encIv), b64uDecode(encCiphertext), b64uDecode(encTag), aad);
 
   const payload = decodePlaintext(plaintext);

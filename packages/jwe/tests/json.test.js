@@ -222,3 +222,26 @@ test('decryptJson: maxRecipients is tunable in both directions', async () => {
   const { payload } = await decryptJson(nine, rsa.privateKey, { ...opts, maxRecipients: 9 });
   assert.deepEqual(payload, PAYLOAD);
 });
+
+test('decryptJson: an aad member with characters outside base64url is INVALID_TOKEN', async () => {
+  const key = randomBytes(32);
+  const opts = { alg: ['A256KW'], enc: ['A256GCM'] };
+  const jwe = await encryptJson(PAYLOAD, [{ key, alg: 'A256KW' }], { enc: 'A256GCM', aad: 'tenant-42' });
+  // U+0100 + c has the same low byte as c: an ASCII conversion would fold it back.
+  const last = jwe.aad.charCodeAt(jwe.aad.length - 1);
+  const folded = jwe.aad.slice(0, -1) + String.fromCharCode(0x100 + last);
+  await assert.rejects(decryptJson({ ...jwe, aad: folded }, key, opts), isCode(ErrorCode.INVALID_TOKEN));
+  for (const aad of [5, null, 'a b', '!!!', {}]) {
+    await assert.rejects(decryptJson({ ...jwe, aad }, key, opts), isCode(ErrorCode.INVALID_TOKEN), String(aad));
+  }
+});
+
+test('decryptJson returns the authenticated aad bytes', async () => {
+  const key = randomBytes(32);
+  const opts = { alg: ['A256KW'], enc: ['A256GCM'] };
+  const jwe = await encryptJson(PAYLOAD, [{ key, alg: 'A256KW' }], { enc: 'A256GCM', aad: 'tenant-42' });
+  const result = await decryptJson(jwe, key, opts);
+  assert.deepEqual(result.aad, Buffer.from('tenant-42'));
+  const plain = await encryptJson(PAYLOAD, [{ key, alg: 'A256KW' }], { enc: 'A256GCM' });
+  assert.equal((await decryptJson(plain, key, opts)).aad, undefined);
+});

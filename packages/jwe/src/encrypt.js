@@ -68,7 +68,7 @@ export async function encrypt(payload, key, options) {
   assertCritForEncrypt(protectedHeader);
 
   const encodedProtected = b64uEncodeJson(protectedHeader);
-  const aad = Buffer.from(encodedProtected, 'ascii');
+  const aad = Buffer.from(encodedProtected, 'utf8');
   const { iv, ciphertext, tag } = contentEncrypt(enc, cek, plaintext, aad);
 
   return [encodedProtected, b64uEncode(encryptedKey), b64uEncode(iv), b64uEncode(ciphertext), b64uEncode(tag)].join(

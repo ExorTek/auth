@@ -70,12 +70,16 @@ import { JweError, ErrorCode } from './internal/errors.js';
  */
 
 /**
+ * The AEAD input of RFC 7516 §5.1 step 14. Both parts are strict base64url
+ * by the time they get here (the protected header has been decoded, the
+ * `aad` member checked), so they are plain ASCII.
+ *
  * @param {string} encodedProtected
  * @param {string} [encodedAad]
  * @returns {Buffer}
  */
 function buildAad(encodedProtected, encodedAad) {
-  return Buffer.from(encodedAad === undefined ? encodedProtected : `${encodedProtected}.${encodedAad}`, 'ascii');
+  return Buffer.from(encodedAad === undefined ? encodedProtected : `${encodedProtected}.${encodedAad}`, 'utf8');
 }
 
 /**
@@ -194,7 +198,19 @@ export async function decryptJson(jwe, key, options) {
   }
 
   const protectedHeader = assertHeaderObject(b64uDecodeJson(/** @type {string} */ (jwe.protected)));
-  const encodedAad = jwe.aad === undefined ? undefined : /** @type {string} */ (jwe.aad);
+  // The `aad` member must be strict base64url: the tag authenticates its
+  // text, and the caller reads the decoded bytes back from the result. A
+  // lenient decoder would hand the caller a different value than the one
+  // that was authenticated.
+  /** @type {Buffer | undefined} */
+  let aadBytes;
+  if (jwe.aad !== undefined) {
+    if (!isString(jwe.aad)) {
+      throw new JweError(ErrorCode.INVALID_TOKEN, 'decryptJson: "aad" must be a base64url string.');
+    }
+    aadBytes = b64uDecode(/** @type {string} */ (jwe.aad));
+  }
+  const encodedAad = aadBytes === undefined ? undefined : /** @type {string} */ (jwe.aad);
   const aad = buildAad(/** @type {string} */ (jwe.protected), encodedAad);
 
   /** @type {Buffer | undefined} */
@@ -293,6 +309,7 @@ export async function decryptJson(jwe, key, options) {
     header: matchedHeader,
     payload,
     kid: /** @type {string | undefined} */ (matchedHeader.kid),
+    aad: aadBytes,
   };
 }
 
