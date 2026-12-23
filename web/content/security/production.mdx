@@ -149,15 +149,17 @@ X-RateLimit-Reset:     1735689600
 Retry-After:           30
 ```
 
-Adopt the **ratelimit-headers draft** on new APIs — the ecosystem is moving there:
+On new APIs use the current **ratelimit-headers draft** (draft-08):
 
 ```js
-rateLimitMiddleware({ limiter, headers: 'draft' });
-// RateLimit-Limit:     100
-// RateLimit-Remaining: 42
-// RateLimit-Reset:     30      (seconds until reset)
-// Retry-After:         30
+rateLimitMiddleware({ limiter, headers: 'draft-8' });
+// RateLimit:        "default";r=42;t=30
+// RateLimit-Policy: "default";q=100;w=60
+// Retry-After:      30
 ```
+
+`headers: 'draft'` keeps the older draft-06 shape (`RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`) for
+clients that already parse it.
 
 Hide them entirely for high-security surfaces:
 
