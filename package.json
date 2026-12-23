@@ -35,7 +35,7 @@
     "changeset": "changeset",
     "changeset:ver": "changeset version && node scripts/security-table.mjs",
     "release": "echo 'Publish through the Release workflow (.github/workflows/release.yml); see CONTRIBUTING.md' >&2 && exit 1",
-    "duplication": "jscpd packages",
+    "duplication": "node scripts/duplication.mjs",
     "verify": "yarn typecheck && yarn lint && yarn format:check && yarn duplication && yarn test"
   },
   "devDependencies": {
