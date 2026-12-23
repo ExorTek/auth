@@ -32,7 +32,9 @@ function adapt(handler) {
     } catch {
       out = serverError();
     }
-    sendFastifyResponse(reply, /** @type {import('../internal/http-io.js').OidcResponse} */ (out));
+    // Return the reply so Fastify does not send again while slow `onSend`
+    // hooks still hold the response.
+    return sendFastifyResponse(reply, /** @type {import('../internal/http-io.js').OidcResponse} */ (out));
   };
 }
 

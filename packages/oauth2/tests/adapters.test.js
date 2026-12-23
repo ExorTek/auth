@@ -206,3 +206,33 @@ test('fastify: the server plugin answers a form-encoded token request', async ()
     await app.close();
   }
 });
+
+test('fastify: the server plugin sends once while a slow onSend hook holds the response', async () => {
+  // An async route handler that sends without returning the reply makes
+  // Fastify send a second time while `onSend` hooks still hold the first
+  // response (reply.sent is false until it has ended).
+  const { default: Fastify } = await import('fastify');
+  const { setImmediate: tick } = await import('node:timers/promises');
+  const app = Fastify({ logger: false });
+  await app.register(oauth2ServerPlugin, { server: buildServer().server });
+  let sends = 0;
+  let errors = 0;
+  app.addHook('onSend', async (_req, _reply, payload) => {
+    sends++;
+    await tick();
+    return payload;
+  });
+  app.addHook('onError', async () => {
+    errors++;
+  });
+  try {
+    const res = await app.inject({ method: 'GET', url: '/.well-known/oauth-authorization-server' });
+    await tick();
+    assert.equal(res.statusCode, 200);
+    assert.ok(JSON.parse(res.body).issuer);
+    assert.equal(sends, 1, 'one response only');
+    assert.equal(errors, 0);
+  } finally {
+    await app.close();
+  }
+});

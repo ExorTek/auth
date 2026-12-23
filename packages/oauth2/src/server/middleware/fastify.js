@@ -81,8 +81,10 @@ function adapt(handler) {
       out = errorResponse(err);
     }
     // The core has already serialized the body (JSON string / empty), so
-    // Fastify does not re-encode it.
-    sendFastifyResponse(reply, out);
+    // Fastify does not re-encode it. Returning the reply tells Fastify the
+    // handler has answered: otherwise it sends again while slow `onSend`
+    // hooks still hold the response.
+    return sendFastifyResponse(reply, out);
   };
 }
 
