@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 
 import * as auth from '../src/index.js';
 
@@ -53,30 +55,51 @@ test('each namespace mirrors its leaf package exactly (same bindings, same value
   }
 });
 
-test('subpath shims forward the same values as the upstream subpath', async () => {
-  const cases = [
-    ['../src/jwt/token-pair.js', '@exortek/jwt/token-pair'],
-    ['../src/oauth2/providers/google.js', '@exortek/oauth2/providers/google'],
-    ['../src/crypto/hash.js', '@exortek/crypto/hash'],
-    ['../src/security/fastify.js', '@exortek/security/fastify'],
-    ['../src/session/stores/redis.js', '@exortek/session/stores/redis'],
-    ['../src/ua/middleware/bot-guard.js', '@exortek/ua/middleware/bot-guard'],
-  ];
-  for (const [shim, specifier] of cases) {
-    const local = await import(shim);
-    const upstream = await import(specifier);
-    const keys = Object.keys(upstream)
-      .filter(k => k !== 'default')
-      .sort();
-    assert.deepEqual(
-      Object.keys(local)
-        .filter(k => k !== 'default')
-        .sort(),
-      keys,
-      `subpath drift: ${specifier}`,
-    );
-    for (const key of keys) {
-      assert.equal(local[key], upstream[key], `subpath value drift: ${specifier}.${key}`);
-    }
-  }
+// Generated from each leaf's own `exports`, so a subpath added to a leaf
+// without a forward here fails. Loaded by package name (run `yarn build`
+// first), so the umbrella's `exports` map, its ESM and its CJS output are what
+// is checked — `default` included, which `export *` never forwards.
+const umbrella = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const require = createRequire(import.meta.url);
+const loaders = { esm: id => import(id), cjs: async id => require(id) };
+
+const leafSubpaths = Object.keys(umbrella.dependencies)
+  .filter(name => name.startsWith('@exortek/'))
+  .flatMap(name => {
+    const leaf = JSON.parse(readFileSync(new URL(`../../${name.slice(9)}/package.json`, import.meta.url), 'utf8'));
+    return Object.entries(leaf.exports)
+      .filter(([, target]) => typeof target !== 'string')
+      .map(([subpath]) => `${name.slice(9)}${subpath.slice(1)}`);
+  });
+
+test('every leaf subpath has an umbrella forward, and nothing else does', () => {
+  const forwards = Object.entries(umbrella.exports)
+    .filter(([key, target]) => key !== '.' && typeof target !== 'string')
+    .map(([key]) => key.slice(2));
+  assert.deepEqual(forwards.sort(), [...leafSubpaths].sort());
 });
+
+for (const [format, load] of Object.entries(loaders)) {
+  test(`${format}: every umbrella subpath forwards the same bindings and values as its leaf`, async () => {
+    for (const subpath of leafSubpaths) {
+      if (!umbrella.exports[`./${subpath}`]) {
+        continue; // reported by the test above
+      }
+      const upstream = await load(`@exortek/${subpath}`);
+      const local = await load(`@exortek/auth/${subpath}`);
+      const keys = Object.keys(upstream)
+        .filter(k => k !== '__esModule')
+        .sort();
+      assert.deepEqual(
+        Object.keys(local)
+          .filter(k => k !== '__esModule')
+          .sort(),
+        keys,
+        `binding drift: @exortek/auth/${subpath}`,
+      );
+      for (const key of keys) {
+        assert.equal(local[key], upstream[key], `value drift: @exortek/auth/${subpath}.${key}`);
+      }
+    }
+  });
+}

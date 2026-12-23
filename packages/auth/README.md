@@ -128,7 +128,9 @@ binding is the second column; the leaf package owns the full API and its own REA
 | `oidc`      | [`@exortek/oidc`](https://github.com/ExorTek/auth/tree/master/packages/oidc)             | OpenID Connect Core 1.0 — client + provider on top of `oauth2`            |
 
 Each subpath the leaf package publishes is forwarded verbatim — e.g. `@exortek/auth/oauth2/providers/github`,
-`@exortek/auth/crypto/cipher`, `@exortek/auth/session/stores/redis`, `@exortek/auth/ua/middleware/fastify`. See each
+`@exortek/auth/crypto/cipher`, `@exortek/auth/session/stores/redis`, `@exortek/auth/ua/middleware/fastify`. A subpath
+with a default export (the Fastify plugins, the Express middleware of `security` and `session`) forwards it too, so
+`import sessionPlugin from '@exortek/auth/session/fastify'` works as it does on `@exortek/session/fastify`. See each
 package's README for its complete subpath list.
 
 ## Why not

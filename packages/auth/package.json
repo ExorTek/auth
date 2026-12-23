@@ -628,6 +628,16 @@
         "default": "./dist/session/express.cjs"
       }
     },
+    "./session/stores": {
+      "import": {
+        "types": "./dist/session/stores.d.ts",
+        "default": "./dist/session/stores.mjs"
+      },
+      "require": {
+        "types": "./dist/session/stores.d.cts",
+        "default": "./dist/session/stores.cjs"
+      }
+    },
     "./security": {
       "import": {
         "types": "./dist/security.d.ts",
@@ -826,6 +836,26 @@
       "require": {
         "types": "./dist/apikey/middleware/fastify.d.cts",
         "default": "./dist/apikey/middleware/fastify.cjs"
+      }
+    },
+    "./apikey/express": {
+      "import": {
+        "types": "./dist/apikey/express.d.ts",
+        "default": "./dist/apikey/express.mjs"
+      },
+      "require": {
+        "types": "./dist/apikey/express.d.cts",
+        "default": "./dist/apikey/express.cjs"
+      }
+    },
+    "./apikey/fastify": {
+      "import": {
+        "types": "./dist/apikey/fastify.d.ts",
+        "default": "./dist/apikey/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/apikey/fastify.d.cts",
+        "default": "./dist/apikey/fastify.cjs"
       }
     },
     "./oauth2": {

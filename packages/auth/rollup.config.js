@@ -32,7 +32,9 @@ export default Object.entries(entries).flatMap(([name, input]) => [
   },
   {
     input,
-    output: { file: `dist/${name}.cjs`, format: 'cjs', sourcemap: false, exports: 'named' },
+    // `auto`: a leaf's CJS build sets `__esModule`, so a forwarded `default`
+    // is its `exports.default`, not the whole exports object.
+    output: { file: `dist/${name}.cjs`, format: 'cjs', sourcemap: false, exports: 'named', interop: 'auto' },
     external,
   },
 ]);
