@@ -71,12 +71,12 @@ The client can carry the token in:
 - A `<meta name="csrf" content="...">` for JS to read
 - A non-HttpOnly cookie for JS to read and echo in a header
 
-<Callout type="warning">
-  **The CSRF cookie must NOT be HttpOnly.** The point of double-submit
-  is that JS reads the value from the cookie and echoes it in a header
-  — an HttpOnly cookie defeats that. Use HttpOnly on the *session*
-  cookie only. See `@exortek/security/csrf` for the cookie-based
-  double-submit pattern in full.
+<Callout type="info">
+  If your client reads the token from a cookie, that cookie cannot be
+  `HttpOnly`. The `@exortek/security` CSRF middleware keeps its cookie
+  `HttpOnly` and hands the token out through `req.csrfToken()` instead;
+  see [where the client gets the
+  token](/security/csrf#where-does-the-client-get-the-token).
 </Callout>
 
 ## BREACH resistance — mask before rendering
