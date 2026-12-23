@@ -6,7 +6,7 @@
 [![tests](https://github.com/ExorTek/auth/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ExorTek/auth/actions/workflows/ci.yml)
 [![node](https://img.shields.io/node/v/@exortek/oauth2.svg?color=339933)](https://nodejs.org)
 [![install size](https://packagephobia.com/badge?p=@exortek/oauth2)](https://packagephobia.com/result?p=@exortek/oauth2)
-[![types](https://img.shields.io/badge/types-included-3178C6)](./dist/index.d.ts)
+[![types](https://img.shields.io/badge/types-included-3178C6)](https://www.npmjs.com/package/@exortek/oauth2?activeTab=code)
 [![license](https://img.shields.io/npm/l/@exortek/oauth2.svg?color=blue)](https://github.com/ExorTek/auth/blob/master/LICENSE)
 
 OAuth's footguns all live in the parts people skip: no PKCE, a `state`
@@ -43,7 +43,8 @@ login reinvents, with the OAuth 2.0 Security BCP (RFC 9700) baked in:
    attacks are rejected structurally, not by convention.
 4. **Provider presets** for the common identity providers — each one
    pre-wires the endpoints, scopes, and userinfo mapping.
-5. **Zero runtime dependencies.** Built on `node:crypto`.
+5. **No runtime dependencies outside `@exortek/*`.** Built on `node:crypto`
+   and the `@exortek/*` JOSE stack.
 
 ## Install
 
@@ -68,6 +69,16 @@ const state = randomState(); // 256-bit, base64url — bind to the session
 // Authorization-server side — at the token endpoint:
 verifyChallenge(codeVerifier, codeChallenge); // constant-time S256 check
 ```
+
+`challengeFromVerifier(codeVerifier)` computes the `S256` challenge on its own,
+and `CODE_CHALLENGE_METHOD` is `'S256'`, the only method. `WarningCode` lists
+the codes of the non-fatal `warnings` that `authorize` and `callback` return
+(`PKCE_UNSUPPORTED`, `SCOPE_NARROWED`, `EMAIL_UNVERIFIED`, `EMAIL_UNAVAILABLE`,
+`TOKEN_TYPE_MISSING`). `sealFlowSession(value, { secret, seal })` protects a
+flow session for a cookie that a login adapter outside this package carries
+(HMAC-signed, or encrypted with `seal: 'jwe'`; the secret is at least 32
+bytes), and `openFlowSession(raw, { secret, seal })` resolves the value, or
+`undefined` when it was tampered with or sealed under another secret.
 
 `discover(issuer)` returns an issuer's discovery document, cached for 24 hours; `doc.raw` holds every field the
 issuer published, and each call gets its own copy. The issuer must be https (http only on a loopback host, whose
@@ -298,7 +309,10 @@ changes in 3.0.0, and tokens issued before the upgrade stop working. Read the
 
 Want route-level control? `oauth2Handlers(server)` returns the per-endpoint
 handlers to mount yourself (with your own paths / middleware) — the same factory
-idiom as `oauthLogin`; `mountOAuth2Server` is sugar over it.
+idiom as `oauthLogin`; `mountOAuth2Server` is sugar over it. On Express,
+`expressHandler(server.token)` wraps a single server method as a `(req, res)`
+handler, and `endpointPaths(server)` returns the path of each configured
+endpoint URL (`{ authorization: '/authorize', token: '/token', … }`).
 
 Endpoints: authorize / token / revoke / introspect / PAR / device, RFC 8414
 metadata, plus the modern hardening — DPoP (RFC 9449, incl. the nonce
@@ -515,19 +529,19 @@ consent page.
 
 | Subpath                          | Status | Purpose                                                                      |
 | -------------------------------- | ------ | ---------------------------------------------------------------------------- |
-| `@exortek/oauth2`                | ✅     | `createOAuth` RP flow, PKCE (RFC 7636), `state` / `nonce`, `OAuth2Error`      |
+| `@exortek/oauth2`                | ✅     | `createOAuth` RP flow, `defineProvider` / `mapStandardClaims`, `discover`, PKCE (RFC 7636), `state` / `nonce`, `sealFlowSession` / `openFlowSession`, `OAuth2Error` / `ErrorCode` / `WarningCode` |
 | `@exortek/oauth2/express`        | ✅     | `oauthLogin` / `mountOAuthLogin` — Express login + callback (web + api modes) |
 | `@exortek/oauth2/fastify`        | ✅     | `oauthLogin` / `oauthLoginPlugin` — Fastify login + callback plugin           |
 | `@exortek/oauth2/providers/*`    | ✅     | Pre-wired presets (google, github, microsoft, apple, okta, …)                 |
-| `@exortek/oauth2/server`         | ✅     | `createServer`, `jwtIssuer` / `pasetoIssuer`, `defineClient` / `createClientRegistry`, `createIdTokenSigner`, `verifyDpopForResource`, the Redis stores, `ServerError` |
-| `@exortek/oauth2/server/express` | ✅     | `mountOAuth2Server` / `oauth2Handlers` — mount the AS on Express              |
+| `@exortek/oauth2/server`         | ✅     | `createServer`, `jwtIssuer` / `pasetoIssuer`, `defineClient` / `createClientRegistry`, `AUTH_METHODS`, `createIdTokenSigner`, `verifyDpopForResource`, the Redis stores, `ServerError` / `ProtocolError` |
+| `@exortek/oauth2/server/express` | ✅     | `mountOAuth2Server` / `oauth2Handlers` / `expressHandler` / `endpointPaths` — mount the AS on Express |
 | `@exortek/oauth2/server/fastify` | ✅     | `oauth2ServerPlugin` / `oauth2Handlers` — mount the AS on Fastify             |
 
 ## Error handling
 
 Every failure throws `OAuth2Error` with a stable `ErrorCode`. Branch on
-`code`, never on the message. The Redis refresh and replay stores reject with
-`STORE_ERROR` when a Redis command fails; the driver error is on `err.cause`.
+`code`, never on the message. The Redis stores reject with `STORE_ERROR`
+when a Redis command fails; the driver error is on `err.cause`.
 
 ```js
 import { OAuth2Error, ErrorCode } from '@exortek/oauth2';
