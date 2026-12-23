@@ -8,7 +8,7 @@
 [![tests](https://github.com/ExorTek/auth/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ExorTek/auth/actions/workflows/ci.yml)
 [![node](https://img.shields.io/node/v/@exortek/session.svg?color=339933)](https://nodejs.org)
 [![install size](https://packagephobia.com/badge?p=@exortek/session)](https://packagephobia.com/result?p=@exortek/session)
-[![types](https://img.shields.io/badge/types-included-3178C6)](./dist/index.d.ts)
+[![types](https://img.shields.io/badge/types-included-3178C6)](https://auth.memet.dev/#install)
 [![license](https://img.shields.io/npm/l/@exortek/session.svg?color=blue)](https://github.com/ExorTek/auth/blob/master/LICENSE)
 
 Every session concern a backend needs, in one package: sealed encrypted cookies, rotation, revocation across
