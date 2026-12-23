@@ -53,7 +53,7 @@ const OPTION_SETS = [
   { allowedHosts: ['app.example.com'] },
   { allowedHosts: '*.example.com', defaultTo: '/login' },
   { allowedHosts: ['*.Example.com', '[::1]'], allowedSchemes: ['HTTP', 'https'] },
-  { allowedHosts: ['*'], allowedSchemes: ['javascript', 'data', 'vbscript', 'file', 'blob', 'https'] },
+  { allowedHosts: ['example.com'], allowedSchemes: ['javascript', 'data', 'vbscript', 'file', 'blob', 'https'] },
   { allowRelative: false, allowedHosts: ['app.example.com'] },
 ];
 
