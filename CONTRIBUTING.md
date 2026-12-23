@@ -148,7 +148,8 @@ Releases are driven by [Changesets](https://github.com/changesets/changesets):
    `chore: version packages` PR.
 4. A maintainer runs the **Release** workflow (`.github/workflows/release.yml`) on `master`. It builds, runs
    `yarn verify` and publishes to npm through Trusted Publishing with provenance. A run on any other branch does not
-   publish.
+   publish. If a run stops part-way, its last step lists the versions not yet on npm: run the workflow
+   again, versions already published are skipped.
 5. From a `master` checkout at the published commit, a maintainer runs `scripts/releases.sh --apply` to create the
    git tags and GitHub Releases.
 

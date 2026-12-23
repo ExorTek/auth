@@ -358,10 +358,10 @@ __metadata:
   resolution: "@exortek/apikey@workspace:packages/apikey"
   peerDependencies:
     "@types/node": ">=22.7.4"
-    express: ">=4"
-    fastify: ">=4"
-    ioredis: ">=5.0.0"
-    redis: ">=4.0.0"
+    express: ^4.21.0 || ^5.0.0
+    fastify: ^4.28.0 || ^5.0.0
+    ioredis: ^5.0.0 || ^6.0.0
+    redis: ^4.6.0 || ^5.0.0 || ^6.0.0
   peerDependenciesMeta:
     "@types/node":
       optional: true
@@ -400,12 +400,30 @@ __metadata:
     "@exortek/session": "workspace:^"
     "@exortek/ua": "workspace:^"
   peerDependencies:
-    express: ">=4.0.0"
-    fastify: ">=4.0.0"
+    "@fastify/cookie": ^9.0.0 || ^10.0.0 || ^11.0.0
+    "@types/node": ">=22.7.4"
+    argon2: ">=0.44.0 <1"
+    bcryptjs: ^3.0.3
+    express: ^4.21.0 || ^5.0.0
+    fastify: ^4.28.0 || ^5.0.0
+    ioredis: ^5.0.0 || ^6.0.0
+    redis: ^4.6.0 || ^5.0.0 || ^6.0.0
   peerDependenciesMeta:
+    "@fastify/cookie":
+      optional: true
+    "@types/node":
+      optional: true
+    argon2:
+      optional: true
+    bcryptjs:
+      optional: true
     express:
       optional: true
     fastify:
+      optional: true
+    ioredis:
+      optional: true
+    redis:
       optional: true
   languageName: unknown
   linkType: soft
@@ -415,8 +433,8 @@ __metadata:
   resolution: "@exortek/challenge@workspace:packages/challenge"
   peerDependencies:
     "@types/node": ">=22.7.4"
-    ioredis: ">=5.0.0"
-    redis: ">=4.0.0"
+    ioredis: ^5.0.0 || ^6.0.0
+    redis: ^4.6.0 || ^5.0.0 || ^6.0.0
   peerDependenciesMeta:
     "@types/node":
       optional: true
@@ -489,8 +507,8 @@ __metadata:
   resolution: "@exortek/jwt@workspace:packages/jwt"
   peerDependencies:
     "@types/node": ">=22.7.4"
-    ioredis: ">=5.0.0"
-    redis: ">=4.0.0"
+    ioredis: ^5.0.0 || ^6.0.0
+    redis: ^4.6.0 || ^5.0.0 || ^6.0.0
   peerDependenciesMeta:
     "@types/node":
       optional: true
@@ -506,8 +524,8 @@ __metadata:
   resolution: "@exortek/magic-link@workspace:packages/magic-link"
   peerDependencies:
     "@types/node": ">=22.7.4"
-    ioredis: ">=5.0.0"
-    redis: ">=4.0.0"
+    ioredis: ^5.0.0 || ^6.0.0
+    redis: ^4.6.0 || ^5.0.0 || ^6.0.0
   peerDependenciesMeta:
     "@types/node":
       optional: true
@@ -530,10 +548,10 @@ __metadata:
     "@exortek/paseto": "workspace:^"
   peerDependencies:
     "@types/node": ">=22.7.4"
-    express: ">=4.0.0"
-    fastify: ">=4.0.0"
-    ioredis: ">=5.0.0"
-    redis: ">=4.0.0"
+    express: ^4.21.0 || ^5.0.0
+    fastify: ^4.28.0 || ^5.0.0
+    ioredis: ^5.0.0 || ^6.0.0
+    redis: ^4.6.0 || ^5.0.0 || ^6.0.0
   peerDependenciesMeta:
     "@types/node":
       optional: true
@@ -557,8 +575,8 @@ __metadata:
     "@exortek/jwt": "workspace:^"
     "@exortek/oauth2": "workspace:^"
   peerDependencies:
-    express: ">=4.0.0"
-    fastify: ">=4.0.0"
+    express: ^4.21.0 || ^5.0.0
+    fastify: ^4.28.0 || ^5.0.0
   peerDependenciesMeta:
     express:
       optional: true
@@ -573,8 +591,8 @@ __metadata:
   dependencies:
     "@exortek/crypto": "workspace:^"
   peerDependencies:
-    ioredis: ">=5.0.0"
-    redis: ">=4.0.0"
+    ioredis: ^5.0.0 || ^6.0.0
+    redis: ^4.6.0 || ^5.0.0 || ^6.0.0
   peerDependenciesMeta:
     ioredis:
       optional: true
@@ -599,8 +617,8 @@ __metadata:
   resolution: "@exortek/paseto@workspace:packages/paseto"
   peerDependencies:
     "@types/node": ">=22.7.4"
-    ioredis: ">=5.0.0"
-    redis: ">=4.0.0"
+    ioredis: ^5.0.0 || ^6.0.0
+    redis: ^4.6.0 || ^5.0.0 || ^6.0.0
   peerDependenciesMeta:
     "@types/node":
       optional: true
@@ -629,8 +647,8 @@ __metadata:
   resolution: "@exortek/password@workspace:packages/password"
   peerDependencies:
     "@types/node": ">=22.7.4"
-    argon2: ">=0.44.0"
-    bcryptjs: ">=3.0.3"
+    argon2: ">=0.44.0 <1"
+    bcryptjs: ^3.0.3
   peerDependenciesMeta:
     "@types/node":
       optional: true
@@ -645,12 +663,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@exortek/security@workspace:packages/security"
   peerDependencies:
-    "@fastify/cookie": ">=9.0.0"
+    "@fastify/cookie": ^9.0.0 || ^10.0.0 || ^11.0.0
     "@types/node": ">=22.7.4"
-    express: ">=4"
-    fastify: ">=4"
-    ioredis: ">=5.0.0"
-    redis: ">=4.0.0"
+    express: ^4.21.0 || ^5.0.0
+    fastify: ^4.28.0 || ^5.0.0
+    ioredis: ^5.0.0 || ^6.0.0
+    redis: ^4.6.0 || ^5.0.0 || ^6.0.0
   peerDependenciesMeta:
     "@fastify/cookie":
       optional: true
@@ -674,10 +692,10 @@ __metadata:
     "@exortek/crypto": "workspace:^"
   peerDependencies:
     "@types/node": ">=22.7.4"
-    express: ">=4.0.0"
-    fastify: ">=4.0.0"
-    ioredis: ">=5.0.0"
-    redis: ">=4.0.0"
+    express: ^4.21.0 || ^5.0.0
+    fastify: ^4.28.0 || ^5.0.0
+    ioredis: ^5.0.0 || ^6.0.0
+    redis: ^4.6.0 || ^5.0.0 || ^6.0.0
   peerDependenciesMeta:
     "@types/node":
       optional: true
@@ -702,8 +720,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@exortek/ua@workspace:packages/ua"
   peerDependencies:
-    express: ">=4"
-    fastify: ">=4"
+    express: ^4.21.0 || ^5.0.0
+    fastify: ^4.28.0 || ^5.0.0
   peerDependenciesMeta:
     express:
       optional: true

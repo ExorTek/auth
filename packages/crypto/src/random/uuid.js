@@ -80,8 +80,15 @@ export function uuid4() {
   return crypto.randomUUID();
 }
 
-let _lastMs = -1;
-let _seq = 0;
+// The monotonic state lives on a process-wide slot, not in module variables: a
+// process that loads both the ESM and the CommonJS build (an ESM application
+// with a CommonJS dependency that requires this package) has two copies of
+// this module, and with per-copy counters their ids interleave out of order
+// within a millisecond.
+const UUID7_STATE = Symbol.for('@exortek/crypto.uuid7');
+/** @type {{ lastMs: number, seq: number }} */
+const _state = /** @type {any} */ (globalThis)[UUID7_STATE] ?? { lastMs: -1, seq: 0 };
+/** @type {any} */ (globalThis)[UUID7_STATE] = _state;
 
 /**
  * RFC 9562 UUID v7 — time-ordered, k-sortable.
@@ -94,7 +101,8 @@ let _seq = 0;
  *
  * **Strict monotonicity guarantee** (default path): within a single process,
  * successive `uuid7()` calls are strictly ordered (`uuid7() < uuid7()`
- * always), even when invoked at the same millisecond. On 32-bit counter
+ * always), even when invoked at the same millisecond and even when the ESM
+ * and the CommonJS build are both loaded (they share one counter). On 32-bit counter
  * overflow the timestamp is bumped by one ms to preserve ordering. System
  * clock regressions are ignored — we continue issuing UUIDs from the last
  * observed timestamp.
@@ -135,20 +143,20 @@ export function uuid7(time) {
     seq = rnd.readUInt32BE(0);
   } else {
     const now = Date.now();
-    if (now > _lastMs) {
-      _lastMs = now;
-      _seq = rnd.readUInt32BE(0);
+    if (now > _state.lastMs) {
+      _state.lastMs = now;
+      _state.seq = rnd.readUInt32BE(0);
     } else {
       // Same ms OR system clock regression — increment counter and stay at
-      // `_lastMs` so we never reuse or move backwards in time.
-      _seq = (_seq + 1) >>> 0;
-      if (_seq === 0) {
+      // `lastMs` so we never reuse or move backwards in time.
+      _state.seq = (_state.seq + 1) >>> 0;
+      if (_state.seq === 0) {
         // 32-bit overflow — borrow one millisecond from the future.
-        _lastMs += 1;
+        _state.lastMs += 1;
       }
     }
-    ts = _lastMs;
-    seq = _seq;
+    ts = _state.lastMs;
+    seq = _state.seq;
   }
 
   // Layout (RFC 9562 §5.7, with 32-bit counter spread per uuidjs/uuid):

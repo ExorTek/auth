@@ -37,14 +37,14 @@ const store = createStore('memory', {
   only those remain, `add()` throws `STORE_ERROR`.
 </Callout>
 
-## `redis` — ioredis or redis@4
+## `redis` — ioredis or node-redis
 
 ```js
 const store = createStore('redis', { client, keyPrefix: 'paseto:rt:' });
 ```
 
-Both `ioredis` (`set(k, v, 'PX', ttl)`) and `redis@4`
-(`set(k, v, { PX: ttl })`) are supported; the dialect is detected at
+Both `ioredis` 5 / 6 (`set(k, v, 'PX', ttl)`) and `node-redis` 4.6 / 5 / 6
+(`set(k, v, { PX: ttl })`) are supported on Redis 6.2 or later; the dialect is detected at
 runtime and can be forced with `dialect: 'ioredis' | 'node-redis'`. TTL
 is native (`PX`), so no interval GC. A rotation is one `GET` plus one Lua
 script that marks the old token used and stores its successor

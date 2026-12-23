@@ -51,7 +51,7 @@ describe('definePlugin', () => {
 
   test('declares the name and the default fastify range', () => {
     const plugin = definePlugin(async () => {}, 'p');
-    assert.deepEqual(meta(plugin), { name: 'p', fastify: '>=4' });
+    assert.deepEqual(meta(plugin), { name: 'p', fastify: '^4.28.0 || ^5.0.0' });
     assert.equal(plugin[Symbol.for('skip-override')], true);
   });
 

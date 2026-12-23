@@ -78,8 +78,8 @@ const tokenPairOptions = store => ({
 function counting(real) {
   const calls = [];
   const proxy = new Proxy(real, {
-    get(target, prop, receiver) {
-      const value = Reflect.get(target, prop, receiver);
+    get(target, prop) {
+      const value = Reflect.get(target, prop);
       if (typeof value !== 'function' || typeof prop !== 'string') {
         return value;
       }
@@ -193,8 +193,8 @@ forEachRedisDriver(
       const real = client();
       let held = false;
       const gated = new Proxy(real, {
-        get(target, prop, receiver) {
-          const value = Reflect.get(target, prop, receiver);
+        get(target, prop) {
+          const value = Reflect.get(target, prop);
           if (prop === 'eval' && !held) {
             return async (...args) => {
               if (!held && String(args[0]).includes('"successor"')) {

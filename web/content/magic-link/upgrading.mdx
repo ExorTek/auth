@@ -24,6 +24,7 @@ Links issued by 4.0.0 do not verify on 3.0.0.
 
 | Change | Before (3.0.0) | Now (4.0.0) | What to do |
 | --- | --- | --- | --- |
+| Peer dependency ranges | No upper bound: every future major of a peer installed without a warning | `ioredis` `^5.0.0 \|\| ^6.0.0`, `redis` `^4.6.0 \|\| ^5.0.0 \|\| ^6.0.0`. | Keep each peer inside its range. A peer older than the lower bound or on a newer major now gives a peer warning, or ERESOLVE with npm: update it within a supported major. |
 | Token format | `mlink_v1`, signed with the raw secret | `mlink_v2`, signed with a sub-key derived from the secret | Finish the rollout before you rely on new links |
 | `mlink_v1` links on 4.0.0 | — | Still verify until they expire, also with a custom `prefix` | Nothing. No store migration |
 | `mlink_v2` links on 3.0.0 | — | Fail with `bad_signature` or `malformed` | Upgrade every instance |

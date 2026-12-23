@@ -77,8 +77,8 @@
   },
   "peerDependencies": {
     "@types/node": ">=22.7.4",
-    "ioredis": ">=5.0.0",
-    "redis": ">=4.0.0"
+    "ioredis": "^5.0.0 || ^6.0.0",
+    "redis": "^4.6.0 || ^5.0.0 || ^6.0.0"
   },
   "peerDependenciesMeta": {
     "@types/node": {

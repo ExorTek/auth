@@ -257,7 +257,7 @@ deployments.
 rateLimit.stores.redis(client, { prefix? }): RateLimitStore
 ```
 
-Takes an **`ioredis`** or **`node-redis` (v4+)** client; any other client is refused at construction.
+Takes an **`ioredis`** (5, 6) or **`node-redis`** (4.6, 5, 6) client on Redis 6.2 or later; any other client is refused at construction.
 
 - `incr` runs one Lua script (`INCR` + `PEXPIRE`-when-fresh) so atomicity across concurrent callers is guaranteed by
   Redis.

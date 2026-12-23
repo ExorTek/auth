@@ -110,8 +110,8 @@ function countingClient(client) {
     'pttl',
   ]);
   const proxy = new Proxy(client, {
-    get(target, prop, receiver) {
-      const value = Reflect.get(target, prop, receiver);
+    get(target, prop) {
+      const value = Reflect.get(target, prop);
       if (typeof prop === 'string' && typeof value === 'function' && COMMANDS.has(prop.toLowerCase())) {
         return (...args) => {
           sent.push(prop.toLowerCase());

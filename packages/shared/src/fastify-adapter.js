@@ -6,7 +6,7 @@
 import { fastifyPlugin } from './fastify-plugin.js';
 
 /** The Fastify range every adapter declares unless it opts out. */
-const FASTIFY_RANGE = '>=4';
+const FASTIFY_RANGE = '^4.28.0 || ^5.0.0';
 
 /**
  * {@link import('./express-adapter.js').toRawRequest} for a Fastify request.
@@ -32,7 +32,7 @@ export function toRawRequest(request) {
  * @param {any} fn      Plugin function `(fastify, options) => …`
  * @param {string} name Plugin name Fastify reports and matches dependencies on
  * @param {Omit<import('./fastify-plugin.js').PluginOptions, 'name' | 'fastify'> & { fastify?: string | null }} [options]
- *   `fastify` defaults to `'>=4'`; `null` declares no version range.
+ *   `fastify` defaults to `'^4.28.0 || ^5.0.0'`, the range of the manifests' Fastify peer; `null` declares no version range.
  * @returns {Function}
  */
 export function definePlugin(fn, name, options = {}) {

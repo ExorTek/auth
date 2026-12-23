@@ -79,7 +79,7 @@ concurrent revocations, across processes, exactly one returns `true`. `revokeAll
 the keys whose tombstone it claimed. A custom store should keep the same contract: `revoke` returns
 `true` only to the caller that actually revoked the key.
 
-Cluster-safe. Takes an `ioredis` or `node-redis@4+` client; any other
+Cluster-safe. Takes an `ioredis` (5, 6) or `node-redis` (4.6, 5, 6) client on Redis 6.2 or later; any other
 client is refused at construction.
 
 ## Bring your own

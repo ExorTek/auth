@@ -118,8 +118,8 @@ function holdingSets(real) {
   let reached;
   const arrived = new Promise(resolve => (reached = resolve));
   const proxy = new Proxy(real, {
-    get(target, prop, receiver) {
-      const value = Reflect.get(target, prop, receiver);
+    get(target, prop) {
+      const value = Reflect.get(target, prop);
       if (prop === 'set' || prop === 'eval') {
         return async (...args) => {
           reached();

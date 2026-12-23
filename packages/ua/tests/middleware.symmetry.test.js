@@ -9,8 +9,8 @@ const PLUGIN_META = Symbol.for('plugin-meta');
 
 describe('adapter symmetry', () => {
   it('both Fastify plugins declare a fastify range', () => {
-    assert.equal(uaPlugin[PLUGIN_META].fastify, '>=4');
-    assert.equal(botGuardPlugin[PLUGIN_META].fastify, '>=4');
+    assert.equal(uaPlugin[PLUGIN_META].fastify, '^4.28.0 || ^5.0.0');
+    assert.equal(botGuardPlugin[PLUGIN_META].fastify, '^4.28.0 || ^5.0.0');
   });
 
   it('attach names the request property; property stays an alias', () => {

@@ -57,6 +57,7 @@ adds no behaviour of its own: each change below comes from a package it re-expor
 
 | Change | Before (2.0.0) | Now (3.0.0) | What to do |
 | --- | --- | --- | --- |
+| Peer dependency ranges | No upper bound: every future major of a peer installed without a warning; the Fastify plugins declared `>=4` | `@fastify/cookie` `^9.0.0 \|\| ^10.0.0 \|\| ^11.0.0`, `argon2` `>=0.44.0 <1`, `bcryptjs` `^3.0.3`, `express` `^4.21.0 \|\| ^5.0.0`, `fastify` `^4.28.0 \|\| ^5.0.0`, `ioredis` `^5.0.0 \|\| ^6.0.0`, `redis` `^4.6.0 \|\| ^5.0.0 \|\| ^6.0.0`. The Fastify plugins declare the same Fastify range, so Fastify refuses to register them on another major. The umbrella also lists the optional peers of the packages it forwards; it listed only `express` and `fastify`. | Keep each peer inside its range. A peer older than the lower bound or on a newer major now gives a peer warning, or ERESOLVE with npm: update it within a supported major. |
 | Random generators on `crypto` | `crypto.hex`, `crypto.base64`, `crypto.base64url`, `crypto.crockford`, `crypto.base58` (also from `@exortek/auth/crypto`) | Removed from the root; they live on `crypto.random` | Use `crypto.random.hex(…)` and so on, or import from `@exortek/auth/crypto/random`. |
 | `encode.base64.randomBase64` | Exported, undocumented | Removed | Use `crypto.random.base64(…)`. |
 | `@exortek/auth/otp/hotp` | Also exported `_hotpFromKey` and `_verifyHotpForward` | Exports `hotp`, `verifyHotp` and `resynchronize` | Use the public functions. |

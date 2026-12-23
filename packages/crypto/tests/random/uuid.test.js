@@ -274,3 +274,19 @@ describe('namespace constants', () => {
     }
   });
 });
+
+describe('uuid7 across module copies', () => {
+  it('stays strictly ordered when two copies of the module are loaded in one process', async () => {
+    // An ESM application plus a CommonJS dependency that requires the package
+    // load it twice; a query string gives a second instance of the same file.
+    const copy = await import('../../src/random/uuid.js?second-copy');
+    assert.notEqual(copy.uuid7, uuid7);
+    const ids = [];
+    for (let i = 0; i < 2000; i++) {
+      ids.push(uuid7(), copy.uuid7());
+    }
+    for (let i = 1; i < ids.length; i++) {
+      assert.ok(ids[i - 1] < ids[i], `id ${i} is not after id ${i - 1}`);
+    }
+  });
+});

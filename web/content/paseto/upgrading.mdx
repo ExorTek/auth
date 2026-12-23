@@ -31,6 +31,7 @@ the 2.0.0 section of the changelog first, then this page.
 
 | Change | Before (2.0.0) | Now (3.0.0) | What to do |
 | --- | --- | --- | --- |
+| Peer dependency ranges | No upper bound: every future major of a peer installed without a warning | `ioredis` `^5.0.0 \|\| ^6.0.0`, `redis` `^4.6.0 \|\| ^5.0.0 \|\| ^6.0.0`. | Keep each peer inside its range. A peer older than the lower bound or on a newer major now gives a peer warning, or ERESOLVE with npm: update it within a supported major. |
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Run Node 22.10 or later. |
 | Signature error code | `SIGNATURE_INVALID` | `INVALID_SIGNATURE` | Compare against `ErrorCode.INVALID_SIGNATURE` or the string `'INVALID_SIGNATURE'`. `ErrorCode.SIGNATURE_INVALID` is a deprecated alias with the new value. |
 | `nbf` error code | `NOT_YET_VALID` | `TOKEN_NOT_YET_VALID` | Compare against `ErrorCode.TOKEN_NOT_YET_VALID`. `ErrorCode.NOT_YET_VALID` is a deprecated alias with the new value. |

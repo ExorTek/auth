@@ -32,6 +32,7 @@ change made since 2.0.0. Every older line is end of life and deprecated on npm.
 
 | Change | Before (2.0.0) | Now (3.0.0) | What to do |
 | --- | --- | --- | --- |
+| Peer dependency ranges | No upper bound: every future major of a peer installed without a warning; the Fastify plugins declared `>=4` | `express` `^4.21.0 \|\| ^5.0.0`, `fastify` `^4.28.0 \|\| ^5.0.0`, `ioredis` `^5.0.0 \|\| ^6.0.0`, `redis` `^4.6.0 \|\| ^5.0.0 \|\| ^6.0.0`. The Fastify plugins declare the same Fastify range, so Fastify refuses to register them on another major. | Keep each peer inside its range. A peer older than the lower bound or on a newer major now gives a peer warning, or ERESOLVE with npm: update it within a supported major. |
 | Session cookie purpose | No `typ` claim | `typ: 'sess'` is written and required | Nothing. 2.0.0 cookies fail once; users sign in again. |
 | Trusted-device cookie purpose | No `typ` claim | `typ: 'td'` is written and required | Nothing. Devices are forgotten once; users pass the second factor again. |
 | Cookie lifetime | Every session cookie had `Max-Age` | Only `rememberMe: true` sessions get `Max-Age`. Others end with the browser session. Server-side expiry is unchanged. | Pass `rememberMe: true` where the cookie must outlive the browser. |

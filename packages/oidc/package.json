@@ -131,8 +131,8 @@
     "@exortek/jwk": "workspace:^"
   },
   "peerDependencies": {
-    "express": ">=4.0.0",
-    "fastify": ">=4.0.0"
+    "express": "^4.21.0 || ^5.0.0",
+    "fastify": "^4.28.0 || ^5.0.0"
   },
   "peerDependenciesMeta": {
     "express": {
