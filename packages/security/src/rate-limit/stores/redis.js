@@ -116,6 +116,8 @@ return { 1, string.format('%.3f', tokens) }
 /**
  * Redis store. Takes an `ioredis` or `node-redis` (v4+) client, which must
  * expose `eval`, `set` and `del`; any other client is refused.
+ * A wrapper that hides the driver (metrics, tracing, a circuit breaker)
+ * needs `dialect` to say which one it forwards to.
  *
  * Atomicity:
  *   - `incr` runs a single Lua script that INCR's the key and PEXPIRE's it
@@ -137,7 +139,7 @@ return { 1, string.format('%.3f', tokens) }
  * doesn't collide with your application keys. Configurable via `prefix`.
  *
  * @param {object} client                 ioredis or node-redis client instance.
- * @param {{ prefix?: string }} [options]
+ * @param {{ prefix?: string, dialect?: 'ioredis' | 'node-redis' }} [options]
  * @returns {import('../index.js').RateLimitStore}
  */
 export function redisStore(client, options = {}) {
@@ -148,7 +150,10 @@ export function redisStore(client, options = {}) {
 
   const prefix = options.prefix ?? 'rl:';
   const k = (/** @type {string} */ key) => `${prefix}${key}`;
-  const helpers = createRedisHelpers(client, undefined, wrap);
+  if (options.dialect !== undefined && options.dialect !== 'ioredis' && options.dialect !== 'node-redis') {
+    throw invalidArgument("redisStore.options.dialect must be 'ioredis' or 'node-redis'");
+  }
+  const helpers = createRedisHelpers(client, options.dialect, wrap);
 
   // ioredis exposes `defineCommand` — cache the scripts once so subsequent
   // calls go out as EVALSHA (saves bandwidth + parse cost per request).

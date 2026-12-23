@@ -51,6 +51,7 @@ const store = redisStore(client, {
   keyPrefix: 'sess:',                    // record + tombstone + user index
   publishRevocations: true,              // pub/sub distributed revocation
   channel: 'sess:events',                // default '<keyPrefix>events'
+  dialect: 'ioredis',                    // optional: detected; give it for a wrapped client
 });
 
 const sessions = createSessionManager({ ..., store });
@@ -59,7 +60,9 @@ const sessions = createSessionManager({ ..., store });
 Works out of the box with `ioredis` (5, 6) and `node-redis` (4.6, 5, 6)
 on Redis 6.2 or later. The store
 auto-detects camelCase vs snake_case methods; you don't need to
-adapt your client.
+adapt your client. A wrapper that hides the driver (metrics, tracing)
+needs `dialect`, because the two drivers take `eval` and `SET` arguments
+differently. Other clients are not covered by tests.
 
 ### Layout in Redis
 

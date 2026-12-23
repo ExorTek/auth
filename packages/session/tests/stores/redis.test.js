@@ -384,3 +384,31 @@ test('rotate and issue keep concurrentLimit with a Redis store that answers from
   }
   assert.equal((await sessions.listActive('dana')).length, 2);
 });
+
+test('redisStore: dialect names the driver behind a wrapper that hides it', async () => {
+  const seen = [];
+  const inner = createFakeRedis({
+    dialect: 'ioredis',
+    eval: ({ script, keys, args, client }) => {
+      seen.push(keys);
+      if (script.includes('~= ARGV[1]')) {
+        if (client.kv.get(keys[0]) !== args[0]) return 0;
+        client.kv.set(keys[0], args[1]);
+        return 1;
+      }
+      return 1;
+    },
+  });
+  // A metrics wrapper: forwards the commands, hides `status` and the class.
+  const wrapper = {};
+  for (const name of ['get', 'set', 'del', 'mget', 'sadd', 'srem', 'smembers', 'scard', 'eval']) {
+    wrapper[name] = (...args) => inner[name](...args);
+  }
+  const store = redisStore(wrapper, { dialect: 'ioredis' });
+  await store.put(makeRecord({ sid: 'a' }));
+  const next = await store.update('a', { claims: { role: 'user' } });
+  assert.deepEqual(next.claims, { role: 'user' });
+  assert.deepEqual((await store.get('a')).claims, { role: 'user' });
+  assert.ok(seen.every(keys => Array.isArray(keys) && keys.every(k => typeof k === 'string')));
+  assert.throws(() => redisStore(wrapper, { dialect: 'upstash' }), /dialect/);
+});

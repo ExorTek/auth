@@ -1039,3 +1039,25 @@ test('presets.login takes overrides and still needs a store', async () => {
   assert.throws(() => rateLimit.presets.login(), SecurityError);
   store._stop();
 });
+
+test('redis store: dialect names the driver behind a wrapper that hides it', async () => {
+  const calls = [];
+  const inner = createFakeRedis({
+    dialect: 'ioredis',
+    eval: ({ keys, args }) => {
+      calls.push({ keys, args });
+      return [1, 1000];
+    },
+  });
+  const wrapper = {
+    eval: (...a) => inner.eval(...a),
+    set: (...a) => inner.set(...a),
+    del: (...a) => inner.del(...a),
+    get: (...a) => inner.get(...a),
+  };
+  const store = rateLimit.stores.redis(wrapper, { dialect: 'ioredis' });
+  await store.incr('k', 1000);
+  assert.deepEqual(calls[0].keys, ['rl:k']);
+  assert.deepEqual(calls[0].args, ['1000']);
+  assert.throws(() => rateLimit.stores.redis(wrapper, { dialect: 'upstash' }), /dialect/);
+});

@@ -29,6 +29,9 @@ const remainingMs = (/** @type {Record<string, any>} */ record) => Math.max(1, r
  *   `.publish(channel, message)` (ioredis + node-redis both do).
  * @property {string} [channel]
  *   Override for the pub/sub channel. Defaults to `<keyPrefix>events`.
+ * @property {'ioredis' | 'node-redis'} [dialect]
+ *   Which driver the client is, for `eval` and `SET` arguments. Detected when
+ *   omitted; give it for a wrapper (metrics, tracing) that hides the driver.
  */
 
 /**
@@ -78,6 +81,7 @@ export function redisStore(client, options = {}) {
     tombstones: true,
     ttl: true,
     bestEffortIndexTtl: true,
+    dialect: options.dialect,
     // The rolling touch writes lastSeenAt to its own key: rewriting the
     // record from the copy verify() read would undo a change another worker
     // made in between (a role removed, a fresh-auth stamp).

@@ -254,10 +254,11 @@ deployments.
 ### `redis`
 
 ```ts
-rateLimit.stores.redis(client, { prefix? }): RateLimitStore
+rateLimit.stores.redis(client, { prefix?, dialect? }): RateLimitStore
 ```
 
-Takes an **`ioredis`** (5, 6) or **`node-redis`** (4.6, 5, 6) client on Redis 6.2 or later; any other client is refused at construction.
+Takes an **`ioredis`** (5, 6) or **`node-redis`** (4.6, 5, 6) client on Redis 6.2 or later; any other client is refused at construction. A wrapper that hides the driver (metrics, tracing, a
+circuit breaker) needs `dialect: 'ioredis' | 'node-redis'`.
 
 - `incr` runs one Lua script (`INCR` + `PEXPIRE`-when-fresh) so atomicity across concurrent callers is guaranteed by
   Redis.
