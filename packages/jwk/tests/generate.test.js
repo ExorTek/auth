@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { generateKeyPairSync } from 'node:crypto';
+
 import { generate } from '../src/generate.js';
-import { ErrorCode } from '../src/index.js';
+import { ErrorCode, exportJWK, validate } from '../src/index.js';
 
 test('generate rejects an invalid use, key_ops or kid before generating', async () => {
   for (const bad of [{ use: 'signing' }, { key_ops: 'sign' }, { key_ops: [1] }, { kid: 42 }, { alg: 7 }]) {
@@ -14,6 +16,34 @@ test('generate rejects an invalid use, key_ops or kid before generating', async 
       );
     }
   }
+});
+
+test('generate and exportJWK refuse a use that conflicts with key_ops (RFC 7517 §4.3)', async () => {
+  for (const bad of [
+    { use: 'sig', key_ops: ['encrypt'] },
+    { use: 'enc', key_ops: ['sign'] },
+    { use: 'sig', key_ops: ['verify', 'wrapKey'] },
+  ]) {
+    for (const kty of ['EC', 'RSA', 'OKP', 'oct']) {
+      await assert.rejects(
+        () => generate(kty, bad),
+        err => err.code === ErrorCode.KEY_OPS_CONFLICT,
+        `${kty} ${JSON.stringify(bad)}`,
+      );
+    }
+    const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    await assert.rejects(
+      () => exportJWK(publicKey, bad),
+      err => err.code === ErrorCode.KEY_OPS_CONFLICT,
+      `exportJWK ${JSON.stringify(bad)}`,
+    );
+  }
+});
+
+test('generate output with use and key_ops passes validate', async () => {
+  const { publicJwk, privateJwk } = await generate('EC', { use: 'sig', key_ops: ['sign', 'verify'] });
+  assert.ok(validate(publicJwk));
+  assert.ok(validate(privateJwk));
 });
 
 test('generate still accepts valid common options next to kty-specific ones', async () => {

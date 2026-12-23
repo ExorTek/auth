@@ -146,7 +146,9 @@ Any of the following are forwarded onto both projections:
 - `use` — `"sig"` or `"enc"`.
 - `alg` — JOSE algorithm identifier (e.g. `ES256`, `PS384`, `EdDSA`).
 - `key_ops` — array of operations. Must be consistent with `use` when
-  both are set (see [`validate`](/jwk/validate)).
+  both are set (RFC 7517 §4.3): `sign` / `verify` for `sig`; `encrypt`,
+  `decrypt`, `wrapKey`, `unwrapKey`, `deriveKey`, `deriveBits` for `enc`.
+  A conflict raises `KEY_OPS_CONFLICT` before any key is generated.
 
 ## Errors
 
@@ -155,3 +157,4 @@ Any of the following are forwarded onto both projections:
 | `UNSUPPORTED_KTY`       | `kty` not one of `EC` / `RSA` / `OKP` / `oct`.                |
 | `UNSUPPORTED_CURVE`     | `curve` not in the per-kty matrix above.                      |
 | `INVALID_ARGUMENT`      | `modulusLength` under 2048 or `bits` under 128 (or non-8x).   |
+| `KEY_OPS_CONFLICT`      | `use` and `key_ops` both set, and a `key_ops` entry does not fit `use`. |
