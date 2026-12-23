@@ -37,7 +37,20 @@ export function memoryStore() {
   return {
     put: record => store.put(record),
     getById: id => /** @type {Promise<import('../index.js').ApiKeyRecord | null>} */ (store.getById(id)),
-    update: (id, patch) => /** @type {Promise<import('../index.js').ApiKeyRecord | null>} */ (store.update(id, patch)),
+    update(id, patch) {
+      // A revocation is final, as the Redis tombstone makes it: once a key is
+      // revoked, a patch cannot clear or rewrite revokedAt / revokedReason.
+      // Both calls run to completion synchronously, so no revoke slips between.
+      let revoked = false;
+      void store.mutate(id, record => {
+        revoked = Boolean(record.revokedAt);
+        return false;
+      });
+      const { revokedAt: _revokedAt, revokedReason: _revokedReason, ...rest } = patch;
+      return /** @type {Promise<import('../index.js').ApiKeyRecord | null>} */ (
+        store.update(id, revoked ? rest : patch)
+      );
+    },
     listByUser: userId => /** @type {Promise<import('../index.js').ApiKeyRecord[]>} */ (store.listByIndex(userId)),
     async touch(id, at) {
       await store.mutate(id, record => {

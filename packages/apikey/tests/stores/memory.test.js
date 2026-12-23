@@ -131,3 +131,30 @@ test('memory store shares no object with its caller (same as Redis)', async () =
     get: async () => (await store.listByUser('u2'))[0].metadata,
   });
 });
+
+test('update cannot undo a revocation, as the Redis tombstone prevents', async () => {
+  const store = memoryStore();
+  await store.put(record('id1', 'u1'));
+  assert.equal(await store.revoke('id1', 'leaked'), true);
+  const before = await store.getById('id1');
+
+  const updated = await store.update('id1', { revokedAt: undefined, revokedReason: 'other', scopes: ['write'] });
+  assert.equal(updated.revokedAt, before.revokedAt);
+  assert.equal(updated.revokedReason, 'leaked');
+  assert.deepEqual(updated.scopes, ['write'], 'the rest of the patch applies');
+
+  const back = await store.getById('id1');
+  assert.equal(back.revokedAt, before.revokedAt);
+  assert.equal(back.revokedReason, 'leaked');
+
+  await store.update('id1', { revokedAt: null });
+  assert.equal((await store.getById('id1')).revokedAt, before.revokedAt);
+});
+
+test('update may set revokedAt on a key that is not revoked yet', async () => {
+  const store = memoryStore();
+  await store.put(record('id1', 'u1'));
+  const updated = await store.update('id1', { revokedAt: 123, revokedReason: 'r' });
+  assert.equal(updated.revokedAt, 123);
+  assert.equal(updated.revokedReason, 'r');
+});
