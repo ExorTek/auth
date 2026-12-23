@@ -36,7 +36,7 @@ async function setup(config) {
       ? () => ({
           params: { provider: 'google' },
           method: 'POST',
-          headers: {},
+          headers: { 'content-type': 'application/json' },
           body: { session: started.body.session, state: 's', code: 'c' },
         })
       : () => ({

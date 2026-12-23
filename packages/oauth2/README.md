@@ -146,6 +146,12 @@ import { oauthLoginPlugin } from '@exortek/oauth2/fastify';
 await app.register(oauthLoginPlugin, { oauth, mode: 'api', secret: process.env.SESSION_SECRET });
 ```
 
+An `api` callback is a `POST` with an `application/json` body
+`{ session, code, state, … }`; any other content type is refused with
+`INVALID_ARGUMENT`, so a cross-site HTML form cannot post one. On Express, mount
+`express.json()` in front of it. `api` mode has no browser binding: do not set
+a login cookie from its `onSuccess` without a CSRF check of your own.
+
 Runnable Express + Fastify programs (plus a browser-clickable local demo that
 needs no real provider) live in [`examples/`](./examples).
 

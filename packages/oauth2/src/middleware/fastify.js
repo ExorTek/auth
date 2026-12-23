@@ -79,6 +79,7 @@ export function oauthLogin(config) {
         method: request.method,
         query: request.query,
         body: request.body,
+        contentType: request.headers?.['content-type'],
         cookieHeader: request.headers.cookie,
         form: { headers: request.headers, body: request.body },
       });

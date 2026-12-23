@@ -573,17 +573,19 @@ export function createLoginFlow(config) {
    * @param {string} request.provider
    * @param {string} [request.method]              web mode: the HTTP method of the callback
    * @param {Record<string, unknown>} [request.query]
-   * @param {unknown} [request.body]               api mode: `{ session, code, state, … }`
+   * @param {unknown} [request.body]               api mode: `{ session, code, state, … }`, parsed from JSON
+   * @param {string} [request.contentType]        api mode: the request's `content-type`
    * @param {string} [request.cookieHeader]
    * @param {any} [request.form]                   web mode POST: what {@link readFormBody} reads
    * @returns {Promise<LoginOutcome>}
    */
-  async function callback({ provider, method, query, body, cookieHeader, form }) {
+  async function callback({ provider, method, query, body, cookieHeader, form, contentType }) {
     /** @type {unknown} */
     let state;
     try {
       let done;
       if (api) {
+        assertJsonBody(contentType, body);
         const { session, ...fields } = /** @type {Record<string, any>} */ (isObject(body) ? body : {});
         done = await completeLogin(cfg, provider, fields, { session });
       } else {
@@ -613,6 +615,28 @@ export function createLoginFlow(config) {
   }
 
   return { config: cfg, start, callback };
+}
+
+/**
+ * API mode has no browser binding: the client brings the flow session back.
+ * Only JSON is taken, because a cross-site HTML form can post a
+ * form-encoded body (an attacker's session, code and state) to an app with a
+ * form parser, which is login CSRF as soon as `onSuccess` sets a cookie.
+ *
+ * @param {string | undefined} contentType
+ * @param {unknown} body
+ */
+function assertJsonBody(contentType, body) {
+  const type = String(contentType ?? '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  if (type !== 'application/json') {
+    throw invalidArgument('an api-mode callback must be sent as application/json');
+  }
+  if (body === undefined) {
+    throw invalidArgument('api mode needs a parsed JSON body: mount a JSON body parser such as express.json()');
+  }
 }
 
 // A callback refused for one of these, or one that carries no `state`, was
