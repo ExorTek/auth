@@ -123,6 +123,9 @@ createSessionManager({
                                                         // the request through (good for
                                                         // mobile users on 5G ↔ wifi)
   impersonation?:        boolean,                       // enable impersonate() API
+  impersonationAuthorize?: ({ admin, targetUserId, reason, req }) => boolean | Promise<boolean>,
+                                                        // REQUIRED with impersonation: true;
+                                                        // anything but true is FORBIDDEN (403)
   impersonationTtl?:     string | number,               // default '30m'
   deviceLabels?:         boolean,                       // auto-generated 'iPhone 14 · Chrome'
   deviceLabel?:          (ua) => string,                // your own labeller, e.g. a full UA parser
@@ -172,12 +175,14 @@ const sessions = createSessionManager({
   ...,
   impersonation:    true,
   impersonationTtl: '15m',    // default '30m' — impersonation sessions run on a short TTL
+  // Required: decides whether this admin may become this user.
+  impersonationAuthorize: ({ admin, targetUserId }) => supportTeam.has(admin.userId),
 });
 
 // Admin acts as user, session carries impersonatedBy + impersonationReason
 const { cookie, session } = await sessions.impersonate(adminReq, targetUserId, {
   reason: 'support ticket #4211',
-  ttl:    '5m',              // per-call override wins over impersonationTtl
+  ttl:    '5m',              // may only shorten impersonationTtl; a longer ttl is INVALID_ARGUMENT
 });
 // session.impersonatedBy === adminId
 // session.impersonationReason === 'support ticket #4211'
@@ -374,7 +379,9 @@ try {
 }
 ```
 
-Codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `EXPIRED`, `SESSION_NOT_FOUND`, `STORE_ERROR` (a store call failed, custom stores included; its error is on `err.cause`).
+Codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `EXPIRED`, `SESSION_NOT_FOUND`, `FORBIDDEN` (403: the
+`impersonationAuthorize` hook refused), `STORE_ERROR` (a store call failed, custom stores included; its error is on
+`err.cause`).
 
 ## Compliance
 
