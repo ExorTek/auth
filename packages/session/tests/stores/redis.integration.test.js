@@ -113,7 +113,7 @@ forEachRedisDriver('session redis store', ({ test, client, ns, raw }) => {
 });
 
 forEachRedisDriver('session redis store — countActive', ({ test, client, ns, raw }) => {
-  test('answers from the index size below the limit and prunes revoked sids above it', async () => {
+  test('answers a limit hint from the index size; listByUser prunes revoked sids', async () => {
     const prefix = ns('n');
     const store = redisStore(client(), { keyPrefix: prefix });
     for (const sid of ['a', 'b', 'c']) {
@@ -122,7 +122,8 @@ forEachRedisDriver('session redis store — countActive', ({ test, client, ns, r
     await store.revoke('a');
 
     assert.equal(await store.countActive('u1', { limit: 10 }), 3, 'upper bound below the limit');
-    assert.equal(await store.countActive('u1', { limit: 3 }), 2);
+    assert.equal(await store.countActive('u1', { limit: 3 }), 3, 'upper bound at the limit');
+    assert.equal((await store.listByUser('u1')).length, 2);
     assert.deepEqual((await raw.smembers(`${prefix}u:sess:u1`)).sort(), ['b', 'c']);
     assert.equal(await store.countActive('u1'), 2);
   });

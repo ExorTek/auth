@@ -323,7 +323,7 @@ test('redisStore: countActive under a limit hint costs one SCARD per index set',
   assert.deepEqual(calls, { smembers: 0, scard: 2 });
 });
 
-test('redisStore: countActive is exact once the index reaches the limit, and prunes revoked sids', async () => {
+test('redisStore: listByUser prunes revoked sids, so the next limit count is cheap and exact', async () => {
   const { client, calls } = countingClient();
   const store = redisStore(client);
   for (const sid of ['a', 'b', 'c']) {
@@ -331,11 +331,43 @@ test('redisStore: countActive is exact once the index reaches the limit, and pru
   }
   await store.revoke('a');
   await store.revoke('b');
-  assert.equal(await store.countActive('u1', { limit: 2 }), 1);
+  // Under a hint the index size answers, revoked entries included.
+  assert.equal(await store.countActive('u1', { limit: 2 }), 3);
+  assert.equal(calls.smembers, 0);
+  assert.equal((await store.listByUser('u1')).length, 1);
   assert.equal(calls.smembers, 2);
-  // The revoked sids are gone from the index, so the next call is cheap again.
   assert.equal(await store.countActive('u1', { limit: 2 }), 1);
+  // Without a hint the count is exact.
+  assert.equal(await store.countActive('u1'), 1);
+});
+
+test('issue at concurrentLimit reads the user index once and evicts every session past it', async () => {
+  const { client, calls } = countingClient();
+  const store = redisStore(client);
+  const sessions = createSessionManager({
+    secret: 'thirty-two-byte-secret-for-session-tests',
+    ttl: '7d',
+    idleTtl: '30m',
+    store,
+  });
+  for (let i = 0; i < 4; i++) {
+    await sessions.issue({ userId: 'dana', now: Date.now() + i });
+  }
+  // A lower limit after a deploy: the user is two over it.
+  const limited = createSessionManager({
+    secret: 'thirty-two-byte-secret-for-session-tests',
+    ttl: '7d',
+    idleTtl: '30m',
+    concurrentLimit: 2,
+    store,
+  });
+  calls.smembers = 0;
+  const kept = await limited.issue({ userId: 'dana' });
+  // One read of the index: two SMEMBERS (current and legacy sets), not one per eviction.
   assert.equal(calls.smembers, 2);
+  const live = await limited.listActive('dana');
+  assert.equal(live.length, 2);
+  assert.ok(live.some(s => s.id === kept.session.id));
 });
 
 test('rotate and issue keep concurrentLimit with a Redis store that answers from SCARD', async () => {

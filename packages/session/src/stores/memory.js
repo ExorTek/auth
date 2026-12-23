@@ -68,7 +68,9 @@ import { createSessionIndex } from './memory/session-index.js';
  * @property {(uid: string) => Promise<UserCutoff | null>} [getUserCutoff]
  *   Number of non-revoked, non-expired sessions for `uid`. Cheaper than
  *   materialising the array when you only need the count. With `hint.limit` a
- *   store may return any upper bound that is below the limit instead.
+ *   store may return an upper bound instead (the size of an index that may
+ *   still list revoked sessions); the manager reads `listByUser` when the
+ *   answer reaches the limit.
  * @property {() => void} [_stop]
  *   Optional cleanup — memory store starts a sweep timer that
  *   `_stop()` cancels. Called from tests; production doesn't need it.
@@ -100,6 +102,24 @@ import { createSessionIndex } from './memory/session-index.js';
  *   `listByUser` filters them out — but a periodic sweep keeps the
  *   backing map from ballooning.
  */
+
+/**
+ * A copy of a stored record that shares nothing with it. Most fields are
+ * primitives; only object values (the claims) need a deep clone, which is
+ * much cheaper than cloning the whole record on every read.
+ *
+ * @param {SessionRecord} rec
+ * @returns {SessionRecord}
+ */
+function copyRecord(rec) {
+  /** @type {Record<string, unknown>} */
+  const out = {};
+  for (const key of Object.keys(rec)) {
+    const value = /** @type {Record<string, unknown>} */ (rec)[key];
+    out[key] = value !== null && typeof value === 'object' ? structuredClone(value) : value;
+  }
+  return /** @type {SessionRecord} */ (out);
+}
 
 /**
  * In-process session store. Single-worker deployments and integration
@@ -189,7 +209,7 @@ export function memoryStore(options = {}) {
   return {
     async get(sid) {
       const rec = map.get(sid);
-      return rec ? structuredClone(rec) : null;
+      return rec ? copyRecord(rec) : null;
     },
 
     async put(record) {
@@ -236,7 +256,7 @@ export function memoryStore(options = {}) {
       }
       map.set(sid, next);
       trackAnonymous(next, touched);
-      return structuredClone(next);
+      return copyRecord(next);
     },
 
     async revoke(sid, reason) {
@@ -296,7 +316,7 @@ export function memoryStore(options = {}) {
       for (const sid of set) {
         const rec = map.get(sid);
         if (rec && isActive(rec, now)) {
-          out.push(structuredClone(rec));
+          out.push(copyRecord(rec));
         }
       }
       out.sort((a, b) => b.lastSeenAt - a.lastSeenAt);

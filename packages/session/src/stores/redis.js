@@ -136,15 +136,29 @@ export function redisStore(client, options = {}) {
     return targets.length;
   }
 
+  // A revocation is permanent, so a revoked sid can leave the user's index
+  // and the next count is answered from SCARD again.
+  /**
+   * @param {string} uid
+   * @param {[string, Record<string, any> | null][]} pairs
+   */
+  async function pruneRevoked(uid, pairs) {
+    const revoked = pairs.filter(([, record]) => record?.revoked);
+    await Promise.all(revoked.map(([sid]) => records.indexRemove(uid, sid)));
+  }
+
   // Local functions, not `this.x`, so methods work when destructured.
   /**
    * @param {string} uid
    * @returns {Promise<SessionRecord[]>}
    */
   async function listByUser(uid) {
-    const list = /** @type {SessionRecord[]} */ (await records.listByIndex(uid));
+    const pairs = await records.fetchIndexRecords(uid);
+    await pruneRevoked(uid, pairs);
     const now = Date.now();
-    const out = list.filter(record => !record.revoked && record.expiresAt > now);
+    const out = /** @type {SessionRecord[]} */ (
+      pairs.map(([, record]) => record).filter(record => record && !record.revoked && record.expiresAt > now)
+    );
     out.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
     return out;
   }
@@ -239,19 +253,19 @@ export function redisStore(client, options = {}) {
 
     listByUser,
 
-    // Every live session is in the index, so its size is an upper bound: under
-    // `hint.limit` one SCARD answers. Otherwise read the records, and drop
-    // revoked sids (a revocation is permanent) so the index shrinks back.
+    // Every live session is in the index, so its size is an upper bound and,
+    // with `hint.limit`, one SCARD answers: a manager at the limit reads
+    // listByUser next, so reading the records here too would read them
+    // twice. Otherwise read the records, and drop revoked sids.
     async countActive(uid, hint) {
       if (hint?.limit !== undefined) {
         const size = await records.indexSize(uid);
-        if (size !== null && size < hint.limit) {
+        if (size !== null) {
           return size;
         }
       }
       const pairs = await records.fetchIndexRecords(uid);
-      const revoked = pairs.filter(([, record]) => record?.revoked);
-      await Promise.all(revoked.map(([sid]) => records.indexRemove(uid, sid)));
+      await pruneRevoked(uid, pairs);
       const now = Date.now();
       return pairs.filter(([, record]) => record && !record.revoked && record.expiresAt > now).length;
     },
