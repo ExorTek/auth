@@ -238,3 +238,33 @@ test('fastify: the server plugin sends once while a slow onSend hook holds the r
     await app.close();
   }
 });
+
+test('fastify: the server plugin parses form bodies on an app without a form parser', async () => {
+  const Fastify = (await import('fastify')).default;
+  const { oauth2ServerPlugin } = await import('../src/server/middleware/fastify.js');
+  const { server } = buildServer();
+  const app = Fastify();
+  await app.register(oauth2ServerPlugin, { server });
+  app.post('/elsewhere', async () => 'ok');
+  await app.ready();
+  try {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/token',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      payload: 'grant_type=client_credentials&client_id=app&client_secret=s3cret-value-strong&scope=read',
+    });
+    assert.notEqual(res.statusCode, 415);
+    assert.equal(JSON.parse(res.body).token_type, 'Bearer');
+    // The parser is scoped to the plugin's routes, not added to the whole app.
+    const other = await app.inject({
+      method: 'POST',
+      url: '/elsewhere',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      payload: 'a=b',
+    });
+    assert.equal(other.statusCode, 415);
+  } finally {
+    await app.close();
+  }
+});

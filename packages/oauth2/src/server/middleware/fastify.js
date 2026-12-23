@@ -37,11 +37,45 @@ async function oauth2ServerPluginFn(fastify, options) {
     throw new TypeError('oauth2ServerPlugin requires { server } from createServer()');
   }
   const base = options.basePath ?? '';
-  for (const { method, path, handler } of serverRoutes(server, options.openidConfiguration)) {
-    fastify.route({ method, url: `${base}${path}`, handler: adapt(server[handler]) });
+  const routes = serverRoutes(server, options.openidConfiguration);
+  /** @param {any} scope @param {typeof routes} list */
+  const mount = (scope, list) => {
+    for (const { method, path, handler } of list) {
+      scope.route({ method, url: `${base}${path}`, handler: adapt(server[handler]) });
+    }
+  };
+  // The token, revocation, introspection, PAR and device endpoints take form
+  // bodies (RFC 6749 §3.2), which Fastify does not parse on its own: without a
+  // parser every such request would be answered 415 before reaching us. When
+  // the app has none, the POST routes get one in a child scope, leaving the
+  // rest of the app untouched.
+  if (isFunction(fastify.hasContentTypeParser) && !fastify.hasContentTypeParser(FORM_CONTENT_TYPE)) {
+    mount(
+      fastify,
+      routes.filter(route => route.method !== 'POST'),
+    );
+    await fastify.register(async (/** @type {any} */ child) => {
+      child.addContentTypeParser(
+        FORM_CONTENT_TYPE,
+        { parseAs: 'string' },
+        (
+          /** @type {any} */ _request,
+          /** @type {string} */ body,
+          /** @type {(err: null, body: unknown) => void} */ done,
+        ) => done(null, body),
+      );
+      mount(
+        child,
+        routes.filter(route => route.method === 'POST'),
+      );
+    });
+  } else {
+    mount(fastify, routes);
   }
   markOpenidConfigurationMounted(server, options.openidConfiguration);
 }
+
+const FORM_CONTENT_TYPE = 'application/x-www-form-urlencoded';
 
 /**
  * The per-endpoint Fastify handlers for an authorization server — register
