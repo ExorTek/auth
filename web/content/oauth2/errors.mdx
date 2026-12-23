@@ -33,7 +33,13 @@ try {
 Callback-validation failures (`STATE_MISMATCH`, `ISSUER_MISMATCH`,
 `NONCE_MISMATCH`, `SESSION_EXPIRED`, …) map to `400`; upstream failures
 talking to the provider (`TOKEN_EXCHANGE_FAILED`, `USERINFO_FAILED`,
-`DISCOVERY_FAILED`, `NETWORK_ERROR`) map to `502`.
+`INVALID_SUBJECT`, `DISCOVERY_FAILED`, `NETWORK_ERROR`) map to `502`.
+
+A token response is refused with `TOKEN_EXCHANGE_FAILED` when it carries an
+`error` member or no `access_token`, whatever its HTTP status: GitHub, for
+one, answers a bad or expired code with `200` and an `error`. A login whose
+provider answer yields no user id that is a non-empty string is refused with
+`INVALID_SUBJECT`; a custom `mapUser` must return `sub` as a string.
 
 The Redis stores (`createRedisAuthCodeStore`, `createRedisRefreshStore`,
 `createRedisParStore`, `createRedisDeviceStore`, `createRedisRevocationStore`,
