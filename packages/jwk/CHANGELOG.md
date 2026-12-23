@@ -1,11 +1,20 @@
 # @exortek/jwk
 
-## 1.1.0
+## 2.0.0
+
+First release of the 2.x line. It collects every change since 1.0.5; upgrade notes: https://auth.memet.dev/jwk/upgrading
+
+### Major Changes
+
+- 6e3f539: Released as a major version. Changes filed as minor since 1.0.5 break existing callers: `generate('oct')` returns `{ secretJwk, privateJwk }` with no `publicJwk`, and `validate` refuses RSA keys under 2048 bits, an even or `< 3` public exponent and multi-prime keys with `oth`. Upgrade notes: https://auth.memet.dev/jwk/upgrading
+- af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
+  
+  The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
+- 9e107ff: **Behaviour change.** `generate('oct')` returns `{ secretJwk, privateJwk }` and no longer a `publicJwk`: a symmetric key has no public half, and handing the secret back under that name invited publishing it. `validate` now rejects RSA keys with a modulus under 2048 bits (option `minModulusBits` to change the floor), an even or `< 3` exponent, and multi-prime keys with `oth`, which Node cannot import.
 
 ### Minor Changes
 
 - 92f0698: Export `./package.json` so tooling can read the package manifest, matching `@exortek/jwks`.
-- 9e107ff: **Behaviour change.** `generate('oct')` returns `{ secretJwk, privateJwk }` and no longer a `publicJwk`: a symmetric key has no public half, and handing the secret back under that name invited publishing it. `validate` now rejects RSA keys with a modulus under 2048 bits (option `minModulusBits` to change the floor), an even or `< 3` exponent, and multi-prime keys with `oth`, which Node cannot import.
 
 ### Patch Changes
 

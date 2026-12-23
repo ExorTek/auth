@@ -1,15 +1,14 @@
 # @exortek/crypto
 
-## 3.0.1
-
-### Patch Changes
-
-- c428632: The published types now resolve `KeyObject` to `node:crypto`'s `KeyObject`. Before, every `KeyObject` parameter and return value (`encrypt`, `decrypt`, `thumbprint`, `sign`, the key generators and others) was typed `any`. No runtime change. TypeScript code that passed something other than a `KeyObject` to these parameters now gets a type error.
-
 ## 3.0.0
+
+First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/crypto/upgrading
 
 ### Major Changes
 
+- af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
+  
+  The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - 49caa94: The digest is now selected by `options.hash` in every function. Before, it was
   `algo` (`hash`, `hmac`, `verifyHmac`, `signValue`, `unsignValue`,
   `fingerprint`), `digest` (`pbkdf2`) or `kdf` (`encryptWithPassphrase`,
@@ -95,6 +94,7 @@
 
 ### Patch Changes
 
+- c428632: The published types now resolve `KeyObject` to `node:crypto`'s `KeyObject`. Before, every `KeyObject` parameter and return value (`encrypt`, `decrypt`, `thumbprint`, `sign`, the key generators and others) was typed `any`. No runtime change. TypeScript code that passed something other than a `KeyObject` to these parameters now gets a type error.
 - 15f3721: `encode.base64url.decode` (and `verify` / `verifyHmac` with `encoding:
   'base64url'`) now refuse a wrong number of `=` padding characters, such as
   `'QUJD=='` or `'QQ='`. Unpadded and correctly padded input still works.

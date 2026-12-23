@@ -1,30 +1,34 @@
 # @exortek/challenge
 
-## 2.2.0
+## 3.0.0
+
+First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/challenge/upgrading
+
+### Major Changes
+
+- 6e3f539: Released as a major version. Changes filed as minor since 2.0.0 break existing callers: empty-string `userId`, `method`, `step` or `next` now throw, a full memory store reports `store_full` instead of `store_unavailable`, and a bad `prefix` throws `INVALID_PREFIX` instead of `INVALID_ARGUMENT`. Upgrade notes: https://auth.memet.dev/challenge/upgrading
+- af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
+  
+  The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
+- 97d9bd4: **Behaviour change.** `createChallenge` refuses an empty-string `userId`, `method`, `step` or `nextStep` with `INVALID_ARGUMENT`, and `verifyChallenge` refuses an empty `expectedUserId`, `expectedMethod`, `expectedStep` or `expectedNextStep`. Before, `createChallenge({ userId: '' })` silently dropped the field, so a later `expectedUserId: ''` could never match. `@exortek/passkey` rejects an empty `user.id` / `userId` / `expectedUserId` with its own `PasskeyError`.
+  
+  The docs now say plainly that the challenge token is signed, not encrypted: its payload (`userId`, `ip`, `ua`, `metadata`) is readable by whoever holds it, so keep it server-side or in an encrypted cookie.
+- 1f6fbbb: Security: report a full memory store as `store_full`, and correct the docs.
+  
+  `verifyChallenge` now returns `reason: 'store_full'` when the memory store has no room for a new single-use marker, instead of `store_unavailable`, so a capacity problem can be told apart from an outage. The memory store never evicts a live marker (that would reopen the token's replay window); the README and docstring wrongly described LRU eviction. They now explain how to size `maxKeys` (peak ceremonies per second times the token TTL), and recommend rate-limiting the endpoints that mint and consume tokens and using Redis in production. **Behaviour change:** code that matched `store_unavailable` for a full store should also handle `store_full`.
 
 ### Minor Changes
 
 - b97957c: `secret` now accepts a list, newest first, so the signing secret can be rotated without invalidating outstanding tokens. `createChallenge` signs with the first entry and `verifyChallenge` accepts a token signed with any entry. A single secret behaves as before.
   
   A badly shaped `prefix` option now throws with `code: 'INVALID_PREFIX'` instead of `INVALID_ARGUMENT`, matching `@exortek/apikey` and `@exortek/magic-link`. If you branch on the code for this case, update it. A token carrying a different prefix still returns `reason: 'malformed'`.
-
-## 2.1.0
-
-### Minor Changes
-
 - 1831523: Aliases that line the store packages up with each other; nothing is renamed or removed.
   
   - `@exortek/session/stores` exports `memoryStore`, `redisStore` and `customStore`.
   - `@exortek/apikey/express` and `@exortek/apikey/fastify` are the same modules as `./middleware/express` and
     `./middleware/fastify`.
   - `@exortek/challenge` exports `DEFAULT_PREFIX`.
-- 97d9bd4: **Behaviour change.** `createChallenge` refuses an empty-string `userId`, `method`, `step` or `nextStep` with `INVALID_ARGUMENT`, and `verifyChallenge` refuses an empty `expectedUserId`, `expectedMethod`, `expectedStep` or `expectedNextStep`. Before, `createChallenge({ userId: '' })` silently dropped the field, so a later `expectedUserId: ''` could never match. `@exortek/passkey` rejects an empty `user.id` / `userId` / `expectedUserId` with its own `PasskeyError`.
-  
-  The docs now say plainly that the challenge token is signed, not encrypted: its payload (`userId`, `ip`, `ua`, `metadata`) is readable by whoever holds it, so keep it server-side or in an encrypted cookie.
 - f04ac7e: New `ErrorCode.STORE_ERROR` (500). Redis store: EVAL failures are now `STORE_ERROR` (500, driver error on `cause`) instead of `INVALID_ARGUMENT`. `verifyChallenge` still returns `store_unavailable`.
-- 1f6fbbb: Security: report a full memory store as `store_full`, and correct the docs.
-  
-  `verifyChallenge` now returns `reason: 'store_full'` when the memory store has no room for a new single-use marker, instead of `store_unavailable`, so a capacity problem can be told apart from an outage. The memory store never evicts a live marker (that would reopen the token's replay window); the README and docstring wrongly described LRU eviction. They now explain how to size `maxKeys` (peak ceremonies per second times the token TTL), and recommend rate-limiting the endpoints that mint and consume tokens and using Redis in production. **Behaviour change:** code that matched `store_unavailable` for a full store should also handle `store_full`.
 
 ### Patch Changes
 

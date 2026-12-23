@@ -1,20 +1,14 @@
 # @exortek/security
 
-## 3.1.0
-
-### Minor Changes
-
-- fe9b131: Add `createSafeRedirect(options)`. It validates and copies the redirect options once and returns `(target, overrides?) => result`, with the same checks and results as `safeRedirect`. An override replaces that option for one call; an `undefined` or `null` override keeps the configured value. `safeRedirect` behaves as before.
-
-### Patch Changes
-
-- fe9b131: `safeRedirect` and `createSafeRedirect` now refuse a `defaultTo` that can send the browser to another site, and throw `INVALID_ARGUMENT`: protocol-relative values (`//evil.com`, or `/..//evil.com` once dot segments resolve) and values containing backslashes, whitespace or control characters. Before, only the leading `/` was checked, so such a fallback turned every rejected input into an off-site redirect. Percent-encode spaces if your fallback path has any.
-- fe9b131: The published type declarations are now checked against the JavaScript sources. Several parameters that were typed `any` (the Express middleware factories, `memoryStore` options and methods, internal stores) now carry their real types, so TypeScript users may see errors where they passed a wrong shape. Runtime behaviour is unchanged.
-
 ## 3.0.0
+
+First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/security/upgrading
 
 ### Major Changes
 
+- af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
+  
+  The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - 32f044f: Argument and config errors are now all `SecurityError` with `INVALID_ARGUMENT`. `cspNonce()` with a bad size threw a `TypeError` before, as did the memory rate-limit store options. Code that catches `TypeError` for these must switch to `SecurityError`.
   
   `rateLimit.stores.custom` now forwards the `{ limit }` hint of `incr` and the `{ protect }` hint of `compareAndSet` to your implementation, as it already did for `set` and `decr`.
@@ -25,9 +19,22 @@
   
   If you already pass `frameguard: 'SAMEORIGIN'` or `frameguard: false` to allow framing, set `frameAncestors` too: the CSP default now blocks it on its own.
 - b1b5549: `safeRedirect` accepts only `https` absolute URLs by default. Before, the default was `['http', 'https']`, so `http://app.example.com/` passed for an allowlisted host and downgraded the user to cleartext. To keep the old behaviour, pass `allowedSchemes: ['http', 'https']`.
+- 3bd8662: Security: limiters that share a store no longer share counters.
+  
+  Storage keys were `f:<key>:<bucket>`, `s:...`, `tb:<key>` and `lb:<key>`, with nothing naming the limiter, so one limiter's traffic consumed another's budget and a generous token bucket refilled a strict one. Keys now include a namespace: the new `name` option, or by default one derived from the algorithm and its parameters. `withBan` scopes its ban keys to the wrapped limiter, or to its own `name`.
+  
+  **Behaviour change:** stored key names change, so existing counters (and Redis keys) reset once on upgrade. Two limiters with identical settings on one store still share state unless you give them different names. Pass `name: false` to keep the old unprefixed keys.
+- 401babb: CORS and `checkOrigin` regex allowlists are linted for more than a missing `$`: a one-time process warning (`EXORTEK_SECURITY_UNANCHORED_ORIGIN_START`) now fires for a pattern with no `^` (a pattern that starts with a literal `\.` is still treated as a deliberate subdomain match), and `EXORTEK_SECURITY_UNESCAPED_DOT_ORIGIN` for an unescaped `.` in a host name, so `/example\.com$/` (matches `https://evilexample.com`) and `/^https:\/\/app.example\.com$/` (matches `https://appxexample.com`) no longer pass silently.
+  
+  **Behaviour change.** `cors({ credentials: true, origin: fn })` throws `INVALID_ARGUMENT` when the synchronous `origin` function accepts an origin nobody could have configured (probed once at construction), because that is reflect-any-origin with cookies. Async predicates are not probed.
+- 3bd8662: Security: rate-limit callbacks can no longer fail open.
+  
+  - `keyGenerator` is awaited, and may return a Promise. It used to be called synchronously, so an async lookup (API key to tenant) was read as a missing key and every client shared one bucket.
+  - A denial now ends the request in the Express and Fastify adapters. A custom `onDenied` that wrote the response and returned nothing used to let the rate-limited handler run anyway (password checks, OTP sends, writes). If `onDenied` sends nothing, the default `429` is sent. **Behaviour change:** return exactly `false` from `onDenied` to let the request continue, for log-only setups.
 
 ### Minor Changes
 
+- fe9b131: Add `createSafeRedirect(options)`. It validates and copies the redirect options once and returns `(target, overrides?) => result`, with the same checks and results as `safeRedirect`. An override replaces that option for one call; an `undefined` or `null` override keeps the configured value. `safeRedirect` behaves as before.
 - 6afae92: `cors` accepts `originHosts`: hostnames (or `*.hostname`) matched against the parsed `Origin`, `https` only, any port.
   It adds to `origin`, and is the whole allowlist when `origin` is omitted.
 - c320c57: CSRF middleware accepts `fetchMetadata: true`. Unsafe requests with `Sec-Fetch-Site: same-origin` or `none` then pass
@@ -51,18 +58,6 @@
   
   The own origin is built from the framework's scheme and `Host`; `X-Forwarded-*` is used only when the framework's trust-proxy setting allows it. The low-level `cors()` function is unchanged.
 - a3469ae: The CSRF middleware now validates `cookieName` and `cookieOptions` when it is constructed. Bad values (unknown `sameSite`, `sameSite: 'none'` without `secure`, a broken `__Host-` requirement, unsafe `domain` or `path` characters, an invalid `expires`) throw `SecurityError` with `INVALID_ARGUMENT` at boot instead of on the first request. The Fastify plugins apply the same rules, so a value that only `@fastify/cookie` accepted, such as `sameSite: 'Strict'`, is now refused: use lowercase `'strict'`.
-- 3bd8662: Security: limiters that share a store no longer share counters.
-  
-  Storage keys were `f:<key>:<bucket>`, `s:...`, `tb:<key>` and `lb:<key>`, with nothing naming the limiter, so one limiter's traffic consumed another's budget and a generous token bucket refilled a strict one. Keys now include a namespace: the new `name` option, or by default one derived from the algorithm and its parameters. `withBan` scopes its ban keys to the wrapped limiter, or to its own `name`.
-  
-  **Behaviour change:** stored key names change, so existing counters (and Redis keys) reset once on upgrade. Two limiters with identical settings on one store still share state unless you give them different names. Pass `name: false` to keep the old unprefixed keys.
-- 401babb: CORS and `checkOrigin` regex allowlists are linted for more than a missing `$`: a one-time process warning (`EXORTEK_SECURITY_UNANCHORED_ORIGIN_START`) now fires for a pattern with no `^` (a pattern that starts with a literal `\.` is still treated as a deliberate subdomain match), and `EXORTEK_SECURITY_UNESCAPED_DOT_ORIGIN` for an unescaped `.` in a host name, so `/example\.com$/` (matches `https://evilexample.com`) and `/^https:\/\/app.example\.com$/` (matches `https://appxexample.com`) no longer pass silently.
-  
-  **Behaviour change.** `cors({ credentials: true, origin: fn })` throws `INVALID_ARGUMENT` when the synchronous `origin` function accepts an origin nobody could have configured (probed once at construction), because that is reflect-any-origin with cookies. Async predicates are not probed.
-- 3bd8662: Security: rate-limit callbacks can no longer fail open.
-  
-  - `keyGenerator` is awaited, and may return a Promise. It used to be called synchronously, so an async lookup (API key to tenant) was read as a missing key and every client shared one bucket.
-  - A denial now ends the request in the Express and Fastify adapters. A custom `onDenied` that wrote the response and returned nothing used to let the rate-limited handler run anyway (password checks, OTP sends, writes). If `onDenied` sends nothing, the default `429` is sent. **Behaviour change:** return exactly `false` from `onDenied` to let the request continue, for log-only setups.
 - 1b4c418: New `ErrorCode.STORE_ERROR` (500). Redis rate-limit store: a failing Redis command is now `SecurityError` `STORE_ERROR` (driver error on `cause`) instead of the raw driver error. The limiter still fails the check; it does not let the request through.
 - 452df30: `extractReturnUrl` no longer reads the `redirect_uri` query parameter by default. It is an OAuth protocol parameter, and treating it as a post-login return URL mixed the two flows. The default list is now `['next', 'return_to', 'returnTo', 'redirect']`. If you relied on `redirect_uri`, pass it back explicitly: `extractReturnUrl(req, { queryParams: ['next', 'redirect_uri'] })`. Without it the call now returns `undefined` for such requests, so your fallback URL applies. Pipe the result through `safeRedirect` as before.
 - 99f9e40: `slowDown` store keys now carry a namespace, like the rate limiters: `sd:<namespace>:<key>:<bucket>` instead of `sd:<key>:<bucket>`. By default the namespace is derived from `delayAfter`, `window`, `delayMs`, `maxDelayMs` and `growth`, so two throttles with different settings on one store no longer count each other's requests. A new `name` option pins it.
@@ -76,6 +71,10 @@
 
 ### Patch Changes
 
+- 50001e9: Fastify: when a rate-limit `onDenied` callback sends its own response, the adapter no longer sends the default 429 on top of it. It took the response as unsent while an `onSend` hook was still holding it, sent a second time, and the two sends raced; with a slow `onSend` hook the loser threw outside any promise chain and the process exited on the first client over its limit. The adapter now records a send as soon as it starts.
+- 50001e9: Fastify: a request refused by `csrfPlugin`, `rateLimitPlugin`, `corsPlugin` or `securityPlugin` now stops there. The hooks sent the 403 / 429 but did not return the reply, so Fastify went on to the route handler whenever an `onSend` hook (a session save, compression, an audit write) was still holding the response. The client saw the refusal while the handler ran: a cross-site POST without a CSRF token changed state, a client over its rate limit reached the limited handler, and a refused cross-origin request executed. Upgrade if you use the Fastify plugins.
+- fe9b131: `safeRedirect` and `createSafeRedirect` now refuse a `defaultTo` that can send the browser to another site, and throw `INVALID_ARGUMENT`: protocol-relative values (`//evil.com`, or `/..//evil.com` once dot segments resolve) and values containing backslashes, whitespace or control characters. Before, only the leading `/` was checked, so such a fallback turned every rejected input into an off-site redirect. Percent-encode spaces if your fallback path has any.
+- fe9b131: The published type declarations are now checked against the JavaScript sources. Several parameters that were typed `any` (the Express middleware factories, `memoryStore` options and methods, internal stores) now carry their real types, so TypeScript users may see errors where they passed a wrong shape. Runtime behaviour is unchanged.
 - 6f03bc7: `./package.json` is now listed in `exports`, so
   `require('@exortek/<name>/package.json')` no longer throws
   `ERR_PACKAGE_PATH_NOT_EXPORTED`. Every published package now does this.

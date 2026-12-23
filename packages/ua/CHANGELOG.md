@@ -1,15 +1,15 @@
 # @exortek/ua
 
-## 1.2.1
+## 2.0.0
 
-### Patch Changes
+First release of the 2.x line. It collects every change since 1.0.4; upgrade notes: https://auth.memet.dev/ua/upgrading
 
-- 5d5f41c: Read the `Sec-CH-UA-Form-Factors` client hint. It was parsed as a brand list, so every value was discarded and `device.type` never reflected the form factor. With client hints enabled, `device.type` can now be `tablet`, `mobile`, `xr`, `wearable`, `embedded` or `smarttv` as reported by the browser.
+### Major Changes
 
-## 1.2.0
-
-### Minor Changes
-
+- 6e3f539: Released as a major version. Changes filed as minor since 1.0.4 break existing callers: `Accept-CH` and the parsed hints default to the low-entropy set (pass `hints: 'all'` for the previous behaviour), the sections of a `parse()` result are frozen, and invalid options throw `UaError` instead of being accepted. Upgrade notes: https://auth.memet.dev/ua/upgrading
+- af36590: **Breaking for installs on Node.js 22.0 to 22.9: every package now declares `"engines": { "node": ">=22.10.0" }`.**
+  
+  The packages declared Node 22.0 as their floor, but `@exortek/passkey` relies on `X509Certificate#validFromDate` / `#validToDate`, which arrived in Node 22.10, and on earlier 22.x releases silently skipped certificate validity checks (now fixed with a fallback). The declared floor is now the one the code is written for; package managers that enforce `engines` refuse an install on an older Node.
 - bb4c43b: Options are now validated, and failures throw the new `UaError` with `code === ErrorCode.INVALID_ARGUMENT` (status
   400). Both are exported from `@exortek/ua`. A missing or odd User-Agent string or request header still never throws.
   
@@ -30,8 +30,11 @@
   
   `botGuard` also treats `status: undefined` as the default 403. Errors for the `hints` and `verify` options are now
   `UaError` instead of `TypeError`.
-
-## 1.1.0
+- 0cd2aaf: The Express and Fastify middleware take a `hints` option, and the default changed: `Accept-CH` and `Vary` now name only
+  `sec-ch-ua`, `sec-ch-ua-mobile` and `sec-ch-ua-platform`, and only the listed hints are parsed. Full versions, platform
+  version, model, architecture and form factor are no longer requested or applied by default. Pass `hints: 'all'` for the
+  previous behaviour. `ACCEPT_CH` and `VARY_CH` are unchanged.
+- 452df30: The `browser`, `os`, `device`, `engine` and `cpu` sections of a `parse()` result are now frozen. `parse()` returns one cached object per UA, so a caller that assigned to `result.browser.name` changed what every later request with that UA saw. Assigning to a section now throws a `TypeError` in strict mode (ES modules) and is ignored otherwise. Copy a section with `{ ...result.browser }` before changing it.
 
 ### Minor Changes
 
@@ -41,14 +44,11 @@
 - e1f1154: The bot guard takes an opt-in `verify` option: a claimed Google, Bing, Apple or Yandex crawler is checked by
   forward-confirmed reverse DNS, with a timeout and a bounded cache, and impostors are blocked. A failed lookup is let
   through unless `verify.onError` is `'block'`.
-- 0cd2aaf: The Express and Fastify middleware take a `hints` option, and the default changed: `Accept-CH` and `Vary` now name only
-  `sec-ch-ua`, `sec-ch-ua-mobile` and `sec-ch-ua-platform`, and only the listed hints are parsed. Full versions, platform
-  version, model, architecture and form factor are no longer requested or applied by default. Pass `hints: 'all'` for the
-  previous behaviour. `ACCEPT_CH` and `VARY_CH` are unchanged.
-- 452df30: The `browser`, `os`, `device`, `engine` and `cpu` sections of a `parse()` result are now frozen. `parse()` returns one cached object per UA, so a caller that assigned to `result.browser.name` changed what every later request with that UA saw. Assigning to a section now throws a `TypeError` in strict mode (ES modules) and is ignored otherwise. Copy a section with `{ ...result.browser }` before changing it.
 
 ### Patch Changes
 
+- 50001e9: Fastify: a bot denied by `uaPlugin` (`onBot` returning `true`) now stops the request. The hook sent the 403 but did not return the reply, so Fastify went on to the route handler whenever an `onSend` hook was still holding the response: the bot saw the refusal while the handler ran. `botGuardPlugin` was not affected.
+- 5d5f41c: Read the `Sec-CH-UA-Form-Factors` client hint. It was parsed as a brand list, so every value was discarded and `device.type` never reflected the form factor. With client hints enabled, `device.type` can now be `tablet`, `mobile`, `xr`, `wearable`, `embedded` or `smarttv` as reported by the browser.
 - 6f03bc7: `./package.json` is now listed in `exports`, so
   `require('@exortek/<name>/package.json')` no longer throws
   `ERR_PACKAGE_PATH_NOT_EXPORTED`. Every published package now does this.

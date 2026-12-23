@@ -8,26 +8,26 @@ lines are not patched unless the project has an explicit LTS commitment (none do
 <!-- supported-versions:start -->
 | Package               | Supported       |
 | --------------------- | --------------- |
-| `@exortek/apikey`     | `1.x` — current |
+| `@exortek/apikey`     | `2.x` — current |
 | `@exortek/auth`       | `3.x` — current |
-| `@exortek/challenge`  | `2.x` — current |
+| `@exortek/challenge`  | `3.x` — current |
 | `@exortek/crypto`     | `3.x` — current |
-| `@exortek/jwe`        | `2.x` — current |
-| `@exortek/jwk`        | `1.x` — current |
+| `@exortek/jwe`        | `3.x` — current |
+| `@exortek/jwk`        | `2.x` — current |
 | `@exortek/jwks`       | `2.x` — current |
 | `@exortek/jws`        | `2.x` — current |
 | `@exortek/jwt`        | `3.x` — current |
-| `@exortek/magic-link` | `3.x` — current |
+| `@exortek/magic-link` | `4.x` — current |
 | `@exortek/oauth2`     | `3.x` — current |
 | `@exortek/oidc`       | `3.x` — current |
-| `@exortek/opaque`     | `2.x` — current |
+| `@exortek/opaque`     | `3.x` — current |
 | `@exortek/otp`        | `2.x` — current |
 | `@exortek/paseto`     | `3.x` — current |
-| `@exortek/passkey`    | `2.x` — current |
+| `@exortek/passkey`    | `3.x` — current |
 | `@exortek/password`   | `3.x` — current |
 | `@exortek/security`   | `3.x` — current |
-| `@exortek/session`    | `2.x` — current |
-| `@exortek/ua`         | `1.x` — current |
+| `@exortek/session`    | `3.x` — current |
+| `@exortek/ua`         | `2.x` — current |
 <!-- supported-versions:end -->
 
 The table is generated from each package's `package.json` when versions are bumped (`node scripts/security-table.mjs`).
