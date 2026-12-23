@@ -113,3 +113,10 @@ test('the verify chain quoted in AGENTS.md and the PR template names every step 
     }
   }
 });
+
+test('CONTRIBUTING.md local gate builds before it runs the CI chain', () => {
+  const contributing = read('CONTRIBUTING.md');
+  const gate = contributing.slice(contributing.indexOf('local gate'));
+  const block = gate.slice(gate.indexOf('```'), gate.indexOf('```', gate.indexOf('```') + 3));
+  assert.match(block, /yarn build[\s\S]*yarn verify/);
+});

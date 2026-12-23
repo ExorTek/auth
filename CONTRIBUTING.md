@@ -24,12 +24,16 @@ yarn build               # topological build of every publishable package
 yarn test                # runs node:test across every workspace
 ```
 
-If you're only touching one package, you can skip the root build:
+If you're only touching a package with no `@exortek/*` runtime dependency (most of them), you can skip the root
+build:
 
 ```bash
 cd packages/crypto
 node --test 'tests/**/*.test.js'
 ```
+
+Packages that depend on a sibling (session, opaque, passkey, jwks, oauth2, oidc, auth) and the umbrella's tests import
+the siblings' built `dist/`, so run `yarn build` once first.
 
 ## Branch naming
 
@@ -38,15 +42,15 @@ One prefix per branch, matching the intent of the change. Reviewers can filter t
 | Prefix      | Use for                                    | Example                              |
 |-------------|--------------------------------------------|--------------------------------------|
 | `feat/`     | New user-visible functionality.            | `feat/otp-backup-codes`              |
-| `fix/`      | Bug fixes.                                 | `fix/base32-empty-input`             |
-| `refactor/` | Internal cleanup, no behaviour change.     | `refactor/centralize-encoding-check` |
-| `perf/`     | Performance work with no behaviour change. | `perf/base58-decode-loop`            |
+| `fix/`      | Bug fixes.                                 | `fix/crypto-base32-empty-input`      |
+| `refactor/` | Internal cleanup, no behaviour change.     | `refactor/shared-encoding-check`     |
+| `perf/`     | Performance work with no behaviour change. | `perf/crypto-base58-decode-loop`     |
 | `docs/`     | README, CONTRIBUTING, JSDoc, ARCHITECTURE. | `docs/crypto-readme`                 |
-| `test/`     | Test-only additions or reshuffles.         | `test/seal-clock-skew`               |
-| `chore/`    | Repo housekeeping — CI, deps, config.      | `chore/upgrade-prettier`             |
-| `release/`  | Cutting a version (Changesets).            | `release/v1.1.0`                     |
+| `test/`     | Test-only additions or reshuffles.         | `test/crypto-seal-clock-skew`        |
+| `chore/`    | Repo housekeeping — CI, deps, config, the version PR. | `chore/ci-upgrade-prettier`, `chore/version-packages` |
 
-Keep branch names lower-kebab-case. Avoid trailing issue numbers; commits and PR descriptions carry those.
+The full shape is `<type>/<scope>-<slug>`: `scope` is a package short name (`passkey`, `session`, …) or `repo` /
+`ci`. Keep branch names lower-kebab-case. Avoid trailing issue numbers; commits and PR descriptions carry those.
 
 ## Commit messages
 
@@ -79,24 +83,24 @@ Avoid `wip`, `fixes stuff`, or squashing four unrelated changes into one commit.
 1. **Open (or pick up) an issue.** New surface area — flag it first so we can check it fits the dependency graph in
    `ARCHITECTURE.md` before you build it.
 2. **Branch off `master`.** Use the prefix above.
-3. **Write code + tests + JSDoc.** Every public function needs JSDoc. Tests go next to the code
-   (`packages/<pkg>/tests/**`).
+3. **Write code + tests + JSDoc.** Every public function needs JSDoc. Tests live in
+   `packages/<pkg>/tests/`, not next to the source.
 4. **Add a changeset** (`yarn changeset`) — one per user-facing change. Refactor-only PRs don't need one.
-5. **Run the local gate before pushing:**
+5. **Run the local gate before pushing** — the same chain CI runs:
    ```bash
    yarn format
-   yarn lint
-   yarn typecheck
-   yarn test
    yarn build
+   yarn verify
    ```
+   `yarn verify` is typecheck, lint, format check, duplication, tests, publint and the shared coverage floor. Tests
+   import sibling packages from `dist/`, so build first.
 6. **Push, open a PR.** Fill in the description with what changed and why. Draft PRs are welcome for early feedback.
 7. **Address review.** Prefer new commits over force-pushes during discussion; squash on merge is decided at merge time.
 
 ## Testing
 
-Every package uses **Node's native test runner** — no Jest, no Mocha, no Vitest. Tests colocate under
-`packages/<name>/tests/**/*.test.js`.
+Every package uses **Node's native test runner** — no Jest, no Mocha, no Vitest. Tests live under
+`packages/<name>/tests/**/*.test.js`, not next to the source.
 
 ```js
 import { describe, it } from 'node:test';
@@ -110,14 +114,14 @@ describe('fingerprint', () => {
 });
 ```
 
-Coverage is available via `yarn test:coverage`. There is no coverage floor policy yet — cover the happy path plus one
-negative case per branch.
+Coverage is available via `yarn test:coverage`. Only `@exortek/shared` has a coverage floor (`yarn coverage:shared`, part of
+`yarn verify`); elsewhere cover the happy path plus one negative case per branch.
 
 ## Style
 
 - **ESLint (flat config)** — `prefer-const`, `no-var`, `eqeqeq: always`, `curly: all`, `no-unused-vars` (allow
   `_`-prefixed), `no-console: warn`.
-- **Prettier** — semicolons on; single quotes; 120-col; ES5 trailing commas; arrows drop parens on single args
+- **Prettier** — semicolons on; single quotes; 120-col; trailing commas everywhere (`trailingComma: 'all'`); arrows drop parens on single args
   (`arrowParens: 'avoid'`); LF line endings. The `.prettierrc` is the source of truth.
 - **JSDoc** is required on every public function. `.d.ts` is emitted from JSDoc during `yarn build`.
 - **Errors** — throw `CryptoError` (or the equivalent per-package error class) with a stable `code`. Never string-match
@@ -130,7 +134,8 @@ The dependency layering in [`ARCHITECTURE.md`](./ARCHITECTURE.md) is not optiona
 lower-layer package. If you find yourself needing something in `@exortek/crypto` from `@exortek/jwt`, open an issue —
 that's the sign the primitive belongs one layer down.
 
-The umbrella `@exortek/auth` package re-exports everything and is the only place cross-package composition happens.
+The umbrella `@exortek/auth` package re-exports everything. Runtime imports between packages are limited to the
+sanctioned edges listed in `AGENTS.md`; do not add a new one.
 
 ## Publishing
 
