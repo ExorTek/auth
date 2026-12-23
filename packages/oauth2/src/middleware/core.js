@@ -297,22 +297,80 @@ export async function readFormBody(req) {
   return Object.fromEntries(new URLSearchParams(String(body)));
 }
 
-/** @param {AsyncIterable<Buffer>} stream @returns {Promise<string>} */
-async function readCapped(stream) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of stream) {
-    size += chunk.length;
-    // Past the cap, drain without keeping: leaving the loop early would
-    // destroy the socket before the error response is written.
-    if (size <= MAX_FORM_BODY_BYTES) {
+/**
+ * Read a form body of at most {@link MAX_FORM_BODY_BYTES}. A larger declared
+ * `content-length` is refused before anything is read; a body that passes
+ * the cap while streaming is refused at that point and the rest is left
+ * unread (the stream is paused, not drained), so an anonymous upload costs
+ * no more than the cap. The adapter closes the connection after its answer.
+ *
+ * @param {any} stream  the Node request
+ * @returns {Promise<string>}
+ */
+function readCapped(stream) {
+  const declared = Number(stream.headers?.['content-length']);
+  if (Number.isFinite(declared) && declared > MAX_FORM_BODY_BYTES) {
+    return Promise.reject(invalidArgument('the callback body is too large'));
+  }
+  return new Promise((resolve, reject) => {
+    /** @type {Buffer[]} */
+    const chunks = [];
+    let size = 0;
+    const cleanup = () => {
+      stream.off('data', onData);
+      stream.off('end', onEnd);
+      stream.off('error', onFail);
+    };
+    const onData = (/** @type {Buffer} */ chunk) => {
+      size += chunk.length;
+      if (size > MAX_FORM_BODY_BYTES) {
+        cleanup();
+        stream.pause();
+        reject(invalidArgument('the callback body is too large'));
+        return;
+      }
       chunks.push(chunk);
-    }
+    };
+    const onEnd = () => {
+      cleanup();
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    };
+    const onFail = (/** @type {unknown} */ err) => {
+      cleanup();
+      reject(err);
+    };
+    stream.on('data', onData);
+    stream.on('end', onEnd);
+    stream.on('error', onFail);
+  });
+}
+
+/** @type {WeakMap<object, Set<string>>} */
+const postCallbackRoutes = new WeakMap();
+
+/**
+ * Record that a login mount registers `POST path` on `app`, and refuse a
+ * second one: web mode adds a POST callback for a form_post provider, and API
+ * mode takes its callback by POST, so the two cannot share a callback path.
+ * Fastify would refuse the duplicate route with its own error; Express would
+ * let the first route answer the other mode's callbacks.
+ *
+ * @param {object} app  the Express app / router or the Fastify instance
+ * @param {string} path
+ */
+export function claimPostCallback(app, path) {
+  let paths = postCallbackRoutes.get(app);
+  if (!paths) {
+    paths = new Set();
+    postCallbackRoutes.set(app, paths);
   }
-  if (size > MAX_FORM_BODY_BYTES) {
-    throw invalidArgument('the callback body is too large');
+  if (paths.has(path)) {
+    throw invalidArgument(
+      `POST ${path} is already the callback route of another login mount: give web and api mode different ` +
+        'loginPath / callbackPath values',
+    );
   }
-  return Buffer.concat(chunks).toString('utf8');
+  paths.add(path);
 }
 
 /** @param {{ oauth: any }} config @param {string} provider @returns {boolean} */

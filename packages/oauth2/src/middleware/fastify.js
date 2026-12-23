@@ -5,7 +5,11 @@
  *
  *   import { oauthLoginPlugin } from '@exortek/oauth2/fastify';
  *   await app.register(oauthLoginPlugin, { oauth, cookie: { secret }, onSuccess: ({ request, reply, user }) => {...} });
- *   await app.register(oauthLoginPlugin, { oauth, mode: 'api', secret });
+ *   // API mode next to web mode needs its own paths: both take a POST callback
+ *   // once a form_post provider (Apple) is on the hub.
+ *   await app.register(oauthLoginPlugin, {
+ *     oauth, mode: 'api', secret, loginPath: '/api/auth/:provider', callbackPath: '/api/auth/:provider/callback',
+ *   });
  *
  * A Fastify route handler must produce the reply, so `onSuccess` is where
  * the app takes over; without it a minimal `{ user, provider }` response
@@ -16,7 +20,7 @@ import { definePlugin } from '@exortek/shared/fastify-adapter';
 import { appendSetCookieFastify } from '@exortek/shared/http';
 import { isFunction } from '@exortek/shared/predicates';
 
-import { createLoginFlow, needsPostCallback, errorAnswer, MAX_FORM_BODY_BYTES } from './core.js';
+import { claimPostCallback, createLoginFlow, needsPostCallback, errorAnswer, MAX_FORM_BODY_BYTES } from './core.js';
 
 /**
  * @param {any} fastify
@@ -24,6 +28,9 @@ import { createLoginFlow, needsPostCallback, errorAnswer, MAX_FORM_BODY_BYTES } 
  */
 async function oauthLoginPluginFn(fastify, options) {
   const { start, callback, method, loginPath, callbackPath } = oauthLogin(options);
+  if (method === 'post' || needsPostCallback(options)) {
+    claimPostCallback(fastify, callbackPath);
+  }
   // Route-scoped only: this plugin registers two endpoints and nothing
   // app-wide — no global hook or error handler that would run on (or
   // hijack) the rest of the backend's requests.

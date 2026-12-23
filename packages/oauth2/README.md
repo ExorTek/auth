@@ -170,14 +170,17 @@ apple({
   revokes the user's tokens at Apple with the minted secret.
 - **POST callback.** Apple answers with `response_mode=form_post`.
   `mountOAuthLogin` and `oauthLoginPlugin` add the POST route on the same
-  callback path. They read the urlencoded body themselves (16 KiB at most) and
-  refuse other content types. On your own routes, also register
+  callback path. They read the urlencoded body themselves (16 KiB at most: a
+  larger one is refused without reading the rest, and the connection is
+  closed) and refuse other content types. API mode also takes its callback by
+  POST, so a web and an API mount on one app need different paths; mounting
+  both on the same callback path throws `INVALID_ARGUMENT`. On your own routes, also register
   `app.post(callbackPath, login.callback)`; Fastify then needs an urlencoded
   parser such as `@fastify/formbody`. Calling `oauth.callback()` yourself, pass
   the form body as the query.
 - **Cookie.** A cross-site POST carries only `SameSite=None; Secure` cookies, so
   the flow (or binding) cookie of a `form_post` provider is set that way, and
-  `cookie.secure: false` is refused. Other providers keep `SameSite=Lax`. The
+  `cookie.secure: false` is refused when the middleware is built. Other providers keep `SameSite=Lax`. The
   flow stays bound against CSRF: the POST must carry the `state` this browser's
   cookie holds, and the code is redeemed with that flow's PKCE verifier and
   checked against its nonce.
