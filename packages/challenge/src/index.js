@@ -60,7 +60,7 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
  * @property {string} [step]
  * @property {string} [nextStep]
  * @property {string} [ip]                      Only set when `ipBinding: true`.
- * @property {string} [ua]                      Only set when `ua` supplied.
+ * @property {string} [ua]                      Only set when `ua` supplied. Checked by `expectedUa`.
  * @property {Record<string, unknown>} [meta]
  * @property {1} [su]                          Set when the token is single-use.
  */
@@ -119,6 +119,10 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
  * @property {ChallengeMethod} [expectedMethod]
  * @property {string} [expectedStep]
  * @property {string} [expectedNextStep]
+ * @property {string} [expectedUa]
+ *   The current request's User-Agent. When set, the token must carry the
+ *   same `ua` (passed as `ua` to `createChallenge`), else `ua_mismatch`. A
+ *   token minted without `ua` fails too.
  * @property {string} [ip]
  *   The current request's IP. Required to verify a token that was
  *   created with `ipBinding: true`; ignored otherwise.
@@ -133,7 +137,7 @@ const invalidPrefix = (/** @type {string} */ msg) => new ChallengeError(ErrorCod
 /**
  * @typedef {'malformed' | 'bad_signature' | 'expired' | 'not_yet_valid'
  *   | 'user_mismatch' | 'method_mismatch' | 'step_mismatch'
- *   | 'next_step_mismatch' | 'ip_mismatch' | 'ip_missing' | 'replay' | 'consume_required'
+ *   | 'next_step_mismatch' | 'ua_mismatch' | 'ip_mismatch' | 'ip_missing' | 'replay' | 'consume_required'
  *   | 'store_full' | 'store_unavailable'} VerifyFailureReason
  */
 
@@ -266,6 +270,7 @@ export async function verifyChallenge(token, options) {
   assertOptionalNonEmptyString(options.expectedMethod, 'verifyChallenge.options.expectedMethod');
   assertOptionalNonEmptyString(options.expectedStep, 'verifyChallenge.options.expectedStep');
   assertOptionalNonEmptyString(options.expectedNextStep, 'verifyChallenge.options.expectedNextStep');
+  assertOptionalString(options.expectedUa, 'verifyChallenge.options.expectedUa');
 
   const parsed = decodeVersioned(token, secrets, prefix);
   if ('reason' in parsed) {
@@ -293,6 +298,9 @@ export async function verifyChallenge(token, options) {
   }
   if (!isUndefined(options.expectedNextStep) && payload.nextStep !== options.expectedNextStep) {
     return { valid: false, reason: 'next_step_mismatch' };
+  }
+  if (!isUndefined(options.expectedUa) && payload.ua !== options.expectedUa) {
+    return { valid: false, reason: 'ua_mismatch' };
   }
   if (!isUndefined(payload.ip)) {
     if (!isString(options.ip)) {
