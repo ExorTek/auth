@@ -345,14 +345,22 @@ function resolveAttemptLimit(option) {
  */
 function resolveEndpoints(issuer, overrides = {}) {
   const base = issuer.replace(/\/$/, '');
+  for (const required of /** @type {const} */ (['authorization', 'token'])) {
+    if (overrides[required] === '') {
+      throw invalidArgument(`endpoints.${required} cannot be switched off`);
+    }
+  }
+  // `''` switches an optional endpoint off: not advertised, not mounted.
+  /** @type {(value: string | undefined, fallback: string) => string | undefined} */
+  const optional = (value, fallback) => (value === '' ? undefined : (value ?? fallback));
   return {
     authorization: overrides.authorization ?? `${base}/authorize`,
     token: overrides.token ?? `${base}/token`,
-    introspection: overrides.introspection ?? `${base}/introspect`,
-    revocation: overrides.revocation ?? `${base}/revoke`,
-    par: overrides.par ?? `${base}/par`,
-    deviceAuthorization: overrides.deviceAuthorization ?? `${base}/device_authorization`,
-    registration: overrides.registration ?? `${base}/register`,
+    introspection: optional(overrides.introspection, `${base}/introspect`),
+    revocation: optional(overrides.revocation, `${base}/revoke`),
+    par: optional(overrides.par, `${base}/par`),
+    deviceAuthorization: optional(overrides.deviceAuthorization, `${base}/device_authorization`),
+    registration: optional(overrides.registration, `${base}/register`),
   };
 }
 

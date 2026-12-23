@@ -154,10 +154,19 @@ metadata stays consistent with where the routes actually live):
 | `/revoke`                                   | 7009                   |
 | `/introspect`                               | 7662                   |
 | `/par`                                      | 9126                   |
-| `/device_authorization`                     | 8628                   |
+| `/device_authorization` (when the device grant is enabled) | 8628     |
 | `/register` (when registration is enabled)  | 7591                   |
 | `/.well-known/oauth-authorization-server`   | 8414                   |
 | `/.well-known/openid-configuration` (OpenID Provider only) | OIDC Discovery |
+
+For an issuer with a path, such as `https://example.com/tenant1`, the two
+documents move where clients look for them: RFC 8414 §3.1 puts the
+well-known segment first (`/.well-known/oauth-authorization-server/tenant1`),
+OIDC Discovery §4 after the issuer path
+(`/tenant1/.well-known/openid-configuration`). The endpoints stay at the
+paths of their URLs. Set an optional endpoint to `''` in `endpoints` to
+switch it off: it is neither advertised nor mounted (`authorization` and
+`token` cannot be switched off).
 
 ## Token backends
 

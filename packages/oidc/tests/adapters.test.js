@@ -547,3 +547,13 @@ describe('provider fastify plugin with a slow onSend hook', () => {
     assert.equal(errors, 0);
   });
 });
+
+describe('provider discovery path', () => {
+  it('serves openid-configuration below an issuer that has a path (OIDC Discovery §4)', async () => {
+    const { providerRoutes } = await import('../src/provider/routes.js');
+    const root = providerRoutes(await providerFor());
+    assert.equal(root.discovery.path, '/.well-known/openid-configuration');
+    const tenant = providerRoutes(await providerFor({ issuer: 'https://auth.example.com/t1/' }));
+    assert.equal(tenant.discovery.path, '/t1/.well-known/openid-configuration');
+  });
+});

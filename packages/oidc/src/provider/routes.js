@@ -15,7 +15,12 @@ export function providerRoutes(provider) {
   const meta = provider.metadata();
   /** @type {ReturnType<typeof providerRoutes>} */
   const routes = {
-    discovery: { method: 'GET', path: '/.well-known/openid-configuration', handler: provider.discoveryHandler() },
+    // OIDC Discovery §4: the well-known segment follows the issuer's path.
+    discovery: {
+      method: 'GET',
+      path: `${pathOf(meta.issuer).replace(/\/+$/, '')}/.well-known/openid-configuration`,
+      handler: provider.discoveryHandler(),
+    },
     jwks: { method: 'GET', path: pathOf(meta.jwks_uri), handler: provider.jwksHandler() },
   };
   if (isNonEmptyString(meta.userinfo_endpoint)) {

@@ -22,11 +22,18 @@ const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 
 /** @type {Route[]} in registration order */
 const ROUTES = [
-  { method: 'GET', path: '/.well-known/oauth-authorization-server', handler: 'metadata' },
+  // RFC 8414 §3.1: the well-known segment goes before the issuer's path.
+  { method: 'GET', path: '/.well-known/oauth-authorization-server{issuerPath}', handler: 'metadata' },
   // OIDC discovery is served only when this server is an OpenID Provider
   // (an id_token signer is configured) — a plain OAuth 2.1 AS must not
-  // advertise an `openid-configuration` it can't back.
-  { method: 'GET', path: '/.well-known/openid-configuration', handler: 'metadata', when: serveOpenidConfiguration },
+  // advertise an `openid-configuration` it can't back. OIDC Discovery §4
+  // appends the well-known segment to the issuer's path.
+  {
+    method: 'GET',
+    path: '{issuerPath}/.well-known/openid-configuration',
+    handler: 'metadata',
+    when: serveOpenidConfiguration,
+  },
   // RFC 6749 §3.1 allows POST; OIDC Core §3.1.2.1 requires it of an OpenID Provider.
   { method: 'GET', endpoint: 'authorization', handler: 'authorize' },
   { method: 'POST', endpoint: 'authorization', handler: 'authorize' },
@@ -59,13 +66,25 @@ const ROUTES = [
  */
 export function serverRoutes(server, openidConfiguration) {
   const paths = endpointPaths(server);
-  return ROUTES.filter(({ when }) => when === undefined || when(server, openidConfiguration)).map(
-    ({ method, path, endpoint, handler }) => ({
+  const prefix = issuerPath(server?._config?.issuer);
+  return ROUTES.filter(({ when }) => when === undefined || when(server, openidConfiguration))
+    .map(({ method, path, endpoint, handler }) => ({
       method,
-      path: path ?? paths[/** @type {string} */ (endpoint)],
+      path: path === undefined ? paths[/** @type {string} */ (endpoint)] : path.replace('{issuerPath}', prefix),
       handler,
-    }),
-  );
+    }))
+    .filter(route => route.path !== undefined);
+}
+
+/**
+ * The path part of the issuer identifier, without a trailing slash: `''`
+ * for `https://as.example.com`, `'/t1'` for `https://as.example.com/t1/`.
+ *
+ * @param {unknown} issuer
+ * @returns {string}
+ */
+export function issuerPath(issuer) {
+  return typeof issuer === 'string' && issuer.length > 0 ? pathOf(issuer).replace(/\/+$/, '') : '';
 }
 
 /**
@@ -80,7 +99,10 @@ export function endpointPaths(server) {
   /** @type {Record<string, string>} */
   const out = {};
   for (const [key, url] of Object.entries(endpoints)) {
-    out[key] = pathOf(url);
+    // An endpoint switched off (`''` / absent) is not mounted.
+    if (typeof url === 'string' && url.length > 0) {
+      out[key] = pathOf(url);
+    }
   }
   return out;
 }
