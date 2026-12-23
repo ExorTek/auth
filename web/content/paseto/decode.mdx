@@ -33,7 +33,7 @@ const payload = verify(token, key); // now authenticated
 | --------- | --------------------------------- | ------------------------------------------------- |
 | `version` | string                            | `'v4'`.                                            |
 | `purpose` | string                            | `'local'` or `'public'`.                          |
-| `footer`  | object \| string \| `undefined`   | Parsed object when JSON, raw string otherwise, `undefined` when absent. |
+| `footer`  | object \| string \| `undefined`   | Parsed object when JSON, raw string otherwise, `undefined` when absent. (`decrypt` / `verify` with `complete: true` return the footer as the raw string instead, `''` when absent.) |
 
 Malformed tokens (wrong segment count, unsupported version/purpose)
 throw `INVALID_TOKEN`.

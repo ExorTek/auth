@@ -59,6 +59,10 @@ const token = encrypt({ userId: 1 }, key, { expiresIn: '1h' });
 const data = decrypt(token, key);
 ```
 
+`encrypt`, `decrypt`, `sign`, `verify` and `decode` are synchronous; only the
+token-pair functions return promises. `SUPPORTED` lists the version and
+purpose pairs this build implements: `['v4.local', 'v4.public']`.
+
 - **[v4.local](/paseto/local)** — symmetric, encrypted tokens your own
   services mint and read.
 - **[v4.public](/paseto/public)** — Ed25519-signed tokens a separate
