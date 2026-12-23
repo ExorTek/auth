@@ -75,6 +75,13 @@ test('revoke: flips revokedAt on the stored record', async () => {
   assert.equal(await store.revoke('id1'), false);
 });
 
+test('revoke: of concurrent callers exactly one is told it revoked the key', async () => {
+  const store = memoryStore();
+  await store.put(record('id1', 'u1'));
+  const results = await Promise.all(Array.from({ length: 10 }, () => store.revoke('id1')));
+  assert.equal(results.filter(Boolean).length, 1);
+});
+
 test('revokeAllForUser: returns count of newly-revoked rows', async () => {
   const store = memoryStore();
   await store.put(record('a', 'u'));

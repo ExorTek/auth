@@ -452,6 +452,18 @@ describe('createRedisRecordStore — session needs', () => {
     assert.equal(await store.claimTombstone('a', {}, 1000), false);
   });
 
+  test('claimTombstone without a TTL succeeds once and sets no expiry', async () => {
+    const redis = client();
+    const seen = [];
+    const set = redis.set;
+    redis.set = async (k, v, options) => (seen.push(options), set(k, v, options));
+    const store = createRedisRecordStore(redis, { ...config, ttl: false });
+    assert.equal(await store.claimTombstone('a', { at: 1 }), true);
+    assert.equal(await store.claimTombstone('a', { at: 2 }), false);
+    assert.deepEqual(seen, [{ NX: true }, { NX: true }]);
+    assert.equal(JSON.parse(redis.kv.get('rev:a')).at, 1);
+  });
+
   test('bestEffortIndexTtl: a failing expiry bump does not fail the write', async () => {
     const redis = client();
     redis.eval = async () => {

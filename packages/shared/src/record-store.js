@@ -291,7 +291,7 @@ const UPDATE_ATTEMPTS = 5;
  *   writeRecord: (record: StoredRecord, ttlMs?: number) => Promise<void>,
  *   writeTombstone: (id: string, data: StoredRecord, ttlMs?: number) => Promise<void>,
  *   revokeRecord: (record: any, data: StoredRecord, mutate: (record: any) => void, ttlMs?: number) => Promise<void>,
- *   claimTombstone: (id: string, data: StoredRecord, ttlMs: number) => Promise<boolean>,
+ *   claimTombstone: (id: string, data: StoredRecord, ttlMs?: number) => Promise<boolean>,
  *   fetchIndexRecords: (indexValue: string) => Promise<[string, StoredRecord|null][]>,
  *   indexSize: (indexValue: string) => Promise<number | null>,
  *   indexAdd: (indexValue: string, id: string, ttlMs?: number) => Promise<void>,
@@ -345,6 +345,12 @@ export function createRedisRecordStore(client, config) {
     setIfAbsent: guard('setIfAbsent', raw.setIfAbsent),
   };
   const get = guard('get', (/** @type {string} */ key) => client.get(key));
+  // `SET key value NX` with no expiry, for stores whose records never expire.
+  const setIfAbsentPlain = guard('setIfAbsent', async (/** @type {string} */ key, /** @type {string} */ value) => {
+    const reply =
+      raw.dialect === 'ioredis' ? await client.set(key, value, 'NX') : await client.set(key, value, { NX: true });
+    return reply === 'OK';
+  });
   const updateIfUnchanged = guard('update', (/** @type {string} */ key, /** @type {string[]} */ args) =>
     evalScript(client, UPDATE_IF_UNCHANGED_LUA, [key], args),
   );
@@ -526,14 +532,19 @@ export function createRedisRecordStore(client, config) {
   }
 
   // `SET … NX` on the tombstone key: of any number of concurrent callers,
-  // across processes, exactly one gets `true`.
+  // across processes, exactly one gets `true`. Without `ttlMs` (or on a
+  // store without TTLs) the tombstone never expires.
   /**
    * @param {string} id
    * @param {StoredRecord} data
-   * @param {number} ttlMs
+   * @param {number} [ttlMs]
    */
   async function claimTombstone(id, data, ttlMs) {
-    return helpers.setIfAbsent(revk(id), JSON.stringify(data), ttlMs);
+    const value = JSON.stringify(data);
+    if (ttl && ttlMs !== undefined) {
+      return helpers.setIfAbsent(revk(id), value, ttlMs);
+    }
+    return setIfAbsentPlain(revk(id), value);
   }
 
   /**

@@ -70,13 +70,25 @@ export function redisStore(client, options = {}) {
     wrapRuntime: storeError,
   });
 
-  function revokeRecord(/** @type {any} */ record, /** @type {number} */ at, /** @type {string | undefined} */ reason) {
-    return store.revokeRecord(record, { reason: reason ?? null, at }, target => {
-      target.revokedAt = at;
-      if (isString(reason)) {
-        target.revokedReason = reason;
-      }
-    });
+  // Claim the tombstone with `SET NX` first: of any number of concurrent
+  // revocations, across processes, only the one that creates it reports
+  // `true`. The record is then patched through the compare-and-set update,
+  // so the write cannot undo a concurrent change to the record.
+  async function revokeOne(
+    /** @type {string} */ id,
+    /** @type {number} */ at,
+    /** @type {string | undefined} */ reason,
+  ) {
+    if (!(await store.claimTombstone(id, { reason: reason ?? null, at }))) {
+      return false;
+    }
+    /** @type {Record<string, unknown>} */
+    const patch = { revokedAt: at };
+    if (isString(reason)) {
+      patch.revokedReason = reason;
+    }
+    await store.update(id, patch);
+    return true;
   }
 
   return {
@@ -87,21 +99,20 @@ export function redisStore(client, options = {}) {
     touch: (id, at) => store.touch(id, at),
 
     async revoke(id, reason) {
+      // A record that does not exist gets no tombstone.
       const existing = await store.readRecord(id);
       if (!existing || existing.revokedAt) {
         return false;
       }
-      const at = Date.now();
-      await revokeRecord(existing, at, reason);
-      return true;
+      return revokeOne(id, Date.now(), reason);
     },
 
     async revokeAllForUser(userId, reason) {
       const pairs = await store.fetchIndexRecords(userId);
       const at = Date.now();
-      const targets = pairs.map(([, record]) => record).filter(record => record && !record.revokedAt);
-      await Promise.all(targets.map(record => revokeRecord(record, at, reason)));
-      return targets.length;
+      const targets = pairs.filter(([, record]) => record && !record.revokedAt).map(([id]) => id);
+      const won = await Promise.all(targets.map(id => revokeOne(id, at, reason)));
+      return won.filter(Boolean).length;
     },
   };
 }
