@@ -112,4 +112,19 @@ describe('unsignValue — negative cases return null', () => {
     const signed = signValue('x', SECRET);
     assert.equal(unsignValue(signed, SECRET, { algo: 'md5' }), null);
   });
+
+  // A request without the cookie or query parameter hands over undefined,
+  // and `?t=a&t=b` hands over an array: both are bad values, not bugs.
+  it('null for a missing or non-string signed value', () => {
+    for (const input of [undefined, null, '', 42, ['a', 'b'], {}, Buffer.from('x.y')]) {
+      assert.equal(unsignValue(/** @type {any} */ (input), SECRET), null);
+    }
+  });
+
+  it('still throws for a bad secret or options when signed is missing', () => {
+    assert.throws(() => unsignValue(/** @type {any} */ (undefined), 'short'), { code: 'INVALID_ARGUMENT' });
+    assert.throws(() => unsignValue(/** @type {any} */ (undefined), SECRET, /** @type {any} */ ('x')), {
+      code: 'INVALID_ARGUMENT',
+    });
+  });
 });

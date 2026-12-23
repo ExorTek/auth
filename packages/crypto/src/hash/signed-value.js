@@ -7,6 +7,7 @@ import {
   invalidArgument,
   unsupportedAlgorithm,
 } from '../internal/guards.js';
+import { isString } from '@exortek/shared/predicates';
 import { isSha2Digest } from '../internal/digests.js';
 import { hashName } from '../internal/hash-name.js';
 import { byteLength } from '../internal/bytes.js';
@@ -107,14 +108,17 @@ export function signValue(value, secret, options) {
 /**
  * Verify and unwrap a value produced by {@link signValue}.
  *
- * Returns the original value on success, or `null` on any failure — malformed
- * input, wrong secret, wrong algorithm. The comparison is timing-safe.
+ * Returns the original value on success, or `null` on any failure — a
+ * missing or non-string value (no cookie, a repeated query parameter),
+ * malformed input, wrong secret, wrong algorithm. The comparison is
+ * timing-safe.
  *
  * `null` is the return path used by `cookie-signature`, Django, and Rails —
  * this is a boundary check, not a program-error condition. Match on `null`,
  * don't try/catch.
  *
- * @param {string}                       signed   Output of {@link signValue}.
+ * @param {unknown}                      signed   Output of {@link signValue}; any
+ *   non-string (e.g. `req.cookies.sid` when the cookie is absent) gives `null`.
  * @param {string | Buffer | Uint8Array} secret   Same HMAC key used to sign.
  * @param {SignedValueOptions}           [options]  Must match the sign-time hash.
  * @returns {string | null}
@@ -126,10 +130,12 @@ export function signValue(value, secret, options) {
  * if (value === null) return res.status(401).end()
  */
 export function unsignValue(signed, secret, options) {
-  assertString(signed, 'signed');
   assertBytesOrString(secret, 'secret');
   assertOptionalObject(options, 'options');
   assertSigningSecret(secret, options);
+  if (!isString(signed)) {
+    return null;
+  }
   const hash = hashName(options, 'algo') ?? 'sha256';
   if (!isSha2Digest(hash)) {
     return null;

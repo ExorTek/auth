@@ -18,7 +18,7 @@ import { createRedisHelpers } from '@exortek/shared/redis-helpers';
 import { parseDuration } from '@exortek/shared/duration';
 import { runStoreOp } from '@exortek/shared/store-error';
 import { ErrorCode, OpaqueError } from '../errors.js';
-import { invalidArgument } from '../internal/guards.js';
+import { assertKnownOptions, invalidArgument } from '../internal/guards.js';
 
 /** @type {import('@exortek/shared/asserts').WrapFn} */
 const storeError = (message, extra) => new OpaqueError(ErrorCode.STORE_ERROR, message, extra);
@@ -38,6 +38,7 @@ const guard = (/** @type {string} */ label, /** @type {() => Promise<any>} */ op
  * @returns {import('../index.js').OpaqueStore}
  */
 export function redisStore(client, options = {}) {
+  assertKnownOptions(options, 'redisStore.options', ['keyPrefix']);
   assertRedisClient(client, ['get', 'set', 'del'], invalidArgument);
   const keyPrefix = options.keyPrefix ?? 'opaque:';
   const helpers = createRedisHelpers(client, undefined, invalidArgument);

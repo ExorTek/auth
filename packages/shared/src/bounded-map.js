@@ -58,6 +58,8 @@ export function isStoreFull(err) {
  * @property {(key: string, entry: V) => void} [onRemove]  Called for every entry that leaves through `delete`,
  *   expiry, a sweep or eviction, so a caller can keep a secondary index. Not called by `clear` or an overwrite.
  * @property {string} [name='store']  Used in the error message.
+ * @property {string} [capacityOption='maxKeys']  The caller's name for `maxKeys`, so the error messages
+ *   point at the option the user actually passes (e.g. `maxEntries`).
  */
 
 /**
@@ -69,11 +71,12 @@ export function createBoundedMap(options, wrap) {
   const fail = wrap ?? defaultWrap;
   const maxKeys = options.maxKeys ?? 10_000;
   const name = options.name ?? 'store';
+  const capacityOption = options.capacityOption ?? 'maxKeys';
   const { isExpired, onRemove, score } = options;
   const isProtected = options.isProtected ?? (() => true);
 
   if (!isInteger(maxKeys) || maxKeys < 1) {
-    throw fail(`${name}.maxKeys must be a positive integer; got ${maxKeys}`);
+    throw fail(`${name}.${capacityOption} must be a positive integer; got ${maxKeys}`);
   }
   if (!isFunction(isExpired)) {
     throw fail(`${name}.isExpired must be a function`);
@@ -160,7 +163,7 @@ export function createBoundedMap(options, wrap) {
     if (map.size >= maxKeys && !evictOne()) {
       throw new StoreFullError(
         STORE_FULL,
-        `${name}: all ${maxKeys} keys are live and protected — refusing the new key (raise maxKeys or use a shared store)`,
+        `${name}: all ${maxKeys} keys are live and protected — refusing the new key (raise ${capacityOption} or use a shared store)`,
         { details: { maxKeys } },
       );
     }

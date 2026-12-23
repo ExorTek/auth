@@ -7,11 +7,10 @@ import { Callout } from 'nextra/components';
 
 # Introspection & Revocation
 
-Framework-agnostic HTTP handlers — works with raw Node, Express, and
-Fastify (unwraps `reply.raw` automatically, same trick
-[`@exortek/jwks`'s handler](/jwks) uses). Both assume the request body
-is already parsed (Express `json()` middleware, Fastify's built-in
-JSON parsing).
+Framework-agnostic HTTP handlers for raw Node, Express, Fastify or any
+other framework. Both read `req.body`, so the body must already be
+parsed (Express `express.json()` / `express.urlencoded()`, Fastify's
+built-in JSON parsing).
 
 Handlers return `{ status, body, headers }` — the caller owns the
 response. That lets you add CORS, request-id, envelope the body, or
@@ -55,8 +54,10 @@ defaults: `Content-Type: application/json`, `Cache-Control: no-store`,
   for a resource server you trust, revocation is only safe for the
   client the token was minted for. Anonymous introspection lets an
   attacker scan for valid tokens; anonymous revocation lets any observer
-  of a leaked token burn it. Gate the route before mounting the handler
-  — nothing in this package does it for you.
+  of a leaked token burn it. Authenticate the caller in `authorize`, or
+  gate the route before the handler runs and pass `authorize: () => true`
+  as below. `introspectionHandler` refuses to build without `authorize`;
+  `revocationHandler` runs unauthenticated unless you pass one.
 
   Whatever you pass to `create({ metadata })` is echoed back by
   introspection — do NOT store PII, secrets, or internal identifiers
@@ -66,11 +67,19 @@ defaults: `Content-Type: application/json`, `Cache-Control: no-store`,
 
 ```js
 // Minimal Express gate — replace with your real auth.
+import express from 'express';
 import basicAuth from 'express-basic-auth';
+
+const introspect = introspectionHandler({ store, authorize: () => true }); // basicAuth already authenticated the caller
+
 app.post(
   '/oauth/introspect',
   basicAuth({ users: { 'resource-server': process.env.INTROSPECT_SECRET } }),
-  introspectionHandler({ store, authorize: () => true }), // basicAuth already authenticated the caller
+  express.urlencoded({ extended: false }),
+  async (req, res) => {
+    const { status, body, headers } = await introspect(req);
+    res.set(headers).status(status).json(body);
+  },
 );
 ```
 
@@ -82,6 +91,7 @@ app.post(
 | `hashAlgo`   | `'sha256'` | `'sha256'`, `'sha384'` or `'sha512'`; checked when the handler is built. |
 | `tokenField` | `'token'`  | Field read off the parsed request body.  |
 | `onError`    | —          | `(err) => void` — called if `store.get`/`store.delete` throws. The handler still responds with the no-oracle default so the store's health never leaks. |
+| `authorize`  | —          | `(req) => boolean \| Promise<boolean>` — authenticates the caller. Required for `introspectionHandler` (it throws `INVALID_ARGUMENT` without it); optional for `revocationHandler`. Anything but `true` answers 401 `{ error: 'invalid_client' }`. |
 
 ### Wire format
 
@@ -128,6 +138,7 @@ time was stored has no `iat`. `token_type` is not added: put it in
 
 ## Runnable demo
 
-See `@exortek/opaque/examples/express-server.js` and
-`fastify-server.js` for a full mint → introspect → revoke flow you can
-curl against.
+See [`examples/express-server.js`](https://github.com/ExorTek/auth/tree/master/packages/opaque/examples/express-server.js) and
+[`examples/fastify-server.js`](https://github.com/ExorTek/auth/tree/master/packages/opaque/examples/fastify-server.js) in the repository
+for a full mint → introspect → revoke flow you can curl against. The
+examples are not part of the npm package.

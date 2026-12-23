@@ -33,10 +33,16 @@ const res = await verifyMagicLink(req.query.token, {
   store,
 });
 
-if (!res.valid) return reply.code(401).send({ error: res.reason });
+if (!res.valid) {
+  console.warn('magic link rejected:', res.reason); // not_found / consumed / expired: for your logs only
+  return reply.code(401).send({ error: 'link_invalid_or_expired' });
+}
 // Issue your session cookie / JWT here.
 reply.redirect(res.redirectTo ?? '/');
 ```
+
+The same body for every failure keeps a caller from learning whether a
+link was already used, has expired or never existed.
 
 ## `mlink_v1` links
 
@@ -81,12 +87,12 @@ the preview, `true` on the confirm:
 const preview = await verifyMagicLink(token, {
   secret: SECRET, store, consume: false,
 });
-if (!preview.valid) return reply.code(401).send({ error: preview.reason });
+if (!preview.valid) return reply.code(401).send({ error: 'link_invalid_or_expired' });
 return reply.view('confirm.html', { email: preview.email, token });
 
 // POST /auth/verify — confirm
 const done = await verifyMagicLink(token, { secret: SECRET, store });
-if (!done.valid) return reply.code(401).send({ error: done.reason });
+if (!done.valid) return reply.code(401).send({ error: 'link_invalid_or_expired' });
 // Consume happened here; issue session, redirect.
 ```
 

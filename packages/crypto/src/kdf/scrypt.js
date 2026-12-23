@@ -24,8 +24,8 @@ const scryptAsync =
  *                                                                  and unique per password. ≥ 16 bytes recommended.
  * @property {number}                            [keyLength=32]    Output key length in bytes.
  * @property {number}                            [N=32768]         CPU/memory cost parameter (power of 2).
- *                                                                  OWASP 2024 min is 2^15 = 32768.
- *                                                                  2^17 recommended for slow-path (interactive).
+ *                                                                  The scrypt paper's interactive tuning is 2^14;
+ *                                                                  OWASP recommends 2^17 (r=8, p=1).
  * @property {number}                            [r=8]             Block size parameter.
  * @property {number}                            [p=1]             Parallelisation parameter.
  * @property {number}                            [maxmem]          Node maxmem in bytes. Defaults to

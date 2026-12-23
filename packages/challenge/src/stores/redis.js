@@ -16,7 +16,7 @@
 import { createRedisIncrStore } from '@exortek/shared/incr-store';
 
 import { ChallengeError, ErrorCode } from '../errors.js';
-import { invalidArgument } from '../internal/guards.js';
+import { assertKnownOptions, invalidArgument } from '../internal/guards.js';
 
 /** @type {import('@exortek/shared/asserts').WrapFn} */
 const storeError = (message, extra) => new ChallengeError(ErrorCode.STORE_ERROR, message, extra);
@@ -32,6 +32,7 @@ const storeError = (message, extra) => new ChallengeError(ErrorCode.STORE_ERROR,
  * @returns {import('./index.js').IncrStore}
  */
 export function redisStore(client, options = {}) {
+  assertKnownOptions(options, 'redisStore.options', ['keyPrefix']);
   return createRedisIncrStore(client, { keyPrefix: options.keyPrefix ?? 'chall:', wrapRuntime: storeError }, msg =>
     invalidArgument(`redisStore.client: ${msg}`),
   );

@@ -1,12 +1,12 @@
 # @exortek/apikey
 
-> Stripe-style prefixed API keys for Node.js 22+ — 3-segment tokens (`sk_live_<id>_<secret>`), HMAC-SHA256 storage hash with optional pepper rotation, scope allowlists, memory + Redis stores, Express + Fastify middleware. Zero non-`@exortek/*` runtime dependencies.
+> Stripe-style prefixed API keys for Node.js 22+ — 3-segment tokens (`sk_live_<id>_<secret>`), SHA-256 storage hash (HMAC-SHA256 with optional pepper rotation), scope allowlists, memory + Redis stores, Express + Fastify middleware. Zero non-`@exortek/*` runtime dependencies.
 
 [![npm](https://img.shields.io/npm/v/@exortek/apikey.svg?color=cb3837)](https://www.npmjs.com/package/@exortek/apikey)
 [![tests](https://github.com/ExorTek/auth/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ExorTek/auth/actions/workflows/ci.yml)
 [![node](https://img.shields.io/node/v/@exortek/apikey.svg?color=339933)](https://nodejs.org)
 [![install size](https://packagephobia.com/badge?p=@exortek/apikey)](https://packagephobia.com/result?p=@exortek/apikey)
-[![types](https://img.shields.io/badge/types-included-3178C6)](./dist/index.d.ts)
+[![types](https://img.shields.io/badge/types-included-3178C6)](https://auth.memet.dev/#install)
 [![license](https://img.shields.io/npm/l/@exortek/apikey.svg?color=blue)](https://github.com/ExorTek/auth/blob/master/LICENSE)
 
 📖 **Docs:** [**auth.memet.dev/apikey**](https://auth.memet.dev/apikey)
@@ -28,15 +28,16 @@ Node.js 22.10 or newer. Optional: `express` or `fastify` peer deps for the shipp
 ## Token format
 
 ```
-sk_live_A2X4KJRK5HYFR3E7CBEQZP9WTN_QM5K3EHRSPMY8TDN4GRFB2CGY6VJE1BW7FRXK8ZHDNA9TPY5CV6QM
-   ^^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   type  id — 128-bit, plaintext    secret — 256-bit, HMAC-SHA256 for storage
-         (O(1) DB primary-key lookup)
+sk_live_<id>_<secret>
+^^^^^^^ ^^^^ ^^^^^^^^
+prefix  id: 26 Base32 characters (128-bit), stored in plaintext
+             secret: 52 Base32 characters (256-bit), stored only as a hash
+        (O(1) DB primary-key lookup)
 ```
 
 Three underscore-separated segments. **id** and **secret** use base32-crockford (`[0-9A-HJKMNP-TV-Z]`) — no ambiguous glyphs, no separators, safe in URLs and audit logs. **prefix** is Stripe-style: lowercase alpha + digits + underscore-separated segments (`sk_live`, `pk_test`, `svc_prod_v2`).
 
-The **id** is plaintext because it isn't a secret — an attacker who guesses an id alone still fails the HMAC compare on the secret half. The **secret** is never stored in the clear; the DB keeps only `HMAC-SHA256(secret, pepper)` or plain `SHA-256(secret)` when no pepper is configured.
+The **id** is plaintext because it isn't a secret — an attacker who guesses an id alone still fails the hash compare on the secret half. The **secret** is never stored in the clear; the DB keeps only `HMAC-SHA256(secret, pepper)` or plain `SHA-256(secret)` when no pepper is configured.
 
 **Why fast SHA-256 and not Argon2?** API keys are random 256-bit values. Argon2 / bcrypt / scrypt slow down brute force on **low-entropy** passwords. A 256-bit random secret has no brute-force attack to slow — a fast hash is correct here.
 
@@ -70,7 +71,10 @@ const res = await verifyApiKey(incomingKey, {
   requiredScopes: ['read'],
   updateLastUsed: true,
 });
-if (!res.valid) return reply.code(401).send({ error: res.reason });
+if (!res.valid) {
+  console.warn('API key rejected:', res.reason); // for your logs only: not_found vs bad_secret tells whether an id exists
+  return reply.code(401).send({ error: 'invalid_api_key' });
+}
 // res = { valid: true, userId, scopes, id, prefix, name?, environment?, metadata?, needsRehash? }
 
 // Revoke — by full key or by id
@@ -98,7 +102,7 @@ createApiKey({
 }): Promise<{ key: string, id: string, record: ApiKeyRecord }>
 ```
 
-A malformed scope (empty, spaces, `/`, control characters, over 128 characters) or more than 64 scopes throws `INVALID_ARGUMENT`.
+An empty `scopes` array, a malformed scope (empty, spaces, `/`, control characters, over 128 characters) or more than 64 scopes throws `INVALID_ARGUMENT`.
 
 The wire `key` is returned once. Show it to the end user immediately (a dashboard modal, an email attachment) and never persist the raw value — only `record.hash` is safe to keep.
 
@@ -126,7 +130,7 @@ Never throws on a bad key. Failure reasons:
 | `not_found`         | Well-shaped but the id has never been issued (or was purged). |
 | `expired`           | `expiresAt` has passed.                                   |
 | `revoked`           | Record has a `revokedAt` timestamp.                       |
-| `bad_secret`        | HMAC compare failed — wrong secret or wrong pepper.       |
+| `bad_secret`        | Hash compare failed — wrong secret or wrong pepper.       |
 | `prefix_mismatch`   | `expectedPrefix` set and doesn't match; or the record's stored prefix differs from what was submitted (attacker guessed the id and swapped the prefix). |
 | `missing_scope`     | `requiredScopes` not covered by the record's `scopes`.    |
 | `store_unavailable` | `store.getById` threw.                                    |
@@ -180,7 +184,7 @@ if (res.valid && res.needsRehash) {
 }
 ```
 
-Rotate a pepper by prepending the new one and keeping the old until every key has drifted to the new hash (either via `rehashApiKey` on natural verifies or via a batch job on a maintenance window). Then drop the old pepper.
+Rotate a pepper by prepending the new one and keeping the old until every key has moved to the new hash. Only the raw key can be rehashed, so keys move one at a time, through `rehashApiKey` when they are next verified; a batch job over the stored records cannot do it. A key that is not used before you drop the old pepper stops verifying, so revoke and reissue those keys instead.
 
 Turning peppers on for keys minted without one works the same way. A record with no `pepperVersion` is also checked against its unpeppered hash; a match verifies with `needsRehash: true`, and `rehashApiKey` moves it to the newest pepper.
 
@@ -256,7 +260,7 @@ Invalid keys respond with 401 `{ error: 'invalid_api_key' }` and `WWW-Authentica
 
 ## Rate limiting
 
-`@exortek/apikey` doesn't ship a built-in limiter, and deliberately so: `verifyApiKey` is an O(1) store lookup plus a fast HMAC compare, and the secret half is 256-bit random — there's no brute-force cost here for a limiter to blunt (see [Token format](#token-format)). What you actually want to bound is generic request volume, which isn't specific to this package.
+`@exortek/apikey` doesn't ship a built-in limiter, and deliberately so: `verifyApiKey` is an O(1) store lookup plus a fast hash compare, and the secret half is 256-bit random — there's no brute-force cost here for a limiter to blunt (see [Token format](#token-format)). What you actually want to bound is generic request volume, which isn't specific to this package.
 
 Put [`@exortek/security`](https://www.npmjs.com/package/@exortek/security)'s rate-limit in front of the routes that matter:
 
@@ -276,7 +280,7 @@ app.post('/keys', mintLimiter, async (req, res) => {
 });
 ```
 
-See `@exortek/apikey/examples/express-server.js` and `fastify-server.js` for a runnable version.
+See [`examples/express-server.js`](https://github.com/ExorTek/auth/tree/master/packages/apikey/examples/express-server.js) and [`examples/fastify-server.js`](https://github.com/ExorTek/auth/tree/master/packages/apikey/examples/fastify-server.js) in the repository for a runnable version (they are not in the npm package).
 
 ## Stores
 
@@ -320,7 +324,7 @@ Expected verify failures do NOT throw — they surface as `{ valid: false, reaso
 ## Highlights
 
 - Stripe-style 3-segment tokens (`prefix_id_secret`) — recognisable in logs, O(1) lookup by id.
-- HMAC-SHA256 storage hash with optional pepper rotation — never store the raw secret.
+- SHA-256 storage hash, HMAC-SHA256 with optional pepper rotation — never store the raw secret.
 - Scope allowlists with namespace/super wildcards (`covers` / `hasAll` / `hasAny`).
 - Revocation, per-user listing, and last-used tracking for a "manage API keys" UI.
 - Express + Fastify middleware, memory + Redis stores, zero non-`@exortek/*` runtime dependencies.

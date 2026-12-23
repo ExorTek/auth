@@ -6,7 +6,7 @@
 [![tests](https://github.com/ExorTek/auth/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ExorTek/auth/actions/workflows/ci.yml)
 [![node](https://img.shields.io/node/v/@exortek/jwks.svg?color=339933)](https://nodejs.org)
 [![install size](https://packagephobia.com/badge?p=@exortek/jwks)](https://packagephobia.com/result?p=@exortek/jwks)
-[![types](https://img.shields.io/badge/types-included-3178C6)](./dist/index.d.ts)
+[![types](https://img.shields.io/badge/types-included-3178C6)](https://auth.memet.dev/#install)
 [![license](https://img.shields.io/npm/l/@exortek/jwks.svg?color=blue)](https://github.com/ExorTek/auth/blob/master/LICENSE)
 
 📖 **Docs:** [**auth.memet.dev/jwks**](https://auth.memet.dev/jwks)

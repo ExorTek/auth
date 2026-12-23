@@ -1,0 +1,161 @@
+---
+title: 'Revoke, list, rotate, mask — @exortek/apikey'
+sidebarTitle: Revoke, list, rotate, mask
+---
+
+import { Callout } from 'nextra/components';
+
+# Revoke, list, rotate, mask
+
+The calls behind a "manage API keys" page and a pepper rotation. All of
+them are exported from the package root.
+
+```js
+import {
+  revokeApiKey,
+  revokeAllForUser,
+  listApiKeys,
+  rehashApiKey,
+  mask,
+  parseApiKey,
+} from '@exortek/apikey';
+```
+
+## `revokeApiKey(keyOrId, options)`
+
+```ts
+revokeApiKey(keyOrId: string, {
+  store:    ApiKeyStore,
+  reason?:  string,          // stored as the record's revokedReason
+}): Promise<boolean>
+```
+
+Takes the full wire key or only its id. Resolves `true` when this call
+revoked the record, and `false` when the id is unknown, the record was
+already revoked, or `keyOrId` is not a string. The record stays in the
+store with `revokedAt` set, and `verifyApiKey` answers
+`reason: 'revoked'` for it from then on.
+
+```js
+await revokeApiKey(id, { store, reason: 'user_dashboard' }); // true
+await revokeApiKey(id, { store });                            // false, already revoked
+```
+
+## `revokeAllForUser(userId, options)`
+
+```ts
+revokeAllForUser(userId: string, {
+  store:    ApiKeyStore,
+  reason?:  string,
+}): Promise<number>          // records revoked by this call
+```
+
+Revokes every key of `userId` that is not revoked yet: on a password
+reset, an account closure, or a suspected leak. Keys that were already
+revoked are not counted.
+
+```js
+const count = await revokeAllForUser('usr_123', { store, reason: 'password_reset' });
+```
+
+## `listApiKeys(userId, options)`
+
+```ts
+listApiKeys(userId: string, {
+  store:        ApiKeyStore,
+  includeHash?: boolean,     // default false
+}): Promise<ApiKeyListEntry[]>
+```
+
+Every record of `userId`, revoked and expired ones included, most
+recently used first (a key never used sorts by `createdAt`). Each row is
+the stored record without its storage `hash`; pass `includeHash: true`
+only for a migration or an export job. Show `revokedAt` and `expiresAt`
+in your UI so a user can tell live keys from dead ones.
+
+```js
+const rows = await listApiKeys('usr_123', { store });
+// [{ id, prefix, userId, scopes, createdAt, name?, environment?, metadata?,
+//    expiresAt?, revokedAt?, revokedReason?, lastUsedAt?, pepperVersion? }, …]
+```
+
+The raw key is never stored, so the list cannot show it. Display the
+`prefix` and the `id`, or keep the [`mask(key)`](#maskkey) value you
+computed when the key was created.
+
+## Pepper rotation
+
+```ts
+rehashApiKey(rawKey: string, {
+  store:    ApiKeyStore,
+  peppers:  (Buffer | Uint8Array | string)[],   // newest first, required
+}): Promise<boolean>
+```
+
+Moves a key's storage hash to the newest pepper. Call it when
+`verifyApiKey` reports `needsRehash: true`, with the same `peppers`:
+
+```js
+const oldPepper = Buffer.from(process.env.APIKEY_PEPPER_V1, 'base64url');
+const newPepper = Buffer.from(process.env.APIKEY_PEPPER_V2, 'base64url');
+const peppers = [newPepper, oldPepper];
+
+const res = await verifyApiKey(rawKey, { store, peppers });
+if (res.valid && res.needsRehash) {
+  await rehashApiKey(rawKey, { store, peppers });
+}
+```
+
+`rehashApiKey` needs the raw key, because the new hash is computed from
+the secret. It checks the secret against the stored hash first and
+resolves `false`, writing nothing, for a malformed key, an unknown id or
+a wrong secret. A missing or empty `peppers` array throws
+`INVALID_ARGUMENT`; store failures throw `STORE_ERROR`.
+
+To rotate:
+
+1. Put the new pepper first: `peppers: [newPepper, oldPepper]`. New keys
+   are hashed with it, and old keys still verify.
+2. Rehash keys as they are used, as above.
+3. Drop the old pepper once the keys that are still in use have been
+   rehashed. A key still hashed with it then fails with
+   `reason: 'bad_secret'`.
+
+A record does not say which pepper produced its hash: `pepperVersion` is
+`0` for every key minted or rehashed with peppers. Track rotation
+progress yourself, for example from `lastUsedAt` in
+[`listApiKeys`](#listapikeysuserid-options).
+
+Keys minted before you turned peppers on have no `pepperVersion`. They
+verify against their unpeppered hash with `needsRehash: true`, and
+`rehashApiKey` moves them to the newest pepper the same way.
+
+## `mask(key)`
+
+```js
+// key: 'sk_live_' + a 26-character id + '_' + a 52-character secret
+mask(key);
+// → 'sk_live_NCNGX3…N9F0'
+```
+
+A log-safe form of a key: the prefix, the first 6 characters of the id
+and the last 4 of the secret. A string that is not a well-formed key
+gives its first 3 characters and `…`; a non-string gives `'<invalid>'`.
+`maskApiKey` is a deprecated alias of `mask`, removed in the next major.
+
+## `parseApiKey(key)`
+
+```js
+parseApiKey(key);
+// → { prefix: 'sk_live', id: 'NCNGX359ZN113BNDB0TK50RY98', secret: 'PEAXHW8F…N9F0' }
+parseApiKey('not a key'); // → null
+```
+
+Splits a key into its three segments, or returns `null` when the shape
+is wrong. Never throws.
+
+<Callout type="warning">
+  **A parsed key is not verified.** Use `parseApiKey` to route by
+  prefix or to find the id for a log line, never to authenticate. Only
+  [`verifyApiKey`](/apikey/verify) proves the caller holds the secret.
+</Callout>

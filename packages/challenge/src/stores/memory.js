@@ -22,7 +22,7 @@
 
 import { createMemoryIncrStore } from '@exortek/shared/incr-store';
 
-import { invalidArgument } from '../internal/guards.js';
+import { assertKnownOptions, invalidArgument } from '../internal/guards.js';
 
 /**
  * @typedef {object} MemoryStoreOptions
@@ -35,5 +35,6 @@ import { invalidArgument } from '../internal/guards.js';
  * @returns {import('./index.js').IncrStore & { _size: () => number, _stop: () => void }}
  */
 export function memoryStore(options = {}) {
+  assertKnownOptions(options, 'memoryStore.options', ['maxKeys', 'sweepMs']);
   return createMemoryIncrStore(options, invalidArgument);
 }

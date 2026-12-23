@@ -27,7 +27,7 @@ import { createMemoryIncrStore } from '@exortek/shared/incr-store';
 import { createSweeper } from '@exortek/shared/sweeper';
 import { isInteger, isObject, isString } from '@exortek/shared/predicates';
 
-import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
+import { assertKnownOptions, assertPositiveInt, invalidArgument } from '../internal/guards.js';
 
 const NO_EXPIRY_TTL_MS = 60_000;
 
@@ -42,6 +42,7 @@ const NO_EXPIRY_TTL_MS = 60_000;
  * @returns {import('../index.js').MagicLinkStore & { _size: () => number, _stop: () => void }}
  */
 export function memoryStore(options = {}) {
+  assertKnownOptions(options, 'memoryStore.options', ['maxRecords', 'sweepMs', 'maxRateKeys']);
   const { maxRecords = 100_000, sweepMs = 60_000 } = options;
   const maxRateKeys = options.maxRateKeys ?? maxRecords;
   assertPositiveInt(maxRecords, 'memoryStore.options.maxRecords');

@@ -14,11 +14,15 @@ Mint an HMAC-signed short-lived token and the URL to embed in a
 createMagicLink({
   secret:      string | Buffer | Uint8Array,   // ≥ 32 bytes
   email:       string,                          // trimmed + lower-cased before use
-  baseUrl:     string,                          // where /auth/verify lives
+  baseUrl:     string,                          // where /auth/verify lives; https: (see below)
   expiresIn:   string | number,                 // '15m' | '1h' | ms
 
-  redirectTo?: string,
+  redirectTo?: string,                          // same-origin path ('/dashboard'), or an allowed absolute URL
   metadata?:   Record<string, unknown>,
+
+  allowedRedirectOrigins?: string[],            // origins an absolute redirectTo may use, e.g. ['https://app.example.com']
+  allowInsecureBaseUrl?:   boolean,             // default false: accept an http: baseUrl outside localhost
+  maxExpiresIn?:           string | number,     // default '24h': a longer expiresIn throws
 
   hashEmail?:  boolean,                         // default true
   prefix?:     string,                          // default 'mlink_v2'
@@ -56,9 +60,45 @@ already has a query string). Everything else stays server-side:
 
 - `redirectTo` is saved in the store, not encoded in the URL — an
   attacker cannot repoint the sign-in to `evil.com` by editing the
-  link.
+  link. Its value is checked as well; see the rules below.
 - `metadata` is saved in the store too — you get it back on
   `verifyMagicLink` success but it never appears in the emailed URL.
+
+## Redirect, base URL and expiry rules
+
+`createMagicLink` throws `INVALID_ARGUMENT` for a value that could turn
+the link into an open redirect, travel over plain HTTP, or stay valid
+for days:
+
+| Option       | Accepted | Refused |
+| ------------ | -------- | ------- |
+| `redirectTo` | A path on your own site that starts with a single `/` (`/dashboard`, `/settings?tab=keys`). An absolute URL only when its origin is in `allowedRedirectOrigins` and it carries no user name or password. | Absolute URLs on other origins, `//host`, relative paths (`dashboard`), `javascript:` and other schemes, backslashes, control characters, an empty string. |
+| `allowedRedirectOrigins` | Bare `http:` / `https:` origins, exactly as `new URL(x).origin` prints them: `'https://app.example.com'`. | A trailing slash or path (`'https://app.example.com/'`), other schemes, a value that is not an array. |
+| `baseUrl`    | `https:` URLs; `http:` for `localhost`, `127.0.0.1` and `[::1]`; any `http:` URL with `allowInsecureBaseUrl: true`. | Other `http:` URLs, other schemes, a relative URL. |
+| `expiresIn`  | Up to `maxExpiresIn` (default `'24h'`). A bare number is milliseconds. | Anything longer: raise `maxExpiresIn` for a longer link, such as an invitation. |
+
+```js
+await createMagicLink({
+  /* ... */
+  redirectTo: 'https://app.example.com/welcome',
+  allowedRedirectOrigins: ['https://app.example.com'],
+});
+
+await createMagicLink({
+  /* ... */
+  baseUrl: 'http://staging.internal/auth/verify',
+  allowInsecureBaseUrl: true, // staging only
+});
+
+await createMagicLink({
+  /* ... */
+  expiresIn: '7d',
+  maxExpiresIn: '7d', // invitation links
+});
+```
+
+`verifyMagicLink` returns the stored `redirectTo` as it was saved. Redirect
+only to that value, and fall back to a fixed path when it is absent.
 
 ## Per-email rate limit
 
@@ -99,6 +139,37 @@ await createMagicLink({ /* ... */ maxPendingPerEmail: 1 });        // only the n
 await createMagicLink({ /* ... */ maxPendingPerEmail: Infinity }); // keep every link
 ```
 
+### `listPendingForEmail(email, options)`
+
+```ts
+listPendingForEmail(email: string, {
+  store: MagicLinkStore,   // must implement listByEmail
+  now?:  number,
+}): Promise<MagicLinkRecord[]>  // not consumed, not expired
+```
+
+The pending links for an address, for a "resend the last email" flow or
+to show a user that a sign-in email is on its way. The address is
+trimmed and lower-cased first, like in `createMagicLink`. Each record is
+`{ id, email, createdAt, expiresAt, redirectTo?, metadata? }`; it holds
+no token, so a link cannot be re-sent from it. Mint a new one instead.
+
+### `revokeAllForEmail(email, options)`
+
+```ts
+revokeAllForEmail(email: string, {
+  store: MagicLinkStore,   // must implement revokeByEmail
+}): Promise<number>        // links revoked
+```
+
+Marks every pending link for the address as consumed, so a click
+answers `reason: 'consumed'`. Call it after a password reset, an email
+change or an account closure.
+
+Both throw `INVALID_ARGUMENT` for a malformed address or a store
+without the method they need (the memory and Redis stores have both),
+and `STORE_ERROR` when the store call fails.
+
 ## Custom wire prefix
 
 ```js
@@ -108,7 +179,8 @@ await createMagicLink({
 });
 ```
 
-Same rules as challenge/apikey — `/^[A-Za-z0-9_-]{1,32}$/`, no `.`.
+Same rules as `@exortek/challenge` — `/^[A-Za-z0-9_-]{1,32}$/`, no `.`.
+The default is exported as `DEFAULT_PREFIX`.
 The same prefix must be passed to `verifyMagicLink` or verification
 returns `reason: 'malformed'`. `'mlink_v1'` is treated as the default,
 so new links are `mlink_v2`.
@@ -121,7 +193,12 @@ Throws `MagicLinkError`:
 - `INVALID_PREFIX` — `prefix` doesn't match the grammar.
 - `INVALID_ARGUMENT` — bad email shape (including control characters,
   `<`, `>` or `"` anywhere in it), missing `baseUrl`, `expiresIn`
-  non-positive, `metadata` not a plain object.
+  non-positive, `metadata` not a plain object, and every case in
+  [the rules above](#redirect-base-url-and-expiry-rules): a `redirectTo`
+  that is not a same-origin path or an allowed origin, a malformed
+  `allowedRedirectOrigins` entry, an `http:` `baseUrl` outside
+  `localhost` without `allowInsecureBaseUrl`, an `expiresIn` above
+  `maxExpiresIn`.
 - `RATE_LIMITED` — `maxPerEmail` cap exceeded.
 - `STORE_ERROR` — `store.put`, `store.incrRate` or the pending-link trim threw.
 - `STORE_FULL` — the store has no room for a new link or rate counter (memory store).

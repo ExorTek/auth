@@ -5,6 +5,7 @@ export default {
   scopes: 'Scopes',
   stores: 'Stores',
   middleware: 'Middleware',
+  manage: 'Revoke, list, rotate, mask',
   errors: 'Errors — ApiKeyError',
   upgrading: 'upgrading — from 1.x',
 };

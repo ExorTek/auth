@@ -35,18 +35,19 @@ verification codes, API keys, salts, nonces.
 | Session ID / opaque handle               | [`uuid4()`](#uuid4) or [`uuid7()`](#uuid7) | v7 sorts by time — friendlier to DB indexes.                                |
 | Sortable event / log ID                  | [`ulid()`](#ulid)                          | 128-bit, monotonic within a millisecond.                                    |
 | API key with prefix                      | [`token(32, { prefix })`](#token)          | Stripe-style `sk_live_...`.                                                 |
-| SMS / MFA OTP                            | [`pin(6)`](#pin)                           | Rejection sampling — never `000000`, no repeated digits, no ascending runs. |
-| Backup / recovery code                   | [`code(4)`](#code)                         | Uppercase, dash-grouped, look-alike free.                                   |
+| SMS / MFA OTP                            | [`pin(6)`](#pin)                           | Rejection sampling — never all one digit (`000000`) or a straight run (`123456`, `654321`). |
+| Coupon / redeem code                     | [`code('XXXX-XXXX')`](#code)               | Pattern-driven; `X` is mixed-case alphanumeric. For MFA backup codes use [`@exortek/otp`](/otp/backup#backupcodes). |
 | Order / license serial                   | [`serial(...)`](#serial)                   | Fixed-format template.                                                      |
 | Raw entropy (salt, IV, key)              | [`bytes(n)`](#bytes)                       | The foundation every other helper uses.                                     |
-| Cryptocurrency address                   | [`base58(20)`](#base58)                    | Bitcoin/Solana alphabet, no look-alike chars.                               |
+| Short URL-safe ID                        | [`base58(16)`](#base58)                    | Bitcoin/Solana alphabet, no look-alike chars.                               |
 | DB PK you'll never sort by               | [`uuid4()`](#uuid4)                        | Standard UUID, easily recognisable.                                         |
 | Public identifier derived from user data | [`uuid5(ns, name)`](#uuid5)                | Deterministic — same input → same UUID.                                     |
 
 <Callout type="info">
-  **Alphabet helpers** (`base64url`, `base58`, `crockford`, `hex`, `alphanumeric`, `numeric`) generate `size` random
-  bytes and encode them. Prefer these shortcuts over `bytes(...).toString(...)` — they handle non-power-of-two alphabets
-  (base58, crockford) correctly.
+  **Alphabet helpers.** `hex`, `base64`, `base64url`, `base58` and `crockford` generate `size` random bytes and encode
+  them. `alphanumeric` and `numeric` are different: their argument is the number of characters, each sampled without
+  bias. Prefer these shortcuts over `bytes(...).toString(...)` — they handle non-power-of-two alphabets (base58,
+  crockford) correctly.
 </Callout>
 
 ## Reference
@@ -118,17 +119,18 @@ random.base64(32); // 'V1StGXR8+Z5jdHi6...=' — 44 chars, padded
 base58(size: number): string
 ```
 
-Bitcoin/Solana-style base58 — drops the four look-alike glyphs `0`, `O`, `I`, `l`. Denser than hex, safer to read aloud,
-standard for cryptocurrency addresses.
+Bitcoin/Solana-style base58 — drops the four look-alike glyphs `0`, `O`, `I`, `l`. Denser than hex, safer to read aloud.
+It uses the alphabet of cryptocurrency addresses, but random base58 text is not an address: it has no version byte and
+no checksum.
 
 ```js
 random.base58(16); // 'V1StGXR8Z5jdHi6BmyT' — 128 bits, ~22 chars
-random.base58(20); // Bitcoin-address length
+random.base58(20); // 160 bits, ~27 chars
 ```
 
 Output is variable length (~1.365× the input) because 58 is not a power of two.
 
-**Use for:** cryptocurrency addresses, short human-visible IDs that people might read aloud.
+**Use for:** short human-visible IDs that people might read aloud.
 
 ---
 
@@ -139,7 +141,7 @@ crockford(size: number): string
 ```
 
 Crockford base32 — drops `I`, `L`, `O`, `U` (look-alike + accidental profanity). Case-insensitive on read, URL-safe,
-sortable when concatenated with a fixed-width timestamp. Equivalent to `encode.crockford(random.bytes(size))`, so
+sortable when concatenated with a fixed-width timestamp. Equivalent to `encode.crockford.encode(random.bytes(size))`, so
 `encode.crockford.decode(random.crockford(n))` is always exactly `n` bytes. For a real ULID use `random.ulid()`.
 
 ```js
@@ -158,7 +160,7 @@ alphanumeric(length: number): string
 ```
 
 Uniform sample from `A–Z a–z 0–9` (62 symbols). Rejection-sampled for unbiased output — the naive `chars[byte % 62]`
-favours the first four characters (bias of ~1.6%).
+favours the first eight characters (`256 % 62 = 8`), each 25% more likely than the rest.
 
 ```js
 random.alphanumeric(20); // 'aB3xF9mZ2kQ7pR4tYnLj'
@@ -195,8 +197,10 @@ pin(length: number, options?: { avoidWeak?: boolean }): string
 User-visible one-time PIN — same alphabet as `numeric` but rejects a weak subset by default:
 
 - All-same-digit (`000000`, `111111`, ...)
-- Sequential ascending (`012345`, `123456`, ...)
-- Sequential descending (`987654`, `543210`, ...)
+- Sequential ascending, wrapping `9 → 0` (`012345`, `123456`, `890123`, ...)
+- Sequential descending, wrapping `0 → 9` (`987654`, `543210`, `210987`, ...)
+
+Nothing else is filtered: `112233` or `123455` can be returned.
 
 Turn off with `{ avoidWeak: false }` if you need pure uniform distribution.
 
@@ -269,7 +273,8 @@ visible separators.
 
 <Callout type="info">
   For a random-alphabet-only fill without a fixed template, use [`alphanumeric`](#alphanumeric) / [`numeric`](#numeric).
-  For look-alike free serial numbers (dashes + uppercase-alphanumeric), use [`serial`](#serial) with a shared prefix.
+  For dash-grouped uppercase serial numbers, use [`serial`](#serial) with a shared prefix; its `A-Z 0-9` alphabet still
+  contains the look-alikes `0`/`O` and `1`/`I`.
 </Callout>
 
 ---
@@ -325,7 +330,7 @@ base64url body → 256 bits of entropy.
 random.token(32); // 'V1StGXR8_Z5jdHi6...'
 random.token(32, { prefix: 'usr' }); // 'usr_V1StGXR8...'
 random.token(32, { prefix: 'sk_live', separator: '-' }); // 'sk_live-V1St...'
-random.token(16, { encoding: 'crockford' }); // 'V1STGXR8Z5JDHI6B'
+random.token(16, { encoding: 'crockford' }); // '3QJ8T0Z7M2K5V9X1B4N6R8C0DE' — 26 chars, no I L O U
 random.token(16, { encoding: 'base58', prefix: 'wallet' });
 ```
 
@@ -384,14 +389,17 @@ volume, expect B-tree fragmentation. Reach for `uuid7` or `ulid` in that case.
 ### `uuid7`
 
 ```ts
-uuid7(): string
+uuid7(time?: number): string   // time: Unix ms, default Date.now()
 ```
 
-RFC 9562 UUID version 7 — 48-bit millisecond timestamp + 74 random bits. Uses the RFC 9562 §6.2 Method 1 monotonic
-counter so multiple IDs generated in the same millisecond stay sortable.
+RFC 9562 UUID version 7 — 48-bit millisecond timestamp, a 32-bit counter, and 42 random bits. The counter (RFC 9562
+§6.2 Method 1) is seeded with random bits at each new millisecond and incremented within it, so multiple IDs generated
+in the same millisecond stay sortable. Passing `time` (backfill, event time) skips the counter; IDs with the same
+`time` are not ordered.
 
 ```js
 random.uuid7(); // '018f8e2c-3d5a-7a1e-9a2c-4e6b8f2d5c3a'
+random.uuid7(Date.parse('2024-01-01T00:00:00Z')); // backfill with an event time
 ```
 
 **Use for:** anything landing in a database index — MySQL / Postgres insert clustering is friendlier to time-sortable
@@ -402,7 +410,7 @@ IDs than to v4. Interop-compatible with any `UUID` typed column.
 ### `uuid5`
 
 ```ts
-uuid5(namespace: string, name: string | Buffer): string
+uuid5(namespace: string, name: string): string
 ```
 
 RFC 9562 UUID version 5 — deterministic SHA-1 of `(namespace, name)`. Same input **always** produces the same output.
@@ -430,14 +438,15 @@ but see the warning.
 ### `ulid`
 
 ```ts
-ulid(): string
+ulid(time?: number): string   // time: Unix ms, default Date.now()
 ```
 
 26-character Crockford base32 — 48-bit millisecond timestamp + 80 random bits. Time-sortable, URL-safe, monotonic within
-a millisecond.
+a millisecond. Passing `time` (backfill, event time) skips the monotonic counter.
 
 ```js
 random.ulid(); // '01ARZ3NDEKTSV4RRFFQ69G5FAV'
+random.ulid(Date.parse('2024-01-01T00:00:00Z')); // backfill with an event time
 ```
 
 **ULID vs UUID v7 — pick one:**

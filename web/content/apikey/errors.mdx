@@ -38,7 +38,7 @@ try {
 ## What is **not** thrown
 
 Every expected verify failure (wrong secret, expired, revoked, missing
-scope, IP mismatch, malformed input) is a `{ valid: false, reason }`
+scope, malformed input) is a `{ valid: false, reason }`
 result, not an exception. See the
 [failure reasons table](/apikey/verify#failure-reasons) —
 the strings are stable API contracts you can `switch` on.

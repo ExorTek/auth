@@ -42,12 +42,33 @@ sigKey   = HMAC-SHA256(secret, 'exortek/magic-link/v2/sig')     // token tag
 emailKey = HMAC-SHA256(secret, 'exortek/magic-link/v2/email')   // eh
 ```
 
+`hashEmailValue(secret, email)` returns the `eh` value a link for that
+address carries. Pass the address trimmed and lower-cased, as
+`createMagicLink` stores it.
+
 Unexpired `mlink_v1` links, which used the raw secret for both, still
 verify. See [`verifyMagicLink`](/magic-link/verify#mlink_v1-links).
 
 The email itself never appears in the URL — only in the store.
 `redirectTo` (if any) also stays in the store, not the URL, so it
-cannot be tampered with by editing the link.
+cannot be tampered with by editing the link. It must be a same-origin
+path unless you list its origin in `allowedRedirectOrigins`, `baseUrl`
+must be `https:` outside `localhost`, and `expiresIn` is capped at 24 h
+by default: see [the rules](/magic-link/create#redirect-base-url-and-expiry-rules).
+
+## Install
+
+```bash
+npm  install @exortek/magic-link
+yarn add     @exortek/magic-link
+pnpm add     @exortek/magic-link
+```
+
+Requires **Node.js 22.10 or newer**. Install a Redis client only if you use `redisStore`: `ioredis` (5 or 6) or `redis` (4.6, 5 or 6). They are optional peer dependencies.
+
+Runnable [Express](https://github.com/ExorTek/auth/tree/master/packages/magic-link/examples/express-server.js) and
+[Fastify](https://github.com/ExorTek/auth/tree/master/packages/magic-link/examples/fastify-server.js) servers are in the
+repository; they are not part of the npm package.
 
 ## Quick start
 
@@ -71,13 +92,16 @@ await mailer.send('user@example.com', `Sign in: ${url}`); // YOUR job
 
 // 2) User clicks — /auth/verify?token=... hits your route
 const res = await verifyMagicLink(req.query.token, { secret: SECRET, store });
-if (!res.valid) return reply.code(401).send({ error: res.reason });
+if (!res.valid) {
+  console.warn('magic link rejected:', res.reason); // not_found / consumed / expired: for your logs only
+  return reply.code(401).send({ error: 'link_invalid_or_expired' });
+}
 // res = { valid: true, id, email, redirectTo?, metadata? }
 ```
 
 ## Where to next
 
-- [`createMagicLink`](/magic-link/create)
+- [`createMagicLink`](/magic-link/create) — also `listPendingForEmail` and `revokeAllForEmail`
 - [`verifyMagicLink`](/magic-link/verify)
 - [Stores](/magic-link/stores) — memory + Redis + interface
 - [Errors](/magic-link/errors) — `MagicLinkError` code catalogue

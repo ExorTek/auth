@@ -100,10 +100,10 @@ const mac = hmac(input, SECRET);
 ### `xor`
 
 ```ts
-xor(a: Buffer | Uint8Array, b: Buffer | Uint8Array): Buffer
+xor(a: string | Buffer | Uint8Array, b: string | Buffer | Uint8Array): Buffer
 ```
 
-Byte-wise XOR of two equal-length buffers. Throws `INVALID_ARGUMENT` if lengths differ (message includes both lengths).
+Byte-wise XOR of two equal-length inputs (a string is read as its UTF-8 bytes). Throws `INVALID_ARGUMENT` if lengths differ (message includes both lengths).
 
 ```js
 import { binary } from '@exortek/crypto';
@@ -148,9 +148,10 @@ wipe(buf: Buffer | Uint8Array): void
 Overwrite `buf` with zeros in place.
 
 ```js
-import { binary, hash } from '@exortek/crypto';
+import { binary, pbkdf2, random } from '@exortek/crypto';
 
-const key = await hash.pbkdf2('user passphrase', { salt });
+const salt = random.bytes(16);
+const key = await pbkdf2('user passphrase', { salt });
 try {
   await useTheKey(key);
 } finally {
@@ -158,18 +159,24 @@ try {
 }
 ```
 
-**Real-world — clear a keypair private half after signing a token:**
+**Real-world — clear a derived key after use:**
 
 ```js
-import { generateSignKeyPair, sign } from '@exortek/crypto';
-import { binary } from '@exortek/crypto';
+import crypto from 'node:crypto';
+import { binary, cipher, hkdf } from '@exortek/crypto';
 
-const kp = await generateSignKeyPair('es256');
-const sig = sign(payload, kp.privateKey, { algo: 'es256' });
-// You no longer need the private key material for the rest of this request
-const der = kp.privateKey.export({ type: 'pkcs8', format: 'der' });
-binary.wipe(der);
+const keyBytes = hkdf(masterSecret, { info: 'export-v1', length: 32 }); // a Buffer you own
+try {
+  const { ciphertext, iv, tag } = cipher.encryptSymmetric(data, crypto.createSecretKey(keyBytes));
+  // ... store ciphertext, iv, tag
+} finally {
+  binary.wipe(keyBytes);
+}
 ```
+
+`wipe` clears only the `Buffer` you pass it. `crypto.createSecretKey` keeps its own copy, and a `KeyObject` (such as a
+private key from `generateSignKeyPair`) cannot be wiped from JavaScript at all: exporting it and wiping the export
+clears the export, not the key.
 
 **Why bother?** V8 doesn't zero freed Buffers. A private key or password you loaded into a `Buffer` lingers in memory
 until the region is reused for something else — a memory dump or a heap-inspection attack can recover it. `wipe` reduces
@@ -190,10 +197,10 @@ that window to zero.
 ### `equal`
 
 ```ts
-equal(a: Buffer | Uint8Array, b: Buffer | Uint8Array): boolean
+equal(a: string | Buffer | Uint8Array, b: string | Buffer | Uint8Array): boolean
 ```
 
-Timing-safe equality on two Buffers. Returns `false` for different lengths (unlike `crypto.timingSafeEqual`, which
+Timing-safe equality on two inputs; a string is compared as its UTF-8 bytes. Returns `false` for different lengths (unlike `crypto.timingSafeEqual`, which
 throws on length mismatch).
 
 ```js
@@ -217,8 +224,8 @@ if (!binary.equal(expected, provided)) {
 ```
 
 <Callout type="info">
-  **When either side might be a string,** use [`hash.compare`](/crypto/hash#compare) instead — it handles the string →
-  Buffer coercion timing-safely. `binary.equal` is the raw-bytes variant.
+  [`compare`](/crypto/hash#compare) (root export and `hash` subpath) is the same function as `binary.equal`. A string is
+  never decoded: compare a hex MAC with its hex text, or decode it to bytes first as above.
 </Callout>
 
 **Errors:**
@@ -230,8 +237,8 @@ if (!binary.equal(expected, provided)) {
 ## Common mistakes
 
 <Callout type="error">
-  **`===` on secrets.** Character-by-character comparison leaks how many prefix chars matched. Use `binary.equal` for
-  raw bytes, [`hash.compare`](/crypto/hash#compare) for strings.
+  **`===` on secrets.** Character-by-character comparison leaks how many prefix chars matched. Use `binary.equal` or
+  [`compare`](/crypto/hash#compare) — the same function — for bytes and strings alike.
 </Callout>
 
 <Callout type="error">

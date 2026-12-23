@@ -6,7 +6,7 @@
 [![tests](https://github.com/ExorTek/auth/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ExorTek/auth/actions/workflows/ci.yml)
 [![node](https://img.shields.io/node/v/@exortek/jwt.svg?color=339933)](https://nodejs.org)
 [![install size](https://packagephobia.com/badge?p=@exortek/jwt)](https://packagephobia.com/result?p=@exortek/jwt)
-[![types](https://img.shields.io/badge/types-included-3178C6)](./dist/index.d.ts)
+[![types](https://img.shields.io/badge/types-included-3178C6)](https://auth.memet.dev/#install)
 [![license](https://img.shields.io/npm/l/@exortek/jwt.svg?color=blue)](https://github.com/ExorTek/auth/blob/master/LICENSE)
 
 Sign and verify JSON Web Tokens with the algorithm matrix `jose`

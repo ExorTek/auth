@@ -221,6 +221,28 @@ export const makeAssertObject = guard(isObject, 'an object');
 export const makeAssertOptionalObject = guard(v => v === undefined || isObject(v), 'an object');
 
 /**
+ * Assert that an options argument is `undefined` or a plain object whose
+ * own keys are all in `known`. Without it a misspelt option — `prefix`
+ * for `keyPrefix` — falls back to its default without a word. The error
+ * names the unknown key and lists the valid ones.
+ *
+ * @type {(wrap: WrapFn) => (options: unknown, name: string, known: readonly string[]) => void}
+ */
+export const makeAssertKnownOptions = wrap => (options, name, known) => {
+  if (options === undefined) {
+    return;
+  }
+  if (!isObject(options)) {
+    throw wrap(`${name} must be an object`);
+  }
+  for (const key of Object.keys(options)) {
+    if (!known.includes(key)) {
+      throw wrap(`${name} has an unknown option '${key}'; expected one of: ${known.join(', ')}`);
+    }
+  }
+};
+
+/**
  * Assert that `value` is a byte buffer (`Buffer` or `Uint8Array`) —
  * strings are NOT accepted. For already-encoded material where a string
  * would be ambiguous (ciphertext, signatures, raw key bytes).

@@ -7,10 +7,19 @@ import { Callout } from 'nextra/components';
 
 # Stores
 
-`@exortek/apikey/stores` ships two implementations. Any object matching
-the `ApiKeyStore` interface works — if you already have a keys table
-in your DB, implement the six methods and skip the shipped stores
-entirely.
+`@exortek/apikey/stores` ships two implementations and a `customStore`
+wrapper. Any object matching the `ApiKeyStore` interface works — if you
+already have a keys table in your DB, implement the six methods and skip
+the shipped stores entirely.
+
+| Store | Options | Default |
+| --- | --- | --- |
+| `memoryStore(options?)` | `maxKeys` — records held at most | `100_000` |
+| `redisStore(client, options?)` | `keyPrefix` — prepended to every key | `'apikey:'` |
+
+Both factories refuse any other option name with `INVALID_ARGUMENT`, so a
+slip such as `{ prefix: 'app1:' }` fails at start-up instead of leaving the
+keys under the default prefix.
 
 ## The interface
 
@@ -50,6 +59,10 @@ rewrite `revokedAt` / `revokedReason`, as with the Redis tombstone.
 
 ## `redisStore(client, options?)`
 
+```bash
+npm install ioredis   # or: npm install redis
+```
+
 ```js
 import Redis from 'ioredis';
 import { redisStore } from '@exortek/apikey/stores';
@@ -86,13 +99,28 @@ client is refused at construction.
 
 Implement the interface against your existing DB (Postgres, SQLite,
 DynamoDB, whatever) and pass it straight to `createApiKey` /
-`verifyApiKey` — no wrapper needed. The record shape is stable across
-releases (new optional fields may be added).
+`verifyApiKey`. The record shape is stable across releases (new optional
+fields may be added).
+
+`customStore(impl)` is optional: it checks at start-up that the six
+required methods exist (a missing one throws `INVALID_ARGUMENT`) and lets
+them be synchronous.
+
+```js
+import { customStore } from '@exortek/apikey/stores';
+
+const store = customStore({
+  put: record => db.apiKeys.insert(record),
+  getById: id => db.apiKeys.findById(id),
+  update: (id, patch) => db.apiKeys.update(id, patch),
+  revoke: (id, reason) => db.apiKeys.revoke(id, reason),
+  revokeAllForUser: (userId, reason) => db.apiKeys.revokeAllForUser(userId, reason),
+  listByUser: userId => db.apiKeys.listByUser(userId),
+});
+```
 
 <Callout type="info">
   **No TTL on the record.** API keys are meant to be long-lived and
-  their `expiresAt` field is authoritative. Revocation is a
-  flip-in-place on the record itself, not a tombstone — `verifyApiKey`
-  re-reads the full record every time and checks `revokedAt` /
-  `expiresAt` explicitly.
+  their `expiresAt` field is authoritative. `verifyApiKey` re-reads the
+  full record every time and checks `revokedAt` / `expiresAt` explicitly.
 </Callout>

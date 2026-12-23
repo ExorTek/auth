@@ -42,8 +42,10 @@ Attacker can't forge it (HMAC), can't replay it (opt-in single-use),
 can't use it from another network (opt-in IP binding).
 
 The payload is signed, **not encrypted**: whoever holds the token can read
-`userId`, `ip`, `ua` and `metadata`. Keep it server-side or in an encrypted
-cookie.
+`userId`, `ip`, `ua` and `metadata`. Keep it out of URLs, where it ends up
+in the browser history, access logs and `Referer` headers: carry it in an
+`HttpOnly` cookie or a hidden form field, and put nothing in `metadata`
+that the user must not see.
 
 ## Is it safe to trust?
 
@@ -61,14 +63,26 @@ cookie.
   non-positive TTLs, and missing `store` on `singleUse: true` all
   raise `ChallengeError` with a stable `code`.
 
+## Install
+
+```bash
+npm  install @exortek/challenge
+yarn add     @exortek/challenge
+pnpm add     @exortek/challenge
+```
+
+Requires **Node.js 22.10 or newer**. Install a Redis client only if you use `redisStore`: `ioredis` (5 or 6) or `redis` (4.6, 5 or 6). They are optional peer dependencies.
+
 ## Quick start
 
 ```js
 import { createChallenge, verifyChallenge } from '@exortek/challenge';
+import { memoryStore } from '@exortek/challenge/stores';
 
 const SECRET = process.env.CHALLENGE_SECRET; // ≥ 32 UTF-8 bytes
+const store = memoryStore(); // redisStore(client) when several workers verify
 
-// After password succeeds — issue a challenge, redirect to /mfa
+// After password succeeds — issue a single-use challenge
 const token = await createChallenge({
   secret: SECRET,
   userId: 'usr_123',
@@ -76,18 +90,34 @@ const token = await createChallenge({
   step: 'pw_verified',
   nextStep: 'mfa',
   expiresIn: '5m',
+  singleUse: true,
+  store,
 });
-res.redirect(`/mfa?c=${token}`);
+// Not in the URL: an HttpOnly cookie for the MFA route only
+res.cookie('mfa_challenge', token, {
+  httpOnly: true, secure: true, sameSite: 'lax', path: '/mfa', maxAge: 5 * 60 * 1000,
+});
+res.redirect('/mfa');
 
-// On /mfa POST — verify the challenge, then verify the OTP
-const res = await verifyChallenge(req.body.c, {
+// On /mfa POST — verify and spend the challenge (cookie-parser fills req.cookies)
+const check = await verifyChallenge(req.cookies.mfa_challenge, {
   secret: SECRET,
+  consume: true, // a second submit of the same token fails with 'replay'
+  store,
   expectedMethod: 'password',
   expectedStep: 'pw_verified',
 });
-if (!res.valid) return reply.code(401).send({ error: res.reason });
-// res.payload.userId is your pending user
+if (!check.valid) {
+  console.warn('challenge rejected:', check.reason);
+  return res.status(401).json({ error: 'challenge_invalid' });
+}
+// check.payload.userId is your pending user: verify the OTP for it next
 ```
+
+The verify spends the token, so a wrong OTP sends the user back to the
+password step. To allow retries, mint without `singleUse`, verify
+without `consume` to read the pending user, and verify again with
+`consume: true` once the OTP is right: only one request can spend it.
 
 ## Where to next
 

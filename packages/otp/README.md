@@ -6,7 +6,7 @@
 [![tests](https://github.com/ExorTek/auth/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ExorTek/auth/actions/workflows/ci.yml)
 [![node](https://img.shields.io/node/v/@exortek/otp.svg?color=339933)](https://nodejs.org)
 [![install size](https://packagephobia.com/badge?p=@exortek/otp)](https://packagephobia.com/result?p=@exortek/otp)
-[![types](https://img.shields.io/badge/types-included-3178C6)](./dist/index.d.ts)
+[![types](https://img.shields.io/badge/types-included-3178C6)](https://auth.memet.dev/#install)
 [![zero-deps](https://img.shields.io/badge/dependencies-0-brightgreen)](./package.json)
 [![license](https://img.shields.io/npm/l/@exortek/otp.svg?color=blue)](https://github.com/ExorTek/auth/blob/master/LICENSE)
 
@@ -82,11 +82,15 @@ generateSecret({
   encoding?: 'base32'              // default — no padding
            | 'base32padded'
            | 'hex'
-           | 'raw',
-}): string
+           | 'raw',               // returns a Buffer
+}): string | Buffer
 ```
 
 Cryptographically random. Default matches Google Authenticator's enrollment convention: 20 bytes, base32, no padding.
+`encoding: 'raw'` returns the key bytes as a `Buffer`, which `totp` / `hotp` accept as is.
+
+`decodeSecret(secret, { encoding?, minBytes? })` turns a stored or pasted secret into its key bytes (a `Buffer`), and
+throws `INVALID_SECRET` when it is malformed or shorter than `minBytes` (default 10).
 
 ### `totp(secret, options?)`
 
@@ -98,10 +102,15 @@ totp(secret, {
   period?:    number,                       // seconds, default 30
   timestamp?: number,                       // ms since epoch — testing only
   t0?:        number,                       // RFC 6238 epoch offset (default 0)
+  encoding?:  'base32' | 'hex',             // how to read a string secret
+  minSecretBytes?: number,                  // default 10
 }): string
 ```
 
-Current TOTP for the given secret. Accepts base32 strings, hex, `Buffer`, or `Uint8Array`.
+Current TOTP for the given secret. Accepts base32 strings, hex, `Buffer`, or `Uint8Array`. A string is read as base32
+first, then hex; pass `encoding: 'hex'` for hex-stored secrets, since a hex string made only of `a-f` and `2-7` is also
+valid base32. A secret shorter than `minSecretBytes` once decoded throws `INVALID_SECRET`. Both options apply to `hotp`,
+`verifyHotp`, `resynchronize`, `verifyTotp` and `verifyTotpDetailed` too.
 
 ### `verifyTotp(code, secret, options?)`
 
@@ -113,6 +122,8 @@ verifyTotp(code, secret, {
   window?:    number,              // default 1  (±30s slop)
   timestamp?: number,
   t0?:        number,
+  encoding?:  'base32' | 'hex',
+  minSecretBytes?: number,         // default 10
   replay?: { store, key: string }, // opt-in — see below
   afterCounter?: number,           // opt-in — reject steps <= this (stateless)
 }): Promise<boolean>
@@ -129,15 +140,16 @@ or a negative or non-finite value throws `INVALID_ARGUMENT`.
 Returns `true` on match, `false` on any failure. **Never throws** on user-input problems — a wrong code is a normal auth
 outcome, not an error.
 
-> **Codes are replayable within the skew window unless `replay` is wired.** Without `options.replay`, a valid code stays
-> accepted for the entire acceptance window (~90s at `window: 1`, `period: 30`) and can be submitted repeatedly inside
-> that window — sniffed/phished/shoulder-surfed codes are not single-use by default. Wire `options.replay` (see
-> [Replay defense](#replay-defense) below) for any flow where a compromised code shouldn't be reusable — high-value
-> logins, admin actions, funds transfers.
+> **Codes are replayable within the skew window unless you opt in.** Without `afterCounter` or `replay`, a valid code
+> stays accepted for the entire acceptance window (~90s at `window: 1`, `period: 30`) and can be submitted repeatedly
+> inside that window — sniffed/phished/shoulder-surfed codes are not single-use by default. Pass the stored step as
+> `afterCounter` (see the quick start) or wire `options.replay` (see [Replay defense](#replay-defense) below) for any
+> flow where a compromised code shouldn't be reusable.
 
-### `remainingSeconds(period?, timestamp?)`
+### `remainingSeconds(period?, timestamp?, t0?)`
 
-Seconds until the current TOTP code rolls over. Handy for the countdown ring most 2FA screens show.
+Seconds until the current TOTP code rolls over. Handy for the countdown ring most 2FA screens show. Pass the same `t0`
+you use with `totp` so the countdown lines up.
 
 ### `hotp(secret, counter, options?)` / `verifyHotp(code, secret, counter, options?)`
 
@@ -160,7 +172,7 @@ provisioningUri({
 ```
 
 Emits the `otpauth://` URI Google Authenticator, Authy, 1Password, Bitwarden, Yubico Authenticator, and Aegis all
-understand. Non-default parameters are omitted for maximum scanner compatibility.
+understand. Parameters left at their defaults are omitted for maximum scanner compatibility.
 
 ### `backupCodes(n?, options?)`
 
@@ -197,7 +209,7 @@ import { OtpError, ErrorCode } from '@exortek/otp'
 try {
   totp(malformedSecret)
 } catch (err) {
-  if (err instanceof OtpError && err.code === ErrorCode.INVALID_SECRET) { … }
+  if (err instanceof OtpError && err.code === ErrorCode.INVALID_SECRET) { /* … */ }
 }
 ```
 
@@ -214,7 +226,9 @@ control the client.
 - Digits: **6**
 - Period: **30 seconds**
 
-**What each app accepts** (as of 2026):
+**What each app accepts** (as of 2026). The Google Authenticator row follows Google's
+[Key URI Format](https://github.com/google/google-authenticator/wiki/Key-Uri-Format) page, which says its apps ignore
+`algorithm` and `period`. Check your app's own documentation before you deviate from the defaults:
 
 | App                     | Algorithms              | Digits  | Period       |
 | ----------------------- | ----------------------- | ------- | ------------ |
@@ -276,8 +290,12 @@ TOTP with a 6-digit code and `window: 1` gives an attacker a 3/1,000,000 chance 
 and you'll want a throttle in front:
 
 ```js
+import { verifyTotp } from '@exortek/otp';
 import { rateLimit } from '@exortek/security';
 
+// Two stores: the limiter's own counter store, and the replay-guard store verifyTotp uses.
+// rateLimit.sliding() returns { namespace, check } and has no .store, so keep your own reference.
+const replayStore = rateLimit.stores.memory(); // Redis when you run more than one process
 const throttle = rateLimit.sliding({
   requests: 5,
   window: '10m',
@@ -289,7 +307,7 @@ async function verify(userId, code, secret) {
   if (!rl.allowed) throw new Error(`retry in ${rl.retryAfter}s`);
   return verifyTotp(code, secret, {
     window: 1,
-    replay: { store: throttle.store, key: `user:${userId}` },
+    replay: { store: replayStore, key: `user:${userId}` },
   });
 }
 ```

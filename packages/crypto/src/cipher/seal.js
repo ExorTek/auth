@@ -58,7 +58,11 @@ const HEADER_LEN = 1 + GCM_IV_BYTES + EXP_LEN;
 /**
  * Encrypt and time-stamp an arbitrary JSON-serialisable payload into a short
  * opaque token, suitable for password-reset links, email-verification codes,
- * magic-link tokens, or any single-use ticket that needs to expire on its own.
+ * magic-link tokens, or any ticket that needs to expire on its own.
+ *
+ * A sealed token is stateless: it opens any number of times until it
+ * expires. When a ticket must work only once, record its use in a store,
+ * or use `@exortek/magic-link` / `@exortek/challenge`.
  *
  * The token is authenticated (AES-256-GCM) — tampering flips it to invalid on
  * {@link unseal}. The expiry is part of the authenticated data, so an

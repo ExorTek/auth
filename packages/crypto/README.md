@@ -6,7 +6,7 @@
 [![tests](https://github.com/ExorTek/auth/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ExorTek/auth/actions/workflows/ci.yml)
 [![node](https://img.shields.io/node/v/@exortek/crypto.svg?color=339933)](https://nodejs.org)
 [![install size](https://packagephobia.com/badge?p=@exortek/crypto)](https://packagephobia.com/result?p=@exortek/crypto)
-[![types](https://img.shields.io/badge/types-included-3178C6)](./dist/index.d.ts)
+[![types](https://img.shields.io/badge/types-included-3178C6)](https://auth.memet.dev/#install)
 [![zero-deps](https://img.shields.io/badge/dependencies-0-brightgreen)](./package.json)
 [![license](https://img.shields.io/npm/l/@exortek/crypto.svg?color=blue)](https://github.com/ExorTek/auth/blob/master/LICENSE)
 
@@ -22,8 +22,8 @@ Node's `crypto` module is powerful but full of foot-guns — nonce reuse, wrong 
 incompatible signature encodings, inconsistent option shapes. Every auth-adjacent codebase re-implements the same 30
 helpers on top of it, badly. `@exortek/crypto` ships them once, correctly:
 
-- **Ergonomic by default.** `random.pin(6)` never returns `'000000'`. `hmac(data, secret)` is timing-safe by
-  construction. `cipher.seal(payload, secret, { ttl: '1h' })` mints a tamper-proof token you can put in a URL.
+- **Ergonomic by default.** `random.pin(6)` never returns `'000000'`. `verifyHmac` and `compare` check a MAC timing-safely, so
+  you never write `hmac(…) === mac`. `cipher.seal(payload, secret, { ttl: '1h' })` mints a tamper-proof token you can put in a URL.
 - **Framework-agnostic.** No Express or Fastify coupling.
 - **Zero deps.** `node:crypto` is the only runtime input. `dist` is a few kilobytes per subpath.
 - **JSDoc → `.d.ts`.** Pure JavaScript source, TypeScript types emitted at build. IDE hints work without a `.ts` in
@@ -75,13 +75,13 @@ bundle.
 
 | Module                   | Purpose                           | Key exports                                                                                                                                                                                                                                                                |
 | ------------------------ | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`random`](./src/random) | CSPRNG helpers                    | `bytes` · `random.hex` / `.base64` / `.base64url` / `.base58` / `.crockford` · `alphanumeric` · `numeric` · `pin` · `code` · `serial` · `token` · `uuid4` / `uuid5` / `uuid7` · `ulid`                                                                                                           |
-| [`hash`](./src/hash)     | digests, HMAC, KDFs               | `hash` · `hmac` · `compare` (timing-safe) · `verifyHmac` · `pbkdf2` · `hkdf` · `scrypt` · `signValue` / `unsignValue` · `fingerprint`                                                                                                                                      |
-| [`cipher`](./src/cipher) | symmetric + asymmetric encryption | `generateKey` / `generateKeyPair` · `encryptSymmetric` / `decryptSymmetric` (AES-GCM/CBC, ChaCha20-Poly1305) · `encryptAsymmetric` / `decryptAsymmetric` (RSA-OAEP) · `encryptHybrid` · `deriveSharedSecret` (ECDH / X25519) · `encryptWithPassphrase` · `seal` / `unseal` |
-| [`sign`](./src/sign)     | asymmetric signatures             | `sign` · `verify` · `generateSignKeyPair` · `thumbprint` — supports RS/PS/ES 256/384/512 and EdDSA                                                                                                                                                                         |
-| [`encode`](./src/encode) | codec pairs                       | `base64url` · `base64` · `base32` · `base58` · `crockford` · `hex` — each with `encode` / `decode`                                                                                                                                                                         |
-| [`binary`](./src/binary) | byte utilities                    | `concat` · `xor` · `wipe` · `equal`                                                                                                                                                                                                                                        |
-| errors                   | typed error surface               | `CryptoError` + stable `ErrorCode` enum                                                                                                                                                                                                                                    |
+| [`random`](https://auth.memet.dev/crypto/random) | CSPRNG helpers                    | `bytes` · `random.hex` / `.base64` / `.base64url` / `.base58` / `.crockford` · `alphanumeric` · `numeric` · `pin` · `code` · `serial` · `token` · `uuid4` / `uuid5` / `uuid7` · `ulid`                                                                                                           |
+| [`hash`](https://auth.memet.dev/crypto/hash)     | digests, HMAC, KDFs               | `hash` · `hmac` · `compare` (timing-safe) · `verifyHmac` · `pbkdf2` · `hkdf` · `scrypt` · `signValue` / `unsignValue` · `fingerprint`                                                                                                                                      |
+| [`cipher`](https://auth.memet.dev/crypto/cipher) | symmetric + asymmetric encryption | `generateKey` / `generateKeyPair` · `encryptSymmetric` / `decryptSymmetric` (AES-GCM/CBC, ChaCha20-Poly1305) · `encryptAsymmetric` / `decryptAsymmetric` (RSA-OAEP) · `encryptHybrid` · `deriveSharedSecret` (ECDH / X25519) · `encryptWithPassphrase` · `seal` / `unseal` |
+| [`sign`](https://auth.memet.dev/crypto/sign)     | asymmetric signatures             | `sign` · `verify` · `generateSignKeyPair` · `thumbprint` — supports RS/PS/ES 256/384/512 and EdDSA                                                                                                                                                                         |
+| [`encode`](https://auth.memet.dev/crypto/encode) | codec pairs                       | `base64url` · `base64` · `base32` · `base58` · `crockford` · `hex` — each with `encode` / `decode`                                                                                                                                                                         |
+| [`binary`](https://auth.memet.dev/crypto/binary) | byte utilities                    | `concat` · `xor` · `wipe` · `equal`                                                                                                                                                                                                                                        |
+| [errors](https://auth.memet.dev/crypto/errors) | typed error surface               | `CryptoError` + stable `ErrorCode` enum                                                                                                                                                                                                                                    |
 
 ## Import styles
 
@@ -190,8 +190,8 @@ A few primitives that are hard to find elsewhere done well:
   cached (LRU, never the raw secret); `clearSealKeyCache()` drops them after a secret is retired.
 - **`thumbprint(key)`** — SPKI fingerprint of any keypair. Not RFC 7638; for JOSE `kid` interop use `@exortek/jwk`
   `thumbprint`.
-- **`random.pin(n)`, `random.code(n)`, `random.token(size, { prefix })`** — rejection-sampled uniform IDs. `pin(6)`
-  never returns `'000000'`. `token(32, { prefix: 'sk_live' })` gives a Stripe-style secret.
+- **`random.pin(n)`, `random.code(pattern)`, `random.token(size, { prefix })`** — rejection-sampled uniform IDs.
+  `pin(6)` never returns `'000000'`; `code('XXXX-XXXX')` fills a pattern. `token(32, { prefix: 'sk_live' })` gives a Stripe-style secret.
 
 ## Links
 

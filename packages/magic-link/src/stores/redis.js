@@ -36,7 +36,7 @@ import { runStoreOp } from '@exortek/shared/store-error';
 import { createRedisRecordStore } from '@exortek/shared/record-store';
 
 import { MagicLinkError, ErrorCode } from '../errors.js';
-import { invalidArgument } from '../internal/guards.js';
+import { assertKnownOptions, invalidArgument } from '../internal/guards.js';
 
 /** @type {import('@exortek/shared/asserts').WrapFn} */
 const storeError = (message, extra) => new MagicLinkError(ErrorCode.STORE_ERROR, message, extra);
@@ -153,6 +153,7 @@ return 0
  * @returns {import('../index.js').MagicLinkStore}
  */
 export function redisStore(client, options = {}) {
+  assertKnownOptions(options, 'redisStore.options', ['keyPrefix']);
   const wrap = (/** @type {string} */ msg) => invalidArgument(`redisStore.client: ${msg}`);
   assertRedisClient(client, ['eval', 'get', 'set', 'del'], wrap);
 

@@ -59,7 +59,8 @@ decode(input: string, options?: { loose?: boolean }): Buffer
 ```
 
 `encode` accepts strings (UTF-8) or bytes. `decode` accepts a string and returns a `Buffer`. Every decode rejects
-out-of-alphabet characters with `CryptoError(INVALID_ENCODING)` including the offending character and its index.
+out-of-alphabet characters with `CryptoError(INVALID_ENCODING)`; the message names the allowed alphabet, and the
+`crockford` and `base58` decoders also name the offending character and its index.
 
 `base64url`, `base64` and `hex` decode the canonical spelling only by default: exactly what `encode` emits. One byte
 string then has one accepted string, which matters for anything keyed on the string (replay caches, deny lists,
@@ -148,10 +149,10 @@ padded, canonical form: `'QUI'` (no padding) and `'QUJ='` (stray bits in the las
 ### `base32`
 
 ```js
-base32.encode('Hello'); // 'JBSWY3DPEE'
-base32.encode('Hello', { padding: true }); // 'JBSWY3DPEE======'
-base32.decode('JBSWY3DPEE'); // <Buffer 48 65 6c 6c 6f>
-base32.decode('jbswy3dpee'); // <Buffer 48 65 6c 6c 6f> — case-insensitive
+base32.encode('Hello'); // 'JBSWY3DP' — 5 bytes fill 8 chars, no padding needed
+base32.encode('Hi', { padding: true }); // 'JBUQ===='
+base32.decode('JBSWY3DP'); // <Buffer 48 65 6c 6c 6f>
+base32.decode('jbswy3dp'); // <Buffer 48 65 6c 6c 6f> — case-insensitive
 ```
 
 RFC 4648 §6. Uppercase alphabet (`A-Z 2-7`), padding optional.

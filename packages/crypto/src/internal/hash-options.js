@@ -24,7 +24,7 @@ import { hashName } from './hash-name.js';
  *
  * Groups:
  * - **SHA-2** (`sha256`, `sha384`, `sha512`) — the modern default.
- * - **SHA-3** (`sha3-256`, `sha3-384`, `sha3-512`) — RFC 6234 / FIPS 202.
+ * - **SHA-3** (`sha3-256`, `sha3-384`, `sha3-512`) — FIPS 202.
  *   Structurally distinct from SHA-2 (Keccak sponge) — pick this if you
  *   want a hedge against future cryptanalytic advances in SHA-2.
  * - **BLAKE2** (`blake2b512`, `blake2s256`) — RFC 7693. Faster than SHA-3

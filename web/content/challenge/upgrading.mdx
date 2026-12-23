@@ -46,6 +46,7 @@ before you rely on new tokens. See [Rolling deploys](#rolling-deploys).
 | `redisStore().incr()` reply | A reply other than `[count, ttl]` was read as a count | A reply other than `[count >= 1, ttl]` is `ChallengeError` `STORE_ERROR` | `verifyChallenge` returns `store_unavailable`. Only direct `incr` callers see the code. |
 | Custom store method that throws synchronously | The call threw before it returned a Promise | The call returns a rejected Promise | Nothing, if you `await` the call. |
 | Duration options beyond the `Date` range | `'99999999999999999999y'` or a string of 400 digits gave an expiry of `Infinity` or a meaningless timestamp | More than 8.64e15 ms throws `ChallengeError` `INVALID_ARGUMENT` | Nothing for real durations. |
+| Unknown store options | `memoryStore` / `redisStore` ignored an option they do not take: `redisStore(client, { prefix: 'app1:' })` kept the default `'chall:'` key prefix | Throws `INVALID_ARGUMENT` naming the key and the valid ones (`redisStore`: `keyPrefix`; `memoryStore`: `maxKeys`, `sweepMs`). A non-object `options` throws too | Rename the option (`prefix` → `keyPrefix`). If you had been passing `prefix`, your keys are under `'chall:'`: migrate them or keep `keyPrefix: 'chall:'` |
 
 ## Code changes
 

@@ -38,8 +38,8 @@ import { isSha2Digest } from '../internal/digests.js';
  *
  * @example
  * const kp = await generateSignKeyPair('es256')
- * const kid = thumbprint(kp.publicKey)
- * const jwt = jsonwebtoken.sign(payload, privateKeyPem, { algorithm: 'ES256', keyid: kid })
+ * const kid = thumbprint(kp.publicKey)   // a key id of your own, not RFC 7638
+ * const header = { alg: 'ES256', typ: 'JWT', kid }   // read back by your own verifier
  *
  * @example
  * // Key rotation dashboard — human-readable short fingerprint.

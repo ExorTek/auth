@@ -5,8 +5,18 @@ sidebarTitle: Stores
 
 # Stores
 
-`@exortek/opaque/stores` ships two implementations. Any object
-matching the `OpaqueStore` interface works.
+`@exortek/opaque/stores` ships two implementations and a `customStore`
+wrapper. Any object matching the `OpaqueStore` interface works.
+
+| Store | Options | Default |
+| --- | --- | --- |
+| `memoryStore(options?)` | `maxEntries` — live tokens held at most | `100_000` |
+| | `sweepMs` — background sweep interval, at least `1000` | `60_000` |
+| `redisStore(client, options?)` | `keyPrefix` — prepended to every key | `'opaque:'` |
+
+Both factories refuse any other option name with `INVALID_ARGUMENT`, so a
+slip such as `{ prefix: 'app1:' }` fails at start-up instead of leaving the
+keys under the default prefix.
 
 ## `memoryStore(options?)`
 
@@ -22,14 +32,19 @@ Not cluster-safe. Fine for dev / single-node prod / tests.
 The background sweep is created with `setInterval(...).unref()` so it
 never blocks process exit on its own, but a long-lived server that
 creates stores per request (or wants an orderly shutdown) should call
-`store.stop()`:
+`store._stop()`, the name the other packages' memory stores use
+(`store.stop()` is the older name for the same function):
 
 ```js
 const store = memoryStore();
-process.on('SIGTERM', () => store.stop());
+process.on('SIGTERM', () => store._stop());
 ```
 
 ## `redisStore(client, options?)`
+
+```bash
+npm install ioredis   # or: npm install redis
+```
 
 ```js
 import { redisStore } from '@exortek/opaque/stores';

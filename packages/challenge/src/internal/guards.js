@@ -12,6 +12,7 @@ import {
   makeAssertOptionalNonEmptyString,
   makeAssertStore,
   makeParseDuration,
+  makeAssertKnownOptions,
 } from '@exortek/shared/asserts';
 import { isArray } from '@exortek/shared/predicates';
 import { makeCoerceSecret } from '@exortek/shared/secret';
@@ -26,6 +27,7 @@ import { ChallengeError, ErrorCode } from '../errors.js';
 const wrap = (message, extra) => new ChallengeError(ErrorCode.INVALID_ARGUMENT, message, extra);
 
 export const invalidArgument = makeInvalidArgument(wrap);
+export const assertKnownOptions = makeAssertKnownOptions(wrap);
 export const assertOptionalString = makeAssertOptionalString(wrap);
 export const assertOptionalNonEmptyString = makeAssertOptionalNonEmptyString(wrap);
 export const assertStore = makeAssertStore(wrap);

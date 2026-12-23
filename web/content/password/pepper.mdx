@@ -69,13 +69,17 @@ const pepper = createPepper({
   secret: [process.env.PW_PEPPER_NEW, process.env.PW_PEPPER_OLD],
 });
 
+const decoy = { algorithm: 'scrypt' }; // the algorithm you hash with
+
 async function login(email, input) {
   const user = await db.users.findByEmail(email);
-  if (!user) return unauthorized();
 
+  // No early return for an unknown email: constantTimeVerify runs a decoy
+  // when user is null, so the response time does not reveal the account.
+  // See Timing defence.
   const candidates = pepper.wrapAll(input);
   for (let i = 0; i < candidates.length; i++) {
-    if (await password.verify(candidates[i], user.pw_hash)) {
+    if (await password.constantTimeVerify(candidates[i], user?.pw_hash, { decoy })) {
       if (i > 0) {
         // Matched under an older pepper — rehash under the current one
         const fresh = await password.scrypt.hash(candidates[0]);

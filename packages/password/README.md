@@ -7,7 +7,7 @@
 [![tests](https://github.com/ExorTek/auth/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ExorTek/auth/actions/workflows/ci.yml)
 [![node](https://img.shields.io/node/v/@exortek/password.svg?color=339933)](https://nodejs.org)
 [![install size](https://packagephobia.com/badge?p=@exortek/password)](https://packagephobia.com/result?p=@exortek/password)
-[![types](https://img.shields.io/badge/types-included-3178C6)](./dist/index.d.ts)
+[![types](https://img.shields.io/badge/types-included-3178C6)](https://auth.memet.dev/#install)
 [![license](https://img.shields.io/npm/l/@exortek/password.svg?color=blue)](https://github.com/ExorTek/auth/blob/master/LICENSE)
 
 Every password-adjacent primitive a backend needs, in one package: four hash algorithms with automatic verify-time
@@ -136,8 +136,10 @@ needsRehash(storedHash: string, {
 ```
 
 `true` when the stored hash's algorithm or parameters are weaker than the target, or when its cost is above the
-`limits` you verify with (verify refuses such a hash, so it can never log in as is). Without `target` the stored
-algorithm is kept and compared against this package's OWASP-2024 defaults. Pair with `verify()` for the
+`limits` you verify with (verify refuses such a hash, so it can never log in as is). Without `target`, the hash is
+compared with the current default parameters of **its own** algorithm, so an Argon2id or bcrypt deployment is not
+flagged on every login. Pass `{ target: 'argon2id' }` (or `'scrypt'`, …) to migrate between algorithms. Before 3.0.0
+the default target was `scrypt`. An unknown `target` throws `UNSUPPORTED_ALGORITHM`. Pair with `verify()` for the
 silent-migration pattern above.
 
 ### `password.identifyAlgorithm(storedHash)`
@@ -218,8 +220,9 @@ generate({
 passphrase({ words?: 8, separator?: '-', capitalize?: false, wordList?: string[] }): string
 ```
 
-CSPRNG rejection-sampling generator (no modulo bias) and a diceware-style passphrase producer. Default alphabet is
-Crockford Base32 minus `0/O/1/I/L` — terminal-safe and human-unambiguous.
+CSPRNG rejection-sampling generator (no modulo bias) and a diceware-style passphrase producer. The default alphabet is
+Crockford-like: 30 characters, no `0/O/1/I/L/U` — terminal-safe and human-unambiguous. It is not Crockford Base32 (32
+characters, with `0` and `1`), so the output does not decode as Base32.
 
 `generate` rejects a `length` under 8 with `INVALID_ARGUMENT`. Pass `allowShort: true` if you need a shorter string,
 and put a strict attempt limit in front of it.
@@ -264,8 +267,9 @@ lives in your KMS / secrets manager, **not** next to the hash table.
 ```ts
 const history = createHistory({ keepLast: 5 });
 if (await history.isReused(newPw, user.previousHashes)) return badRequest('reused');
+const freshHash = await password.scrypt.hash(newPw);
 await db.users.update(user.id, {
-  pw_hash: await password.scrypt.hash(newPw),
+  pw_hash: freshHash,
   previous_hashes: history.append(freshHash, user.previousHashes),
 });
 ```
@@ -380,8 +384,8 @@ hashes, pass a list — `{ mode: ['prehash-v2', 'truncate'] }` — and use `bcry
 ## Unicode normalization
 
 All inputs are NFKC-normalized before hashing so `"café"` (composed) and `"café"` (decomposed) resolve to the same byte
-sequence — same hash across iOS, Android, and macOS keyboards. Pass `{ normalize: false }` to opt out (very rarely
-needed).
+sequence — same hash across iOS, Android, and macOS keyboards. A `Buffer` or `Uint8Array` password is decoded as strict
+UTF-8 and then normalized the same way. Normalization is not configurable: no `hash` or `verify` option turns it off.
 
 ## Highlights
 
@@ -391,8 +395,8 @@ needed).
   the migration hot path.
 - **Silent rehash on login.** `needsRehash` reports parameter drift and cross-algorithm rehashes, so old users
   transparently upgrade to your current defaults.
-- **NFKC by default.** Same password across composed / decomposed Unicode inputs.
-- **Bcrypt 72-byte trap handled.** SHA-256 pre-hash by default — every byte contributes.
+- **NFKC always.** Same password across composed / decomposed Unicode inputs.
+- **Bcrypt 72-byte trap handled.** Keyed HMAC-SHA-256 pre-hash (`prehash-v2`) by default — every byte contributes.
 - **PHC-format everywhere.** Argon2, scrypt, and PBKDF2 emit self-describing strings; bcrypt uses its native format. No
   side database of params.
 - **Timing-safe compare.** All native `crypto.timingSafeEqual`.

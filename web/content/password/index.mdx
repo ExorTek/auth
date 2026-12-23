@@ -84,7 +84,7 @@ await password.pbkdf2.hash(pw)     // → $pbkdf2-sha256$i=600000$…
 
 | Subpath                          | What it exports                                    |
 | -------------------------------- | -------------------------------------------------- |
-| `@exortek/password`              | Everything under a `password.*` namespace          |
+| `@exortek/password`              | Everything but HIBP, also under `password.*`       |
 | `@exortek/password/scrypt`       | `hash` / `verify` / `needsRehash` — zero-dep       |
 | `@exortek/password/pbkdf2`       | Same shape — zero-dep                              |
 | `@exortek/password/argon2`       | Same shape — requires `argon2` peer                |
@@ -94,9 +94,12 @@ await password.pbkdf2.hash(pw)     // → $pbkdf2-sha256$i=600000$…
 | `@exortek/password/policy`       | Rule-based validator                               |
 | `@exortek/password/hibp`         | HIBP k-anonymity client (network)                  |
 
-`createPepper` and `createHistory` are umbrella-only — there's no
-dedicated `/pepper` or `/history` subpath, import them from
-`@exortek/password` directly.
+`verify`, `constantTimeVerify`, `createDecoy`, `needsRehash`,
+`identifyAlgorithm`, `createPepper`, `createHistory`, `createLimiter`,
+`presets`, `PasswordError` and `ErrorCode` are root-only — no subpath
+exports them, so import them from `@exortek/password` directly.
+`createHibpClient` is the other way round: it is exported only from
+`@exortek/password/hibp`, not from the root.
 
 Tree-shakers see through the umbrella, but if you're on a strict bundle
 budget prefer the subpaths — they emit self-contained bundles with no
@@ -114,9 +117,9 @@ router overhead.
   the `argon2` npm package. Bcrypt uses `bcryptjs` (pure JS, but the
   algorithm is 25 years old and well-audited).
 - **Timing-safe compare** in every verify path (`crypto.timingSafeEqual`).
-- **135 unit tests** including PHC round-trip fuzz, RFC KAT vectors, and
-  concurrent-verify race checks. `yarn test` from the workspace root exercises
-  everything.
+- **Tested** with PHC round-trip and malformed-input cases, cost floors
+  and ceilings, and limiter concurrency checks. `yarn test` from the
+  workspace root exercises everything.
 
 <Callout type="info">
   **What this package is not.** It does not run a session, mint reset tokens
