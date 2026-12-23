@@ -72,3 +72,11 @@ test('the CSRF cookie defaults to SameSite=Lax, and strict stays available', asy
   assert.match(await issue({}), /; SameSite=Lax/i);
   assert.match(await issue({ cookieOptions: { sameSite: 'strict' } }), /; SameSite=Strict/i);
 });
+
+test('fastify: the csrf plugins declare the csrfToken request decorator', async () => {
+  const app = Fastify();
+  await app.register(csrfPlugin, { secret: SECRET });
+  await app.ready();
+  assert.equal(app.hasRequestDecorator('csrfToken'), true);
+  await app.close();
+});

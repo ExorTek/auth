@@ -245,14 +245,20 @@ export function redisStore(client, options = {}) {
       return { count, expiresAt: Date.now() + ttl };
     },
 
-    // `read` is called by fixed / sliding which persist their state as
-    // an integer counter (from INCR). Numeric parsing is correct here.
+    // Like `get`: a counter reads as a number, a bucket's state as its
+    // string. An empty counter reads as absent.
     async read(key) {
-      const { count, ttl } = parsePair(await runRead(k(key)));
-      if (!Number.isFinite(count) || count <= 0 || ttl < 0) {
+      const raw = await runRead(k(key));
+      const [countRaw, ttlRaw] = isArray(raw) ? raw : [raw, -1];
+      const ttl = Number(ttlRaw);
+      if (countRaw === null || countRaw === undefined || countRaw === false || ttl < 0) {
         return null;
       }
-      return { count, expiresAt: Date.now() + ttl };
+      const numeric = /^-?\d+$/.test(String(countRaw));
+      if (numeric && Number(countRaw) <= 0) {
+        return null;
+      }
+      return { count: numeric ? Number(countRaw) : countRaw, expiresAt: Date.now() + ttl };
     },
 
     async incr(key, ttlMs) {

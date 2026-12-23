@@ -214,4 +214,15 @@ forEachRedisDriver('security rate-limit redis store', ({ test, client, ns, raw, 
     assert.match(String(state.count), /^9000\|\d+$/);
     assert.ok((await raw.pttl(`${prefix}tb:f:u`)) > 0);
   });
+
+  test('read and get agree on a bucket key', async () => {
+    const store = rateLimit.stores.redis(client(), { prefix: ns('rd') });
+    const bucket = rateLimit.tokenBucket({ capacity: 5, refillRate: 1, store });
+    await bucket.check({ key: 'k' });
+    const key = `tb:${bucket.namespace}k`;
+    const [got, read] = [await store.get(key), await store.read(key)];
+    assert.ok(got);
+    assert.equal(read.count, got.count);
+    assert.equal(typeof read.count, 'string');
+  });
 });

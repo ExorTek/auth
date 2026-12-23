@@ -37,6 +37,16 @@ import {
 const AT_SEND = Symbol('exortek.security.atSend');
 
 /**
+ * @param {import('fastify').FastifyInstance} fastify
+ */
+function decorateCsrfToken(fastify) {
+  // Declared up front so every request object has the same shape.
+  if (!fastify.hasRequestDecorator('csrfToken')) {
+    fastify.decorateRequest('csrfToken', null);
+  }
+}
+
+/**
  * Re-apply the headers a runner asked to keep, over whatever the handler
  * set. Registered once per plugin that may ask.
  *
@@ -205,6 +215,7 @@ export const csrfPlugin = definePlugin(async function csrfPluginImpl(
   /** @type {import('./core.js').CsrfMiddlewareOptions} */ options,
 ) {
   const csrf = normalizeCsrf(options);
+  decorateCsrfToken(fastify);
   attachAtSendHeaders(fastify);
   // preHandler, not onRequest: the form-field token lives in the body,
   // which Fastify has not parsed yet during onRequest.
@@ -247,6 +258,7 @@ export const securityPlugin = definePlugin(async function securityPluginImpl(
     attachRunner(fastify, ctx => runRateLimit(rateLimit, ctx), rateLimit.hook);
   }
   if (csrf) {
+    decorateCsrfToken(fastify);
     attachAtSendHeaders(fastify);
     attachRunner(fastify, ctx => runCsrf(csrf, ctx), 'preHandler');
   }
