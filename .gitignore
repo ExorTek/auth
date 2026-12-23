@@ -4,6 +4,8 @@ node_modules/
 # Build artifacts
 dist/
 *.tsbuildinfo
+# tsc declaration emit; the build bundles it into dist/ and deletes it
+packages/*/.types/
 **.next/
 web/public/_pagefind/
 
@@ -44,7 +46,8 @@ Thumbs.db
 *.tgz
 
 # This is a Yarn repo — only yarn.lock is committed. Block the other
-# package managers' lockfiles from ever landing (preinstall enforces yarn).
+# package managers' lockfiles from ever landing (packageManager in
+# package.json pins Yarn through Corepack).
 package-lock.json
 pnpm-lock.yaml
 npm-shrinkwrap.json

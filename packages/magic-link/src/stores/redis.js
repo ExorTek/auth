@@ -15,13 +15,17 @@
  * `getAndConsume` one script (a consuming verify), `revokeByEmail` two
  * `SMEMBERS` sent together and one script for every link of the email.
  *
- * Safe across workers. Not for Redis Cluster: `put`, `listByEmail` and
- * `revokeByEmail` touch keys in several hash slots, which Cluster refuses
- * with `CROSSSLOT`; use a single instance or a primary with replicas.
- * Works with any client exposing `eval` + `get` + `set` + `del` + `mget`
- * + `smembers`. `ioredis` and `node-redis` take
- * their Lua arguments differently, so the script goes out through the
- * shared dialect-aware helper; both are covered by the integration suite.
+ * Safe across workers. On a Redis Cluster client (ioredis `Cluster`,
+ * node-redis `createCluster`) the record and its email index live in
+ * different hash slots, which a cluster refuses to touch in one command
+ * (`CROSSSLOT`). There `put` writes the record and the index with separate
+ * commands, `listByEmail` reads the records key by key, and `revokeByEmail`
+ * runs one single-key script per link. Every consume, the step that makes
+ * a link single-use, is a script over the record key alone either way.
+ *
+ * Takes an `ioredis` or `node-redis` client. They take their Lua arguments
+ * differently, so the script goes out through the shared dialect-aware
+ * helper; both are covered by the integration suite.
  */
 
 import { assertRedisClient } from '@exortek/shared/redis-guard';
@@ -121,6 +125,23 @@ end
 return count
 `.trim();
 
+// `REVOKE_SCRIPT` for one link, for a cluster, where the record keys of one
+// email live in different slots. KEYS: record. ARGV: now, email, id. Returns
+// 1 when this call consumed the link, 0 when it was left alone, -1 when its
+// index entries should be pruned.
+const REVOKE_ONE_SCRIPT = `${IS_CONSUMED}
+local raw = redis.call('GET', KEYS[1])
+local record = raw and cjson.decode(raw)
+if type(record) ~= 'table' or (record.id == ARGV[3] and record.email ~= ARGV[2]) then
+  return -1
+end
+if record.id == ARGV[3] and not isConsumed(record) then
+  stamp(KEYS[1], raw, ARGV[1])
+  return 1
+end
+return 0
+`.trim();
+
 /**
  * @typedef {object} RedisStoreOptions
  * @property {string} [keyPrefix='mlink:']
@@ -150,7 +171,7 @@ export function redisStore(client, options = {}) {
     wrap,
     wrapRuntime: storeError,
   });
-  const { smembers } = recordStore.helpers;
+  const { smembers, srem, cluster } = recordStore.helpers;
 
   const incrStore = createRedisIncrStore(client, { keyPrefix: `${keyPrefix}rate:`, wrapRuntime: storeError }, wrap);
 
@@ -175,6 +196,11 @@ export function redisStore(client, options = {}) {
       }
       const now = Date.now();
       const ttlMs = toPx((record.expiresAt ?? now + 60_000) - now);
+      if (cluster) {
+        // The record, the index entry and its expiry as separate commands.
+        await recordStore.put(record, ttlMs);
+        return;
+      }
       const keys = isString(record.email) ? [rk(record.id), ik(record.email)] : [rk(record.id)];
       await run('put', PUT_SCRIPT, keys, [JSON.stringify(record), String(ttlMs), record.id]);
     },
@@ -203,6 +229,22 @@ export function redisStore(client, options = {}) {
       const ids = [...new Set([...(current ?? []), ...(legacy ?? [])])];
       if (ids.length === 0) {
         return 0;
+      }
+      if (cluster) {
+        const now = String(Date.now());
+        const outcomes = await Promise.all(
+          ids.map(id => run('revokeByEmail', REVOKE_ONE_SCRIPT, [rk(id)], [now, email, id])),
+        );
+        let count = 0;
+        for (let i = 0; i < ids.length; i++) {
+          const outcome = Number(outcomes[i]);
+          if (outcome === 1) {
+            count++;
+          } else if (outcome === -1) {
+            await Promise.all([srem(ik(email), ids[i]), srem(legacyIk(email), ids[i])]);
+          }
+        }
+        return count;
       }
       const keys = [ik(email), legacyIk(email), ...ids.map(rk)];
       return Number(await run('revokeByEmail', REVOKE_SCRIPT, keys, [String(Date.now()), email, ...ids]));

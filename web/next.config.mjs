@@ -15,7 +15,8 @@ const withNextra = nextra({
   },
 });
 
-// Cloudflare already adds HSTS and `X-Content-Type-Options` at the edge. The
+// Netlify hosts the site (netlify.toml) behind a Cloudflare proxy; the edge
+// already sends HSTS and `X-Content-Type-Options`. The
 // CSP carries only directives that cannot break Next's inline hydration
 // scripts or the analytics beacon: no framing, no <base> hijack, no plugins,
 // forms post only to this origin.

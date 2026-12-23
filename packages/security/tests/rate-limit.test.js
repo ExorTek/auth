@@ -424,10 +424,11 @@ function runScript(client, isIncr, key, args) {
   const live = client.kv.has(key) && client.expiry.get(key) > Date.now();
   if (isIncr) {
     const count = live ? Number(client.kv.get(key)) + 1 : 1;
+    // INCR, then PEXPIRE on the first one: an expiry needs the key to exist.
+    client.kv.set(key, String(count));
     if (!live) {
       client.expiry.set(key, Date.now() + Number(args[0]));
     }
-    client.kv.set(key, String(count));
   } else if (!live) {
     return [0, -1];
   }

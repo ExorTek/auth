@@ -33,6 +33,7 @@ try {
 | `INVALID_PREFIX`    | 400  | Prefix doesn't match `/^[a-z][a-z0-9]{0,15}(_[a-z0-9]{1,15}){0,3}$/`. |
 | `INVALID_PEPPER`    | 400  | Pepper missing / under 16 bytes / wrong type. |
 | `STORE_ERROR`       | 500  | `store.put` threw at create time, or a Redis store command failed. |
+| `STORE_FULL`        | 503  | The memory store holds `maxKeys` live records and refused a new key. |
 
 ## What is **not** thrown
 

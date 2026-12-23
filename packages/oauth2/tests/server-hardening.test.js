@@ -246,11 +246,14 @@ test('refresh: two simultaneous redemptions cannot fork the family', async () =>
   assert.equal(body(await refresh(server, winners[0].refresh_token)).error, 'invalid_grant');
 });
 
-test('refresh: the memory store evicts expired tokens in the background', async () => {
+test('refresh: the memory store evicts expired tokens in the background', async t => {
   const { createRefreshStore } = await import('../src/server/stores.js');
-  const store = createRefreshStore({ sweepIntervalMs: 10 });
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  const sweepers = [];
+  const store = createRefreshStore({ sweepIntervalMs: 1000, sweepers });
   await store.save({ token: 'r1', familyId: 'f1', clientId: 'app', scope: [], expiresAt: Date.now() + 5 });
-  await new Promise(r => setTimeout(r, 40));
+  t.mock.timers.tick(1000);
+  sweepers.forEach(s => s.stop());
   assert.equal(await store.get('r1'), null);
   await store.revokeFamily('f1');
   assert.equal(await store.get('r1'), null);
@@ -411,12 +414,14 @@ function deviceServer(device) {
 }
 
 test('device: polling never extends the device code past its lifetime', async () => {
-  const { server, poll } = deviceServer({ ttl: 80, interval: 0 });
+  // Wide margins: on a loaded CI runner a 40 ms wait inside an 80 ms
+  // lifetime sometimes ran past the expiry.
+  const { server, poll } = deviceServer({ ttl: 600, interval: 0 });
   const da = body(await server.deviceAuthorization(post({ client_id: 'tv' })));
   assert.equal(body(await poll(da.device_code)).error, 'authorization_pending');
-  await new Promise(r => setTimeout(r, 40));
+  await new Promise(r => setTimeout(r, 100));
   assert.equal(body(await poll(da.device_code)).error, 'authorization_pending');
-  await new Promise(r => setTimeout(r, 60));
+  await new Promise(r => setTimeout(r, 600));
   assert.equal(body(await poll(da.device_code)).error, 'expired_token');
   assert.equal(await server.device.getByUserCode(da.user_code, { key: 'test' }), undefined);
 });

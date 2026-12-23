@@ -20,9 +20,8 @@
  * limit and the per-client PAR cap count across nodes.
  *
  * State lives in Redis, so a code issued on one node redeems on any other
- * and the in-memory single-process caveat is gone. Works with any client
- * exposing `get / set / del / mget / sadd / srem / smembers` — `ioredis`,
- * `node-redis@4+`, and `@upstash/redis` are the verified targets.
+ * and the in-memory single-process caveat is gone. Takes an `ioredis` or
+ * `node-redis@4+` client; any other client is refused.
  *
  * The short-lived single-use records (auth code / PAR / device) ride
  * Redis key TTLs, so eviction is the server's job, not ours. The refresh
@@ -85,7 +84,7 @@ function requireGetDel(client) {
  */
 function singleUseStore(client, prefix) {
   assertRedisClient(client, ['get', 'set'], invalidArgument);
-  const helpers = createRedisHelpers(client);
+  const helpers = createRedisHelpers(client, undefined, invalidArgument);
   const getDel = requireGetDel(client);
   return {
     async save(key, record, ttlMs) {
@@ -108,9 +107,7 @@ function singleUseStore(client, prefix) {
         return undefined;
       }
       const ttl = await remainingTtlMs(client, prefix + key);
-      const first = await guard('single-use.redeem: SET NX', () =>
-        helpers.setIfAbsent(`${prefix}redeemed:${key}`, '1', ttl),
-      );
+      const first = await guard('single-use.redeem: SET NX', () => helpers.claimOnce(`${prefix}redeemed:${key}`, ttl));
       return { record, replayed: !first };
     },
   };
@@ -203,7 +200,7 @@ export function createRedisRefreshStore(client, options = {}) {
     // which the grant treats as reuse. The claim lives as long as the
     // family, so a late replay is still caught after the record is gone.
     async rotate(oldToken, next) {
-      const won = await store.helpers.setIfAbsent(claimKey(oldToken), '1', ttlOf(next) ?? CLAIM_FALLBACK_TTL_MS);
+      const won = await store.helpers.claimOnce(claimKey(oldToken), ttlOf(next) ?? CLAIM_FALLBACK_TTL_MS);
       if (!won) {
         return false;
       }
@@ -243,7 +240,7 @@ export function createRedisDeviceStore(client, options = {}) {
   const dk = (/** @type {string} */ deviceCode) => `${prefix}d:${deviceCode}`;
   const uk = (/** @type {string} */ userCode) => `${prefix}u:${userCode}`;
   const pk = (/** @type {string} */ deviceCode) => `${prefix}d:${deviceCode}:polled`;
-  const helpers = createRedisHelpers(client);
+  const helpers = createRedisHelpers(client, undefined, invalidArgument);
   const get = (/** @type {string} */ key) => guard('device: GET', () => client.get(key));
   const del = (/** @type {string} */ key) => guard('device: DEL', () => client.del(key));
   const setWithTTL = (/** @type {string} */ key, /** @type {string} */ value, /** @type {number} */ ttlMs) =>
@@ -260,7 +257,9 @@ export function createRedisDeviceStore(client, options = {}) {
       const record = /** @type {import('../stores.js').DeviceRecord | undefined} */ (
         helpers.parseRecord(await get(dk(deviceCode))) ?? undefined
       );
-      if (!record) {
+      // The key TTL is the expiry, but a key can outlive it (written back by
+      // an update that raced the expiry); the record's own deadline decides.
+      if (!record || (typeof record.expiresAt === 'number' && record.expiresAt <= Date.now())) {
         return undefined;
       }
       // `lastPolledAt` lives on its own key so a poll never rewrites the
@@ -296,6 +295,7 @@ export function createRedisDeviceStore(client, options = {}) {
       }
       const { lastPolledAt: _drop, ...stored } = existing;
       const value = JSON.stringify({ ...stored, ...rest });
+      // `XX`: a code that expired after the read stays gone.
       await guard('device: SET KEEPTTL', () => helpers.setKeepTTL(dk(deviceCode), value));
       if (rest.status === 'redeemed' || rest.status === 'denied') {
         await del(uk(existing.userCode));
@@ -317,7 +317,7 @@ export function createRedisDeviceStore(client, options = {}) {
         return false;
       }
       const ttlMs = Math.max(1, (existing.expiresAt ?? Date.now() + 1000) - Date.now());
-      const claim = () => helpers.setIfAbsent(`${dk(deviceCode)}:redeemed`, '1', ttlMs);
+      const claim = () => helpers.claimOnce(`${dk(deviceCode)}:redeemed`, ttlMs);
       if (!(await guard('device: SET NX', claim))) {
         return false;
       }
@@ -339,7 +339,7 @@ export function createRedisDeviceStore(client, options = {}) {
 export function createRedisRevocationStore(client, options = {}) {
   assertRedisClient(client, ['get', 'set'], invalidArgument);
   const prefix = `${options.keyPrefix ?? DEFAULT_PREFIX}revoked:`;
-  const helpers = createRedisHelpers(client);
+  const helpers = createRedisHelpers(client, undefined, invalidArgument);
   return {
     async revoke(key, ttlMs) {
       await guard('revocation.revoke: SET', () => helpers.setWithTTL(prefix + key, '1', ttlMs));

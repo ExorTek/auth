@@ -54,6 +54,7 @@ made since 2.0.0. Every older line (1.x and 2.x) is end of life and deprecated o
 | Discovery document | `response_modes_supported` included `fragment` | `['query']` without `server` | Nothing. |
 | `createProvider({ server })` | Option did not exist | Extends `server.metadataDocument()`; refuses a server with a different issuer; the oauth2 server adapters stop serving their own `/.well-known/openid-configuration` | Pass `server` so a single discovery document is served. |
 | Cookie name prefixes | `__Host-` / `__Secure-` matched case-sensitively | Matched case-insensitively; a name such as `__host-x` with `secure: false`, a `domain` or a non-`/` path throws | Fix the cookie config. |
+| Outgoing requests (discovery, token, UserInfo) | Run by `@exortek/oauth2` 2.x. Node's `fetch` also served `data:` and `blob:` URLs | Run by `@exortek/oauth2` 3.x. A URL that is not `http:` or `https:` is refused before any request | Nothing for real endpoints. See [oauth2/upgrading](/oauth2/upgrading). |
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node. |
 
 ## Code changes

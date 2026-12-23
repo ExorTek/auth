@@ -21,7 +21,17 @@ const driverError = new Error('connection reset');
 const down = async () => {
   throw driverError;
 };
-const client = { eval: down, get: down, set: down, del: down, sadd: down, srem: down, smembers: down, mget: down };
+const client = {
+  isOpen: true,
+  eval: down,
+  get: down,
+  set: down,
+  del: down,
+  sadd: down,
+  srem: down,
+  smembers: down,
+  mget: down,
+};
 
 function isStoreError(err) {
   assert.ok(err instanceof OAuth2Error);

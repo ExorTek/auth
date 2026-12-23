@@ -31,6 +31,15 @@ export function createIoredisStringClient() {
       return ['0', []];
     },
     async eval() {},
+    async sadd() {
+      return 1;
+    },
+    async srem() {
+      return 1;
+    },
+    async smembers() {
+      return [];
+    },
   };
   Object.defineProperty(client.constructor, 'name', { value: 'Redis' });
   return { client, setCalls };
@@ -44,6 +53,8 @@ export function createIoredisStringClient() {
 export function createNodeRedisStringClient() {
   const setCalls = [];
   class NodeRedisClient {
+    // How the stores recognise node-redis.
+    isOpen = true;
     async set(key, value, opts) {
       setCalls.push({ key, value, opts });
     }
@@ -59,6 +70,15 @@ export function createNodeRedisStringClient() {
       return { cursor: 0, keys: [] };
     }
     async eval() {}
+    async sAdd() {
+      return 1;
+    }
+    async sRem() {
+      return 1;
+    }
+    async sMembers() {
+      return [];
+    }
   }
   return { client: new NodeRedisClient(), setCalls };
 }
@@ -85,6 +105,8 @@ export function createEvalClients(replies) {
   };
   Object.defineProperty(ioredis.constructor, 'name', { value: 'Redis' });
   class NodeRedisClient {
+    // How the stores recognise node-redis.
+    isOpen = true;
     call = null;
     async eval(_script, opts) {
       this.call = opts;

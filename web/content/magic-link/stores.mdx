@@ -100,10 +100,14 @@ link of the email. `incrRate` runs a Lua INCR + PEXPIRE so
 the TTL is bound to the first hit only, matching every other
 rate-limit store in the ecosystem.
 
-Works with `ioredis`, `node-redis@4+`, and `@upstash/redis`.
+Takes an `ioredis` or `node-redis@4+` client; any other client is refused at construction.
 
-<Callout type="warning">
-  **Redis Cluster.** `put`, `listByEmail` and `revokeByEmail` touch keys
-  in several hash slots, so Redis Cluster refuses them with `CROSSSLOT`.
-  Use a single instance or a primary with replicas.
+<Callout type="info">
+  **Redis Cluster.** A link's record and its email index hash to different
+  slots, and a cluster refuses one command over both (`CROSSSLOT`). With an
+  ioredis `Cluster` or a node-redis `createCluster` client the store sends
+  them apart: `put` writes the record, the index entry and the index expiry
+  as three commands, `listByEmail` reads the records key by key, and
+  `revokeByEmail` runs one single-key script per link. Consuming a link is a
+  script over its record key alone, so a link stays single-use.
 </Callout>

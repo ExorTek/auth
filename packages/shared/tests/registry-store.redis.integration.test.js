@@ -9,7 +9,8 @@
 
 import assert from 'node:assert/strict';
 
-import { forEachRedisDriver } from '../test-helpers/redis-drivers.js';
+import { forEachRedisDriver, ROTATION_NOT_ON_CLUSTER } from '../test-helpers/redis-drivers.js';
+import { assertStoreIsolation } from '../test-helpers/store-contract.js';
 import { createRedisRegistryStore } from '../src/registry-store.js';
 
 class StoreError extends Error {
@@ -23,6 +24,43 @@ const future = () => Math.floor(Date.now() / 1000) + 600;
 
 forEachRedisDriver('registry store over redis', ({ test, client, ns, raw }) => {
   const mkStore = suffix => createRedisRegistryStore(binding, { client: client(), keyPrefix: ns(suffix) });
+
+  // A client whose connection drops after Redis ran a script but before the
+  // reply arrived: ioredis resends the command by default, so the script runs
+  // twice and only the second reply reaches the store.
+  const resending = () =>
+    new Proxy(client(), {
+      get(target, prop) {
+        if (prop === 'eval') {
+          return async (...args) => {
+            await target.eval(...args);
+            return target.eval(...args);
+          };
+        }
+        const value = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+
+  test('a resent markUsed still reports the swap it made', async () => {
+    const store = createRedisRegistryStore(binding, { client: resending(), keyPrefix: ns('resend-mark') });
+    await store.add('r', future(), { familyId: 'f', usedAt: null });
+    const result = await store.markUsed('r', 1000);
+    assert.equal(result.swapped, true);
+    assert.equal(result.record.metadata.usedAt, 1000);
+    assert.equal((await store.markUsed('r', 1001)).swapped, false);
+  });
+
+  test('a resent rotate still reports the rotation it made', { notOnCluster: ROTATION_NOT_ON_CLUSTER }, async () => {
+    const store = createRedisRegistryStore(binding, { client: resending(), keyPrefix: ns('resend-rot') });
+    await store.add('p', future(), { familyId: 'f', payload: {}, usedAt: null });
+    const child = { key: 'c', expiresAt: future(), metadata: { familyId: 'f', payload: {}, usedAt: null } };
+    const result = await store.rotate('p', 1000, child, { successor: 'abc' });
+    assert.equal(result.outcome, 'rotated');
+    assert.equal(result.record.metadata.successor, 'abc');
+    assert.equal(await store.has('c'), true);
+    assert.equal((await store.rotate('p', 1001, { ...child, key: 'c2' })).outcome, 'used');
+  });
 
   test('markUsed leaves the stored metadata byte-for-byte intact', async () => {
     const store = mkStore('intact');
@@ -64,6 +102,35 @@ forEachRedisDriver('registry store over redis', ({ test, client, ns, raw }) => {
     const result = await store.markUsed('r', 99);
     assert.equal(result.swapped, false);
     assert.equal(result.record.metadata.usedAt, 7);
+  });
+
+  test('deleteAll refuses an empty filter or an undefined filter value', async () => {
+    const store = mkStore('filter');
+    await store.add('a', future(), { familyId: 'f', userId: 'u' });
+    await store.add('b', future(), { familyId: 'g' });
+    for (const filter of [{}, { userId: undefined }]) {
+      await assert.rejects(() => store.deleteAll(filter), { code: 'STORE_ERROR' });
+    }
+    assert.equal(await store.has('a'), true);
+    assert.equal(await store.has('b'), true);
+  });
+
+  test('shares no object with its caller', async () => {
+    const store = mkStore('isolation');
+    await assertStoreIsolation({
+      put: data => store.add('k', future(), { data }),
+      get: async () => (await store.get('k')).metadata.data,
+    });
+  });
+
+  test('add with a family and deleteAll({ familyId }) work on this topology', async () => {
+    // On a cluster the record and its family index sit in different slots,
+    // so add must not write both from one script, whichever driver it is.
+    const store = mkStore('fam-topo');
+    await store.add('a', future(), { familyId: 'f', usedAt: null });
+    await store.add('b', future(), { familyId: 'f', usedAt: null });
+    assert.equal(await store.deleteAll({ familyId: 'f' }), 2);
+    assert.equal(await store.has('a'), false);
   });
 
   test('markUsed on a missing key returns null', async () => {
@@ -148,58 +215,74 @@ forEachRedisDriver('registry store over redis', ({ test, client, ns, raw }) => {
     metadata: { familyId, payload: { roles: [] }, usedAt: null },
   });
 
-  test('rotate stamps the parent and stores the indexed successor in one step', async () => {
-    const store = mkStore('rot');
-    const payload = { roles: [], id: 12345678901234567, ratio: 0.1 };
-    await store.add('p', future(), { familyId: 'f', payload, usedAt: null });
-    const result = await store.rotate('p', 1000, child('c'), { revokedKey: 'rev:f', successor: 'abc_-1' });
-    assert.equal(result.outcome, 'rotated');
-    const parent = await store.get('p');
-    assert.equal(parent.metadata.usedAt, 1000);
-    assert.equal(parent.metadata.successor, 'abc_-1');
-    assert.deepEqual(parent.metadata.payload, payload);
-    assert.equal((await store.get('c')).metadata.usedAt, null);
-    assert.ok(Number(await raw.pttl(`${ns('rot')}c`)) > 500_000);
-    assert.deepEqual((await raw.smembers(`${ns('rot')}~fam~f`)).sort(), [`${ns('rot')}c`, `${ns('rot')}p`]);
-    assert.equal((await store.markUsed('p', 2)).swapped, false);
-  });
+  test(
+    'rotate stamps the parent and stores the indexed successor in one step',
+    { notOnCluster: ROTATION_NOT_ON_CLUSTER },
+    async () => {
+      const store = mkStore('rot');
+      const payload = { roles: [], id: 12345678901234567, ratio: 0.1 };
+      await store.add('p', future(), { familyId: 'f', payload, usedAt: null });
+      const result = await store.rotate('p', 1000, child('c'), { revokedKey: 'rev:f', successor: 'abc_-1' });
+      assert.equal(result.outcome, 'rotated');
+      const parent = await store.get('p');
+      assert.equal(parent.metadata.usedAt, 1000);
+      assert.equal(parent.metadata.successor, 'abc_-1');
+      assert.deepEqual(parent.metadata.payload, payload);
+      assert.equal((await store.get('c')).metadata.usedAt, null);
+      assert.ok(Number(await raw.pttl(`${ns('rot')}c`)) > 500_000);
+      assert.deepEqual((await raw.smembers(`${ns('rot')}~fam~f`)).sort(), [`${ns('rot')}c`, `${ns('rot')}p`]);
+      assert.equal((await store.markUsed('p', 2)).swapped, false);
+    },
+  );
 
-  test('rotate changes nothing for a used, revoked or missing parent', async () => {
-    const store = mkStore('rot-no');
-    await store.add('p', future(), { familyId: 'f', payload: {}, usedAt: null });
-    await store.markUsed('p', 5);
-    assert.equal((await store.rotate('p', 6, child('c1'))).outcome, 'used');
-    assert.equal(await store.has('c1'), false);
+  test(
+    'rotate changes nothing for a used, revoked or missing parent',
+    { notOnCluster: ROTATION_NOT_ON_CLUSTER },
+    async () => {
+      const store = mkStore('rot-no');
+      await store.add('p', future(), { familyId: 'f', payload: {}, usedAt: null });
+      await store.markUsed('p', 5);
+      assert.equal((await store.rotate('p', 6, child('c1'))).outcome, 'used');
+      assert.equal(await store.has('c1'), false);
 
-    await store.add('q', future(), { familyId: 'g', payload: {}, usedAt: null });
-    await store.add('rev:g', future(), { revoked: true });
-    assert.equal((await store.rotate('q', 6, child('c2', 'g'), { revokedKey: 'rev:g' })).outcome, 'revoked');
-    assert.equal(await store.has('c2'), false);
-    assert.equal((await store.markUsed('q', 7)).swapped, true);
+      await store.add('q', future(), { familyId: 'g', payload: {}, usedAt: null });
+      await store.add('rev:g', future(), { revoked: true });
+      assert.equal((await store.rotate('q', 6, child('c2', 'g'), { revokedKey: 'rev:g' })).outcome, 'revoked');
+      assert.equal(await store.has('c2'), false);
+      assert.equal((await store.markUsed('q', 7)).swapped, true);
 
-    assert.equal(await store.rotate('nope', 6, child('c3')), null);
-    assert.equal(await store.has('c3'), false);
-  });
+      assert.equal(await store.rotate('nope', 6, child('c3')), null);
+      assert.equal(await store.has('c3'), false);
+    },
+  );
 
-  test('rotate treats a parent stamped by an earlier version as used', async () => {
-    const store = mkStore('rot-legacy');
-    await raw.setWithTTL(
-      `${ns('rot-legacy')}p`,
-      JSON.stringify({ expiresAt: future(), metadata: { familyId: 'f', usedAt: 7 } }),
-      600_000,
-    );
-    const result = await store.rotate('p', 9, child('c'));
-    assert.equal(result.outcome, 'used');
-    assert.equal(result.record.metadata.usedAt, 7);
-    assert.equal(await store.has('c'), false);
-  });
+  test(
+    'rotate treats a parent stamped by an earlier version as used',
+    { notOnCluster: ROTATION_NOT_ON_CLUSTER },
+    async () => {
+      const store = mkStore('rot-legacy');
+      await raw.setWithTTL(
+        `${ns('rot-legacy')}p`,
+        JSON.stringify({ expiresAt: future(), metadata: { familyId: 'f', usedAt: 7 } }),
+        600_000,
+      );
+      const result = await store.rotate('p', 9, child('c'));
+      assert.equal(result.outcome, 'used');
+      assert.equal(result.record.metadata.usedAt, 7);
+      assert.equal(await store.has('c'), false);
+    },
+  );
 
-  test('of concurrent rotations of one parent exactly one stores a successor', async () => {
-    const store = mkStore('rot-race');
-    await store.add('p', future(), { familyId: 'f', payload: {}, usedAt: null });
-    const results = await Promise.all([1, 2, 3, 4].map(n => store.rotate('p', n, child(`c${n}`))));
-    assert.equal(results.filter(r => r.outcome === 'rotated').length, 1);
-    const stored = await Promise.all([1, 2, 3, 4].map(n => store.has(`c${n}`)));
-    assert.equal(stored.filter(Boolean).length, 1);
-  });
+  test(
+    'of concurrent rotations of one parent exactly one stores a successor',
+    { notOnCluster: ROTATION_NOT_ON_CLUSTER },
+    async () => {
+      const store = mkStore('rot-race');
+      await store.add('p', future(), { familyId: 'f', payload: {}, usedAt: null });
+      const results = await Promise.all([1, 2, 3, 4].map(n => store.rotate('p', n, child(`c${n}`))));
+      assert.equal(results.filter(r => r.outcome === 'rotated').length, 1);
+      const stored = await Promise.all([1, 2, 3, 4].map(n => store.has(`c${n}`)));
+      assert.equal(stored.filter(Boolean).length, 1);
+    },
+  );
 });

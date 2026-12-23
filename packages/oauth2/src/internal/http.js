@@ -14,11 +14,14 @@
  *     raw `SyntaxError`.
  */
 import { fetchJsonCapped, redactUrl } from '@exortek/shared/fetch-capped';
-import { isArray, isObject, isString } from '@exortek/shared/predicates';
+import { isArray, isObject, isString, isInteger } from '@exortek/shared/predicates';
 import { ErrorCode, OAuth2Error } from './errors.js';
+import { invalidArgument } from './guards.js';
 
 const DEFAULT_TIMEOUT_MS = 8_000;
 const DEFAULT_MAX_RESPONSE_SIZE = 1_048_576; // 1 MB
+/** The longest delay `setTimeout` honours (2^31 - 1 ms). */
+const MAX_TIMER_MS = 2_147_483_647;
 
 /**
  * @typedef {Object} HttpOptions
@@ -48,6 +51,14 @@ async function requestJson(url, init, options = {}) {
     errorCode = ErrorCode.NETWORK_ERROR,
     fetchImpl,
   } = options;
+  // Checked here, where every caller's options meet: NaN, a string or 0
+  // would otherwise surface as a raw TypeError from the fetch guard.
+  if (!isInteger(timeout) || timeout <= 0 || timeout > MAX_TIMER_MS) {
+    throw invalidArgument(`timeout must be an integer between 1 and ${MAX_TIMER_MS} ms`);
+  }
+  if (!isInteger(maxResponseSize) || maxResponseSize <= 0) {
+    throw invalidArgument('maxResponseSize must be a positive integer');
+  }
 
   const {
     response: res,

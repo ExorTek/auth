@@ -24,7 +24,8 @@ the 2.0.0 section of the changelog first, then this page.
 - **Redis Cluster is not supported for the token-pair store.** Refresh
   rotation now runs one Lua script over keys in several hash slots, and
   Redis Cluster refuses it with `CROSSSLOT`. Use a single Redis instance, or
-  a primary with replicas.
+  a primary with replicas. Other store calls work on an ioredis `Cluster` or
+  a node-redis `createCluster` client without a change of key names.
 
 ## What changed
 
@@ -52,6 +53,12 @@ the 2.0.0 section of the changelog first, then this page.
 | Memory store size | Unbounded by default | Default `maxSize` is `1_000_000`; a full store throws `STORE_ERROR`; a `maxSize` that is not a positive integer throws at creation | Raise `maxSize` or use Redis for large deployments. |
 | Memory store with `gc: { strategy: 'lru' }` | Evicted any record at `maxSize` | Evicts only refresh records that were never rotated; tombstones and used records stay until they expire | If only those remain, `add` throws `STORE_ERROR`. Raise `maxSize`. |
 | `revokeAll` of a family written by 2.0.0 on Redis | Scanned the keyspace | No scan; old records stay refused by the family tombstone and expire on their own | Set `scanLegacyFamilies: true` on the Redis store to delete them by scanning. |
+| Redis client driver | Any client with the needed methods. A client that is neither ioredis nor node-redis, such as `@upstash/redis`, got node-redis option shapes it ignores: TTLs were dropped and a `SET NX` claim could succeed twice | Only ioredis (`Redis`, `Cluster`) and node-redis (`createClient`, `createCluster`); another client throws `STORE_ERROR` when the store is created | Use ioredis or node-redis. See below. |
+| Redis family index on a client without `sadd` | Skipped, so revoking the family missed the token | Written by a Lua script; on a cluster client without `sadd` / `sAdd`, `add` throws `STORE_ERROR` | Pass a full client. |
+| `deleteAll({})`, or a filter with an `undefined` value | `{}` matched every record with metadata; an `undefined` value matched every record without that key, revocations included | Throws `STORE_ERROR` in the memory and Redis stores | Check the filter values before the call. See below. |
+| Memory store with `gc: { strategy: 'lru' }` and no `maxSize` | No cap | Capped at `1_000_000` records, as with the other strategies | Set `maxSize` if you need more. |
+| Memory store metadata | `get` returned the stored object itself | Copied in and out with `structuredClone`; metadata it cannot copy, such as a function, throws `STORE_ERROR` | Keep metadata to plain data. Do not change a stored record through an object you got back. |
+| Duration options beyond the `Date` range | `'99999999999999999999y'` or a string of 400 digits gave an expiry of `Infinity` or a meaningless timestamp | More than 8.64e15 ms throws `INVALID_ARGUMENT` | Nothing for real durations. |
 
 ## Error code branches
 
@@ -167,6 +174,33 @@ is used.
   Do not run the token registry on Redis Cluster. The rotation script
   touches keys in several hash slots and fails with `CROSSSLOT`.
 </Callout>
+
+## Redis client
+
+The Redis store takes an ioredis or a node-redis client. Any other client
+throws `STORE_ERROR` when the store is created.
+
+```diff
+- import { Redis } from '@upstash/redis';
+- const client = Redis.fromEnv();
++ import Redis from 'ioredis';
++ const client = new Redis(process.env.REDIS_URL);
+
+  const store = createStore('redis', { client, keyPrefix: 'paseto:rt:' });
+```
+
+A proxy around an ioredis or node-redis client can pass `dialect: 'ioredis'`
+or `dialect: 'node-redis'`. Do not set `dialect` for any other client.
+
+## `deleteAll` filters
+
+```diff
+- await store.deleteAll({ userId });
++ if (userId !== undefined) await store.deleteAll({ userId });
+```
+
+Before, an unset `userId` deleted every record without a `userId`,
+revocations included. Now the call throws `STORE_ERROR`.
 
 ## Full changelog
 

@@ -65,7 +65,7 @@ export function decode(text) {
  * @param {string} text
  * @returns {string}
  */
-export function decodeToString(text) {
+function decodeToString(text) {
   return decode(text).toString('utf8');
 }
 

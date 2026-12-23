@@ -84,6 +84,12 @@ export function declarationOutputs(name) {
 }
 
 /**
+ * Where `tsc` writes the per-file declarations of a package (its tsconfig
+ * `outDir`). Outside `dist/`, so none of them is published.
+ */
+export const TYPES_DIR = '.types';
+
+/**
  * Second-pass config that flattens each entry's tsc-emitted `.d.ts` into a
  * single self-contained declaration file — inlining the `@exortek/shared`
  * types (which ship no `.d.ts` and are never published) so a consumer never
@@ -93,12 +99,15 @@ export function declarationOutputs(name) {
  * (`packages/shared/dist`, gitignored). Real runtime deps and `node:*` stay
  * external so consumers resolve them from their own install.
  *
- * Runs after `tsc` (which produces `dist/<entry>.d.ts`); the bundle overwrites
- * that same file in place.
+ * Runs after `tsc`, which writes its per-file declarations to `.types/` next
+ * to `dist/`. Each entry's `.types/<entry>.d.ts` is bundled into
+ * `dist/<entry>.d.ts` (and its `.d.cts` twin); the package's `build` script then
+ * deletes `.types/`, so the tarball carries only the declaration files its
+ * `exports` map points at.
  *
  * @param {object} pkg              The consuming package's package.json.
  * @param {Record<string, string>} entries  entry name → (unused) source path;
- *   only the keys matter — each names a `dist/<key>.d.ts` to flatten.
+ *   only the keys matter — each names a `.types/<key>.d.ts` to flatten.
  */
 export function createDtsConfig(pkg, entries) {
   const external = createExternal(pkg);
@@ -116,7 +125,7 @@ export function createDtsConfig(pkg, entries) {
   });
 
   return Object.keys(entries).map(name => ({
-    input: `dist/${name}.d.ts`,
+    input: `${TYPES_DIR}/${name}.d.ts`,
     output: declarationOutputs(name),
     external,
     plugins: [plugin, nodeTypesReference()],

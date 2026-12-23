@@ -2,10 +2,9 @@
  * Redis-backed store for challenge single-use enforcement.
  *
  * Cluster-safe: state lives in Redis, so a challenge accepted on one
- * worker cannot be replayed on another. Works with any client exposing
- * `eval(script, numkeys, ...args)` — verified against `ioredis`,
- * `node-redis` v4+, and `@upstash/redis` (HTTP client, runs on
- * Cloudflare Workers / Vercel Edge / Deno Deploy).
+ * worker cannot be replayed on another. Takes an `ioredis` or
+ * `node-redis` v4+ client: the two drivers whose `eval` calling convention
+ * the store speaks.
  *
  * Atomicity: `incr` runs a single Lua script that INCR's the key and
  * PEXPIRE's it only when the key is fresh (count === 1). The TTL

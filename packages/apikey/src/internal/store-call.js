@@ -10,4 +10,5 @@ import { ApiKeyError, ErrorCode } from '../errors.js';
 export const callStore = makeCallStore({
   PackageError: ApiKeyError,
   storeError: (message, extra) => new ApiKeyError(ErrorCode.STORE_ERROR, message, extra),
+  storeFull: (message, extra) => new ApiKeyError(ErrorCode.STORE_FULL, message, extra),
 });

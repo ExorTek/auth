@@ -60,10 +60,11 @@
  */
 
 import { createBoundedMap, isStoreFull } from './bounded-map.js';
-import { isObject, isNonEmptyString, isFiniteNumber, isInteger } from './predicates.js';
+import { isObject, isNonEmptyString, isFiniteNumber, isInteger, isFunction } from './predicates.js';
 import { assertRedisClient } from './redis-guard.js';
-import { createRedisHelpers, detectDialect, evalScript } from './redis-helpers.js';
+import { createRedisHelpers, detectDialect, evalScript, isClusterClient } from './redis-helpers.js';
 import { createSweeper } from './sweeper.js';
+import { attemptId } from './random.js';
 import { errorMessage } from './errors.js';
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
@@ -107,6 +108,31 @@ const SUCCESSOR_PATTERN = /^[A-Za-z0-9_-]+$/;
  */
 function metadataMatches(meta, filter) {
   return !!meta && Object.entries(filter).every(([k, v]) => meta[k] === v);
+}
+
+/**
+ * Refuse a `deleteAll` filter that would match more than the caller meant:
+ * an empty filter matches every record with metadata, and an `undefined`
+ * value (a filter built from an unset variable) matches every record that
+ * lacks the key. Either one would delete revocations wholesale.
+ *
+ * @param {(msg: string) => Error} fail
+ * @param {string} name
+ * @param {unknown} filter
+ * @returns {asserts filter is Record<string, unknown>}
+ */
+function assertFilter(fail, name, filter) {
+  if (!isObject(filter)) {
+    throw fail(`${name}.deleteAll: filter must be an object of metadata key/value pairs`);
+  }
+  const entries = Object.entries(filter);
+  if (entries.length === 0) {
+    throw fail(`${name}.deleteAll: filter must name at least one metadata key`);
+  }
+  const unset = entries.find(([, v]) => v === undefined);
+  if (unset) {
+    throw fail(`${name}.deleteAll: filter.${unset[0]} is undefined`);
+  }
 }
 
 /**
@@ -183,7 +209,7 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
   // forgetting a blacklist entry would un-revoke its token. When no room can be
   // made, and under every other strategy, a full store rejects new records.
   const evicting = strategy === 'lru';
-  const maxSize = gc.maxSize ?? opts.maxSize ?? (evicting ? Infinity : DEFAULT_MEMORY_MAX_SIZE);
+  const maxSize = gc.maxSize ?? opts.maxSize ?? DEFAULT_MEMORY_MAX_SIZE;
   const intervalMs =
     strategy === 'interval' || strategy === 'lru'
       ? Math.max(1000, parseIntervalSeconds(gc.interval ?? '5m') * 1000)
@@ -237,6 +263,18 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
     }
   };
 
+  // Records are copied in and out, so a caller that mutates the metadata it
+  // passed in, or a record it got back, cannot change what is stored. A
+  // Redis store gets the same isolation from JSON.
+  const copy = (/** @type {StoreRecord} */ record) => structuredClone(record);
+  const copyMetadata = (/** @type {Record<string, unknown>} */ metadata, /** @type {string} */ what) => {
+    try {
+      return structuredClone(metadata);
+    } catch (err) {
+      throw fail(`memory-store.${what}: metadata must be cloneable (${errorMessage(err)})`, err);
+    }
+  };
+
   const sweeper = createSweeper(records.sweep, intervalMs);
   if (intervalMs > 0) {
     sweeper.start();
@@ -250,8 +288,9 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       if (!isFiniteNumber(expiresAt)) {
         throw fail('memory-store.add: expiresAt must be a finite NumericDate');
       }
+      const record = { expiresAt, ...(metadata ? { metadata: copyMetadata(metadata, 'add') } : {}) };
       try {
-        put(key, { expiresAt, ...(metadata ? { metadata } : {}) });
+        put(key, record);
       } catch (err) {
         if (isStoreFull(err)) {
           throw fail(`memory-store.add: store is full (maxSize ${maxSize}); raise maxSize or use a Redis store`, err);
@@ -263,15 +302,14 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       return records.get(key) !== undefined;
     },
     async get(key) {
-      return records.get(key) ?? null;
+      const record = records.get(key);
+      return record ? copy(record) : null;
     },
     async delete(key) {
       records.delete(key);
     },
     async deleteAll(filter) {
-      if (!isObject(filter)) {
-        throw fail('memory-store.deleteAll: filter must be an object of metadata key/value pairs');
-      }
+      assertFilter(fail, 'memory-store', filter);
       let count = 0;
       const fam = filter.familyId;
       if (isNonEmptyString(fam)) {
@@ -300,11 +338,11 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       }
       const meta = record.metadata || {};
       if (meta.usedAt != null) {
-        return { swapped: false, record };
+        return { swapped: false, record: copy(record) };
       }
       const updated = { ...record, metadata: { ...meta, usedAt: markNowSec } };
       put(key, updated);
-      return { swapped: true, record: updated };
+      return { swapped: true, record: copy(updated) };
     },
     async rotate(key, markNowSec, child, guard = {}) {
       assertRotateArgs(fail, 'memory-store', child, guard);
@@ -314,14 +352,15 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       }
       const meta = record.metadata || {};
       if (meta.usedAt != null) {
-        return { outcome: 'used', record };
+        return { outcome: 'used', record: copy(record) };
       }
       if (guard.revokedKey && revocationBlocks(records.get(guard.revokedKey), guard.startedAt)) {
-        return { outcome: 'revoked', record };
+        return { outcome: 'revoked', record: copy(record) };
       }
+      const successor = { expiresAt: child.expiresAt, metadata: copyMetadata(child.metadata, 'rotate') };
       // Successor first: a full store refuses it before the parent is spent.
       try {
-        put(child.key, { expiresAt: child.expiresAt, metadata: child.metadata });
+        put(child.key, successor);
       } catch (err) {
         if (isStoreFull(err)) {
           throw fail(
@@ -334,7 +373,7 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       const stamped = { ...meta, usedAt: markNowSec, ...(guard.successor ? { successor: guard.successor } : {}) };
       const updated = { ...record, metadata: stamped };
       put(key, updated);
-      return { outcome: 'rotated', record: updated };
+      return { outcome: 'rotated', record: copy(updated) };
     },
     size() {
       return records.size;
@@ -347,7 +386,8 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
 // REDIS
 
 // Atomically stamp `usedAt` if the record has not been used yet.
-// Returns [swapped(0|1), raw] or nil when the key doesn't exist.
+// ARGV: usedAt, attempt id. Returns [swapped(0|1), raw] or nil when the key
+// doesn't exist.
 //
 // The stamp is spliced onto the front of the stored JSON as a top-level
 // `usedAt` field instead of decoding and re-encoding the record with cjson:
@@ -357,15 +397,36 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
 // payload kept in the metadata. `add` always writes `{"expiresAt":…`, so a
 // record that starts with `{"usedAt":` has been stamped. KEEPTTL keeps the
 // record's expiry.
+//
+// The stamp carries the caller's attempt id (`usedBy`). A client that loses
+// the reply to a dropped connection resends the command (ioredis does by
+// default), and Redis runs the script a second time; finding its own attempt
+// id, the second run reports the swap the first one made instead of a reuse.
 const MARK_USED_LUA = `
 local raw = redis.call('GET', KEYS[1])
 if not raw then return nil end
 if string.sub(raw, 1, 10) == '{"usedAt":' then
+  if string.match(raw, '^{"usedAt":[^,]*,"usedBy":"([^"]*)"') == ARGV[2] then
+    return {1, raw}
+  end
   return {0, raw}
 end
-local stamped = '{"usedAt":' .. ARGV[1] .. ',' .. string.sub(raw, 2)
+local stamped = '{"usedAt":' .. ARGV[1] .. ',"usedBy":"' .. ARGV[2] .. '",' .. string.sub(raw, 2)
 redis.call('SET', KEYS[1], stamped, 'KEEPTTL')
 return {1, stamped}
+`;
+
+// A record write that also indexes it in its family, in one round trip.
+// KEYS: record, family index set. ARGV: record JSON, TTL in ms.
+// The index never expires before the record it points at.
+const ADD_LUA = `
+local ttl = tonumber(ARGV[2])
+redis.call('SADD', KEYS[2], KEYS[1])
+if redis.call('PTTL', KEYS[2]) < ttl then
+  redis.call('PEXPIRE', KEYS[2], ttl)
+end
+redis.call('SET', KEYS[1], ARGV[1], 'PX', ttl)
+return 1
 `;
 
 // One refresh rotation as a single atomic step. Nothing changes unless the
@@ -376,9 +437,10 @@ return {1, stamped}
 // KEYS: parent, successor, family index set, family revocation record.
 // ARGV: usedAt, successor JSON, successor TTL in ms, lineage start (ms, or ''),
 //       sealed successor (or ''), '1' to index the successor, '1' to check the
-//       revocation record.
+//       revocation record, attempt id.
 // Returns nil (no parent), {1, raw} (already used), {2, raw} (revoked) or
-// {3, stamped}.
+// {3, stamped}. A parent already stamped with this call's attempt id is the
+// same rotation resent after a lost reply: it returns {3, raw} again.
 //
 // The parent is stamped the way MARK_USED_LUA does it, by splicing onto the
 // front of the stored JSON, so its metadata is never re-encoded. The decode
@@ -388,6 +450,9 @@ const ROTATE_LUA = `
 local raw = redis.call('GET', KEYS[1])
 if not raw then return nil end
 if string.sub(raw, 1, 10) == '{"usedAt":' then
+  if string.match(raw, '^{"usedAt":[^,]*,"usedBy":"([^"]*)"') == ARGV[8] then
+    return {3, raw}
+  end
   return {1, raw}
 end
 local okParent, parent = pcall(cjson.decode, raw)
@@ -417,7 +482,7 @@ if ARGV[6] == '1' then
   end
 end
 redis.call('SET', KEYS[2], ARGV[2], 'PX', ttl)
-local head = '{"usedAt":' .. ARGV[1]
+local head = '{"usedAt":' .. ARGV[1] .. ',"usedBy":"' .. ARGV[8] .. '"'
 if ARGV[5] ~= '' then
   head = head .. ',"successor":"' .. ARGV[5] .. '"'
 end
@@ -503,7 +568,13 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
   }
 
   const build = (/** @type {string} */ key) => `${keyPrefix}${key}`;
-  const helpers = createRedisHelpers(client, dialect);
+  const helpers = createRedisHelpers(client, dialect, msg => fail(`redis-store: ${msg}`));
+  // A record key and its family index hash to different cluster slots, so a
+  // cluster client cannot write both from one script.
+  const cluster = isClusterClient(client);
+  // One SREM for many members (helpers.srem takes one).
+  const sremMany = (/** @type {string} */ key, /** @type {string[]} */ members) =>
+    isFunction(client.srem) ? client.srem(key, ...members) : client.sRem(key, members);
   // Set of the full record keys of one family. The `~fam~` marker keeps it
   // apart from record keys, which are opaque token ids / hashes.
   const familyKey = (/** @type {string} */ id) => `${keyPrefix}~fam~${id}`;
@@ -512,30 +583,17 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
   // filters without a `familyId`, and with `scanLegacyFamilies` for families
   // written before the index.
   const scanDelete = async (/** @type {Record<string, unknown>} */ filter) => {
-    // Glob-escape the prefix: a `*`, `?` or `[` in it would otherwise
-    // widen the match to keys outside this store.
-    const pattern = `${keyPrefix.replace(/[*?[\]\\]/g, '\\$&')}*`;
-    // Redis cursors are protocol strings. node-redis typed them as numbers
-    // through v5 but requires a string from v6 on, and the declared peer
-    // range admits v6 — so seed a string for both dialects.
-    let cursor = '0';
     let count = 0;
-    do {
-      const result =
-        dialect === 'ioredis'
-          ? await client.scan(cursor, 'MATCH', pattern, 'COUNT', 100)
-          : await client.scan(cursor, { MATCH: pattern, COUNT: 100 });
-      const [nextCursor, keys] = dialect === 'ioredis' ? result : [result.cursor, result.keys];
-      cursor = nextCursor;
+    for await (const keys of helpers.scanPrefix(keyPrefix)) {
       // One MGET and one DEL per SCAN page instead of a round trip per key.
       const values = await helpers.mget(keys);
       const doomed = keys.filter((/** @type {string} */ _fullKey, /** @type {number} */ i) =>
         matchesFilter(values[i], filter),
       );
       if (doomed.length > 0) {
-        count += Number(await client.del(doomed));
+        count += await helpers.del(doomed);
       }
-    } while (String(cursor) !== '0');
+    }
     return count;
   };
 
@@ -556,12 +614,12 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
       // another family); the stored value stays the source of truth.
       const doomed = chunk.filter((_k, j) => matchesFilter(values[j], filter));
       if (doomed.length > 0) {
-        count += Number(await client.del(doomed));
+        count += await helpers.del(doomed);
       }
       if (!onlyFamily) {
         const gone = chunk.filter((_k, j) => values[j] == null || doomed.includes(chunk[j]));
-        for (const k of gone) {
-          await helpers.srem(fKey, k);
+        if (gone.length > 0) {
+          await sremMany(fKey, gone);
         }
       }
     }
@@ -584,6 +642,10 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
       const fullKey = build(key);
       try {
         const fam = familyOf({ metadata });
+        if (fam !== undefined && !cluster) {
+          await evalScript(client, ADD_LUA, [fullKey, familyKey(fam)], [payload, String(ttl * 1000)], dialect);
+          return;
+        }
         if (fam !== undefined) {
           // Index first: a crash between the two writes leaves a harmless
           // stale member, never an unindexed live record.
@@ -625,9 +687,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
       }
     },
     async deleteAll(filter) {
-      if (!isObject(filter)) {
-        throw fail('redis-store.deleteAll: filter must be an object of metadata key/value pairs');
-      }
+      assertFilter(fail, 'redis-store', filter);
       try {
         const fam = filter.familyId;
         if (isNonEmptyString(fam)) {
@@ -649,7 +709,13 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
     },
     async markUsed(key, markNowSec) {
       try {
-        const result = await evalScript(client, MARK_USED_LUA, [build(key)], [String(markNowSec)], dialect);
+        const result = await evalScript(
+          client,
+          MARK_USED_LUA,
+          [build(key)],
+          [String(markNowSec), attemptId()],
+          dialect,
+        );
         if (result == null) {
           return null;
         }
@@ -685,6 +751,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
         guard.successor ?? '',
         fam === undefined ? '0' : '1',
         guard.revokedKey ? '1' : '0',
+        attemptId(),
       ];
       try {
         const result = await evalScript(client, ROTATE_LUA, keys, args, dialect);

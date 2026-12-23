@@ -40,8 +40,9 @@ const store = redisStore(client, { keyPrefix: 'opaque:' }); // default shown
 ```
 
 One key per token (`<keyPrefix><hash>`), native Redis `PX` TTL —
-expiry is Redis's job, not application code. Cluster-safe. Works with
-`ioredis`, `node-redis@4+`, `@upstash/redis`.
+expiry is Redis's job, not application code. Cluster-safe. Takes an
+`ioredis` or `node-redis@4+` client; any other client is refused at
+construction.
 
 ## `customStore(impl)`
 

@@ -48,7 +48,6 @@
     "./record-store": "./src/record-store.js",
     "./custom-store": "./src/custom-store.js",
     "./registry-store": "./src/registry-store.js",
-    "./fastify-plugin": "./src/fastify-plugin.js",
     "./express-adapter": "./src/express-adapter.js",
     "./fastify-adapter": "./src/fastify-adapter.js",
     "./fetch-capped": "./src/fetch-capped.js",

@@ -149,3 +149,27 @@ test('an error message never carries the query of the request URL', async () => 
     });
   }
 });
+
+test('a timeout or size limit that is not a positive integer is INVALID_ARGUMENT before any request', async () => {
+  let requests = 0;
+  handler = (_req, res) => {
+    requests++;
+    res.setHeader('content-type', 'application/json');
+    res.end('{}');
+  };
+  for (const options of [
+    { timeout: 0 },
+    { timeout: Number.NaN },
+    { timeout: 2 ** 31 },
+    { maxResponseSize: 0 },
+    { maxResponseSize: Number.NaN },
+    { maxResponseSize: /** @type {any} */ ('1mb') },
+  ]) {
+    await assert.rejects(
+      getJson(`${base}/limits`, {}, options),
+      err => err instanceof OAuth2Error && err.code === ErrorCode.INVALID_ARGUMENT,
+      JSON.stringify(options),
+    );
+  }
+  assert.equal(requests, 0);
+});

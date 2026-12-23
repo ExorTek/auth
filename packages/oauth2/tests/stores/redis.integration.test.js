@@ -141,6 +141,79 @@ forEachRedisDriver('oauth2 server stores', ({ test, client, ns, raw }) => {
     assert.deepEqual(outcomes.sort(), [false, true]);
   });
 
+  test('a claim resent after a lost reply still wins, and only once', async () => {
+    // ioredis resends a command whose reply was lost to a dropped connection:
+    // the first SET NX ran on the server, only the resent copy answers.
+    const resending = new Proxy(client(), {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target);
+        if (prop === 'set') {
+          return async (...args) => {
+            await value.apply(target, args);
+            return value.apply(target, args);
+          };
+        }
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const refresh = createRedisRefreshStore(resending, { keyPrefix: ns('g1') });
+    const base = { familyId: 'f1', clientId: 'app', scope: [], expiresAt: Date.now() + 60_000 };
+    await refresh.save({ ...base, token: 't1' });
+    assert.equal(await refresh.rotate('t1', { ...base, token: 't2' }), true);
+    assert.equal(await refresh.rotate('t1', { ...base, token: 't3' }), false);
+
+    const devices = createRedisDeviceStore(resending, { keyPrefix: ns('g2') });
+    await devices.save(
+      { deviceCode: 'd1', userCode: 'BCDF-6789', clientId: 'app', scope: [], status: 'pending' },
+      60_000,
+    );
+    await devices.update('d1', { status: 'approved', subject: 'u' });
+    assert.equal(await devices.redeem('d1'), true);
+
+    const codes = createRedisAuthCodeStore(resending, { keyPrefix: ns('g3') });
+    await codes.save('c1', { clientId: 'app' }, 60_000);
+    assert.equal((await codes.redeem('c1')).replayed, false);
+    assert.equal((await codes.redeem('c1')).replayed, true);
+  });
+
+  // The device code expires between the read and the write of an update.
+  test('a device update racing the expiry does not bring the code back', async () => {
+    const keyPrefix = ns('e3');
+    const dk = `${keyPrefix}device:d:d3`;
+    const c = client();
+    const racing = new Proxy(c, {
+      get(target, prop) {
+        if (prop === 'get') {
+          return async key => {
+            const value = await target.get(key);
+            if (key === dk) {
+              await target.del(key);
+            }
+            return value;
+          };
+        }
+        const value = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    await createRedisDeviceStore(c, { keyPrefix }).save(
+      { deviceCode: 'd3', userCode: 'CDFG-3456', clientId: 'app', scope: [], status: 'pending' },
+      60_000,
+    );
+    await createRedisDeviceStore(racing, { keyPrefix }).update('d3', { status: 'approved', subject: 'u' });
+    assert.equal(Number(await raw.exists(dk)), 0);
+  });
+
+  test('a device record past its expiresAt reads as absent and cannot be redeemed', async () => {
+    const keyPrefix = ns('e4');
+    const store = createRedisDeviceStore(client(), { keyPrefix });
+    const record = { deviceCode: 'd4', userCode: 'DFGH-4567', clientId: 'app', scope: [], status: 'approved' };
+    // The key outlives the record's own expiry (written by a racing update).
+    await raw.setWithTTL(`${keyPrefix}device:d:d4`, JSON.stringify({ ...record, expiresAt: Date.now() - 1 }), 60_000);
+    assert.equal(await store.getByDeviceCode('d4'), undefined);
+    assert.equal(await store.redeem('d4'), false);
+  });
+
   test('replay store: a jti is seen once across guards', async () => {
     const store = createRedisReplayStore(client(), { keyPrefix: ns('f') });
     const nodeA = createReplayGuard(store);

@@ -30,6 +30,24 @@ import { isString } from './predicates.js';
  * @property {(reason: FetchFailure, message: string, cause?: unknown) => Error} fail
  */
 
+/** The statuses that carry a `Location` to follow. A 304 is not one of them. */
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * @param {string} url
+ * @returns {string | null}  e.g. `'https:'`, or null when `url` does not parse.
+ */
+function schemeOf(url) {
+  try {
+    return new URL(url).protocol;
+  } catch {
+    return null;
+  }
+}
+
+/** The largest delay `setTimeout` honours; a longer one fires at once. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 /**
  * A URL safe to put in an error message or log line: origin and path only.
  * Credentials (`user:pass@`), the query string and the fragment — where
@@ -73,7 +91,25 @@ function errorCodeHint(err) {
  */
 export async function fetchCapped(url, init, options) {
   const { timeoutMs, maxBytes, signal: externalSignal, fetchImpl = fetch, fail } = options;
+  // Both comparisons below are false for NaN, undefined or a string, which
+  // would switch the cap off; `setTimeout` fires at once for a NaN or an
+  // out-of-range delay. Callers validate their public options, so a bad
+  // value here is a programming error.
+  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
+    throw new TypeError(`fetchCapped: maxBytes must be a positive safe integer; got ${String(maxBytes)}`);
+  }
+  if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMEOUT_MS) {
+    throw new TypeError(`fetchCapped: timeoutMs must be a number in (0, ${MAX_TIMEOUT_MS}]; got ${String(timeoutMs)}`);
+  }
   const shown = redactUrl(url);
+  // Node's fetch also serves `data:` and `blob:` URLs, and a `jwks_uri` or
+  // endpoint taken from remote metadata can be one: only http(s) goes out.
+  const scheme = schemeOf(url);
+  if (scheme !== 'https:' && scheme !== 'http:') {
+    // The rest of such a URL is its payload: only the scheme is shown.
+    const what = scheme ? `a ${scheme} URL` : 'an invalid URL';
+    throw fail('network', `request to ${what} refused: only http: and https: URLs are fetched`);
+  }
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(), timeoutMs);
   const signal = externalSignal ? AbortSignal.any([deadline.signal, externalSignal]) : deadline.signal;
@@ -92,7 +128,7 @@ export async function fetchCapped(url, init, options) {
           fail('network', `request to ${shown} failed${errorCodeHint(err)}`, err);
     }
 
-    if (response.status >= 300 && response.status < 400) {
+    if (REDIRECT_STATUSES.has(response.status)) {
       await response.body?.cancel().catch(() => {});
       throw fail('redirect', `${shown} returned a redirect (${response.status}) — refused for SSRF safety`);
     }
@@ -174,5 +210,7 @@ async function readCapped(response, limit, url, fail) {
   } finally {
     await reader.cancel().catch(() => {});
   }
-  return Buffer.concat(chunks).toString('utf8');
+  // TextDecoder drops a leading byte order mark, as `Response.text()` does;
+  // `Buffer#toString` keeps it and `JSON.parse` then refuses the body.
+  return new TextDecoder('utf-8').decode(Buffer.concat(chunks));
 }

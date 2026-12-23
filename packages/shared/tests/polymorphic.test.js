@@ -3,17 +3,7 @@ import assert from 'node:assert/strict';
 
 import { createHash } from 'node:crypto';
 
-import { resolveOrCall, resolveHashFn, resolveEncoding, randomBuffer } from '../src/polymorphic.js';
-
-test('resolveOrCall: passes value through unchanged', async () => {
-  assert.equal(await resolveOrCall(42), 42);
-  assert.equal(await resolveOrCall('x'), 'x');
-});
-
-test('resolveOrCall: invokes fn with args, awaits result', async () => {
-  assert.equal(await resolveOrCall((a, b) => a + b, 2, 3), 5);
-  assert.equal(await resolveOrCall(async () => 'y'), 'y');
-});
+import { resolveHashFn, resolveEncoding, randomBuffer } from '../src/polymorphic.js';
 
 test('polymorphic re-exports randomBuffer from crypto/random', () => {
   const b = randomBuffer(8);

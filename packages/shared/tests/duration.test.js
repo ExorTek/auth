@@ -115,3 +115,19 @@ test('parseDurationSeconds — rejects bad input', () => {
   assert.throws(() => parseDurationSeconds('abc'), /could not parse/);
   assert.throws(() => parseDurationSeconds('5fortnights'), /unknown time unit/);
 });
+
+test('a value outside the Date range throws instead of returning Infinity or 1e30', () => {
+  for (const input of ['9'.repeat(400), '99999999999999999999y', '99999999999d', 8.64e15 + 2, -(8.64e15 + 2), 1e300]) {
+    assert.throws(() => parseDuration(input), /out of range/, String(input).slice(0, 30));
+  }
+  assert.equal(parseDuration(8.64e15), 8.64e15);
+  assert.equal(parseDuration('100000000d'), 8.64e15);
+});
+
+test('parseDurationSeconds refuses a value outside the Date range', () => {
+  for (const input of ['9'.repeat(400), '99999999999999999999y', 8.64e12 + 1, '8640000000001', 1e300]) {
+    assert.throws(() => parseDurationSeconds(input), /out of range/, String(input).slice(0, 30));
+  }
+  assert.equal(parseDurationSeconds(8.64e12), 8.64e12);
+  assert.equal(parseDurationSeconds('500ms'), 0.5);
+});

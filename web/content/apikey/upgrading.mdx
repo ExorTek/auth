@@ -44,6 +44,13 @@ shape did not change. Most changes are in the middleware responses and in how st
 | `verifyApiKey` / `rehashApiKey` with `peppers` on a key minted without one | `bad_secret` / `false`: turning peppers on locked out every existing key | Verifies with `needsRehash: true`; `rehashApiKey` moves it to the newest pepper | Nothing. Call `rehashApiKey` on `needsRehash` |
 | Redis `revoke` / `revokeAllForUser` under concurrency | Every concurrent caller got `true`; counts included keys another caller revoked | Exactly one caller gets `true`; each key is counted once | Nothing |
 | Memory store `update` | Kept the caller's arrays and objects from the patch | Copies the patch | Nothing |
+| Redis client driver | Any client with the needed methods. A client that is neither ioredis nor node-redis, such as `@upstash/redis`, got node-redis option shapes it ignores: TTLs were dropped and a `SET NX` claim could succeed twice | Only ioredis (`Redis`, `Cluster`) and node-redis (`createClient`, `createCluster`). Another client throws `INVALID_ARGUMENT` when the store is created | Use ioredis or node-redis. See below |
+| Redis client without set commands | Accepted. The per-user index was not written, so `listApiKeys` and `revokeAllForUser` did nothing | `INVALID_ARGUMENT` naming the missing command (`sadd`, `srem`, `smembers` or the camelCase form) when the store is created | Pass a full ioredis or node-redis client |
+| Redis update that races the key's expiry | Wrote the record back without an expiry | Writes nothing; the update reads as not found | Nothing |
+| Custom store method that throws synchronously | The call threw before it returned a Promise | The call returns a rejected Promise | Nothing, if you `await` the call |
+| Memory store size | Unbounded | At most `maxKeys` records (default `100000`). Expired keys are reclaimed first, then a new key is refused with the new code `STORE_FULL` (503) | Size `maxKeys`, or use the Redis store. Handle `STORE_FULL` |
+| Memory store `update` of a revoked key | A patch could clear or change `revokedAt` and `revokedReason` | Both fields in the patch are ignored once the key is revoked, as in the Redis store | Mint a new key instead of un-revoking one |
+| Duration options beyond the `Date` range | `'99999999999999999999y'` or a string of 400 digits gave an expiry of `Infinity` or a meaningless timestamp | More than 8.64e15 ms throws `INVALID_ARGUMENT` | Nothing for real durations |
 
 ## Code changes
 
@@ -89,6 +96,38 @@ A client that checked for the 403 must look for the new error name:
   }
 ```
 
+### Full memory store
+
+The memory store holds at most `maxKeys` records. A full store refuses a new key with `STORE_FULL` instead of growing.
+
+```diff
+- const store = memoryStore();
++ const store = memoryStore({ maxKeys: 500_000 });
+```
+
+```diff
+  try {
+    await createApiKey({ ...options, store });
+  } catch (err) {
+-   if (err instanceof ApiKeyError && err.code === 'STORE_ERROR') retryLater(err.cause);
++   if (err instanceof ApiKeyError && (err.code === 'STORE_ERROR' || err.code === 'STORE_FULL')) retryLater(err.cause);
+  }
+```
+
+### Redis client
+
+The Redis store takes an ioredis or a node-redis client. Any other client throws `INVALID_ARGUMENT` when the store
+is created.
+
+```diff
+- import { Redis } from '@upstash/redis';
++ import Redis from 'ioredis';
+  import { redisStore } from '@exortek/apikey/stores';
+
+- const store = redisStore(Redis.fromEnv());
++ const store = redisStore(new Redis(process.env.REDIS_URL));
+```
+
 ### Frozen `scopes`
 
 ```diff
@@ -109,5 +148,8 @@ During a rolling deploy:
   `revokeAllForUser`. Run bulk revocations from an upgraded instance.
 - Revocations use the same tombstone key in both versions, so a revoked key is refused everywhere.
 - 1.2.0 does not read `<keyPrefix>lu:<id>`, so it can show an older `lastUsedAt`.
+
+Redis Cluster works with an ioredis `Cluster` or a node-redis `createCluster` client, with the same key names. On a
+cluster, multi-key reads and deletes run key by key.
 
 The full list of changes is in the [CHANGELOG](https://github.com/ExorTek/auth/blob/master/packages/apikey/CHANGELOG.md).

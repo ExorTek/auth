@@ -17,7 +17,7 @@ function isStoreError(err) {
 }
 
 test('redis store: a driver failure is STORE_ERROR', async () => {
-  const store = redisStore({ get: down, set: down, del: down });
+  const store = redisStore({ isOpen: true, get: down, set: down, del: down });
   await assert.rejects(store.set('k', {}), isStoreError);
   await assert.rejects(store.set('k', {}, { expiresIn: '1m' }), isStoreError);
   await assert.rejects(store.get('k'), isStoreError);

@@ -6,9 +6,8 @@
  * sweep needed, unlike {@link memoryStore}). Cluster-safe: a token
  * created on one worker is immediately visible to every other.
  *
- * Works with any client exposing `get` / `set` / `del` — verified
- * against `ioredis`, `node-redis@4+`, and `@upstash/redis` via the
- * shared cross-client helpers.
+ * Takes an `ioredis` or `node-redis@4+` client; any other client is
+ * refused.
  *
  * A failed command rejects with `OpaqueError` `STORE_ERROR` (driver error
  * on `cause`).
@@ -41,7 +40,7 @@ const guard = (/** @type {string} */ label, /** @type {() => Promise<any>} */ op
 export function redisStore(client, options = {}) {
   assertRedisClient(client, ['get', 'set', 'del'], invalidArgument);
   const keyPrefix = options.keyPrefix ?? 'opaque:';
-  const helpers = createRedisHelpers(client);
+  const helpers = createRedisHelpers(client, undefined, invalidArgument);
   const rk = (/** @type {string} */ key) => `${keyPrefix}${key}`;
 
   return {

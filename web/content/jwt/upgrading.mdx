@@ -30,7 +30,9 @@ Read the table to find the ones that do.
 - **No new dependencies.** `@exortek/jwt` still has no runtime dependencies.
 - **Redis Cluster.** Refresh rotation now runs one Lua script over keys in
   several hash slots. Redis Cluster refuses it with `CROSSSLOT`. Run the token
-  registry on a single Redis instance, or a primary with replicas.
+  registry on a single Redis instance, or a primary with replicas. Other
+  store calls work on an ioredis `Cluster` or a node-redis `createCluster`
+  client without a change of key names.
 - **Memory store.** Records in the memory store do not survive a restart, so
   every refresh token held there is lost when you deploy the upgrade, as with
   any restart.
@@ -68,6 +70,12 @@ Read the table to find the ones that do.
 | Redis client shape | Checked on first use | A client without `get`, `set`, `del`, `exists`, `scan` or `eval` throws `STORE_ERROR` when the store is created | Pass a full client. |
 | Redis family revoke | `deleteAll({ familyId })` scanned the whole key prefix | Uses a `<prefix>~fam~<familyId>` index set. Records written by 2.0.0 are not in it | See the next section. Set `scanLegacyFamilies: true` to scan for them. |
 | Redis Cluster | Rotation worked | Rotation fails with `CROSSSLOT` | Use a single instance or a primary with replicas. |
+| Redis client driver | Any client with the needed methods. A client that is neither ioredis nor node-redis, such as `@upstash/redis`, got node-redis option shapes it ignores: TTLs were dropped and a `SET NX` claim could succeed twice | Only ioredis (`Redis`, `Cluster`) and node-redis (`createClient`, `createCluster`). Another client throws `STORE_ERROR` when the store is created | Use ioredis or node-redis. See below. |
+| Redis family index on a client without `sadd` | Skipped, so revoking the family missed the token | Written by a Lua script. On a cluster client without `sadd` / `sAdd`, `add` throws `STORE_ERROR` | Pass a full client. |
+| `deleteAll({})`, or a filter with an `undefined` value | `{}` matched every record with metadata. An `undefined` value matched every record without that key. Revocations were deleted too | Throws `STORE_ERROR` in the memory and Redis stores | Check the filter values before the call. See below. |
+| Memory store with `gc.strategy: 'lru'` and no `maxSize` | No cap | Capped at `1_000_000` records, as with the other strategies | Set `maxSize` if you need more. |
+| Memory store metadata | `get` returned the stored object itself | Metadata is copied in and out with `structuredClone`. Metadata it cannot copy, such as a function, throws `STORE_ERROR` | Keep metadata to plain data. Do not change a stored record through an object you got back. |
+| Duration options beyond the `Date` range | `'99999999999999999999y'` or a string of 400 digits gave an expiry of `Infinity` or a meaningless timestamp | More than 8.64e15 ms throws `INVALID_ARGUMENT` | Nothing for real durations. |
 | New exports | None | `tokenPair.verifyAccess` and `verifyAccess` in `@exortek/jwt/token-pair`; `createMemoryStore`, `createRedisStore` in `@exortek/jwt/stores`; `./package.json` | Optional. |
 
 ## Refresh tokens issued by 2.0.0
@@ -179,5 +187,29 @@ do not want.
 
 `verifyAccess` refuses a signed refresh token (`typ: 'refresh+jwt'`) with
 `INVALID_TYP`, even when the verifier holds the refresh key.
+
+### Use ioredis or node-redis for the Redis store
+
+```diff
+- import { Redis } from '@upstash/redis'
+- const client = Redis.fromEnv()
++ import Redis from 'ioredis'
++ const client = new Redis(process.env.REDIS_URL)
+
+  const store = createStore('redis', { client })
+```
+
+A proxy around an ioredis or node-redis client can pass `dialect: 'ioredis'`
+or `dialect: 'node-redis'`. Do not set `dialect` for any other client.
+
+### Check `deleteAll` filters
+
+```diff
+- await store.deleteAll({ userId })
++ if (userId !== undefined) await store.deleteAll({ userId })
+```
+
+Before, an unset `userId` deleted every record without a `userId`,
+revocations included. Now the call throws `STORE_ERROR`.
 
 Full changelog: https://github.com/ExorTek/auth/blob/master/packages/jwt/CHANGELOG.md

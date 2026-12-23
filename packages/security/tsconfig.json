@@ -2,9 +2,8 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": "src",
-    "checkJs": true,
     "types": ["node"],
-    "outDir": "dist"
+    "outDir": ".types"
   },
   "include": ["src/**/*.js"],
   "exclude": ["tests", "dist", "node_modules"]

@@ -194,15 +194,6 @@ describe('createRedisIncrStore', () => {
     assert.equal(res.count, 3);
   });
 
-  test('handles scalar (non-array) response', async () => {
-    const fakeClient = {
-      eval: async () => 1,
-    };
-    const store = createRedisIncrStore(fakeClient);
-    const res = await store.incr('k', 5000);
-    assert.equal(res.count, 1);
-  });
-
   test('default keyPrefix is empty string', async () => {
     let capturedKeys;
     const fakeClient = {
@@ -220,5 +211,64 @@ describe('createRedisIncrStore', () => {
     const wrap = msg => new RangeError(`CUSTOM: ${msg}`);
     assert.throws(() => createRedisIncrStore({}, {}, wrap), /CUSTOM:/);
     assert.throws(() => createRedisIncrStore(null, {}, wrap), /CUSTOM: client is required/);
+  });
+});
+
+describe('incr-store TTL and reply checks', () => {
+  const badTtls = [NaN, undefined, '1000', 0, -1, Infinity, null];
+
+  test('memory incr refuses a TTL that is not a positive finite number', async () => {
+    const store = createMemoryIncrStore({ maxKeys: 2 });
+    try {
+      for (const ttl of badTtls) {
+        await assert.rejects(store.incr('k', /** @type {any} */ (ttl)), err => {
+          assert.equal(err.code, 'STORE_ERROR', `ttl ${String(ttl)}`);
+          return true;
+        });
+      }
+      assert.equal(store._size(), 0, 'no entry is created');
+    } finally {
+      store._stop();
+    }
+  });
+
+  test('memory incr builds the error with wrapRuntime when given', async () => {
+    const store = createMemoryIncrStore({ wrapRuntime: (msg, extra) => new RangeError(`RUNTIME: ${msg}`, extra) });
+    try {
+      await assert.rejects(store.incr('k', NaN), /^RangeError: RUNTIME: incr-store\.incr: ttlMs must be/);
+    } finally {
+      store._stop();
+    }
+  });
+
+  test('redis incr refuses a TTL that is not a positive finite number, before any command', async () => {
+    let calls = 0;
+    const store = createRedisIncrStore({
+      eval: async () => {
+        calls += 1;
+        return [1, 1000];
+      },
+    });
+    for (const ttl of badTtls) {
+      await assert.rejects(store.incr('k', /** @type {any} */ (ttl)), err => {
+        assert.equal(err.code, 'STORE_ERROR', `ttl ${String(ttl)}`);
+        return true;
+      });
+    }
+    assert.equal(calls, 0);
+  });
+
+  test('redis incr refuses a reply that is not [count >= 1, pttl]', async () => {
+    for (const reply of [null, 3, '1', ['x', 'y'], [0, 5], [-1, 5], [1.5, 5], []]) {
+      const store = createRedisIncrStore(
+        { eval: async () => reply },
+        { wrapRuntime: (msg, extra) => new RangeError(msg, extra) },
+      );
+      await assert.rejects(store.incr('k', 1000), err => {
+        assert.ok(err instanceof RangeError, `reply ${JSON.stringify(reply)}`);
+        assert.match(err.message, /incr-store\.incr: unexpected reply/);
+        return true;
+      });
+    }
   });
 });

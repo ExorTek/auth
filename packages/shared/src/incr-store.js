@@ -11,12 +11,39 @@
  */
 
 import { createBoundedMap } from './bounded-map.js';
-import { isInteger } from './predicates.js';
+import { isArray, isInteger } from './predicates.js';
 import { assertRedisClient } from './redis-guard.js';
 import { evalScript, toPx } from './redis-helpers.js';
-import { runStoreOp } from './store-error.js';
+import { runStoreOp, STORE_ERROR, StoreError } from './store-error.js';
 import { createSweeper } from './sweeper.js';
 import { defaultWrap } from './asserts.js';
+
+/**
+ * The store error for a call the store cannot serve: built by the binding
+ * package's `wrapRuntime`, else a {@link StoreError}.
+ *
+ * @param {import('./store-error.js').WrapRuntimeFn | undefined} wrapRuntime
+ * @param {string} message
+ * @returns {Error}
+ */
+function storeFailure(wrapRuntime, message) {
+  const extra = { cause: undefined };
+  return wrapRuntime ? wrapRuntime(message, extra) : new StoreError(STORE_ERROR, message);
+}
+
+/**
+ * A TTL that is not a positive finite number (`NaN`, `undefined`, a string)
+ * would arm an entry that never expires, so it is refused on both stores.
+ *
+ * @param {unknown} ttlMs
+ * @param {import('./store-error.js').WrapRuntimeFn | undefined} wrapRuntime
+ */
+function checkTtl(ttlMs, wrapRuntime) {
+  if (typeof ttlMs !== 'number' || !Number.isFinite(ttlMs) || ttlMs <= 0) {
+    const shown = typeof ttlMs === 'string' ? `the string ${JSON.stringify(ttlMs)}` : String(ttlMs);
+    throw storeFailure(wrapRuntime, `incr-store.incr: ttlMs must be a positive finite number; got ${shown}`);
+  }
+}
 
 // Memory
 
@@ -24,6 +51,7 @@ import { defaultWrap } from './asserts.js';
  * @typedef {object} MemoryIncrStoreOptions
  * @property {number} [maxKeys=10000]  Hard cap on live keys; incr of a new key throws `StoreFullError` (code `STORE_FULL`) when every slot is live.
  * @property {number} [sweepMs=60000]  Interval for the background TTL sweep.
+ * @property {import('./store-error.js').WrapRuntimeFn} [wrapRuntime]  Error factory for a call the store refuses (a bad TTL).
  */
 
 /**
@@ -62,6 +90,7 @@ export function createMemoryIncrStore(options = {}, wrap) {
 
   return {
     async incr(key, ttlMs, hint) {
+      checkTtl(ttlMs, options.wrapRuntime);
       sweeper.start();
       const limit = hint?.limit;
       const existing = map.get(key);
@@ -119,12 +148,18 @@ export function createRedisIncrStore(client, options = {}, wrap) {
 
   return {
     async incr(key, ttlMs) {
+      checkTtl(ttlMs, options.wrapRuntime);
       const raw = await runStoreOp('incr-store.incr: EVAL', options.wrapRuntime, () =>
         evalScript(client, INCR_SCRIPT, [k(key)], [String(toPx(ttlMs))]),
       );
-      const arr = Array.isArray(raw) ? raw : [raw, ttlMs];
-      const count = Number(arr[0]);
-      const pttl = Number(arr[1]);
+      // The script answers `[count, pttl]`, as numbers or (Upstash) strings.
+      // Anything else parsed as a count would be 0 or NaN, which every
+      // caller reads as "first use" or "under the limit": refuse it.
+      const count = isArray(raw) ? Number(raw[0]) : NaN;
+      if (!Number.isSafeInteger(count) || count < 1) {
+        throw storeFailure(options.wrapRuntime, 'incr-store.incr: unexpected reply from EVAL, expected [count, pttl]');
+      }
+      const pttl = Number(/** @type {unknown[]} */ (raw)[1]);
       return { count, expiresAt: Date.now() + (Number.isFinite(pttl) && pttl > 0 ? pttl : ttlMs) };
     },
   };

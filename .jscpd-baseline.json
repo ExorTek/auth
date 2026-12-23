@@ -1,0 +1,8 @@
+{
+  "challenge/src/index.js <> magic-link/src/index.js": 1,
+  "jws/src/internal/errors.js <> jwt/src/internal/errors.js": 1,
+  "jws/src/sign.js <> jws/src/sign.js": 1,
+  "jws/src/verify.js <> jws/src/verify.js": 1,
+  "jwt/src/stores.js <> paseto/src/stores.js": 1,
+  "password/src/internal/verify-record.js <> password/src/internal/verify-record.js": 1
+}

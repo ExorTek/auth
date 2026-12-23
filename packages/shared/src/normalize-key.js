@@ -443,7 +443,7 @@ export function weakRsaModulus(key) {
 }
 
 /** Largest RSA modulus accepted, in bits. */
-export const MAX_RSA_MODULUS_BITS = 8192;
+const MAX_RSA_MODULUS_BITS = 8192;
 
 /** Largest RSA public exponent accepted: 32 bits (65537 needs 17). */
 const MAX_RSA_PUBLIC_EXPONENT = 0xffffffffn;
@@ -458,7 +458,7 @@ const MAX_RSA_PUBLIC_EXPONENT = 0xffffffffn;
  * @param {KeyObject} key
  * @returns {string | undefined}
  */
-export function oversizedRsaKey(key) {
+function oversizedRsaKey(key) {
   const details = key.asymmetricKeyDetails;
   if (typeof details?.modulusLength === 'number' && details.modulusLength > MAX_RSA_MODULUS_BITS) {
     return `RSA modulus is ${details.modulusLength} bits, above the maximum of ${MAX_RSA_MODULUS_BITS}`;

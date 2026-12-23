@@ -33,7 +33,7 @@ interface ApiKeyStore {
 
 ```js
 import { memoryStore } from '@exortek/apikey/stores';
-const store = memoryStore();
+const store = memoryStore({ maxKeys: 100_000 }); // the default
 ```
 
 In-process Map keyed by `id` with a reverse-index Map keyed by
@@ -41,6 +41,12 @@ In-process Map keyed by `id` with a reverse-index Map keyed by
 dev, single-node prod, and tests. Records are deep-copied on `put`,
 on `update` (the patch too) and on every read, so the caller never
 shares an array or object with the stored record.
+
+The store holds at most `maxKeys` records. When it is full, expired
+keys are reclaimed first; if every record is still live (revoked keys
+included), `createApiKey` is refused with `STORE_FULL` (503) rather than
+evicting someone's key. Once a key is revoked, `update` cannot clear or
+rewrite `revokedAt` / `revokedReason`, as with the Redis tombstone.
 
 ## `redisStore(client, options?)`
 
@@ -73,10 +79,8 @@ concurrent revocations, across processes, exactly one returns `true`. `revokeAll
 the keys whose tombstone it claimed. A custom store should keep the same contract: `revoke` returns
 `true` only to the caller that actually revoked the key.
 
-Cluster-safe. Works with any client exposing `get / set / del / sadd /
-srem / smembers / mget` — verified against `ioredis`,
-`node-redis@4+`, and `@upstash/redis` (HTTP client, runs on Cloudflare
-Workers / Vercel Edge / Deno Deploy).
+Cluster-safe. Takes an `ioredis` or `node-redis@4+` client; any other
+client is refused at construction.
 
 ## Bring your own
 

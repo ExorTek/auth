@@ -8,6 +8,7 @@ import {
   makeInvalidArgument,
   makeAssertNonEmptyString,
   makeAssertOptionalString,
+  makeAssertPositiveInt,
   makeAssertStore,
   makeAssertStringArray,
   makeParseDuration,
@@ -25,6 +26,7 @@ const wrap = (message, extra) => new ApiKeyError(ErrorCode.INVALID_ARGUMENT, mes
 export const invalidArgument = makeInvalidArgument(wrap);
 export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 export const assertOptionalString = makeAssertOptionalString(wrap);
+export const assertPositiveInt = makeAssertPositiveInt(wrap);
 export const assertStore = makeAssertStore(wrap);
 export const assertStringArray = makeAssertStringArray(wrap);
 export const parseDuration = makeParseDuration(wrap);

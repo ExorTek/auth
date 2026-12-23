@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { expandIpv6Groups, normalizeIp, readRequestIp, stripZone, unmapIpv4 } from '../src/ip.js';
+import { expandIpv6Groups, normalizeIp, readRequestIp, unmapIpv4 } from '../src/ip.js';
 
 describe('normalizeIp', () => {
   it('unwraps IPv4-mapped addresses and drops the zone id', () => {
@@ -12,7 +12,6 @@ describe('normalizeIp', () => {
   });
 
   it('keeps the two steps separate', () => {
-    assert.equal(stripZone('::ffff:1.2.3.4%en0'), '::ffff:1.2.3.4');
     assert.equal(unmapIpv4('fe80::1%en0'), 'fe80::1%en0');
   });
 });

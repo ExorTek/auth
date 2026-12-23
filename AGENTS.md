@@ -19,8 +19,9 @@ truth for shipping status). For the full designed surface, check
 
 ## Commands
 
-Root scripts are in `package.json`. `yarn release` is a LOCAL fallback publish only; the
-normal path is the `release.yml` Actions workflow (see "Git workflow").
+Root scripts are in `package.json`. Publishing goes only through the
+`release.yml` Actions workflow (see "Git workflow"); `yarn release` just says
+so and exits 1.
 
 Per-package (from inside `packages/<name>/`):
 
@@ -30,7 +31,8 @@ node --test 'tests/**/*.test.js'          # run all tests
 node --test tests/path/to/file.test.js    # run one test file
 ```
 
-**CI** runs `yarn verify` (`typecheck → lint → format:check → test`) on every
+**CI** runs `yarn verify` (`typecheck → lint → format:check → duplication →
+test → publint → shared coverage floor`) on every
 push and PR via `.github/workflows/ci.yml`; it builds all packages first so the
 cross-package `dist` imports resolve. `master` is **branch-protected** — work
 lands through PRs and the CI check must pass. Run `yarn verify` locally before
@@ -246,10 +248,13 @@ straight to `master`.**
 
 1. `yarn changeset:ver` → commit `chore: version packages` → PR → merge (bumps
    versions + writes CHANGELOGs).
-2. Trigger `.github/workflows/release.yml` (`workflow_dispatch`): Actions →
-   Release → Run (the `dry_run` input builds without publishing). It builds
-   and publishes to npm. Then run `scripts/releases.sh --apply` locally: it
-   creates the tags and GitHub Releases, which the workflow does not.
+2. Trigger `.github/workflows/release.yml` (`workflow_dispatch`) on `master`:
+   Actions → Release → Run (the `dry_run` input builds without publishing). It
+   builds, runs `yarn verify` and publishes to npm; a run on any other branch
+   stops before the publish job. Then, on a `master` checkout at the published
+   commit, run `scripts/releases.sh --apply` locally: it creates the tags and
+   GitHub Releases, which the workflow does not, and refuses a package whose
+   npm `gitHead` is not the checked-out commit.
 3. **Auth is npm Trusted Publishing over GitHub OIDC — no stored token.** Each
    `@exortek/*` package needs a trusted publisher on npmjs.com (repo
    `ExorTek/auth`, workflow `release.yml`, action `npm publish`) plus the
@@ -412,8 +417,13 @@ Deliberate constraints — reject PRs that violate them:
 - No `SHA-1`-based JOSE algorithms.
 - No unpinned `x5u` fetches (SSRF surface).
 - No hand-rolled cryptographic primitives — everything delegates to `node:crypto`
-  (which delegates to OpenSSL). The one long-term exception will be post-quantum
-  when `node:crypto` exposes ML-DSA / ML-KEM natively (Node 25/26 timeframe).
+  (which delegates to OpenSSL). **One scoped exception** (see `SECURITY.md`):
+  `@exortek/paseto` implements keyed BLAKE2b and HChaCha20 in JavaScript because
+  OpenSSL exposes neither; both are gated by known-answer tests (RFC 7693
+  Appendix A, the blake2b-kat keyed vector, draft-irtf-cfrg-xchacha §2.2.1, the
+  PASETO v4 vectors). Do not add another. The one long-term exception will be
+  post-quantum when `node:crypto` exposes ML-DSA / ML-KEM natively (Node 25/26
+  timeframe).
 
 ## Notes
 

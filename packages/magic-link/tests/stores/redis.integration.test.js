@@ -172,7 +172,7 @@ forEachRedisDriver('magic-link redis store — consume keeps the record intact',
   });
 });
 
-forEachRedisDriver('magic-link redis store — round trips', ({ test, client, ns, raw }) => {
+forEachRedisDriver('magic-link redis store — round trips', ({ test, client, ns, raw, cluster }) => {
   const SECRET = 'thirty-two-byte-secret-for-magic-tests!';
 
   test('create, verify + consume and revoke send a fixed number of commands', async () => {
@@ -181,7 +181,9 @@ forEachRedisDriver('magic-link redis store — round trips', ({ test, client, ns
     const base = { secret: SECRET, baseUrl: 'https://app.example/v', expiresIn: '15m', store };
 
     const plain = await createMagicLink({ ...base, email: 'a@x.com', maxPendingPerEmail: Infinity });
-    assert.deepEqual(sent.splice(0), ['eval']);
+    // A cluster keeps the record and its index in different slots: the
+    // record, the index entry and the index expiry go out separately.
+    assert.deepEqual(sent.splice(0).sort(), cluster ? ['eval', 'sadd', 'set'] : ['eval']);
     const res = await verifyMagicLink(plain.token, { secret: SECRET, store });
     assert.equal(res.valid, true);
     assert.equal(res.email, 'a@x.com');
@@ -196,7 +198,9 @@ forEachRedisDriver('magic-link redis store — round trips', ({ test, client, ns
     assert.equal((await store.listByEmail('b@x.com')).filter(r => !r.consumedAt).length, 5, 'default cap');
     sent.length = 0;
     assert.equal(await revokeAllForEmail('b@x.com', { store }), 5);
-    assert.deepEqual(sent.splice(0).sort(), ['eval', 'smembers', 'smembers']);
+    // On a cluster: one single-key script per link (six, one already revoked).
+    const evals = cluster ? Array(6).fill('eval') : ['eval'];
+    assert.deepEqual(sent.splice(0).sort(), [...evals, 'smembers', 'smembers']);
   });
 
   test('put indexes the link and gives the index set a bounded TTL in one script', async () => {

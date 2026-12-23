@@ -131,3 +131,57 @@ test('memory store shares no object with its caller (same as Redis)', async () =
     get: async () => (await store.listByUser('u2'))[0].metadata,
   });
 });
+
+test('update cannot undo a revocation, as the Redis tombstone prevents', async () => {
+  const store = memoryStore();
+  await store.put(record('id1', 'u1'));
+  assert.equal(await store.revoke('id1', 'leaked'), true);
+  const before = await store.getById('id1');
+
+  const updated = await store.update('id1', { revokedAt: undefined, revokedReason: 'other', scopes: ['write'] });
+  assert.equal(updated.revokedAt, before.revokedAt);
+  assert.equal(updated.revokedReason, 'leaked');
+  assert.deepEqual(updated.scopes, ['write'], 'the rest of the patch applies');
+
+  const back = await store.getById('id1');
+  assert.equal(back.revokedAt, before.revokedAt);
+  assert.equal(back.revokedReason, 'leaked');
+
+  await store.update('id1', { revokedAt: null });
+  assert.equal((await store.getById('id1')).revokedAt, before.revokedAt);
+});
+
+test('update may set revokedAt on a key that is not revoked yet', async () => {
+  const store = memoryStore();
+  await store.put(record('id1', 'u1'));
+  const updated = await store.update('id1', { revokedAt: 123, revokedReason: 'r' });
+  assert.equal(updated.revokedAt, 123);
+  assert.equal(updated.revokedReason, 'r');
+});
+
+test('a store full of live keys refuses the next one with STORE_FULL', async () => {
+  const store = memoryStore({ maxKeys: 2 });
+  await store.put(record('id1', 'u1'));
+  await store.put(record('id2', 'u1'));
+  await assert.rejects(store.put(record('id3', 'u1')), { code: 'STORE_FULL' });
+  assert.ok(await store.getById('id1'), 'no live key is evicted');
+  assert.equal(store._size(), 2);
+});
+
+test('expired keys are reclaimed to make room', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const store = memoryStore({ maxKeys: 2 });
+  await store.put({ ...record('id1', 'u1'), expiresAt: Date.now() + 1000 });
+  await store.put(record('id2', 'u1'));
+  t.mock.timers.tick(2000);
+  await store.put(record('id3', 'u1'));
+  assert.equal(await store.getById('id1'), null);
+  assert.ok(await store.getById('id3'));
+});
+
+test('maxKeys defaults to 100000 and must be a positive integer', () => {
+  memoryStore();
+  for (const maxKeys of [0, -1, 1.5, NaN, '10']) {
+    assert.throws(() => memoryStore({ maxKeys }), { code: 'INVALID_ARGUMENT' }, String(maxKeys));
+  }
+});

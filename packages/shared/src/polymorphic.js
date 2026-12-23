@@ -11,23 +11,6 @@ import { randomBuffer } from './random.js';
 import { encode as crockfordEncode } from './crockford.js';
 import { isFunction } from './predicates.js';
 
-/**
- * Call `value` with the given args if it's a function, otherwise
- * return it as-is. Async-safe.
- *
- * @template T
- * @template {readonly unknown[]} A
- * @param {T | ((...args: A) => T | Promise<T>)} value
- * @param {A} args
- * @returns {Promise<T>}
- */
-export async function resolveOrCall(value, ...args) {
-  if (typeof value === 'function') {
-    return await /** @type {(...a: A) => T | Promise<T>} */ (value)(...args);
-  }
-  return value;
-}
-
 /** Built-in hash algorithms for refresh-token store-key derivation. */
 const HASH_ALGO_BUILTIN = new Set(['sha256', 'sha384', 'sha512']);
 

@@ -24,7 +24,7 @@ import { defaultWrap } from './asserts.js';
 export const STORE_FULL = 'STORE_FULL';
 
 /** How many of the oldest unprotected entries a scored eviction compares. */
-export const EVICTION_SCAN = 32;
+const EVICTION_SCAN = 32;
 
 /**
  * Raised for a new key when the store is full of protected entries.
@@ -49,6 +49,9 @@ export function isStoreFull(err) {
  * @property {number} [maxKeys=10000]  Hard cap on entries.
  * @property {(entry: V, now: number) => boolean} isExpired  True when the entry may be dropped for free.
  * @property {(entry: V, now: number) => boolean} [isProtected]  True when the entry must never be evicted. Default: all entries.
+ *   A full scan that finds nothing to evict is remembered until an entry is set, removed or swept, so the
+ *   answer may only turn false through `set` or with time (a sweep runs at least once a second while full);
+ *   changing an entry in place may only make it protected.
  * @property {(entry: V) => number} [score]  Eviction weight: the lowest-scored of the oldest
  *   unprotected entries goes first, so an entry worth more (a counter close to its limit)
  *   outlives filler written after it. Without it the oldest unprotected entry goes.
@@ -85,17 +88,24 @@ export function createBoundedMap(options, wrap) {
   /** @type {Map<string, V>} */
   const map = new Map();
   let lastFullSweep = 0;
+  // Set when a scan found every entry protected, so a flood of new keys
+  // against a full store is refused without rescanning each time. Cleared
+  // by anything that can make an entry evictable: a set, a removal or a
+  // sweep (time can lapse a protection, and ensureRoom sweeps once a second).
+  let nothingEvictable = false;
 
   /**
    * @param {string} key
    * @param {V} entry
    */
   function remove(key, entry) {
+    nothingEvictable = false;
     map.delete(key);
     onRemove?.(key, entry);
   }
 
   function sweep() {
+    nothingEvictable = false;
     const now = Date.now();
     for (const [key, entry] of map) {
       if (isExpired(entry, now)) {
@@ -105,6 +115,9 @@ export function createBoundedMap(options, wrap) {
   }
 
   function evictOne() {
+    if (nothingEvictable) {
+      return false;
+    }
     const now = Date.now();
     /** @type {[string, V] | undefined} */
     let victim;
@@ -128,6 +141,7 @@ export function createBoundedMap(options, wrap) {
       }
     }
     if (victim === undefined) {
+      nothingEvictable = true;
       return false;
     }
     remove(victim[0], victim[1]);
@@ -179,6 +193,7 @@ export function createBoundedMap(options, wrap) {
         ensureRoom();
       }
       map.set(key, entry);
+      nothingEvictable = false;
     },
 
     /** @param {string} key */
@@ -195,7 +210,10 @@ export function createBoundedMap(options, wrap) {
     [Symbol.iterator]: () => map.entries(),
 
     sweep,
-    clear: () => map.clear(),
+    clear: () => {
+      nothingEvictable = false;
+      map.clear();
+    },
     get size() {
       return map.size;
     },

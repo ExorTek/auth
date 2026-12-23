@@ -2,7 +2,7 @@ export default [
   {
     files: ['packages/*/src/**/*.js'],
     languageOptions: {
-      ecmaVersion: 2022,
+      ecmaVersion: 'latest',
       sourceType: 'module',
       globals: {
         process: 'readonly',
@@ -43,7 +43,7 @@ export default [
   {
     files: ['packages/*/tests/**/*.test.js', 'packages/shared/test-helpers/**/*.js', 'scripts/tests/**/*.test.js'],
     languageOptions: {
-      ecmaVersion: 2022,
+      ecmaVersion: 'latest',
       sourceType: 'module',
       globals: {
         process: 'readonly',

@@ -1,7 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "checkJs": true,
     "types": ["node"],
     "noEmit": true,
     "incremental": false,

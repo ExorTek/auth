@@ -282,8 +282,8 @@ See `@exortek/apikey/examples/express-server.js` and `fastify-server.js` for a r
 
 `@exortek/apikey/stores` ships two implementations. Any object matching the `ApiKeyStore` interface works — bring your own if you already have a keys table in your DB.
 
-- **`memoryStore()`** — in-process Map with a reverse index by `userId`. Records are deep-copied in (`put`, and the patch of `update`) and out. Not cluster-safe. Fine for dev / single-node prod / tests.
-- **`redisStore(client, { keyPrefix? })`** — layout: `<keyPrefix><id>` (JSON blob) + `<keyPrefix>u:<userId>` (SADD-set of ids). `revoke` claims the tombstone with `SET NX`, so exactly one concurrent caller gets `true`. Cluster-safe. Works with `ioredis`, `node-redis@4+`, `@upstash/redis`.
+- **`memoryStore({ maxKeys? })`** — in-process Map with a reverse index by `userId`. Records are deep-copied in (`put`, and the patch of `update`) and out. Holds at most `maxKeys` records (default 100000): expired keys are reclaimed first, then a new key is refused with `STORE_FULL`. Not cluster-safe. Fine for dev / single-node prod / tests.
+- **`redisStore(client, { keyPrefix? })`** — layout: `<keyPrefix><id>` (JSON blob) + `<keyPrefix>u:<userId>` (SADD-set of ids). `revoke` claims the tombstone with `SET NX`, so exactly one concurrent caller gets `true`. Cluster-safe. Takes an `ioredis` or `node-redis@4+` client; any other client is refused.
 - **`customStore(impl)`** — wrap your own DB-backed implementation. Validates the required methods exist at construction time (not on the first `createApiKey` call) and wraps sync return values in a Promise, so `impl` can be sync or async.
 
 ### The interface
@@ -313,6 +313,7 @@ import { ApiKeyError, ErrorCode } from '@exortek/apikey';
 | `INVALID_PREFIX`    | 400  | Prefix doesn't match the Stripe-style grammar. |
 | `INVALID_PEPPER`    | 400  | Pepper is missing / under 16 bytes / wrong type. |
 | `STORE_ERROR`       | 500  | A store call failed (usually a DB outage); the store's error is on `err.cause`. `verifyApiKey` reports it as `store_unavailable`. |
+| `STORE_FULL`        | 503  | The memory store holds `maxKeys` live records and refused a new key. |
 
 Expected verify failures do NOT throw — they surface as `{ valid: false, reason }`. See the failure-reasons table above.
 

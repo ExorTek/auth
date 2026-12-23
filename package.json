@@ -22,9 +22,11 @@
     "build:watch": "yarn workspaces foreach --all --parallel --exclude web run build:watch",
     "test": "node --test 'packages/*/tests/**/*.test.js' 'scripts/tests/**/*.test.js'",
     "test:coverage": "node --test --experimental-test-coverage 'packages/*/tests/**/*.test.js'",
+    "coverage:shared": "node --test --experimental-test-coverage --test-coverage-include='packages/shared/src/**' --test-coverage-lines=93 'packages/shared/tests/**/*.test.js'",
     "typecheck": "yarn workspaces foreach --all --exclude web run typecheck",
-    "lint": "eslint 'packages/*/src/**/*.js' 'packages/*/tests/**/*.js' 'packages/shared/test-helpers/**/*.js' 'scripts/tests/**/*.js'",
+    "lint": "eslint --max-warnings 0 'packages/*/src/**/*.js' 'packages/*/tests/**/*.js' 'packages/shared/test-helpers/**/*.js' 'scripts/tests/**/*.js'",
     "lint:fix": "eslint --fix 'packages/*/src/**/*.js' 'packages/*/tests/**/*.js' 'packages/shared/test-helpers/**/*.js' 'scripts/tests/**/*.js'",
+    "lint:packages": "yarn workspaces foreach --all --no-private --parallel exec yarn run --top-level publint --strict",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "clean": "yarn workspaces foreach --all --exclude web run clean && rm -rf node_modules/.cache",
@@ -34,9 +36,9 @@
     "docs:check": "node scripts/docs/imports-check.mjs && node scripts/docs/lint-samples.mjs && node scripts/docs/compliance-sync.mjs",
     "changeset": "changeset",
     "changeset:ver": "changeset version && node scripts/security-table.mjs",
-    "release": "yarn npm login && yarn changeset version && yarn build && yarn workspaces foreach --all --topological --no-private npm publish --tolerate-republish --access public && changeset tag",
-    "duplication": "jscpd packages",
-    "verify": "yarn typecheck && yarn lint && yarn format:check && yarn duplication && yarn test"
+    "release": "echo 'Publish through the Release workflow (.github/workflows/release.yml); see CONTRIBUTING.md' >&2 && exit 1",
+    "duplication": "node scripts/duplication.mjs",
+    "verify": "yarn typecheck && yarn lint && yarn format:check && yarn duplication && yarn test && yarn lint:packages && yarn coverage:shared"
   },
   "devDependencies": {
     "@changesets/cli": "^3.2.0",
@@ -54,15 +56,21 @@
     "ioredis": "^6.2.0",
     "jscpd": "^5.4.4",
     "prettier": "^3.10.3",
+    "publint": "^0.3.25",
     "redis": "^6.4.0",
-    "rollup": "^5.2.0",
+    "rollup": "^4.71.1",
     "rollup-plugin-dts": "^6.5.1",
     "typescript": "6.0.3"
   },
-  "engines": {
-    "node": ">=22.10.0"
+  "dependenciesMeta": {
+    "argon2": {
+      "built": true
+    }
   },
-  "packageManager": "yarn@4.19.0",
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "packageManager": "yarn@4.19.0+sha512.2cb9e5a36f7f11f2bc6ff444830d87368d419e0d83b6a0fb6077d3e6fed0f476c9514dff4ba4d84b049bd34ef32954e550f264ad2fbbfebcba6c89e869530bba",
   "//resolutions": "katex: npm advisory 1241206 (katex < 0.18.2; nextra, mermaid and micromark-extension-math ask for 0.16). minimatch: npm advisories 1244623 and 1251034 (minimatch <= 11.0.7; @ts-morph/common asks for ^10). Re-check with `yarn npm audit --all --recursive` after removing one.",
   "resolutions": {
     "@xmldom/xmldom": "^0.9.12",

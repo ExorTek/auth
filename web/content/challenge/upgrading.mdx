@@ -41,6 +41,10 @@ before you rely on new tokens. See [Rolling deploys](#rolling-deploys).
 | Store reply to `incr` that is not `{ count: <positive integer> }` (a bare number, `[count, ttl]`, `{ count: 0 }`, a negative or fractional count) | `replay`, or accepted for `0` and negative counts | `store_unavailable` | Make `incr` resolve to `{ count }`. |
 | `expectedUa` | Did not exist; the `ua` claim was never compared | The token's `ua` must equal it, else `ua_mismatch` | Optional. Add `ua_mismatch` to any exhaustive `switch`. |
 | IP binding | Exact string compare: `::1` and `0:0:0:0:0:0:0:1`, or `::ffff:192.0.2.7` and `192.0.2.7`, failed with `ip_mismatch` | Addresses compared in canonical form | Nothing. |
+| `memoryStore().incr()` TTL | A TTL that was `NaN`, `undefined`, a string or `0` kept the entry forever | Error with `code: 'STORE_ERROR'` | Pass a positive number of milliseconds if you call the store yourself. |
+| `redisStore().incr()` reply | A reply other than `[count, ttl]` was read as a count | A reply other than `[count >= 1, ttl]` is `ChallengeError` `STORE_ERROR` | `verifyChallenge` returns `store_unavailable`. Only direct `incr` callers see the code. |
+| Custom store method that throws synchronously | The call threw before it returned a Promise | The call returns a rejected Promise | Nothing, if you `await` the call. |
+| Duration options beyond the `Date` range | `'99999999999999999999y'` or a string of 400 digits gave an expiry of `Infinity` or a meaningless timestamp | More than 8.64e15 ms throws `ChallengeError` `INVALID_ARGUMENT` | Nothing for real durations. |
 
 ## Code changes
 

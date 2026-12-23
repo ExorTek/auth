@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryRegistryStore, createRedisRegistryStore } from '../src/registry-store.js';
 import { createFakeRedis } from '../test-helpers/fake-redis.js';
+import { assertStoreIsolation } from '../test-helpers/store-contract.js';
 
 // A minimal typed error stand-in for the package error classes.
 class StoreError extends Error {
@@ -248,7 +249,7 @@ test('redis: a client missing a method the store uses is refused at construction
   }
 });
 
-test('redis: the dialect override also applies to the family index expiry', async () => {
+test('redis: the dialect override also applies to the family index write', async () => {
   // A wrapped ioredis client that auto-detection reads as node-redis.
   const calls = [];
   const client = createFakeRedis({ eval: () => 1 });
@@ -260,8 +261,8 @@ test('redis: the dialect override also applies to the family index expiry', asyn
   };
   const store = createRedisRegistryStore(redisBinding, { client, dialect: 'ioredis' });
   await store.add('a', future(), { familyId: 'x' });
-  assert.equal(calls[0][0], 1); // ioredis form: numkeys, key, arg
-  assert.equal(calls[0][1], 'test:~fam~x');
+  // ioredis form: numkeys, keys, args
+  assert.deepEqual(calls[0].slice(0, 3), [2, 'test:a', 'test:~fam~x']);
 });
 
 const rotateChild = (key, familyId = 'f') => ({ key, expiresAt: future(), metadata: unused(familyId) });
@@ -329,4 +330,165 @@ test('redis: scanLegacyFamilies must be a boolean', () => {
     () => createRedisRegistryStore(redisBinding, { client: fakeNodeRedis(), scanLegacyFamilies: 'yes' }),
     err => err instanceof StoreError && err.code === CODE,
   );
+});
+
+test('redis: markUsed and rotate tag each call with a fresh attempt id', async () => {
+  const seen = [];
+  const client = createFakeRedis({
+    eval: ({ args }) => {
+      seen.push(args.at(-1));
+      return null;
+    },
+  });
+  client.scan = async () => ['0', []];
+  const store = createRedisRegistryStore(redisBinding, { client });
+  await store.markUsed('a', 1);
+  await store.markUsed('a', 1);
+  await store.rotate('a', 1, rotateChild('c'));
+  assert.equal(seen.length, 3);
+  assert.equal(new Set(seen).size, 3);
+  for (const id of seen) {
+    assert.match(id, /^[A-Za-z0-9_-]{22}$/);
+  }
+});
+
+test('deleteAll refuses an empty filter or an undefined filter value (memory and Redis)', async () => {
+  const stores = [
+    createMemoryRegistryStore(binding, { gc: { strategy: 'lazy' } }),
+    createRedisRegistryStore(redisBinding, { client: fakeNodeRedis(), dialect: 'node-redis' }),
+  ];
+  for (const store of stores) {
+    await store.add('a', future(), { userId: 'u' });
+    for (const filter of [{}, { userId: undefined }, { familyId: 'f', userId: undefined }]) {
+      await assert.rejects(
+        () => store.deleteAll(filter),
+        err => err instanceof StoreError && err.code === CODE,
+        JSON.stringify(filter),
+      );
+    }
+    assert.equal(await store.has('a'), true);
+  }
+});
+
+test('memory: lru without a cap uses the default cap', () => {
+  const store = createMemoryRegistryStore(binding, { gc: { strategy: 'lru' } });
+  assert.equal(store.maxSize, 1_000_000);
+  store._stop();
+});
+
+test('memory: records do not alias the caller metadata', async () => {
+  const store = createMemoryRegistryStore(binding, { gc: { strategy: 'lazy' } });
+  const metadata = { userId: 'u1', list: [1] };
+  await store.add('a', future(), metadata);
+  metadata.userId = 'evil';
+  metadata.list.push(2);
+  assert.deepEqual((await store.get('a')).metadata, { userId: 'u1', list: [1] });
+
+  const got = await store.get('a');
+  got.metadata.userId = 'evil';
+  got.metadata.list.push(2);
+  assert.deepEqual((await store.get('a')).metadata, { userId: 'u1', list: [1] });
+
+  const used = await store.markUsed('a', 5);
+  used.record.metadata.usedAt = null;
+  assert.equal((await store.markUsed('a', 6)).swapped, false);
+  const again = await store.markUsed('a', 7);
+  again.record.metadata.list.push(3);
+  assert.deepEqual((await store.get('a')).metadata.list, [1]);
+
+  await store.add('p', future(), unused('f'));
+  const child = rotateChild('c');
+  const rotated = await store.rotate('p', 8, child);
+  child.metadata.payload = 'changed';
+  rotated.record.metadata.usedAt = null;
+  assert.equal((await store.get('p')).metadata.usedAt, 8);
+  assert.notEqual((await store.get('c')).metadata.payload, 'changed');
+});
+
+test('memory and Redis registry stores share no object with their caller', async () => {
+  const stores = [
+    createMemoryRegistryStore(binding, { gc: { strategy: 'lazy' } }),
+    createRedisRegistryStore(redisBinding, { client: fakeNodeRedis(), dialect: 'node-redis' }),
+  ];
+  for (const store of stores) {
+    await assertStoreIsolation({
+      put: data => store.add('k', future(), { data }),
+      get: async () => (await store.get('k')).metadata.data,
+    });
+  }
+});
+
+// Count every client command a call sends, by method name.
+function countingClient(client) {
+  const calls = [];
+  const proxy = new Proxy(client, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (typeof value !== 'function' || typeof prop !== 'string') {
+        return value;
+      }
+      return (...args) => {
+        calls.push(prop.toLowerCase());
+        return value.apply(target, args);
+      };
+    },
+  });
+  return { proxy, calls };
+}
+
+test('redis: add with a family is one script round trip', async () => {
+  for (const dialect of ['ioredis', 'node-redis']) {
+    const scripts = [];
+    const fake = createFakeRedis({
+      dialect,
+      eval: ({ keys, args }) => {
+        scripts.push({ keys, args });
+        return 1;
+      },
+    });
+    fake.scan = async () => (dialect === 'ioredis' ? ['0', []] : { cursor: '0', keys: [] });
+    const { proxy, calls } = countingClient(fake);
+    const store = createRedisRegistryStore(redisBinding, { client: proxy, dialect });
+    await store.add('a', future(), { familyId: 'x' });
+    assert.deepEqual(calls, ['eval'], dialect);
+    assert.deepEqual(scripts[0].keys, ['test:a', 'test:~fam~x'], dialect);
+    assert.equal(JSON.parse(scripts[0].args[0]).metadata.familyId, 'x', dialect);
+
+    // Without a family there is nothing to index: one SET.
+    calls.length = 0;
+    await store.add('b', future(), { userId: 'u' });
+    assert.deepEqual(calls, ['set'], dialect);
+  }
+});
+
+test('redis: a cluster client keeps the separate index and record writes', async () => {
+  const fake = createFakeRedis({ eval: () => 1 });
+  fake.scan = async () => ['0', []];
+  fake.nodes = () => [];
+  const { proxy, calls } = countingClient(fake);
+  const store = createRedisRegistryStore(redisBinding, { client: proxy, dialect: 'ioredis' });
+  await store.add('a', future(), { familyId: 'x' });
+  assert.deepEqual(calls, ['sadd', 'eval', 'set']);
+  assert.ok(fake.kv.has('test:a'));
+  assert.ok(fake.sets.get('test:~fam~x').has('test:a'));
+});
+
+test('redis: deleteAll prunes stale family index members with one SREM', async () => {
+  for (const dialect of ['ioredis', 'node-redis']) {
+    const fake = createFakeRedis({ dialect, eval: () => 1 });
+    fake.scan = async () => (dialect === 'ioredis' ? ['0', []] : { cursor: '0', keys: [] });
+    const srems = [];
+    if (dialect === 'ioredis') {
+      fake.srem = async (key, ...members) => (srems.push(members), members.length);
+    } else {
+      fake.sRem = async (key, members) => (srems.push([members].flat()), [members].flat().length);
+    }
+    fake.del = async (...keys) => keys.flat().filter(k => fake.kv.delete(k)).length;
+    fake.sets.set('test:~fam~x', new Set(['test:gone1', 'test:gone2', 'test:live']));
+    fake.kv.set('test:live', JSON.stringify({ expiresAt: future(), metadata: { familyId: 'x', kind: 'r' } }));
+    const store = createRedisRegistryStore(redisBinding, { client: fake, dialect });
+    assert.equal(await store.deleteAll({ familyId: 'x', kind: 'r' }), 1);
+    assert.equal(srems.length, 1, dialect);
+    assert.deepEqual(srems[0].sort(), ['test:gone1', 'test:gone2', 'test:live'], dialect);
+  }
 });

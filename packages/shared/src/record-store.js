@@ -13,7 +13,7 @@
 
 import { StoreFullError, STORE_FULL } from './bounded-map.js';
 import { isFunction, isString, isUndefined } from './predicates.js';
-import { assertRedisClient } from './redis-guard.js';
+import { assertRedisClient, assertRedisCommands } from './redis-guard.js';
 import { createRedisHelpers, evalScript } from './redis-helpers.js';
 import { runStoreOp, StoreError, STORE_ERROR } from './store-error.js';
 import { defaultWrap } from './asserts.js';
@@ -277,7 +277,7 @@ const UPDATE_ATTEMPTS = 5;
  */
 
 /**
- * @param {any} client  Any Redis-compatible client.
+ * @param {any} client  An ioredis or node-redis client.
  * @param {RedisRecordStoreConfig} config
  * `update` without `ttlMs` keeps the key's remaining expiry on a TTL store.
  *
@@ -320,6 +320,34 @@ export function createRedisRecordStore(client, config) {
     throw wrap('record-store: config.touch.field must be a non-empty string');
   }
   const touchPrefix = touch?.prefix ?? 'lu:';
+  // The owner index is a set. A client without set commands would leave
+  // every record unindexed, and "list / revoke all of an owner" would
+  // silently find nothing.
+  assertRedisCommands(
+    client,
+    [
+      ['sadd', 'sAdd'],
+      ['srem', 'sRem'],
+      ['smembers', 'sMembers'],
+    ],
+    wrap,
+  );
+  // A TTL store expires its index sets with a script, or PTTL + PEXPIRE.
+  // With `bestEffortIndexTtl` an index without expiry is accepted.
+  if (ttl && !bestEffortIndexTtl && !isFunction(client.eval)) {
+    try {
+      assertRedisCommands(
+        client,
+        [
+          ['pttl', 'pTTL'],
+          ['pexpire', 'pExpire'],
+        ],
+        wrap,
+      );
+    } catch {
+      throw wrap("record-store: client is missing 'eval()', or 'pttl()' and 'pexpire()' to expire the owner index");
+    }
+  }
 
   // Every command goes through these, so no driver error leaves the store raw.
   /**
@@ -330,7 +358,7 @@ export function createRedisRecordStore(client, config) {
    */
   const guard = (name, command) =>
     /** @type {F} */ ((...args) => runStoreOp(`record-store.${name}`, config.wrapRuntime, () => command(...args)));
-  const raw = createRedisHelpers(client);
+  const raw = createRedisHelpers(client, undefined, wrap);
   const helpers = {
     ...raw,
     mget: guard('mget', raw.mget),
@@ -343,6 +371,7 @@ export function createRedisRecordStore(client, config) {
     setPlain: guard('setPlain', raw.setPlain),
     setKeepTTL: guard('setKeepTTL', raw.setKeepTTL),
     setIfAbsent: guard('setIfAbsent', raw.setIfAbsent),
+    claimOnce: guard('claimOnce', raw.claimOnce),
   };
   const get = guard('get', (/** @type {string} */ key) => client.get(key));
   // `SET key value NX` with no expiry, for stores whose records never expire.
@@ -471,17 +500,19 @@ export function createRedisRecordStore(client, config) {
   }
 
   // An update with no explicit TTL keeps the key's remaining expiry
-  // instead of clearing it.
+  // instead of clearing it. False when the record is gone (it expired or was
+  // deleted after it was read); nothing is written then.
   /**
    * @param {StoredRecord} record
    * @param {number} [ttlMs]
+   * @returns {Promise<boolean>}
    */
   async function rewriteRecord(record, ttlMs) {
     if (ttl && ttlMs === undefined) {
-      await helpers.setKeepTTL(rk(record[idField]), JSON.stringify(record));
-      return;
+      return helpers.setKeepTTL(rk(record[idField]), JSON.stringify(record));
     }
     await writeRecord(record, ttlMs);
+    return true;
   }
 
   /**
@@ -624,7 +655,9 @@ export function createRedisRecordStore(client, config) {
         }
         next = { ...existing, ...patch };
         ttlMs = isFunction(ttl_) ? ttl_(next) : ttl_;
-        await rewriteRecord(next, ttlMs);
+        if (!(await rewriteRecord(next, ttlMs))) {
+          return null;
+        }
       } else {
         // Read, merge, and write back only if nobody wrote in between; else
         // read again. Two updates that cross (a scope change and a rehash)

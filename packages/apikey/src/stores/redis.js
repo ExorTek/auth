@@ -8,9 +8,8 @@
  *   <keyPrefix>u:apikey:<userId> — SADD-set of the user's key ids
  *
  * Cluster-safe: state lives in Redis, so a key put on one worker is
- * immediately visible to every other. Works with any client exposing
- * `get / set / del / sadd / srem / smembers / mget` — verified against
- * `ioredis`, `node-redis@4+`, and `@upstash/redis`.
+ * immediately visible to every other. Takes an `ioredis` or
+ * `node-redis@4+` client; any other client is refused.
  *
  * There is no TTL on the record — API keys are meant to be long-lived
  * and their `expiresAt` field is authoritative.

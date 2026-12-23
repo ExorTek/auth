@@ -48,13 +48,22 @@ PEXPIRE — atomic single-use enforcement, no TOCTOU).
 import Redis from 'ioredis';
 import { redisStore } from '@exortek/challenge/stores';
 
-const client = new Redis(process.env.REDIS_URL);
+const client = new Redis(process.env.REDIS_URL, { autoResendUnfulfilledCommands: false });
 const store = redisStore(client, { keyPrefix: 'chall:' });
 ```
 
-Works with any client exposing `eval(script, numKeys, ...args)` —
-verified against `ioredis`, `node-redis@4+`, and `@upstash/redis` (HTTP
-client, runs on Cloudflare Workers / Vercel Edge / Deno Deploy).
+<Callout type="warning">
+  **Turn off ioredis command resend.** By default ioredis sends a command
+  again when the connection drops before the reply arrives. Redis has
+  usually run the first copy already, so the resent INCR counts the same
+  verify twice and `verifyChallenge` reports the first use of a challenge as
+  a replay. Create the client with `autoResendUnfulfilledCommands: false`:
+  a lost reply then fails the verify with `reason: 'store_unavailable'`, and
+  the client asks for a fresh challenge. `node-redis` does not resend.
+</Callout>
+
+Takes an `ioredis` or `node-redis@4+` client: the two drivers whose `eval`
+calling convention the store speaks.
 
 ## Bring your own
 

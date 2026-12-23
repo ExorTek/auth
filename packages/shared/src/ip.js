@@ -13,7 +13,7 @@ import { isString } from './predicates.js';
  * @param {string} addr
  * @returns {string}
  */
-export function stripZone(addr) {
+function stripZone(addr) {
   return addr.split('%')[0];
 }
 

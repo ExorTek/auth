@@ -14,9 +14,13 @@ import { isVerificationKey } from './internal/key-use.js';
 import {
   assertNonEmptyString,
   assertNonNegativeInt,
+  assertPositiveInt,
   invalidArgument,
   parseNonNegativeDuration,
 } from './internal/guards.js';
+
+/** The longest delay `setTimeout` honours (2^31 - 1 ms). */
+const MAX_TIMER_MS = 2_147_483_647;
 
 /**
  * @typedef {object} RemoteJWKSOptions
@@ -130,9 +134,14 @@ export function createRemoteJWKS(uri, options = {}) {
   }
 
   // A string or NaN here would compare as NaN and switch the bound off.
+  // 0 never worked: a 0 ms timer aborts at once and a 0-byte cap refuses
+  // every body. setTimeout cannot wait longer than 2^31 - 1 ms.
+  assertPositiveInt(maxResponseSize, 'createRemoteJWKS.options.maxResponseSize');
+  assertPositiveInt(timeout, 'createRemoteJWKS.options.timeout');
+  if (timeout > MAX_TIMER_MS) {
+    throw invalidArgument(`createRemoteJWKS.options.timeout must be at most ${MAX_TIMER_MS} ms`);
+  }
   for (const [name, value] of /** @type {const} */ ([
-    ['maxResponseSize', maxResponseSize],
-    ['timeout', timeout],
     ['cooldownMs', cooldownMs],
     ['maxCacheKeys', maxCacheKeys],
   ])) {

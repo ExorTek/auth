@@ -4,11 +4,15 @@ name: Release
 # "chore: version packages" PR (yarn changeset:ver → commit → PR → merge);
 # this workflow only builds and publishes to npm whatever versions currently
 # sit on master. Trigger it from Actions → Release → "Run workflow", or
-# `gh workflow run release.yml`.
+# `gh workflow run release.yml`. It can be dispatched on any branch, but only
+# a run on master publishes; elsewhere it stops after the build, like a dry run.
 #
 # Two jobs, so the publish credential never shares a job with untrusted code:
-#   - build   — installs dependencies (their lifecycle scripts run here) and
-#               builds every package. No id-token, read-only contents.
+#   - build   — installs dependencies without running their install
+#               scripts, builds every package and runs the full
+#               verify (type-check, lint, format, tests) against a Redis
+#               service, so nothing is published that CI would refuse. No
+#               id-token, read-only contents.
 #   - publish — holds the OIDC token, runs in the protected `npm` environment
 #               (create it under Settings → Environments; add required
 #               reviewers so every publish waits for approval). It installs
@@ -31,6 +35,16 @@ concurrency: release
 jobs:
   build:
     runs-on: ubuntu-latest
+
+    # The Redis integration suites run in `yarn verify`, as in ci.yml.
+    services:
+      redis:
+        image: redis:8.4.0-alpine@sha256:4eec4565e45aa0b3966554c866bc73211e281b0b3d89fe9a33c982e6faca809d # 8.4.0-alpine, pinned by index digest
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,8 +53,16 @@ jobs:
         with:
           node-version: 22
       - run: corepack enable
-      - run: yarn install --immutable
+      # No dependency install script runs here either: the build needs no
+      # native module, and a script could otherwise alter the dist/ that the
+      # publish job ships with provenance. argon2 (test-only) loads its
+      # bundled prebuild.
+      - run: yarn install --immutable --mode=skip-build
       - run: yarn build
+      - name: Verify (typecheck + lint + format + test)
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
+        run: yarn verify
 
       # Show exactly what each tarball would contain.
       - name: Pack (dry run)
@@ -56,7 +78,9 @@ jobs:
 
   publish:
     needs: build
-    if: ${{ !inputs.dry_run }}
+    # Publish only from master: a run dispatched on any other ref builds and
+    # verifies, then stops here.
+    if: ${{ !inputs.dry_run && github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-latest
     environment: npm
     permissions:

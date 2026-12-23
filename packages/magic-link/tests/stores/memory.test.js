@@ -156,8 +156,16 @@ test('memoryStore reclaims consumed and expired links to make room', async () =>
   }
 });
 
-test('rejects maxRecords / sweepMs that are not positive integers', () => {
-  for (const options of [{ maxRecords: 0 }, { maxRecords: 1.5 }, { sweepMs: 0 }, { sweepMs: -5 }]) {
+test('rejects a maxRecords that is not a positive integer and a sweepMs below 1000', () => {
+  const bad = [
+    { maxRecords: 0 },
+    { maxRecords: 1.5 },
+    { sweepMs: 0 },
+    { sweepMs: -5 },
+    { sweepMs: 1 },
+    { sweepMs: 999 },
+  ];
+  for (const options of [...bad, { sweepMs: 1000.5 }]) {
     assert.throws(
       () => memoryStore(options),
       err => err instanceof MagicLinkError && err.code === 'INVALID_ARGUMENT',
@@ -214,4 +222,21 @@ test('memory store shares no object with its caller (same as Redis)', async () =
     get: async () => (await store.listByEmail('b@x.com'))[0].metadata,
   });
   store._stop();
+});
+
+test('an expired record reads as absent and cannot be consumed, as on Redis', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const store = memoryStore();
+  try {
+    await store.put(record('id1', 'a@x.com', { expiresAt: Date.now() + 1000 }));
+    await store.put(record('id2', 'a@x.com', { expiresAt: undefined }));
+    t.mock.timers.tick(60_001);
+    assert.equal(await store.getById('id1'), null);
+    assert.equal(await store.getById('id2'), null, 'a record without expiresAt lives 60 s');
+    assert.equal(await store.consume('id1'), false);
+    assert.equal(await store.getAndConsume('id1'), null);
+    assert.deepEqual(await store.listByEmail('a@x.com'), []);
+  } finally {
+    store._stop();
+  }
 });
