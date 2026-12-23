@@ -19,6 +19,16 @@ const server = createServer((req, res) => {
     res.end('x'.repeat(10_000));
     return;
   }
+  if (req.url === '/bom') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('{"keys":[]}')]));
+    return;
+  }
+  if (req.url === '/not-modified') {
+    res.writeHead(304);
+    res.end();
+    return;
+  }
   if (req.url === '/redirect') {
     res.writeHead(302, { location: 'http://169.254.169.254/' });
     res.end();
@@ -145,4 +155,51 @@ test('fetchCapped: a maxBytes or timeoutMs that would switch a guard off throws 
   assert.equal(calls, 0);
   const { text } = await fetchCapped(`${base}/ok`, {}, { timeoutMs: 2_147_483_647, maxBytes: 1000, fetchImpl, fail });
   assert.equal(text, '{}');
+});
+
+test('fetchJsonCapped: a body with a UTF-8 byte order mark parses', async () => {
+  const { body, invalidJson } = await fetchJsonCapped(`${base}/bom`, {}, { timeoutMs: 2000, maxBytes: 1000, fail });
+  assert.equal(invalidJson, false);
+  assert.deepEqual(body, { keys: [] });
+});
+
+test('fetchCapped: a 304 is returned to the caller, not called a redirect', async () => {
+  const { response, text } = await fetchCapped(`${base}/not-modified`, {}, { timeoutMs: 2000, maxBytes: 1000, fail });
+  assert.equal(response.status, 304);
+  assert.equal(text, '');
+});
+
+test('fetchCapped: every redirect status is refused', async () => {
+  for (const status of [301, 302, 303, 307, 308]) {
+    const fetchImpl = async () => new Response(null, { status, headers: { location: 'http://169.254.169.254/' } });
+    await assert.rejects(fetchCapped(`${base}/x`, {}, { timeoutMs: 2000, maxBytes: 1000, fetchImpl, fail }), {
+      reason: 'redirect',
+    });
+  }
+});
+
+test('fetchCapped: a URL that is not http(s) fails without a request', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return new Response('{}');
+  };
+  for (const url of [
+    'data:application/json,{"keys":[]}',
+    'blob:nodedata:abc',
+    'file:///etc/passwd',
+    'ftp://h/x',
+    'nope',
+  ]) {
+    await assert.rejects(fetchCapped(url, {}, { timeoutMs: 2000, maxBytes: 1000, fetchImpl, fail }), err => {
+      assert.equal(err.reason, 'network', url);
+      assert.doesNotMatch(err.message, /keys|passwd/);
+      return true;
+    });
+  }
+  assert.equal(calls, 0);
+  // The global fetch serves data: URLs; the scheme check stops it first.
+  await assert.rejects(fetchCapped('data:application/json,{}', {}, { timeoutMs: 2000, maxBytes: 1000, fail }), {
+    reason: 'network',
+  });
 });
