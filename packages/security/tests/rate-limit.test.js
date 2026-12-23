@@ -545,7 +545,7 @@ test('withBan: short-circuits base limiter while banned', async () => {
       return { allowed: false, remaining: 0, reset: new Date(Date.now() + 60_000), retryAfter: 60 };
     },
   };
-  const limiter = rateLimit.withBan(base, { store, threshold: 1, banDuration: '5m' });
+  const limiter = rateLimit.withBan(base, { store, threshold: 1, banDuration: '5m', name: 'api' });
 
   await limiter.check({ key: 'ip' }); // one denial → hits threshold, bans
   const callsBefore = baseCalls;
@@ -565,7 +565,7 @@ test('withBan: concurrent denials past threshold all land in the ban window (no 
     // A limiter that denies every call — simulates a bucket already at zero.
     check: async () => ({ allowed: false, remaining: 0, reset: new Date(Date.now() + 60_000), retryAfter: 60 }),
   };
-  const limiter = rateLimit.withBan(base, { store, threshold: 5, banDuration: '10m' });
+  const limiter = rateLimit.withBan(base, { store, threshold: 5, banDuration: '10m', name: 'api' });
 
   const results = await Promise.all(Array.from({ length: 20 }, () => limiter.check({ key: 'ip' })));
   assert.equal(
@@ -934,6 +934,62 @@ test('namespace: withBan bans are scoped to the wrapped limiter', async () => {
   await a.check({ key: 'u' }); // denied, ban armed on a
   assert.equal((await a.check({ key: 'u' })).allowed, false);
   assert.equal((await b.check({ key: 'u' })).allowed, true);
+  store._stop();
+});
+
+test('namespace: two withBan(multi()) wrappers on one store keep their bans apart', async () => {
+  const store = rateLimit.stores.memory();
+  const wrap = name =>
+    rateLimit.withBan(
+      rateLimit.multi({
+        limiters: [
+          rateLimit.fixed({ requests: 1, window: '1h', store, name: `${name}-min` }),
+          rateLimit.fixed({ requests: 10, window: '1h', store, name: `${name}-hour` }),
+        ],
+      }),
+      { store, threshold: 1, banDuration: '1h' },
+    );
+  const search = wrap('search');
+  const login = wrap('login');
+  await search.check({ key: 'u' });
+  await search.check({ key: 'u' }); // denied: search bans u
+  assert.equal((await search.check({ key: 'u' })).allowed, false);
+  assert.equal((await login.check({ key: 'u' })).allowed, true);
+  assert.equal(
+    rateLimit.multi({ limiters: [rateLimit.fixed({ requests: 1, window: '1h', store, name: 'a' })], name: 'm' })
+      .namespace,
+    'm:',
+  );
+  store._stop();
+});
+
+test('namespace: withBan over fixed and over sliding with equal settings keep their bans apart', async () => {
+  const store = rateLimit.stores.memory();
+  const opts = { store, threshold: 1, banDuration: '1h' };
+  const fixed = rateLimit.withBan(rateLimit.fixed({ requests: 1, window: '1h', store }), opts);
+  const sliding = rateLimit.withBan(rateLimit.sliding({ requests: 1, window: '1h', store }), opts);
+  await fixed.check({ key: 'u' });
+  await fixed.check({ key: 'u' }); // denied: fixed bans u
+  assert.equal((await fixed.check({ key: 'u' })).allowed, false);
+  assert.equal((await sliding.check({ key: 'u' })).allowed, true);
+  store._stop();
+});
+
+test('namespace: withBan over a limiter without a namespace needs a name', () => {
+  const store = rateLimit.stores.memory();
+  const bare = { check: async () => ({ allowed: true, remaining: 1, reset: null, retryAfter: null }) };
+  assert.throws(() => rateLimit.withBan(bare, { store, threshold: 1, banDuration: '1h' }), /name is required/);
+  assert.throws(
+    () =>
+      rateLimit.withBan(rateLimit.fixed({ requests: 1, window: '1h', store, name: false }), {
+        store,
+        threshold: 1,
+        banDuration: '1h',
+      }),
+    /name is required/,
+  );
+  rateLimit.withBan(bare, { store, threshold: 1, banDuration: '1h', name: false });
+  rateLimit.withBan(bare, { store, threshold: 1, banDuration: '1h', name: 'api' });
   store._stop();
 });
 

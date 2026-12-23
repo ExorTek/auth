@@ -239,8 +239,15 @@ const login = rateLimit.sliding({ requests: 5, window: '15m', store, name: 'logi
 const otp = rateLimit.sliding({ requests: 5, window: '15m', store, name: 'otp' });
 ```
 
-`withBan` scopes its ban keys to the limiter it wraps; pass `name` to override. Upgrading from a version without
-namespaces resets stored counters once, because the key names change.
+The derived namespace names the algorithm too (`f5-900000`, `s5-900000`, `tb5-1`, `lb5-1`), so a `fixed` and a
+`sliding` limiter with equal settings never share keys. `multi()` takes the namespaces of its layers joined with `+`, or
+the `name` you give it.
+
+`withBan` scopes its ban keys to the limiter it wraps; pass `name` to override. A wrapped limiter without a namespace (a
+custom `{ check }`, a limiter with `name: false`, a `multi()` over one) needs `name`, or `name: false` to share the
+unprefixed ban keys on purpose: without it, `withBan` throws.
+
+Upgrading resets stored counters and bans once, because the key names change.
 
 ## Stores
 

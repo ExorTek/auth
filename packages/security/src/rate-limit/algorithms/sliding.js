@@ -25,7 +25,7 @@ export function sliding(config) {
   const windowMs = parseDuration(config.window);
   const limit = config.requests;
   const store = config.store;
-  const ns = namespacePrefix(config, 'sliding', `${limit}-${windowMs}`);
+  const ns = namespacePrefix(config, 'sliding', `s${limit}-${windowMs}`);
   const quota = { limit, window: windowMs / 1000 };
 
   const keyOf = (/** @type {string} */ key, /** @type {number} */ bucketId) => `s:${ns}${key}:${bucketId}`;

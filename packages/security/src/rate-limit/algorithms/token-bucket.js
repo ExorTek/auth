@@ -15,7 +15,7 @@ import { createBucketLimiter } from './bucket.js';
 export function tokenBucket(config) {
   assertBucketOptions(config, 'tokenBucket');
   const { capacity, refillRate, store } = config;
-  const ns = namespacePrefix(config, 'tokenBucket', `${capacity}-${refillRate}`);
+  const ns = namespacePrefix(config, 'tokenBucket', `tb${capacity}-${refillRate}`);
   return createBucketLimiter({
     kind: 'tokenBucket',
     capacity,

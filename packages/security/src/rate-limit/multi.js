@@ -1,7 +1,7 @@
-import { isArray, isFunction } from '@exortek/shared/predicates';
+import { isArray, isFunction, isString } from '@exortek/shared/predicates';
 
 import { invalidArgument } from '../internal/guards.js';
-import { assertLimiter } from './options.js';
+import { assertLimiter, namespacePrefix } from './options.js';
 
 /**
  * Combine multiple limiters into one. A request is allowed only if **every**
@@ -17,7 +17,10 @@ import { assertLimiter } from './options.js';
  * stops the rest: put the per-IP layer first, and a client the IP layer
  * refuses no longer spends the per-account budget of the accounts it tries.
  *
- * @param {{ limiters: Array<import('./index.js').Limiter>, sequential?: boolean }} config
+ * `name` sets the namespace `withBan()` keeps its bans under; by default it
+ * is the layers' namespaces joined with `+`.
+ *
+ * @param {{ limiters: Array<import('./index.js').Limiter>, sequential?: boolean, name?: string | false }} config
  * @returns {import('./index.js').Limiter}
  */
 export function multi(config) {
@@ -32,8 +35,18 @@ export function multi(config) {
     throw invalidArgument('rateLimit.multi: config.sequential must be a boolean');
   }
   const sequential = config.sequential === true;
+  // The namespace withBan() scopes its bans to: the name given, else the
+  // layers' namespaces together. None when a layer has no namespace.
+  const inner = limiters.map(l => l.namespace);
+  const namespace =
+    config.name !== undefined
+      ? namespacePrefix({ name: config.name }, 'multi', '')
+      : inner.every(ns => isString(ns) && ns.length > 0)
+        ? `${inner.map(ns => /** @type {string} */ (ns).slice(0, -1)).join('+')}:`
+        : undefined;
 
   return {
+    namespace,
     // Reset or refund every layer that supports it.
     async reset(input) {
       await Promise.all(limiters.map(l => (isFunction(l.reset) ? l.reset(input) : undefined)));

@@ -46,7 +46,15 @@ export function withBan(limiter, options) {
   const banMs = parseDuration(options.banDuration, 'banDuration');
   const trackingMs = parseDuration(options.trackingWindow ?? options.banDuration, 'trackingWindow');
   const store = options.store;
-  const inherited = limiter.namespace ? limiter.namespace.slice(0, -1) : false;
+  // Ban keys live under the wrapped limiter's namespace, so a ban earned on
+  // one route never bans the client on another limiter of the same store.
+  // Without one to inherit, the caller must name it (or opt out with false).
+  const inherited = limiter.namespace ? limiter.namespace.slice(0, -1) : undefined;
+  if (options.name === undefined && inherited === undefined) {
+    throw invalidArgument(
+      'rateLimit.withBan.options.name is required: the wrapped limiter has no namespace, and without one every withBan on this store would share its bans',
+    );
+  }
   const ns = namespacePrefix({ name: options.name ?? inherited }, 'withBan', '');
 
   return {

@@ -19,7 +19,7 @@ export function fixed(config) {
   const windowMs = parseDuration(config.window);
   const limit = config.requests;
   const store = config.store;
-  const ns = namespacePrefix(config, 'fixed', `${limit}-${windowMs}`);
+  const ns = namespacePrefix(config, 'fixed', `f${limit}-${windowMs}`);
   // Reported on every result so header presets can state the quota.
   const quota = { limit, window: windowMs / 1000 };
 
