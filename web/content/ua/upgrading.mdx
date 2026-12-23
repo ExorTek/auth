@@ -28,21 +28,23 @@ on npm. Most apps need one or two small edits: the default Client Hints shrank,
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Run Node 22.10 or later. |
 | Client Hints the middleware asks for | `Accept-CH` and `Vary` listed every hint in `ACCEPT_CH` | Only `sec-ch-ua`, `sec-ch-ua-mobile` and `sec-ch-ua-platform` | Pass `hints: 'all'`, or a list of header names, to ask for more. |
 | Client Hints the middleware parses | Every hint header on the request | Only the hints in `hints` (all of them when `sendAcceptCH: false`) | Full version, platform version, model, architecture and form factor are no longer applied by default. Pass `hints: 'all'` if you read them. |
-| `parse()` result sections | Plain objects, shared through the parse cache | `browser`, `os`, `device`, `engine` and `cpu` are frozen | Copy a section before you change it: `{ ...result.browser }`. Assignment throws a `TypeError` in strict code (ES modules). |
+| `parse()` result | Plain objects, shared through the parse cache | The result and its `browser`, `os`, `device`, `engine` and `cpu` sections are frozen | Copy before you change it: `{ ...result.browser }`. Assignment throws a `TypeError` in strict code (ES modules). |
 | Bad options | Accepted or ignored; some failed later with a `TypeError` | Throw `UaError` with `code === ErrorCode.INVALID_ARGUMENT` (status 400) | Fix the options. Catch `UaError`, not `TypeError`. A missing or odd User-Agent or header still never throws. |
 | `parse` options | Anything accepted | `options` and `options.headers` must be objects; `clientHints` must be a boolean | Pass `undefined` instead of `null`. |
 | `satisfies` | A bad `result` or `conditions` failed with a `TypeError` or returned `false` | A non-object `result` or `conditions`, or a condition that is not a string, throws `UaError` | Pass condition values as strings, such as `'>=120'`. |
 | `createBotDetector` | A bad `extraPatterns` failed on the first detection | Checked when the detector is created | Pass an array of `{ pattern: RegExp, name: string, category?: string }`. |
 | `createFingerprint` / `fingerprintRequest` | A missing input, bad flags or an unknown `algorithm` failed later or with a plain `Error` | Throw `UaError`: missing input or request, non-object `headers`, non-boolean `includeIP` / `subnet` / `strict`, empty or unsupported `algorithm` | Fix the call. |
-| `uaMiddleware` / `uaPlugin` options | Anything accepted | Non-boolean `clientHints` / `sendAcceptCH` / `detectBots`, empty `attach` or `property`, non-function `onUnknown` / `onBot` / `onParsed` throw at setup | Fix the options. |
+| `uaMiddleware` / `uaPlugin` options | Anything accepted; a bad hint was a `500` on every request | Non-boolean `clientHints` / `sendAcceptCH` / `detectBots`, empty `attach` or `property`, an `attach` / `property` that names a prototype member, a hint that is not an HTTP header name, and non-function `onUnknown` / `onBot` / `onParsed` throw at setup | Fix the options. |
 | `botGuard` / `botGuardPlugin` `allow` / `deny` | A plain string was accepted and blocked nothing | Must be an array or `Set` of category names; a string throws | Wrap a single category in an array. |
 | `botGuard` / `botGuardPlugin` other options | Anything accepted | Non-boolean `denyAll`, a `status` outside 100 to 599 and non-function `onBlocked` / `onAllowed` throw | Fix the options. |
 | `botGuard` `status: undefined` | Replaced the default 403 with `undefined` | Means the default 403 | Nothing. |
 | Request property option | `property` | `attach` (default `'ua'`); `property` still works as an alias | Optional: rename `property` to `attach`. |
 | Fastify `uaPlugin`, `onBot` returns `true` | Sent the 403 but could still run the route handler when an `onSend` hook held the response | Stops the request; the handler does not run | Nothing, unless your handler relied on running for denied bots. |
 | `device.type` with Client Hints | `Sec-CH-UA-Form-Factors` was misread and never used | Can be `tablet`, `mobile`, `xr`, `wearable`, `embedded` or `smarttv` from that hint | Handle the new values if you switch on `device.type`. The hint is only parsed with `hints: 'all'` or when you list it. |
-| Fingerprint `subnet` / `includeIP` | IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`) were grouped as IPv6 | They use the IPv4 /24; zone ids are dropped; a mapped address fingerprints like its plain IPv4 form | Stored fingerprints for these clients change once. Expect one mismatch per affected client. |
+| Fingerprint `subnet` / `includeIP` | IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`, `::ffff:cb00:7107`) and NAT64 (`64:ff9b::/96`) addresses were grouped as IPv6 | They use the IPv4 /24; zone ids are dropped; such an address fingerprints like its plain IPv4 form | Stored fingerprints for these clients change once. Expect one mismatch per affected client. |
 | `Vary` header | The Fastify plugin, and the Express middleware without `appendHeader`, replaced `Vary` | `Vary` tokens are merged with what earlier middleware set | Nothing. |
+| Crawler verification when DNS fails | A failing resolver (SERVFAIL, REFUSED, unreachable) read as a missing PTR record: the crawler was spoofed and answered `403` | PTR lookups use `resolvePtr()`; a resolver failure is unverified and follows `onError`. A spoofed verdict is cached for at most five minutes. At most `maxLookups` (default 50) lookups run at once, and spoofed or unverified verdicts are cached per IPv6 `/64` | Set `onError` if a DNS outage should block. Raise `maxLookups` for heavy crawler traffic. |
+| Bot and device detection | Baiduspider, Bytespider, PetalBot, Yahoo! Slurp, msnbot, GoogleOther, Brave and four device rules were skipped by the rule engine | Detected | Check `botGuard` `deny` lists that name these categories: the bots are now refused. |
 
 ## Ask for the hints you read
 
@@ -72,7 +74,7 @@ Calling `parse()` directly is not affected: it still applies every hint in the
 
 `parse()` returns one cached object per User-Agent. In 1.x, a change to
 `result.browser` was seen by every later request with the same User-Agent.
-The sections are now frozen.
+The result and its sections are now frozen.
 
 ```diff
   const result = parse(req.headers['user-agent']);
