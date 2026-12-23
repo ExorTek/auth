@@ -1,5 +1,6 @@
 import { nodeResolve } from '@rollup/plugin-node-resolve';
 import { dts } from 'rollup-plugin-dts';
+import { isAbsolute } from 'node:path';
 
 // Node libraries ship unminified so consumers can read node_modules,
 // debug into stack traces with real names, and audit the tarball. Size
@@ -18,6 +19,29 @@ import { dts } from 'rollup-plugin-dts';
 export function createExternal(pkg) {
   const deps = Object.keys({ ...pkg.dependencies, ...pkg.peerDependencies, ...pkg.optionalDependencies });
   return id => id.startsWith('node:') || deps.some(dep => id === dep || id.startsWith(`${dep}/`));
+}
+
+/**
+ * Fail the build on a bare import that is neither external nor
+ * `@exortek/shared`. Without it `nodeResolve()` finds any package hoisted to
+ * the root `node_modules` (everything the repo and the docs site install) and
+ * rollup copies it into the published bundle, with no manifest entry and no
+ * licence text. A runtime dependency must be declared to be imported.
+ *
+ * @param {(id: string) => boolean} external  the package's external predicate
+ * @returns {import('rollup').Plugin}
+ */
+export function undeclaredImportGuard(external) {
+  return {
+    name: 'undeclared-import-guard',
+    resolveId(id, importer) {
+      const bare = importer !== undefined && !id.startsWith('.') && !isAbsolute(id) && !id.startsWith('\0');
+      if (bare && !id.startsWith('@exortek/shared/') && !external(id)) {
+        this.error(`"${id}" imported by ${importer} is not a declared dependency or peer of this package`);
+      }
+      return null;
+    },
+  };
 }
 
 export function createConfig(pkg, options = {}) {
@@ -39,7 +63,7 @@ export function createConfig(pkg, options = {}) {
     input: entries,
     output: [output('esm', 'mjs'), { ...output('cjs', 'cjs'), exports: 'named' }],
     external,
-    plugins: [nodeResolve()],
+    plugins: [undeclaredImportGuard(external), nodeResolve()],
   };
 }
 
