@@ -103,3 +103,13 @@ test('EdDSA: a small-order Ed25519 public JWK is refused as a verification key',
     isCode(ErrorCode.INVALID_KEY),
   );
 });
+
+test('RSA: a KeyObject with an oversized public exponent or modulus is refused', async () => {
+  const { generateKeyPairSync, createPublicKey } = await import('node:crypto');
+  const { publicKey: normal } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const { n } = normal.export({ format: 'jwk' });
+  const e = Buffer.from([1, 0, 0, 0, 0, 1]).toString('base64url'); // 2^40 + 1
+  const publicKey = createPublicKey({ format: 'jwk', key: { kty: 'RSA', n, e } });
+  const token = `${b64uJson({ alg: 'RS256' })}.${b64uJson({ a: 1 })}.${Buffer.alloc(256).toString('base64url')}`;
+  await assert.rejects(() => verify(token, publicKey, { alg: ['RS256'] }), isCode(ErrorCode.INVALID_KEY));
+});

@@ -178,6 +178,10 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
         `alg ${alg} requires an RSA key of at least 2048 bits (RFC 7518 §3.3 / §3.5); got ${modulusLength}`,
       );
     }
+    const oversized = oversizedRsaKey(key);
+    if (oversized !== undefined) {
+      throw new ErrorClass(ErrorCode.INVALID_KEY, `alg ${alg}: ${oversized}`);
+    }
   }
 
   /**
@@ -403,6 +407,33 @@ export function createKeyNormalizer({ ErrorClass, ErrorCode, lookupAlg }) {
 export function weakRsaModulus(key) {
   const modulusLength = key.asymmetricKeyDetails?.modulusLength;
   return typeof modulusLength === 'number' && modulusLength < 2048 ? modulusLength : undefined;
+}
+
+/** Largest RSA modulus accepted, in bits. */
+export const MAX_RSA_MODULUS_BITS = 8192;
+
+/** Largest RSA public exponent accepted: 32 bits (65537 needs 17). */
+const MAX_RSA_PUBLIC_EXPONENT = 0xffffffffn;
+
+/**
+ * Why an RSA key is too large to verify with cheaply, else `undefined`.
+ * OpenSSL lets `e` be as long as `n` for moduli up to 3072 bits and accepts
+ * moduli up to 16384 bits; either makes every verification against the key
+ * cost tens of times more CPU than a normal key, so a key supplied by
+ * another party (a client's registered JWKS) is a cost lever.
+ *
+ * @param {KeyObject} key
+ * @returns {string | undefined}
+ */
+export function oversizedRsaKey(key) {
+  const details = key.asymmetricKeyDetails;
+  if (typeof details?.modulusLength === 'number' && details.modulusLength > MAX_RSA_MODULUS_BITS) {
+    return `RSA modulus is ${details.modulusLength} bits, above the maximum of ${MAX_RSA_MODULUS_BITS}`;
+  }
+  if (typeof details?.publicExponent === 'bigint' && details.publicExponent > MAX_RSA_PUBLIC_EXPONENT) {
+    return 'RSA public exponent is larger than 32 bits';
+  }
+  return undefined;
 }
 
 /**
