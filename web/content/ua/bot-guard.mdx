@@ -99,11 +99,14 @@ app.use(uaMiddleware());
 ## Available categories
 
 See the [bot detection categories table](/ua/bots#categories) for the
-full list. Common deny-list entries:
+full list; `allow` and `deny` take only those names (`BOT_CATEGORY`
+values) and throw `INVALID_ARGUMENT` on any other. `cli` and `library`
+are bot *types*, not categories: curl and axios are `generic`. Common
+deny-list entries:
 
 - `ai-training` — GPTBot, ClaudeBot, Google-Extended, CCBot
-- `seo` — AhrefsBot, SemrushBot, MajesticBot
-- `monitoring` — UptimeRobot, Pingdom (usually you want to _allow_ these)
+- `seo` — AhrefsBot, SemrushBot, MJ12bot
+- `monitoring` — UptimeRobot, Better Uptime Bot (usually you want to _allow_ these)
 - `social-preview` — Twitterbot, WhatsApp (usually you want to _allow_ these)
 
 <Callout type="info">

@@ -8,7 +8,7 @@ import { isArray, isInteger, isString } from '@exortek/shared/predicates';
 
 import { ACCEPT_CH, parse } from '../index.js';
 import { detectBot } from '../bots.js';
-import { CH_UA, CH_UA_MOBILE, CH_UA_PLATFORM } from '../internal/constants.js';
+import { BOT_CATEGORY, CH_UA, CH_UA_MOBILE, CH_UA_PLATFORM } from '../internal/constants.js';
 import {
   assertBoolean,
   assertFunction,
@@ -37,8 +37,8 @@ const LOW_ENTROPY_HINTS = [CH_UA, CH_UA_MOBILE, CH_UA_PLATFORM];
 
 /**
  * @typedef {Object} BotGuardOptions
- * @property {string[]} [allow] - categories to always allow (overrides deny)
- * @property {string[]} [deny] - categories to block
+ * @property {string[]} [allow] - `BOT_CATEGORY` values to always allow (overrides deny); any other name throws
+ * @property {string[]} [deny] - `BOT_CATEGORY` values to block; any other name throws
  * @property {boolean} [denyAll=false] - block all detected bots
  * @property {number} [status=403] - HTTP status for blocked requests
  * @property {true | import('../internal/verify-crawler.js').VerifyOptions} [verify] - check claimed search-engine
@@ -194,6 +194,8 @@ export function runUa(headers, opts, req) {
   return { result, bot, denied: false };
 }
 
+const CATEGORIES = new Set(Object.values(BOT_CATEGORY));
+
 /**
  * `verify` is checked by the verifier it configures.
  *
@@ -210,6 +212,14 @@ function assertBotGuardOptions(options) {
     const list = /** @type {unknown} */ (options[name]);
     if (list !== undefined && !((isArray(list) || list instanceof Set) && [...list].every(isString))) {
       throw invalidArgument(`${path}.${name} must be an array of category names`);
+    }
+    // A misspelt or made-up name (`cli`, `library` are bot types, not
+    // categories) would match no bot and block nothing.
+    const unknown = list === undefined ? undefined : [...list].find(category => !CATEGORIES.has(category));
+    if (unknown !== undefined) {
+      throw invalidArgument(
+        `${path}.${name}: ${JSON.stringify(unknown)} is not a bot category; use one of ${[...CATEGORIES].join(', ')}`,
+      );
     }
   }
   assertEach(options, path, ['denyAll'], assertBoolean);

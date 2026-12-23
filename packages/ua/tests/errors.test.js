@@ -2,7 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ErrorCode, UaError, parse, satisfies } from '../src/index.js';
-import { createBotDetector } from '../src/bots.js';
+import { BOT_CATEGORY, createBotDetector } from '../src/bots.js';
 import { createFingerprint, fingerprintRequest } from '../src/fingerprint.js';
 import { uaMiddleware } from '../src/middleware/express.js';
 import { uaPlugin } from '../src/middleware/fastify.js';
@@ -160,6 +160,10 @@ describe('botGuard() / botGuardPlugin', () => {
     [{ deny: 'ai-training' }, 'botGuard.options.deny'],
     [{ allow: 'search' }, 'botGuard.options.allow'],
     [{ deny: [1] }, 'botGuard.options.deny'],
+    // `cli` and `library` are values of bot.type, not categories: curl is category `generic`.
+    [{ deny: ['cli'] }, 'botGuard.options.deny'],
+    [{ deny: ['ai-training', 'library'] }, 'botGuard.options.deny'],
+    [{ allow: ['serach'] }, 'botGuard.options.allow'],
     [{ denyAll: 'false' }, 'botGuard.options.denyAll'],
     [{ status: '403' }, 'botGuard.options.status'],
     [{ status: 99 }, 'botGuard.options.status'],
@@ -185,6 +189,14 @@ describe('botGuard() / botGuardPlugin', () => {
 
   test('accepts valid options, including a Set of categories', () => {
     assert.equal(typeof botGuard({ deny: new Set(['seo']), allow: [], verify: false }), 'function');
+  });
+
+  test('accepts every BOT_CATEGORY value and names the known ones when refusing', () => {
+    assert.equal(typeof botGuard({ deny: Object.values(BOT_CATEGORY) }), 'function');
+    assert.throws(
+      () => botGuard({ deny: ['cli'] }),
+      err => err.code === ErrorCode.INVALID_ARGUMENT && /"cli"/.test(err.message) && /generic/.test(err.message),
+    );
   });
 
   test('an undefined status falls back to 403', () => {
