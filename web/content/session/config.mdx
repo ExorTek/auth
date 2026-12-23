@@ -47,10 +47,11 @@ cookie?: {
 }
 ```
 
-The `__Host-` prefix enforces three attributes at boot: `secure: true`,
-no `domain`, `path: '/'`. Combining `__Host-` with any of those set
-differently is a boot-time error, on purpose — quiet cookie-scope
-mistakes are how session-adjacent CVEs get filed.
+The `__Host-` prefix enforces three attributes: `secure: true`, no
+`domain`, `path: '/'`. `createSessionManager` serialises the cookie
+once at construction, so combining `__Host-` with any of those set
+differently throws `INVALID_ARGUMENT` at boot, on purpose — quiet
+cookie-scope mistakes are how session-adjacent CVEs get filed.
 
 ## Store
 

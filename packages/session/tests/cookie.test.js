@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '../src/cookie.js';
 import { SessionError, ErrorCode } from '../src/errors.js';
+import { createSessionManager } from '../src/index.js';
 
 // `parseCookies` returns a null-prototype object as a defence against
 // prototype-pollution via cookie names — spread into a plain object
@@ -140,4 +141,14 @@ test('serialiseCookie: __Host- / __Secure- rules apply to any casing', () => {
   }
   // The name itself is emitted as given.
   assert.match(serialiseCookie('__host-sid', 'abc'), /^__host-sid=abc; /);
+});
+
+test('createSessionManager: a cookie the browser would refuse is refused at construction, not at the first login', () => {
+  const base = { secret: 'thirty-two-byte-secret-for-session-tests', ttl: '7d', idleTtl: '30m' };
+  const refused = err => err.code === 'INVALID_ARGUMENT';
+  // __Host- forbids Domain and needs Secure + Path=/.
+  assert.throws(() => createSessionManager({ ...base, cookie: { domain: 'example.com' } }), refused);
+  assert.throws(() => createSessionManager({ ...base, cookie: { secure: false } }), refused);
+  assert.throws(() => createSessionManager({ ...base, cookie: { path: '/app' } }), refused);
+  createSessionManager({ ...base, cookie: { name: 'sid', domain: 'example.com' } }).store._stop();
 });

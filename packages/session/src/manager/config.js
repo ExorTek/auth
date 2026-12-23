@@ -55,6 +55,9 @@ export function createContext(config) {
     throw invalidArgument(`createSessionManager: idleTtl (${idleTtlMs}ms) cannot exceed ttl (${ttlMs}ms)`);
   }
   const { name: cookieName, options: cookieOptions } = splitCookieConfig(config.cookie, '__Host-sid');
+  // Serialise once now: a prefix rule the options break (`__Host-` with a
+  // Domain, no Secure or another Path) fails at start-up, not at the first login.
+  serialiseCookie(cookieName, '', cookieOptions);
   // `sessions.store` hands back the caller's object; the manager itself only
   // talks to the guarded view.
   const userStore = config.store ?? memoryStore();
