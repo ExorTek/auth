@@ -140,15 +140,15 @@ export async function verifyJson(jwsJson, keyish, options) {
   }
 
   const bytes = b64uDecode(encPayload);
-  /** @type {JwsError | null} */
+  /** @type {Error | null} */
   let lastError = null;
   for (let i = 0; i < sigList.length; i++) {
     try {
       const result = await _verifyOne(sigList[i], encPayload, bytes, keyish, allowlist, options);
       return { ...result, matchedSignatureIndex: i };
     } catch (err) {
-      if (err instanceof JwsError) {
-        lastError = err;
+      if (err instanceof JwsError || isKeyNotFound(err)) {
+        lastError = /** @type {Error} */ (err);
         continue;
       }
       throw err;
@@ -158,6 +158,18 @@ export async function verifyJson(jwsJson, keyish, options) {
     lastError ||
     new JwsError(ErrorCode.INVALID_SIGNATURE, `verifyJson: no signature verified (tried ${sigList.length})`)
   );
+}
+
+/**
+ * A resolver's "no such key" (the bundled JWKS resolvers throw an error with
+ * code KEY_NOT_FOUND): this signature is not for the verifier, try the next.
+ * Any other resolver error, such as an outage, must not look like a wrong key.
+ *
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+function isKeyNotFound(err) {
+  return isObject(err) && (err.code === ErrorCode.KEY_NOT_FOUND || err.keyNotFound === true);
 }
 
 // sign helpers
