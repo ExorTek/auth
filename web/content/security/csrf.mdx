@@ -174,13 +174,21 @@ With `mode: 'session'` the middleware uses `generateForSession` / `verifyForSess
 verifying when the session id changes. Register your session middleware first.
 
 ```js
-app.use(session({ secret: process.env.SESSION_SECRET }));
-app.use(csrfMiddleware({ secret: process.env.CSRF_SECRET, mode: 'session', getSessionId: req => req.session.id }));
+import { sessionMiddleware } from '@exortek/session/express';
+import { csrfMiddleware } from '@exortek/security/express';
+
+const { middleware: session } = sessionMiddleware({ secret: process.env.SESSION_SECRET, ttl: '7d', idleTtl: '30m' });
+app.use(session);
+app.use(csrfMiddleware({ secret: process.env.CSRF_SECRET, mode: 'session', getSessionId: req => req.session?.id }));
 
 app.get('/form', (req, res) => res.json({ csrf: req.csrfToken() }));
 ```
 
-`req.csrfToken()` returns `undefined` without a session, and an unsafe request without one is refused. For pre-login
+`getSessionId` returns the id of the session the request carries; with `@exortek/session` that is `req.session?.id`
+(`req.session` is `null` for a visitor without one). A lookup that throws on an unsafe request counts as "no session".
+`req.csrfToken()` returns `undefined` without a session, and an unsafe request without one is refused. After a login or a
+rotation made through `req.sessions`, `req.session` is already the new session, so the token rendered in that response
+verifies on the next request. For pre-login
 forms, create the session before rendering the form, and make sure it is saved: a session id that changes on every
 request never verifies.
 

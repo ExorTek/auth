@@ -491,6 +491,22 @@ test("express: csrf mode 'session' binds the token to the session and sets no co
   assert.equal(anonymous.body.token, null);
 });
 
+test("express: csrf mode 'session' refuses a logged-out request whose session lookup throws", async () => {
+  // `req.session` is null without a session, so `req.session.id` throws.
+  const app = makeApp(a => {
+    a.use((req, _res, next) => {
+      req.session = req.headers['x-sid'] ? { id: req.headers['x-sid'] } : null;
+      next();
+    });
+    a.use(csrfMiddleware({ secret: SECRET, mode: 'session', getSessionId: req => req.session.id }));
+  });
+  const res = await fetchTest(app, { method: 'POST', path: '/echo', headers: { 'x-csrf-token': 'x' } });
+  assert.equal(res.status, 403);
+  const token = csrf.generateForSession('s1', SECRET);
+  const ok = await fetchTest(app, { method: 'POST', path: '/echo', headers: { 'x-sid': 's1', 'x-csrf-token': token } });
+  assert.equal(ok.status, 200);
+});
+
 test("express: csrf mode 'session' rejects a misconfigured session lookup", async () => {
   assert.throws(() => csrfMiddleware({ secret: SECRET, mode: 'session' }), /getSessionId/);
   assert.throws(() => csrfMiddleware({ secret: SECRET, getSessionId: () => 'x' }), /getSessionId/);

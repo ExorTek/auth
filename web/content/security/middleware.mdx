@@ -116,7 +116,7 @@ Both adapters accept the same `securityMiddleware(options)` shape:
   csrf?: {
     secret:          string | Buffer,           // ≥ 32 bytes
     mode?:           'double-submit' | 'session', // default 'double-submit'
-    getSessionId?:   (req) => string | undefined, // required with 'session', synchronous
+    getSessionId?:   (req) => string | undefined, // required with 'session', synchronous, e.g. req => req.session?.id
     cookieName?:     string,                    // default '__Host-csrf'
     headerName?:     string,                    // default 'x-csrf-token'
     ignoreMethods?:  string[],                  // default ['GET','HEAD','OPTIONS']

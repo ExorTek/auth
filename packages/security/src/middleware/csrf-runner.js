@@ -79,6 +79,33 @@ function checkFetchMetadata(csrf, ctx) {
 function sessionIdOf(csrf, ctx) {
   // Only called on the session-mode path, where `getSessionId` is set.
   const id = /** @type {NonNullable<CsrfConfig['getSessionId']>} */ (csrf.getSessionId)(ctx.rawReq());
+  return checkSessionId(id);
+}
+
+/**
+ * The session id for verifying an unsafe request. A lookup that throws
+ * (`req => req.session.id` for a visitor without a session) means there is
+ * no session to bind to, so the request is refused, not failed with a 500.
+ *
+ * @param {CsrfConfig} csrf
+ * @param {import('./runners.js').AdapterContext} ctx
+ * @returns {string | undefined}
+ */
+function sessionIdForVerify(csrf, ctx) {
+  let id;
+  try {
+    id = /** @type {NonNullable<CsrfConfig['getSessionId']>} */ (csrf.getSessionId)(ctx.rawReq());
+  } catch {
+    return undefined;
+  }
+  return checkSessionId(id);
+}
+
+/**
+ * @param {unknown} id
+ * @returns {string | undefined}
+ */
+function checkSessionId(id) {
   if (id && isFunction(/** @type {any} */ (id).then)) {
     throw invalidArgument('csrf.getSessionId must be synchronous');
   }
@@ -110,7 +137,7 @@ async function runSessionCsrf(csrf, ctx) {
   if (decided !== undefined) {
     return decided;
   }
-  const id = sessionIdOf(csrf, ctx);
+  const id = sessionIdForVerify(csrf, ctx);
   const submitted = await _rawExtractCsrf(csrf, ctx);
   if (id === undefined || !submitted || !csrfVerifyForSession(submitted, id, csrf.secret)) {
     return ctx.json(403, { error: 'CsrfInvalid' });

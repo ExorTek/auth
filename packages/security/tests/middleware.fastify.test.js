@@ -318,6 +318,19 @@ test('fastify: csrf cookie response is marked private, no-store', async () => {
   await app.close();
 });
 
+test("fastify: csrf mode 'session' refuses a logged-out request whose session lookup throws", async () => {
+  const app = Fastify();
+  app.decorateRequest('session', null);
+  app.addHook('onRequest', async req => {
+    req.session = req.headers['x-sid'] ? { id: req.headers['x-sid'] } : null;
+  });
+  await app.register(csrfPlugin, { secret: 'x'.repeat(32), mode: 'session', getSessionId: req => req.session.id });
+  app.post('/p', async () => ({ ok: true }));
+  const res = await app.inject({ method: 'POST', url: '/p', headers: { 'x-csrf-token': 'x' } });
+  assert.equal(res.statusCode, 403);
+  await app.close();
+});
+
 test("fastify: csrf mode 'session' works without @fastify/cookie", async () => {
   const app = Fastify();
   await app.register(csrfPlugin, {
