@@ -122,6 +122,9 @@ function comparePubAreaToCose(pubKey, coseKey) {
     }
     const x = coseKey.get(COSE_EC2.X);
     const y = coseKey.get(COSE_EC2.Y);
+    if (!(x instanceof Uint8Array) || !(y instanceof Uint8Array)) {
+      throw attestationInvalid('tpm: credentialPublicKey EC x / y must be byte strings');
+    }
     if (!bytesEqual(x, pubKey.x) || !bytesEqual(y, pubKey.y)) {
       throw attestationInvalid('tpm: pubArea ECC x/y do not match credentialPublicKey');
     }
@@ -185,6 +188,7 @@ function assertAikProfile(leaf, leafDer) {
  *   format: 'tpm',
  *   trustPath: 'trust-anchor' | 'no-anchor',
  *   certChain: import('node:crypto').X509Certificate[],
+ *   aaguidExtensionOk?: boolean,
  *   tpm?: { manufacturer?: string, model?: string, firmwareVersion?: string },
  * }}
  */
@@ -250,11 +254,13 @@ export function verifyTpm({
   // 6. AIK cert profile.
   assertAikProfile(leaf, x5cRaw[0]);
 
-  assertCertAaguidMatches(x5cRaw[0], attestedCredentialData.aaguid, 'tpm');
+  // true when the AIK cert names the same model as authData, undefined
+  // without the extension (as for packed).
+  const aaguidExtensionOk = assertCertAaguidMatches(x5cRaw[0], attestedCredentialData.aaguid, 'tpm');
 
   // 7. Chain verification.
   const trustPath = resolveTrustPath({ chain, trustAnchors, allowCriticalExtensions, allowWeakCertAlgorithms }, 'tpm');
 
   const vendor = readTpmVendor(x5cRaw[0]);
-  return { format: 'tpm', trustPath, certChain: chain, ...(vendor && { tpm: vendor }) };
+  return { format: 'tpm', trustPath, certChain: chain, aaguidExtensionOk, ...(vendor && { tpm: vendor }) };
 }

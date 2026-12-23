@@ -92,6 +92,13 @@ Every certificate the authenticator sends in `x5c` is also checked for:
   refused; accept them with `allowWeakCertAlgorithms: true`;
 - a **duplicated extension** — refused.
 
+The well-known critical extensions are accepted, but not all of them are
+processed: `nameConstraints`, the certificate policy extensions
+(`certificatePolicies`, `policyMappings`, `policyConstraints`,
+`inhibitAnyPolicy`) and `extKeyUsage` are not enforced along the chain
+(the `tpm` verifier reads `extKeyUsage` on the AIK certificate only).
+Choose trust anchors whose issuance you trust without them.
+
 Your trust anchors are never judged on their own algorithm, but an anchor
 that is not in `x5c` and is matched by issuer must be inside its validity
 window.

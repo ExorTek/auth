@@ -278,7 +278,22 @@ describe('tpm attestation — rejections', { skip: !HAS_OPENSSL ? 'openssl not i
       ['pubArea', new Uint8Array(f.pubArea)],
       ['certInfo', new Uint8Array(f.certInfo)],
     ]);
-    assert.equal(verifyTpm({ attStmt, ...f.inputs }).format, 'tpm');
+    const out = verifyTpm({ attStmt, ...f.inputs });
+    assert.equal(out.format, 'tpm');
+    assert.equal(out.aaguidExtensionOk, true);
+  });
+
+  test('reports no aaguidExtensionOk when the AIK cert has no AAGUID extension', () => {
+    const f = buildFullFixture();
+    const attStmt = new Map([
+      ['ver', '2.0'],
+      ['alg', -257],
+      ['sig', new Uint8Array(f.sig)],
+      ['x5c', [f.aik.der]],
+      ['pubArea', new Uint8Array(f.pubArea)],
+      ['certInfo', new Uint8Array(f.certInfo)],
+    ]);
+    assert.equal(verifyTpm({ attStmt, ...f.inputs }).aaguidExtensionOk, undefined);
   });
 
   test('rejects when ver is not "2.0"', () => {
@@ -381,4 +396,60 @@ describe('tpm attestation — vendor attributes', { skip: !HAS_OPENSSL ? 'openss
     assert.equal(readTpmVendor(mintAikCert().der), undefined);
     assert.equal(readTpmVendor(new Uint8Array([0x30, 0x03, 0x01, 0x02])), undefined);
   });
+});
+
+describe('tpm attestation — ECC pubArea against a malformed COSE key', () => {
+  const TPM_ALG_ECC = 0x0023;
+  const TPM_ECC_NIST_P256 = 0x0003;
+  const x = new Uint8Array(32).fill(1);
+  const y = new Uint8Array(32).fill(2);
+  // TPMT_PUBLIC for an ECC P-256 key: TPMS_ECC_PARMS { NULL, NULL, curve, NULL }, TPMS_ECC_POINT { x, y }.
+  const pubArea = concat(
+    u16(TPM_ALG_ECC),
+    u16(TPM_ALG_SHA256),
+    u32(0),
+    b16(new Uint8Array(0)),
+    u16(TPM_ALG_NULL),
+    u16(TPM_ALG_NULL),
+    u16(TPM_ECC_NIST_P256),
+    u16(TPM_ALG_NULL),
+    b16(x),
+    b16(y),
+  );
+  const run = coseKey =>
+    verifyTpm({
+      attStmt: new Map([
+        ['ver', '2.0'],
+        ['alg', -7],
+        ['sig', new Uint8Array([1])],
+        ['x5c', [new Uint8Array([0x30])]],
+        ['pubArea', new Uint8Array(pubArea)],
+        ['certInfo', new Uint8Array([0])],
+      ]),
+      authDataBytes: new Uint8Array(37),
+      clientDataHash: new Uint8Array(32),
+      attestedCredentialData: { aaguid: new Uint8Array(16), credentialPublicKey: coseKey },
+    });
+  const ec2 = (cx, cy) =>
+    new Map([
+      [1, 2],
+      [3, -7],
+      [-1, 1],
+      ...(cx === undefined ? [] : [[-2, cx]]),
+      ...(cy === undefined ? [] : [[-3, cy]]),
+    ]);
+
+  for (const [name, coseKey] of [
+    ['missing x', ec2(undefined, y)],
+    ['missing y', ec2(x, undefined)],
+    ['x as text', ec2('x', y)],
+    ['y as an integer', ec2(x, 5)],
+  ]) {
+    test(`${name} is ATTESTATION_INVALID from the comparison itself`, () => {
+      assert.throws(
+        () => run(coseKey),
+        err => err instanceof PasskeyError && err.code === ErrorCode.ATTESTATION_INVALID && /x \/ y/.test(err.message),
+      );
+    });
+  }
 });
