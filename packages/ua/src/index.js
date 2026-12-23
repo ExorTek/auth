@@ -117,7 +117,7 @@ function buildCacheKey(ua, headers) {
 /**
  * Parse a User-Agent string and optional Client Hints headers.
  * Results are cached (LRU) and lazily computed per section. The cached
- * result is shared between callers, so each section object is frozen.
+ * result is shared between callers, so it is frozen, and so is each section.
  *
  *   import { parse } from '@exortek/ua';
  *
@@ -206,6 +206,9 @@ export function parse(ua, options) {
     },
   };
 
+  // The result is shared through the cache: freeze it, like its sections,
+  // so one caller's write cannot show up in another caller's result.
+  Object.freeze(result);
   if (cacheKey !== null) {
     parseCache.set(cacheKey, result);
   }

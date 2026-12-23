@@ -439,3 +439,14 @@ describe('parse() cache key with client hints', () => {
     assert.notEqual(parse(UA, { headers }), parse(UA, { headers }));
   });
 });
+
+describe('parse() result is frozen', () => {
+  it('a write on one result neither sticks nor reaches the next parse()', () => {
+    const r = parse(CHROME_WIN);
+    assert.ok(Object.isFrozen(r));
+    assert.throws(() => {
+      r.note = 'x';
+    }, TypeError);
+    assert.equal(parse(CHROME_WIN).note, undefined);
+  });
+});
