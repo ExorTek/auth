@@ -83,14 +83,17 @@ export function finalize(message, footer, options, purpose) {
 
   if (isObject(payload)) {
     validateClaims(payload, options);
-  } else if (options.issuer !== undefined || options.subject !== undefined || options.audience !== undefined) {
+  } else if (
+    options.issuer !== undefined ||
+    options.subject !== undefined ||
+    options.audience !== undefined ||
+    options.requireExp === true ||
+    options.maxAge !== undefined
+  ) {
     // A string / bytes / array payload has no claims to check. Silently
-    // passing would let any such token satisfy an issuer / audience
-    // requirement the caller asked for.
-    throw new PasetoError(
-      ErrorCode.CLAIM_MISMATCH,
-      'issuer / subject / audience were required but the payload is not a claims object',
-    );
+    // passing would let any such token satisfy an issuer / audience / exp /
+    // iat requirement the caller asked for.
+    throw new PasetoError(ErrorCode.CLAIM_MISMATCH, 'claims were required but the payload is not a claims object');
   }
 
   if (options.complete === true) {

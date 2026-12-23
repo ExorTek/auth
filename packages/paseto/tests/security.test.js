@@ -267,3 +267,22 @@ test('signature and nbf failures use the jwt code names, old enum members alias 
   const token = sign({ a: 1 }, secretKey);
   assert.throws(() => verify(token, generateKeyPair().publicKey), { code: 'INVALID_SIGNATURE', status: 401 });
 });
+
+test('requireExp and maxAge refuse a payload that is not a claims object', () => {
+  const key = generateKey();
+  const { secretKey, publicKey } = generateKeyPair();
+  for (const payload of ['user@x', '[1,2]']) {
+    const local = encrypt(payload, key);
+    const pub = sign(payload, secretKey);
+    for (const opts of [{ requireExp: true }, { maxAge: '1h' }]) {
+      for (const run of [() => decrypt(local, key, opts), () => verify(pub, publicKey, opts)]) {
+        assert.throws(run, err => {
+          assert.ok(err instanceof PasetoError);
+          assert.equal(err.code, ErrorCode.CLAIM_MISMATCH);
+          assert.match(err.message, /claims were required but the payload is not a claims object/);
+          return true;
+        });
+      }
+    }
+  }
+});
