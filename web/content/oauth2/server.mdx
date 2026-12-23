@@ -249,9 +249,21 @@ What a registrant may ask for is limited: `grant_types` must be in
 — `client_credentials`, device and token exchange act without a user, so
 they are opt-in), `scope` must be scopes the server advertises, and
 `token_endpoint_auth_method` must be in `registration.allowedAuthMethods`.
-Anything else is `400 invalid_client_metadata`. With registration enabled
-and no `security.allowJwksHost` gate, a `jwks_uri` on a loopback, private,
-link-local or metadata address is refused.
+A registrant that names no `scope` gets `registration.defaults.scope`, or no
+scope; on a server without a `scopes` list a requested `scope` is refused and
+`open: true` throws at `createServer`. `jwks` and `jwks_uri` together are
+refused (RFC 7591 §2). A `jwks_uri` must be https and pass the host gate when
+the client registers: with registration enabled and no
+`security.allowJwksHost`, loopback, private, link-local, metadata and
+single-label hosts are refused. The gate reads the URL, not DNS, so set
+`allowJwksHost` to the hosts you trust whenever registration is open.
+Anything else is `400 invalid_client_metadata`.
+
+`createClientRegistry` keeps registered clients in memory, at most
+`maxDynamicClients` (default 10 000); past that `/register` answers
+`503 temporarily_unavailable`. A missing or wrong initial access token is
+`401 invalid_client` with a `WWW-Authenticate: Bearer` challenge.
+`client_name` is stored as sent: escape it wherever you render it.
 
 A registrant may also send `require_signed_request_object: true` (RFC 9101
 §10.5). It can turn the requirement on for its client, not off.

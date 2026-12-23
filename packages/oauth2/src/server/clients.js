@@ -13,7 +13,7 @@
  */
 import { isArray, isBoolean, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
-import { requireNonEmptyString, invalidArgument } from '../internal/guards.js';
+import { requireIntegerAtLeast, requireNonEmptyString, invalidArgument } from '../internal/guards.js';
 import { ProtocolError, ServerError } from './errors.js';
 import { isLoopbackHost } from '../internal/redirect-uri.js';
 import { assertResourceList } from './security/resource.js';
@@ -24,6 +24,8 @@ import { assertResourceList } from './security/resource.js';
  * (RFC 6749 §2.1) — allowed only because PKCE is mandatory, so a public
  * client is still protected against code interception.
  */
+const DEFAULT_MAX_DYNAMIC_CLIENTS = 10_000;
+
 export const AUTH_METHODS = Object.freeze([
   'none',
   'client_secret_basic',
@@ -217,15 +219,26 @@ function assertRedirectUri(uri, clientId) {
  */
 
 /**
- * Build an in-memory registry from a static client list.
+ * Build an in-memory registry from a static client list. Clients added by
+ * dynamic registration are held in memory too, up to `maxDynamicClients`
+ * (default 10 000); past it, registration answers 503
+ * `temporarily_unavailable`. Use a custom registry backed by a database for
+ * more, or for registrations that must survive a restart.
  *
  * @param {ClientConfig[]} clients
+ * @param {{ maxDynamicClients?: number }} [options]
  * @returns {ClientRegistry}
  */
-export function createClientRegistry(clients) {
+export function createClientRegistry(clients, options = {}) {
   if (!isArray(clients)) {
     throw invalidArgument('createServer requires a clients array (or a custom registry)');
   }
+  const maxDynamicClients = requireIntegerAtLeast(
+    options.maxDynamicClients ?? DEFAULT_MAX_DYNAMIC_CLIENTS,
+    'createClientRegistry.options.maxDynamicClients',
+    1,
+  );
+  let dynamicClients = 0;
   /** @type {Map<string, Client>} */
   const byId = new Map();
   for (const client of clients) {
@@ -249,11 +262,16 @@ export function createClientRegistry(clients) {
      * @returns {Client}
      */
     register(config) {
+      // Registered clients live in memory for the life of the process.
+      if (dynamicClients >= maxDynamicClients) {
+        throw new ServerError(ProtocolError.TEMPORARILY_UNAVAILABLE, 'the client registry is full', { status: 503 });
+      }
       const defined = defineClient(config);
       if (byId.has(defined.clientId)) {
         throw invalidArgument(`duplicate clientId ${JSON.stringify(defined.clientId)}`);
       }
       byId.set(defined.clientId, defined);
+      dynamicClients += 1;
       return defined;
     },
   };

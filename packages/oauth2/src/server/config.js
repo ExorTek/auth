@@ -23,7 +23,7 @@ import { DEFAULT_ALLOWED_AUTH_METHODS as DEFAULT_REGISTRATION_AUTH_METHODS } fro
 import { applyFapiProfile } from './security/fapi.js';
 import { CLIENT_JWS_ALGS } from '../internal/algs.js';
 import { createIdTokenSigner } from './issuers/id-token.js';
-import { createClientKeyResolver } from './security/client-keys.js';
+import { createClientKeyResolver, jwksHostGate } from './security/client-keys.js';
 import { createDpopNonces } from './security/dpop.js';
 import { digestAuthCodeStore, digestRefreshStore } from './stores-digest.js';
 import { createReplayGuard, isReplayStore } from './security/replay.js';
@@ -83,6 +83,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {string} [deviceVerificationUri]
  * @property {import('./index.js').RegistrationConfig} [registration]
  * @property {boolean} registrationEnabled
+ * @property {ReturnType<typeof jwksHostGate>} allowJwksHost  the `jwks_uri` host gate in force
  * @property {ReturnType<typeof createClientKeyResolver>} clientKeys
  */
 
@@ -220,6 +221,12 @@ export function resolveServerConfig(config, sweepers) {
   }
 
   const registrationEnabled = isObject(config.registration) && isFunction(registry.register);
+  // Open registration lets anyone name a client's scope ceiling; without a
+  // server list to check it against, a registrant would name its own.
+  if (registrationEnabled && config.registration?.open === true && !isArray(config.scopes)) {
+    throw invalidArgument('registration.open requires a scopes list to check registered scopes against');
+  }
+  const allowJwksHost = jwksHostGate({ allowJwksHost: security.allowJwksHost, registrationEnabled });
 
   /** @type {ResolvedServerConfig} */
   const resolved = {
@@ -287,10 +294,8 @@ export function resolveServerConfig(config, sweepers) {
     registration: isObject(config.registration) ? config.registration : undefined,
     registrationEnabled,
     // Per-server client JWKS resolver cache (private_key_jwt, JAR).
-    clientKeys: createClientKeyResolver({
-      allowJwksHost: security.allowJwksHost,
-      registrationEnabled,
-    }),
+    allowJwksHost,
+    clientKeys: createClientKeyResolver({ allowJwksHost }),
   };
 
   return resolved;

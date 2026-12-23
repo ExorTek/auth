@@ -195,6 +195,7 @@ function customRegistryServer(register) {
     clients: { getClient: async () => undefined, register },
     tokens: jwtIssuer({ signingKey: asKp.privateKey, verificationKey: asKp.publicKey, alg: 'ES256' }),
     authenticateUser: () => ({ subject: 'user-1', consent: true }),
+    scopes: ['read'],
     registration: { open: true },
   });
 }
@@ -252,6 +253,7 @@ test('a class-based registry with private fields registers and serves the new cl
     clients: new Registry(),
     tokens: jwtIssuer({ signingKey: asKp.privateKey, verificationKey: asKp.publicKey, alg: 'ES256' }),
     authenticateUser: () => ({ subject: 'user-1', consent: true }),
+    scopes: ['read'],
     registration: { open: true },
   });
   const res = await server.register(jsonPost(metadata));
@@ -261,4 +263,95 @@ test('a class-based registry with private fields registers and serves the new cl
     redirectUri: metadata.redirect_uris[0],
   });
   assert.ok(code);
+});
+
+test('a registrant without scope gets the deployment default, or none', async () => {
+  const { server } = buildRegistrationServer({ open: true });
+  const plain = body(await server.register(jsonPost({ redirect_uris: ['https://c/cb'] })));
+  assert.equal(plain.scope, undefined);
+  // An empty ceiling, not "every server scope".
+  assert.deepEqual((await server._config.registry.getClient(plain.client_id)).scope, []);
+  const { server: withDefault } = buildRegistrationServer({ open: true, defaults: { scope: ['read'] } });
+  assert.equal(body(await withDefault.register(jsonPost({ redirect_uris: ['https://c/cb'] }))).scope, 'read');
+});
+
+test('a server without a scopes list refuses requested scopes and cannot open registration', async () => {
+  const asKp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const build = registration =>
+    createServer({
+      issuer: ISSUER,
+      clients: createClientRegistry([]),
+      tokens: jwtIssuer({ signingKey: asKp.privateKey, alg: 'ES256' }),
+      authenticateUser: () => ({ subject: 'u', consent: true }),
+      registration,
+    });
+  assert.throws(
+    () => build({ open: true }),
+    err => err.code === 'INVALID_ARGUMENT' && /scopes/.test(err.message),
+  );
+  const server = build({ initialAccessToken: IAT });
+  const res = await server.register(
+    jsonPost({ redirect_uris: ['https://c/cb'], scope: 'payments:write root' }, { authorization: `Bearer ${IAT}` }),
+  );
+  assert.equal(res.status, 400);
+  assert.equal(body(res).error, 'invalid_client_metadata');
+});
+
+test('registration refuses jwks together with jwks_uri, and a jwks_uri host the server would not fetch', async () => {
+  const { server } = buildRegistrationServer({ open: true, allowedAuthMethods: ['private_key_jwt'] });
+  const jwk = {
+    kty: 'EC',
+    crv: 'P-256',
+    x: 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU',
+    y: 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0',
+  };
+  const meta = extra =>
+    jsonPost({ redirect_uris: ['https://c/cb'], token_endpoint_auth_method: 'private_key_jwt', ...extra });
+  const both = await server.register(meta({ jwks: { keys: [jwk] }, jwks_uri: 'https://keys.example.com/jwks.json' }));
+  assert.equal(both.status, 400);
+  assert.equal(body(both).error, 'invalid_client_metadata');
+  for (const host of [
+    'kubernetes.default.svc.',
+    'intranet',
+    'redis',
+    '[64:ff9b:1::7f00:1]',
+    '[::ffff:0:7f00:1]',
+    '127.0.0.1',
+  ]) {
+    const res = await server.register(meta({ jwks_uri: `https://${host}/jwks.json` }));
+    assert.equal(res.status, 400, host);
+    assert.equal(body(res).error, 'invalid_client_metadata', host);
+  }
+  const http = await server.register(meta({ jwks_uri: 'http://keys.example.com/jwks.json' }));
+  assert.equal(body(http).error, 'invalid_client_metadata');
+  assert.equal((await server.register(meta({ jwks_uri: 'https://keys.example.com/jwks.json' }))).status, 201);
+});
+
+test('a missing initial access token is answered with a Bearer challenge', async () => {
+  const { server } = buildRegistrationServer({ initialAccessToken: IAT });
+  const res = await server.register(jsonPost({ redirect_uris: ['https://c/cb'] }));
+  assert.equal(res.status, 401);
+  assert.match(res.headers['www-authenticate'], /^Bearer\b/);
+});
+
+test('the in-memory registry refuses registrations past maxDynamicClients with 503', async () => {
+  const asKp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const server = createServer({
+    issuer: ISSUER,
+    clients: createClientRegistry([], { maxDynamicClients: 2 }),
+    tokens: jwtIssuer({ signingKey: asKp.privateKey, alg: 'ES256' }),
+    authenticateUser: () => ({ subject: 'u', consent: true }),
+    scopes: ['read'],
+    registration: { open: true },
+  });
+  for (let i = 0; i < 2; i += 1) {
+    assert.equal((await server.register(jsonPost({ redirect_uris: ['https://c/cb'] }))).status, 201);
+  }
+  const full = await server.register(jsonPost({ redirect_uris: ['https://c/cb'] }));
+  assert.equal(full.status, 503);
+  assert.equal(body(full).error, 'temporarily_unavailable');
+  assert.throws(
+    () => createClientRegistry([], { maxDynamicClients: 0 }),
+    err => err.code === 'INVALID_ARGUMENT',
+  );
 });

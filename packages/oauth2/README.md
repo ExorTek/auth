@@ -426,10 +426,20 @@ const server = createServer({
 ```
 
 A registrant may only ask for `authorization_code` + `refresh_token` unless you
-widen `registration.allowedGrants`, only for scopes the server advertises, and
-only for the non-mTLS auth methods (`registration.allowedAuthMethods`). With
-registration enabled and no `allowJwksHost`, `jwks_uri` hosts on loopback,
-private or link-local addresses are refused.
+widen `registration.allowedGrants`, only for scopes in the server's `scopes`
+list, and only for the non-mTLS auth methods (`registration.allowedAuthMethods`).
+A registrant that names no `scope` gets `registration.defaults.scope`, or no
+scope at all. `registration.open` needs a `scopes` list. `jwks_uri` must be
+https and pass the host gate when the client registers; with registration
+enabled and no `allowJwksHost`, loopback, private, link-local and single-label
+hosts are refused. The gate reads the URL, not DNS: set `allowJwksHost` to the
+hosts you trust whenever registration is open.
+
+`createClientRegistry` keeps registered clients in memory, at most
+`maxDynamicClients` (default 10 000; `createClientRegistry([], { maxDynamicClients })`);
+past that, `/register` answers 503 `temporarily_unavailable`. A registrant's
+`client_name` is stored as sent: escape it wherever you render it, such as on a
+consent page.
 
 ## Modules
 
