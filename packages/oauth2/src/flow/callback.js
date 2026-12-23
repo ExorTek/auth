@@ -292,8 +292,9 @@ async function fetchProfile(provider, ep, tokens, idClaims) {
     );
 
   const userinfo = await get(ep.userinfoEndpoint);
-  // the userinfo subject must be the id_token subject.
-  if (idClaims && isNonEmptyString(userinfo.sub) && userinfo.sub !== idClaims.sub) {
+  // OIDC Core §5.3.2: the UserInfo `sub` MUST be present and MUST be the
+  // id_token subject, or none of the response may be used.
+  if (idClaims && (!isNonEmptyString(userinfo.sub) || userinfo.sub !== idClaims.sub)) {
     throw new OAuth2Error(ErrorCode.SUB_MISMATCH, 'userinfo sub does not match the id_token sub');
   }
   // Spread, not Object.assign: a `__proto__` member must stay plain data.

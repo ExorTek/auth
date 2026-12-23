@@ -167,8 +167,8 @@ const BAD_IDS = [
 for (const name of NAMES) {
   test(`${name}: a profile without a usable user id refuses the login`, async () => {
     if (isOidc(name)) {
-      // The subject comes from the verified id_token; a UserInfo answer may
-      // not replace it with something that is not a non-empty string.
+      // The subject comes from the verified id_token; a UserInfo answer whose
+      // sub is not that same string is not used (OIDC Core §5.3.2).
       await assert.rejects(
         login(name, { token: idTokenResponse(name, {}), profile: {} }),
         refusedWith(ErrorCode.ID_TOKEN_INVALID),
@@ -180,7 +180,7 @@ for (const name of NAMES) {
       for (const sub of [123, null, '', {}]) {
         await assert.rejects(
           login(name, { token: idTokenResponse(name, { sub: 'sub-1' }), profile: { sub } }),
-          refusedWith(ErrorCode.INVALID_SUBJECT),
+          refusedWith(ErrorCode.SUB_MISMATCH),
           `userinfo sub ${JSON.stringify(sub)}`,
         );
       }
@@ -202,7 +202,7 @@ for (const name of NAMES) {
 
   test(`${name}: a genuine user id still logs in`, async () => {
     if (isOidc(name)) {
-      const { user } = await login(name, { token: idTokenResponse(name, { sub: 'sub-1' }), profile: {} });
+      const { user } = await login(name, { token: idTokenResponse(name, { sub: 'sub-1' }), profile: { sub: 'sub-1' } });
       assert.equal(user.sub, 'sub-1');
       return;
     }
