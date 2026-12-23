@@ -6,7 +6,7 @@
  */
 
 import { hash } from '@exortek/crypto';
-import { isNonEmptyString, isFunction } from '@exortek/shared/predicates';
+import { isNonEmptyString, isFunction, isFiniteNumber } from '@exortek/shared/predicates';
 import { generate } from './token.js';
 import { OpaqueError, ErrorCode } from './errors.js';
 import { assertObject, assertNonEmptyString, invalidArgument, parseDuration } from './internal/guards.js';
@@ -39,6 +39,25 @@ export { generate } from './token.js';
 const EXP_FIELD = '_exp';
 
 /**
+ * The clock to judge expiry by: `Date.now()`, or the caller's override. A
+ * `NaN` or a string would turn the expiry arithmetic into a comparison that
+ * is never true, so anything but a finite number is refused.
+ *
+ * @param {unknown} now
+ * @param {string} name
+ * @returns {number}
+ */
+function clock(now, name) {
+  if (now === undefined) {
+    return Date.now();
+  }
+  if (!isFiniteNumber(now)) {
+    throw invalidArgument(`${name} must be a finite number of milliseconds`);
+  }
+  return now;
+}
+
+/**
  * @param {string} token
  * @param {HashAlgorithm} hashAlgo
  */
@@ -57,8 +76,9 @@ function hashToken(token, hashAlgo) {
  */
 export async function create(options) {
   assertObject(options, 'create.options');
-  const { store, expiresIn, metadata, hashAlgo = 'sha256', now = Date.now(), ...tokenOptions } = options;
+  const { store, expiresIn, metadata, hashAlgo = 'sha256', now: nowOption, ...tokenOptions } = options;
   assertObject(store, 'create.options.store');
+  const now = clock(nowOption, 'create.options.now');
   // A credential that never expires should be a decision, not an omission.
   if (expiresIn === undefined) {
     throw invalidArgument(
@@ -91,7 +111,7 @@ export async function create(options) {
  * @typedef {object} VerifyOptions
  * @property {OpaqueStore} store
  * @property {HashAlgorithm} [hashAlgo='sha256']
- * @property {number} [now]   Override `Date.now()` for testing.
+ * @property {number} [now]   Override `Date.now()` for testing; a finite number of milliseconds.
  */
 
 /**
@@ -124,8 +144,9 @@ export async function verify(token, options) {
 async function lookup(token, options) {
   assertNonEmptyString(token, 'verify.token');
   assertObject(options, 'verify.options');
-  const { store, hashAlgo = 'sha256', now = Date.now() } = options;
+  const { store, hashAlgo = 'sha256' } = options;
   assertObject(store, 'verify.options.store');
+  const now = clock(options.now, 'verify.options.now');
 
   const hashedToken = hashToken(token, hashAlgo);
   const record = await callStore('verify.store.get', () => store.get(hashedToken));
@@ -133,7 +154,10 @@ async function lookup(token, options) {
     return { valid: false, reason: 'not_found' };
   }
   const { [EXP_FIELD]: exp, ...metadata } = record;
-  if (typeof exp === 'number' && exp <= now) {
+  // A record without `_exp` never expires; one whose `_exp` is not a number
+  // (a `NaN` serialised as `null`, a concatenated string) is treated as
+  // expired rather than as never-expiring.
+  if (exp !== undefined && !(isFiniteNumber(exp) && exp > now)) {
     // Same outcome as unknown/revoked: expiry must not be a distinguishable state.
     return { valid: false, reason: 'not_found' };
   }
