@@ -85,7 +85,7 @@ Always pass `expectedStep` (and `expectedMethod`) when you verify. A verifier th
 <prefix>.<base64url(JSON payload)>.<base64url(HMAC-SHA256 tag)>
 ```
 
-The default prefix is `chall_v2`. It's deliberately **not** a JWT: the versioned prefix lets a caller cheaply refuse a non-challenge token before ever running the HMAC. HMAC covers `<prefix>.<b64u payload>` — any change to prefix or payload invalidates the signature.
+The default prefix is `chall_v2`, exported as `DEFAULT_PREFIX`. It's deliberately **not** a JWT: the versioned prefix lets a caller cheaply refuse a non-challenge token before ever running the HMAC. HMAC covers `<prefix>.<b64u payload>` — any change to prefix or payload invalidates the signature.
 
 The tag is keyed with a sub-key derived from your secret, `HMAC-SHA256(secret, 'exortek/challenge/v2/sig')`, never with the secret itself, so a secret shared with another token family cannot make that family's tokens verify as challenges. Tokens in the older `chall_v1` format, signed with the raw secret, still verify until they expire (also with a custom `prefix`); they are never issued anymore. That raw-secret path is removed in the next major release.
 
@@ -109,7 +109,7 @@ createChallenge({
              | 'oauth' | 'oidc' | string,
   step?:       string,
   nextStep?:   string,
-  ua?:         string,
+  ua?:         string,                          // checked only with verifyChallenge's expectedUa
   metadata?:   Record<string, unknown>,
 
   // Security options
@@ -126,7 +126,7 @@ createChallenge({
 }): Promise<string>
 ```
 
-Returns the compact token string. Throws `ChallengeError` with `ErrorCode.INVALID_ARGUMENT` on bad options `ErrorCode.INVALID_SECRET` when a secret is under 32 bytes, or `ErrorCode.INVALID_PREFIX` when `prefix` is badly shaped. The Redis store rejects with `ErrorCode.STORE_ERROR` when a command fails; `verifyChallenge` reports that as `store_unavailable`.
+Returns the compact token string. Throws `ChallengeError` with `ErrorCode.INVALID_ARGUMENT` on bad options (including an empty `userId`, `method`, `step` or `nextStep`), `ErrorCode.INVALID_SECRET` when a secret is under 32 bytes, or `ErrorCode.INVALID_PREFIX` when `prefix` is badly shaped. The Redis store rejects with `ErrorCode.STORE_ERROR` when a command fails; `verifyChallenge` reports that as `store_unavailable`.
 
 ### `verifyChallenge(token, options)`
 
