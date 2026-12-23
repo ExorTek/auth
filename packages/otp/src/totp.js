@@ -4,6 +4,7 @@ import { invalidArgument, assertNonEmptyString } from './internal/guards.js';
 import { assertPeriod, assertT0 } from './internal/params.js';
 import { decodeSecret } from './secret.js';
 import { createHash } from 'node:crypto';
+import { readIncrCount } from '@exortek/shared/incr-count';
 import { isString } from '@exortek/shared/predicates';
 
 const DEFAULT_PERIOD = 30;
@@ -35,7 +36,10 @@ const DEFAULT_PERIOD = 30;
  *   incr:   (key: string, ttlMs: number) => Promise<{ count: number }>,
  * }} store
  *   Any store shaped like the `@exortek/security` rate-limit stores —
- *   memory / Redis / custom all satisfy this duck type. The guard uses
+ *   memory / Redis / custom all satisfy this duck type. `incr` must
+ *   resolve to `{ count }` with a positive integer count; any other reply
+ *   (a bare number, a `[count, ttl]` pair, a raw Redis client's answer)
+ *   throws `INVALID_ARGUMENT`. The guard uses
  *   the store's **atomic** `incr` (Redis `INCR`) as a compare-and-set so
  *   two concurrent requests carrying the same code can't both pass — a
  *   `get`-then-`set` pair would leave a TOCTOU window open.
@@ -216,7 +220,7 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
   //
   // Use the store's atomic `incr` as a compare-and-set: the first use
   // creates the key (count === 1) and is allowed; any concurrent or later
-  // use sees count > 1 and is rejected. This closes the TOCTOU window a
+  // use sees another count and is rejected. This closes the TOCTOU window a
   // separate get-then-set would leave open under concurrency.
   if (options.replay) {
     const key = replayKey(options.replay.key, secret, matched, options);
@@ -227,8 +231,14 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
     // (window + 1) — the marker would expire first and the code replay.
     const windowEndMs = ((matched + window + 1) * period + t0) * 1000;
     const ttlMs = Math.max(1, windowEndMs - timestamp);
-    const { count } = await options.replay.store.incr(key, ttlMs);
-    if (count > 1) {
+    // A reply in any other shape would leave `count` undefined and let
+    // every replay through, so it is refused instead of read leniently.
+    const count = readIncrCount(
+      await options.replay.store.incr(key, ttlMs),
+      'verifyTotp.options.replay.store.incr',
+      invalidArgument,
+    );
+    if (count !== 1) {
       return { valid: false };
     }
   }

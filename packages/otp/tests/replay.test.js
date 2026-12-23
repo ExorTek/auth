@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { totp, verifyTotp } from '../src/index.js';
+import { totp, verifyTotp, OtpError } from '../src/index.js';
 
 // A tiny in-memory store mimicking the @exortek/security store shape.
 // The replay guard uses the atomic `incr` (Redis INCR) as a
@@ -124,4 +124,33 @@ test('replay: honours an explicit secret encoding', async () => {
 
   assert.equal(await verifyTotp(code, secret, opts), true);
   assert.equal(await verifyTotp(code, secret, opts), false);
+});
+
+test('replay: a store reply that is not { count: positive integer } throws INVALID_ARGUMENT', async () => {
+  const t = 1234567890 * 1000;
+  const code = totp(SECRET, { timestamp: t });
+  for (const reply of [1, undefined, null, {}, { count: '1' }, [1, 30], { count: 0 }, { count: -1 }, { count: 1.5 }]) {
+    const store = { incr: async () => reply };
+    for (let i = 0; i < 2; i++) {
+      await assert.rejects(
+        verifyTotp(code, SECRET, { timestamp: t, replay: { store, key: 'u' } }),
+        err => {
+          assert.ok(err instanceof OtpError);
+          assert.equal(err.code, 'INVALID_ARGUMENT');
+          assert.match(err.message, /verifyTotp\.options\.replay\.store\.incr must resolve to \{ count/);
+          return true;
+        },
+        `reply ${JSON.stringify(reply)}`,
+      );
+    }
+  }
+});
+
+test('replay: any count other than 1 is a replay', async () => {
+  const t = 1234567890 * 1000;
+  const code = totp(SECRET, { timestamp: t });
+  for (const count of [2, 3, 1000]) {
+    const store = { incr: async () => ({ count }) };
+    assert.equal(await verifyTotp(code, SECRET, { timestamp: t, replay: { store, key: 'u' } }), false);
+  }
 });
