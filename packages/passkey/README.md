@@ -25,7 +25,7 @@ npm i @exortek/passkey
 yarn add @exortek/passkey
 ```
 
-Node.js 22 LTS or newer.
+Node.js 22.10 or newer.
 
 ## Quick start
 

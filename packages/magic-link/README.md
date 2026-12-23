@@ -29,7 +29,7 @@ npm i @exortek/magic-link
 yarn add @exortek/magic-link
 ```
 
-Node.js 22 LTS or newer.
+Node.js 22.10 or newer.
 
 ## Token format
 

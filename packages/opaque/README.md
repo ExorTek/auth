@@ -25,7 +25,7 @@ npm i @exortek/opaque
 yarn add @exortek/opaque
 ```
 
-Node.js 22 LTS or newer.
+Node.js 22.10 or newer.
 
 ## Quick start
 

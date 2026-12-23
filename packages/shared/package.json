@@ -65,7 +65,7 @@
     "prepack": "cp ../../LICENSE ./LICENSE"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.10.0"
   },
   "publishConfig": {
     "access": "restricted"

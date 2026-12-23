@@ -43,7 +43,7 @@ an LRU cache, keyword pre-filters, and lazy getters for performance.
 npm install @exortek/ua
 ```
 
-Requires **Node.js 22 or newer**. Zero runtime dependencies.
+Requires **Node.js 22.10 or newer**. Zero runtime dependencies.
 
 ## Quick start
 

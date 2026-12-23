@@ -32,7 +32,7 @@ npm i @exortek/challenge
 yarn add @exortek/challenge
 ```
 
-Node.js 22 LTS or newer.
+Node.js 22.10 or newer.
 
 ## Quick start
 

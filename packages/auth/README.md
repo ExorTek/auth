@@ -44,7 +44,7 @@ yarn add     @exortek/auth
 pnpm add     @exortek/auth
 ```
 
-Requires **Node.js 22 or newer**. `express` and `fastify` are optional peers — only needed if you import a framework
+Requires **Node.js 22.10 or newer**. `express` and `fastify` are optional peers — only needed if you import a framework
 adapter subpath.
 
 ## Quick start

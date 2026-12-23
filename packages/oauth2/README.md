@@ -51,7 +51,7 @@ login reinvents, with the OAuth 2.0 Security BCP (RFC 9700) baked in:
 npm install @exortek/oauth2
 ```
 
-Requires **Node.js 22 or newer**. Server-side only.
+Requires **Node.js 22.10 or newer**. Server-side only.
 
 ## Security primitives
 

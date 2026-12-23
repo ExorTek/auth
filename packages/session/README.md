@@ -58,7 +58,7 @@ Optional peers — install only what you use:
 | **Fastify adapter**         | `yarn add fastify`                                   |
 | **Express adapter**         | `yarn add express`                                   |
 
-Requires **Node.js 22 or newer**. Base package requires `@exortek/crypto`.
+Requires **Node.js 22.10 or newer**. Base package requires `@exortek/crypto`.
 
 ## Quick start
 
