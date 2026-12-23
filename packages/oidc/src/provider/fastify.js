@@ -16,6 +16,7 @@ import { definePlugin, toRawRequest } from '@exortek/shared/fastify-adapter';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 
 import { pathOf, sendFastifyResponse } from '@exortek/shared/http';
+import { invalidArgument } from '../internal/guards.js';
 import { serverError } from '../internal/http-io.js';
 import { providerRoutes } from './routes.js';
 
@@ -45,7 +46,7 @@ function adapt(handler) {
 async function oidcProviderPluginFn(fastify, options) {
   const provider = options?.provider;
   if (!isObject(provider) || !isFunction(provider.discoveryHandler)) {
-    throw new TypeError('oidcProviderPlugin requires { provider } from createProvider()');
+    throw invalidArgument('oidcProviderPlugin requires { provider } from createProvider()');
   }
   const base = options.basePath ?? '';
   for (const { method, path, handler } of Object.values(providerRoutes(provider))) {

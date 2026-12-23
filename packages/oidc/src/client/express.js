@@ -14,12 +14,13 @@
  * mobile clients can call `client.authorize` / `client.handleCallback`
  * directly instead.
  */
-import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '@exortek/shared/cookie';
+import { parseCookies, serialiseCookie } from '@exortek/shared/cookie';
 import { appendSetCookieExpress } from '@exortek/shared/http';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 import { sealFlowSession, openFlowSession } from '@exortek/oauth2';
 
-import { resolveFlowCookie } from './flow-cookie.js';
+import { invalidArgument } from '../internal/guards.js';
+import { clearsFlowCookie, expireFlowCookie, missingFlowCookie, resolveFlowCookie } from './flow-cookie.js';
 
 /**
  * @typedef {object} OidcLoginConfig
@@ -39,12 +40,12 @@ import { resolveFlowCookie } from './flow-cookie.js';
  */
 export function oidcLogin(config) {
   if (!isObject(config) || !isObject(config.client) || !isFunction(config.client.authorize)) {
-    throw new TypeError('oidcLogin requires { client } from createClient()');
+    throw invalidArgument('oidcLogin requires { client } from createClient()');
   }
   const client = config.client;
-  const { name: cookieName, options: cookieOptions, secret, seal } = resolveFlowCookie(config.cookie, 'oidcLogin');
-  const clear = /** @param {any} res */ res =>
-    appendSetCookieExpress(res, serialiseDeleteCookie(cookieName, { path: cookieOptions.path }));
+  const flowCookie = resolveFlowCookie(config.cookie, 'oidcLogin');
+  const { name: cookieName, options: cookieOptions, secret, seal } = flowCookie;
+  const clear = /** @param {any} res */ res => appendSetCookieExpress(res, expireFlowCookie(flowCookie));
 
   return {
     start: settled(start),
@@ -80,7 +81,7 @@ export function oidcLogin(config) {
       const carried = parseCookies(req.headers.cookie)[cookieName];
       const session = await openFlowSession(carried, { secret, seal });
       if (!session) {
-        throw new TypeError('missing or tampered flow cookie');
+        throw missingFlowCookie();
       }
       const result = await client.handleCallback(req.query, { session });
       clear(res);
@@ -91,7 +92,7 @@ export function oidcLogin(config) {
       res.status(204).end();
     } catch (err) {
       // onSuccess may have answered before it failed; headers are final then.
-      if (!res.headersSent) {
+      if (!res.headersSent && clearsFlowCookie(err)) {
         clear(res);
       }
       return onError(config, req, res, err, next);

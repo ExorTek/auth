@@ -52,7 +52,7 @@ await app.register(oidcLoginPlugin, {
 | `cookie.secret` | — | **Required**, at least 32 bytes. Seals the flow cookie (state, PKCE verifier, nonce) so the browser cannot rewrite it. The adapter throws at start-up without it. |
 | `cookie.seal` | `'sign'` | `'jwe'` also encrypts the flow cookie. |
 | `cookie.name` | `__Host-oidc_flow` | `oidc_flow` when `secure: false` or `path` is not `/` (the `__Host-` prefix needs both). |
-| `cookie.path` / `secure` / `sameSite` / `maxAge` | `/` / `true` / `'lax'` / `600` s | Flow-cookie attributes. |
+| `cookie.path` / `secure` / `sameSite` / `maxAge` | `/` / `true` / `'lax'` / `600` s | Flow-cookie attributes. `sameSite: 'strict'` is refused: the OP's redirect back never carries such a cookie. |
 | `loginPath` | `/login` | Route that starts the login. |
 | `callbackPath` | `/callback` | Route the OP redirects back to. |
 | `authorizeOptions(req)` | — | Per-request options passed to `client.authorize`. |
@@ -64,7 +64,10 @@ handlers `{ start, callback }` when you mount the routes yourself.
 
 A failed login (bad or missing flow cookie, rejected callback) goes to
 `onError` when you set it. Without it, Express receives `next(error)` and
-Fastify its error handler.
+Fastify its error handler. A missing or tampered flow cookie, which an expired
+flow or a second tab produces, is an `OAuth2Error` with code `MISSING_STATE`
+and status 400. A callback that belongs to another flow (`STATE_MISMATCH`)
+leaves this browser's flow cookie in place, so its own login can still finish.
 
 ```js
 // Express: ({ req, res, error }) · Fastify: ({ request, reply, error })
