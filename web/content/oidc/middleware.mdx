@@ -102,6 +102,13 @@ import { oidcProviderPlugin } from '@exortek/oidc/provider/fastify';
 await app.register(oidcProviderPlugin, { provider });
 ```
 
+Mounted next to an `@exortek/oauth2` server (`createProvider({ server })`),
+the provider's document is the one served at `/.well-known/openid-configuration`
+whichever is mounted first: mounted after the provider exists, the server
+leaves the path to it; mounted before, the server's route answers with the
+provider's document and `mountOidcProvider` / `oidcProviderPlugin` skip their
+own discovery route.
+
 Prefer your own routes? `oidcProviderHandlers(provider)` (Express) returns
 `{ [name]: { path, handler } }` so you can mount each endpoint with your own
 middleware and paths.

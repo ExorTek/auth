@@ -70,7 +70,7 @@ mountOAuth2Server(app, server);
 
 ## 4. Lock it down for a bank (FAPI 2.0 starting point + DPoP nonce)
 
-`security.fapi` requires PAR, DPoP and a `jti` on request objects. FAPI 2.0
+`security.fapi` requires PAR and DPoP (every request object needs a `jti` anyway). FAPI 2.0
 also needs confidential clients authenticating with `private_key_jwt` or mTLS
 and PS256 / ES256 / EdDSA only: register only such clients, with those
 algorithms.
@@ -113,8 +113,14 @@ app.get('/orders', async (req, res, next) => {
 ## 6. Go multi-node (Redis stores)
 
 ```js
-import { createRedisAuthCodeStore, createRedisRefreshStore, createRedisParStore, createRedisDeviceStore }
-  from '@exortek/oauth2/server';
+import {
+  createRedisAuthCodeStore,
+  createRedisRefreshStore,
+  createRedisParStore,
+  createRedisDeviceStore,
+  createRedisRevocationStore,
+  createRedisAttemptStore,
+} from '@exortek/oauth2/server';
 
 createServer({
   /* … */
@@ -123,9 +129,16 @@ createServer({
     refresh: createRedisRefreshStore(redis),
     par: createRedisParStore(redis),
     device: createRedisDeviceStore(redis),
+    revocation: createRedisRevocationStore(redis),
+    attempts: createRedisAttemptStore(redis),
   },
 });
 ```
+
+`revocation` is required once `authCode` or `refresh` is shared (`createServer` throws
+`INVALID_ARGUMENT` otherwise): a per-process deny-list refuses a revoked access token or
+token family only on the node that handled the revocation. `attempts` makes the user_code
+attempt limit and the per-client PAR cap count across nodes.
 
 <Callout type="info">
   Every recipe keeps the security defaults — PKCE, `state` / `nonce`,

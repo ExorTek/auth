@@ -21,8 +21,13 @@ import { createReplayCache } from './replay-cache.js';
  * @property {(key: string, ttlMs: number) => Promise<{ count: number } | number> | { count: number } | number} incr
  *
  * @typedef {Object} ReplayGuard
- * @property {(namespace: string, id: string, ttlMs: number) => Promise<boolean>} seen
- *   record `id` under `namespace` for `ttlMs`; resolve true when it was already present
+ * @property {(namespace: string, id: string, ttlMs: number, partition?: string) => Promise<boolean>} seen
+ *   record `id` under `namespace` for `ttlMs`; resolve true when it was already present. `partition`
+ *   (the client id) bounds how many ids one client may hold in the in-memory cache
+ *
+ * @typedef {Object} ReplayLimits
+ * @property {number} [maxEntries=100000]   in-memory cache: ids held per namespace, all clients together
+ * @property {number} [maxPerClient=10000]  in-memory cache: ids one client may hold per namespace
  */
 
 /**
@@ -48,9 +53,10 @@ export function isReplayStore(value) {
 
 /**
  * @param {ReplayStore} [store]
+ * @param {ReplayLimits} [limits]  caps of the in-memory cache (a shared store has its own)
  * @returns {ReplayGuard}
  */
-export function createReplayGuard(store) {
+export function createReplayGuard(store, limits = {}) {
   if (store !== undefined) {
     return {
       async seen(namespace, id, ttlMs) {
@@ -63,13 +69,13 @@ export function createReplayGuard(store) {
   /** @type {Map<string, ReturnType<typeof createReplayCache>>} */
   const caches = new Map();
   return {
-    async seen(namespace, id, ttlMs) {
+    async seen(namespace, id, ttlMs, partition) {
       let cache = caches.get(namespace);
       if (!cache) {
-        cache = createReplayCache(ttlMs);
+        cache = createReplayCache(ttlMs, limits.maxEntries ?? 100_000, limits.maxPerClient ?? 10_000);
         caches.set(namespace, cache);
       }
-      return cache.seen(id);
+      return cache.seen(id, partition);
     },
   };
 }

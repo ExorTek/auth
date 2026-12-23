@@ -18,7 +18,7 @@ import { isArray, isInteger, isNonEmptyString, isNumber, isObject, isString } fr
 import { randomToken } from '../../internal/state.js';
 import { ProtocolError, ServerError } from '../errors.js';
 import { normalizeRequest } from '../request.js';
-import { redirect, redirectError, jsonError } from '../response.js';
+import { redirect, redirectError, errorRedirectParams, jsonError } from '../response.js';
 import { resolvePkceChallenge } from '../security/pkce.js';
 import { packResources, requestedResources } from '../security/resource.js';
 import { validateAuthorizationDetails } from '../security/rar.js';
@@ -34,8 +34,19 @@ export function createAuthorizeHandler(config) {
   return async function authorizeHandler(raw) {
     // Untrusted until the client + redirect URI are validated.
     let redirectUri;
+    // Set once a JARM (response_mode=jwt) request is accepted: errors are
+    // then signed for this client too.
+    let jarmAudience;
     try {
       const req = normalizeRequest(raw);
+      // HEAD (which frameworks add to GET routes) must not run the hook and
+      // mint a code; RFC 6749 §3.1 defines GET and POST only.
+      if (req.method !== 'GET' && req.method !== 'POST') {
+        throw new ServerError(ProtocolError.INVALID_REQUEST, 'the authorization endpoint accepts GET and POST only', {
+          status: 405,
+          headers: { allow: 'GET, POST' },
+        });
+      }
       const { params, fromPar, signed, spend } = await resolveRequestParams(req, config);
       const client = await requireClient(params.client_id, config);
 
@@ -70,6 +81,9 @@ export function createAuthorizeHandler(config) {
             },
           );
         }
+      }
+      if (params.response_mode === 'jwt') {
+        jarmAudience = client.clientId;
       }
       // PAR is required by the server OR by this client's registration.
       if ((config.requirePar || client.requirePushedAuthorizationRequests === true) && !fromPar) {
@@ -125,6 +139,14 @@ export function createAuthorizeHandler(config) {
       // sends them back to this same URL. The pushed request or request object
       // is kept for that return trip; only a final decision spends it.
       if (isInteraction(authn)) {
+        // OIDC Core §3.1.2.1: with prompt=none the OP must not show any UI.
+        if (oidc?.prompt.includes('none')) {
+          await spend();
+          throw new ServerError(ProtocolError.INTERACTION_REQUIRED, 'prompt=none but the user must interact', {
+            redirectable: true,
+            state,
+          });
+        }
         return authn.response;
       }
       await spend();
@@ -142,6 +164,7 @@ export function createAuthorizeHandler(config) {
           state,
         });
       }
+      assertAuthTime(authn.authTime);
       enforceMaxAge(oidc?.maxAge, authn.authTime, state);
       // Signing in is not consenting: without an explicit `true`, no code.
       if (!skipConsent && authn.consent !== true) {
@@ -153,6 +176,10 @@ export function createAuthorizeHandler(config) {
         });
       }
 
+      // The user may grant less than was asked for (a scope unticked on the
+      // consent screen); never more.
+      const granted = grantedByUser(authn, scope, authorizationDetails, config);
+
       const code = randomToken();
       await config.stores.authCode.save(
         code,
@@ -160,7 +187,7 @@ export function createAuthorizeHandler(config) {
           clientId: client.clientId,
           redirectUri,
           codeChallenge: challenge.codeChallenge,
-          scope,
+          scope: granted.scope,
           nonce: isNonEmptyString(params.nonce) ? params.nonce : undefined,
           subject: authn.subject,
           authTime: authn.authTime,
@@ -168,7 +195,7 @@ export function createAuthorizeHandler(config) {
           amr: isArray(authn.amr) ? authn.amr : undefined,
           sid: isNonEmptyString(authn.sid) ? authn.sid : undefined,
           resource: packResources(resources),
-          authorizationDetails,
+          authorizationDetails: granted.authorizationDetails,
           dpopJkt: isNonEmptyString(params.dpop_jkt) ? params.dpop_jkt : undefined,
           // Minted now so a replay of the code can revoke what it produced.
           familyId: randomToken(),
@@ -185,7 +212,11 @@ export function createAuthorizeHandler(config) {
       return redirect(redirectUri, { code, state, iss: config.issuer });
     } catch (err) {
       if (err instanceof ServerError && err.redirectable) {
-        return redirectError(redirectUri, err, { issuer: config.issuer });
+        const signed =
+          jarmAudience === undefined
+            ? undefined
+            : await signJarmResponse(errorRedirectParams(err, config.issuer), jarmAudience, config);
+        return redirectError(redirectUri, err, { issuer: config.issuer, signed });
       }
       if (err instanceof ServerError) {
         return jsonError(err);
@@ -277,6 +308,73 @@ function parseClaimsParam(raw, fail) {
     throw fail('claims must be a JSON object');
   }
   return /** @type {Record<string, unknown>} */ (parsed);
+}
+
+/**
+ * What the user granted: the hook may return `scope` (a subset of the
+ * requested scope) and `authorizationDetails` (entries whose `type` was
+ * requested) to grant less than was asked for. A result that widens the
+ * grant, or is not of that shape, is a host bug: a non-redirectable
+ * `server_error`, so `onError` sees it and no code is issued.
+ *
+ * @param {Record<string, any>} authn
+ * @param {string[]} scope
+ * @param {unknown[] | undefined} authorizationDetails
+ * @param {import('../config.js').ResolvedServerConfig} config
+ * @returns {{ scope: string[], authorizationDetails: unknown[] | undefined }}
+ */
+function grantedByUser(authn, scope, authorizationDetails, config) {
+  const hostError = (/** @type {string} */ message) =>
+    new ServerError(ProtocolError.SERVER_ERROR, `authenticateUser: ${message}`, { status: 500 });
+  let grantedScope = scope;
+  if (authn.scope !== undefined) {
+    if (!isArray(authn.scope) || !authn.scope.every(s => isString(s) && scope.includes(s))) {
+      throw hostError('scope must be an array holding only requested scopes');
+    }
+    grantedScope = [...new Set(/** @type {string[]} */ (authn.scope))];
+  }
+  let grantedDetails = authorizationDetails;
+  if (authn.authorizationDetails !== undefined) {
+    const typeOf = (/** @type {any} */ entry) => entry.type;
+    const requestedTypes = new Set((authorizationDetails ?? []).map(typeOf));
+    let details;
+    try {
+      details = validateAuthorizationDetails(authn.authorizationDetails, {
+        allowedTypes: config.authorizationDetailsTypes,
+      });
+    } catch (cause) {
+      throw hostError(`authorizationDetails are invalid: ${cause instanceof Error ? cause.message : String(cause)}`);
+    }
+    if (!details || !details.every(entry => requestedTypes.has(typeOf(entry)))) {
+      throw hostError('authorizationDetails may only hold types that were requested');
+    }
+    grantedDetails = structuredClone(details);
+  }
+  return { scope: grantedScope, authorizationDetails: grantedDetails };
+}
+
+// Clock skew allowed between the host's clock and this server's.
+const AUTH_TIME_SKEW_SEC = 60;
+
+/**
+ * `authTime` is stored and signed into the id_token as `auth_time`, so a
+ * value that is not whole unix seconds or lies in the future (milliseconds,
+ * typically) is a host bug: it would satisfy every `max_age`. Reported as a
+ * non-redirectable `server_error`, so `onError` sees it and no code is issued.
+ *
+ * @param {unknown} authTime
+ */
+function assertAuthTime(authTime) {
+  if (authTime === undefined) {
+    return;
+  }
+  if (!isInteger(authTime) || authTime > Date.now() / 1000 + AUTH_TIME_SKEW_SEC) {
+    throw new ServerError(
+      ProtocolError.SERVER_ERROR,
+      'authenticateUser returned an authTime that is not unix seconds in the past',
+      { status: 500 },
+    );
+  }
 }
 
 /**
@@ -425,7 +523,7 @@ async function requireClient(clientId, config) {
  * @param {import('../clients.js').Client} client
  * @returns {string}
  */
-function requireRegisteredRedirectUri(redirectUri, client) {
+export function requireRegisteredRedirectUri(redirectUri, client) {
   if (!isNonEmptyString(redirectUri)) {
     throw new ServerError(ProtocolError.INVALID_REQUEST, 'missing redirect_uri');
   }

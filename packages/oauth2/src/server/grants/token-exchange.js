@@ -19,7 +19,7 @@ import { isArray, isNonEmptyString, isObject } from '@exortek/shared/predicates'
 import { ProtocolError, ServerError } from '../errors.js';
 import { packResources, requestedResources } from '../security/resource.js';
 import { assertWithinCeiling, narrowScope, parseScope, scopeCeiling } from '../security/scope.js';
-import { buildAccessResponse, isAccessRevoked } from './_issue.js';
+import { FAMILY_CLAIM, buildAccessResponse, isAccessRevoked, withFamilyClaim } from './_issue.js';
 
 const ACCESS_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token';
 
@@ -49,6 +49,17 @@ export async function tokenExchangeGrant(req, ctx) {
     );
   }
 
+  // RFC 8693 §2.1: what this server cannot honour is refused, not ignored.
+  if (isNonEmptyString(req.form.requested_token_type) && req.form.requested_token_type !== ACCESS_TOKEN_TYPE) {
+    throw new ServerError(
+      ProtocolError.INVALID_REQUEST,
+      `unsupported requested_token_type ${JSON.stringify(req.form.requested_token_type)}; only access tokens are issued`,
+    );
+  }
+  if (req.form.actor_token !== undefined || req.form.actor_token_type !== undefined) {
+    throw new ServerError(ProtocolError.INVALID_REQUEST, 'actor_token is not supported');
+  }
+
   const { active, claims } = await config.tokens.introspect(subjectToken, { issuer: config.issuer });
   if (!active || !claims || !isNonEmptyString(claims.sub) || (await isAccessRevoked(config, claims))) {
     throw new ServerError(ProtocolError.INVALID_GRANT, 'subject_token is not valid');
@@ -76,8 +87,11 @@ export async function tokenExchangeGrant(req, ctx) {
     dpopJkt: ctx.dpopJkt,
     confirmation: ctx.confirmation,
     // RFC 8693 §4.1: the current actor is the top-level `act`; any prior
-    // actor chain from the subject token nests beneath it.
-    extra: { act: isObject(claims.act) ? { sub: client.clientId, act: claims.act } : { sub: client.clientId } },
+    // actor chain from the subject token nests beneath it. The token stays in
+    // the subject token's family, so burning that family reaches it too.
+    extra: withFamilyClaim(isNonEmptyString(claims[FAMILY_CLAIM]) ? claims[FAMILY_CLAIM] : undefined, {
+      act: isObject(claims.act) ? { sub: client.clientId, act: claims.act } : { sub: client.clientId },
+    }),
   });
   // RFC 8693 §2.2.1 requires issued_token_type on the response.
   body.issued_token_type = ACCESS_TOKEN_TYPE;

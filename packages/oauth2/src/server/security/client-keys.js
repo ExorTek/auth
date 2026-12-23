@@ -11,8 +11,10 @@
  * Resolvers are cached per server: a remote set by its `jwks_uri` (so the
  * JWKS response cache actually survives between requests instead of every
  * token request and every `/authorize?request=` triggering a fetch) and an
- * inline set by the client descriptor.
+ * inline set by client id and a digest of the set, so a database-backed
+ * registry that returns a fresh descriptor per lookup still imports once.
  */
+import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 
 import { createRemoteJWKS } from '@exortek/jwks';
@@ -22,6 +24,7 @@ import { isArray, isFunction, isNonEmptyString, isObject } from '@exortek/shared
 import { ProtocolError, ServerError } from '../errors.js';
 
 const MAX_REMOTE_RESOLVERS = 1000;
+const MAX_INLINE_RESOLVERS = 1000;
 
 /**
  * @typedef {(client: import('../clients.js').Client) => Promise<Function>} ClientKeyResolver
@@ -37,16 +40,12 @@ const MAX_REMOTE_RESOLVERS = 1000;
  * @returns {ClientKeyResolver}
  */
 export function createClientKeyResolver(options = {}) {
-  const allowHost = isFunction(options.allowJwksHost)
-    ? options.allowJwksHost
-    : options.registrationEnabled === true
-      ? isPublicHost
-      : undefined;
+  const allowHost = jwksHostGate(options);
 
   /** @type {Map<string, Function>} jwks_uri → remote resolver (insertion-ordered LRU) */
   const remote = new Map();
-  /** @type {WeakMap<object, Promise<Function>>} client descriptor → inline resolver */
-  const inline = new WeakMap();
+  /** @type {Map<string, Promise<Function>>} client id + key-set digest → inline resolver (insertion-ordered LRU) */
+  const inline = new Map();
 
   return async function resolveClientKeys(client) {
     if (isNonEmptyString(client.jwksUri)) {
@@ -72,13 +71,19 @@ export function createClientKeyResolver(options = {}) {
       return resolver;
     }
     if (isObject(client.jwks) && isArray(client.jwks.keys) && client.jwks.keys.length > 0) {
-      let pending = inline.get(client);
-      if (!pending) {
+      const cacheKey = `${client.clientId}\n${createHash('sha256').update(JSON.stringify(client.jwks.keys)).digest('base64url')}`;
+      let pending = inline.get(cacheKey);
+      if (pending) {
+        inline.delete(cacheKey);
+      } else {
         pending = inlineResolver(client.jwks.keys);
-        inline.set(client, pending);
+        if (inline.size >= MAX_INLINE_RESOLVERS) {
+          inline.delete(/** @type {string} */ (inline.keys().next().value));
+        }
         // A key that fails to import must not poison the cache.
-        pending.catch(() => inline.delete(client));
+        pending.catch(() => inline.delete(cacheKey));
       }
+      inline.set(cacheKey, pending);
       return pending;
     }
     throw new ServerError(ProtocolError.INVALID_CLIENT, `client ${JSON.stringify(client.clientId)} has no JWKS`);
@@ -119,11 +124,28 @@ async function inlineResolver(keys) {
 }
 
 /**
+ * The `jwks_uri` host gate in force: the deployment's `allowJwksHost`, else
+ * {@link isPublicHost} while dynamic registration is enabled, else none.
+ * Registration applies the same gate, so a refused host is refused when the
+ * client registers, not at its first assertion.
+ *
+ * @param {{ allowJwksHost?: (hostname: string, url: URL) => boolean, registrationEnabled?: boolean }} options
+ * @returns {((hostname: string, url: URL) => boolean) | undefined}
+ */
+export function jwksHostGate(options) {
+  if (isFunction(options.allowJwksHost)) {
+    return options.allowJwksHost;
+  }
+  return options.registrationEnabled === true ? isPublicHost : undefined;
+}
+
+/**
  * Default `jwks_uri` host gate under dynamic registration: refuse names and
- * IP literals that point back into the server's own or private networks.
- * This is a literal check — a public name that resolves to a private
- * address is only stopped by a deployment-supplied `allowJwksHost` (or an
- * egress proxy).
+ * IP literals that point back into the server's own or private networks,
+ * and single-label names (`intranet`, `redis`), which only a local resolver
+ * can answer. This is a literal check — a public name that resolves to a
+ * private address is only stopped by a deployment-supplied `allowJwksHost`
+ * (or an egress proxy).
  *
  * @param {string} hostname
  * @returns {boolean}
@@ -146,7 +168,8 @@ export function isPublicHost(hostname) {
   if (family === 6) {
     return isPublicIPv6(ipv6Bytes(host));
   }
-  return true;
+  // A name without a dot is resolved through the local search domains.
+  return host.includes('.') && !host.endsWith('.svc') && !host.includes('.svc.');
 }
 
 /** @param {number[]} o four octets @returns {boolean} */
@@ -184,6 +207,12 @@ function isPublicIPv6(b) {
   }
   if (zeros(12)) {
     return isPublicIPv4(b.slice(12)); // ::/96 compatible
+  }
+  if (zeros(8) && b[8] === 0xff && b[9] === 0xff && b[10] === 0 && b[11] === 0) {
+    return isPublicIPv4(b.slice(12)); // ::ffff:0:0:0/96 translated (RFC 2765)
+  }
+  if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && b[4] === 0x00 && b[5] === 0x01) {
+    return false; // 64:ff9b:1::/48 local-use NAT64 (RFC 8215)
   }
   if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && b.slice(4, 12).every(x => x === 0)) {
     return isPublicIPv4(b.slice(12)); // 64:ff9b::/96 NAT64

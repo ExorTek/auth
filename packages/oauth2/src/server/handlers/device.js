@@ -42,6 +42,10 @@ export function createDeviceHandler(config) {
   // client (`none`) authenticates by client_id alone; a confidential client must
   // present its credentials here too, not just at the later token-endpoint poll.
   return postEndpoint(config, 'device authorization', async (req, client) => {
+    // A server without the device grant could never redeem the code.
+    if (!config.grantTypes.includes('urn:ietf:params:oauth:grant-type:device_code')) {
+      throw new ServerError(ProtocolError.UNAUTHORIZED_CLIENT, 'this server does not offer the device grant');
+    }
     if (!client.grantTypes.includes('urn:ietf:params:oauth:grant-type:device_code')) {
       throw new ServerError(ProtocolError.UNAUTHORIZED_CLIENT, 'client may not use the device grant');
     }
@@ -60,6 +64,9 @@ export function createDeviceHandler(config) {
         clientId: client.clientId,
         scope,
         resource,
+        // The token family of this grant, so the first access token and the
+        // refresh token belong to one family, as with an authorization code.
+        familyId: randomToken(),
         status: 'pending',
       },
       ttlMs,
@@ -95,8 +102,21 @@ export function createDeviceApproval(config) {
   // per caller. An unknown code has no record to count against. A success
   // never resets the count: otherwise an attacker alternates guesses with
   // lookups of their own valid code.
+  //
+  // While the limit is on, `key` is required: without one the guesses could
+  // not be counted, and a forgotten key would leave guessing unlimited.
   /** @param {{ key?: string }} [options] */
-  const enabled = options => limit !== undefined && isNonEmptyString(options?.key);
+  const enabled = options => {
+    if (limit === undefined) {
+      return false;
+    }
+    if (!isNonEmptyString(options?.key)) {
+      throw invalidArgument(
+        'device user_code calls need { key } (the caller IP or session) while device.attemptLimit is on',
+      );
+    }
+    return true;
+  };
   const assertNotLocked = async (/** @type {{ key?: string } | undefined} */ options) => {
     if (
       enabled(options) &&
@@ -116,28 +136,31 @@ export function createDeviceApproval(config) {
     }
   };
 
+  /**
+   * @param {string} userCode
+   * @param {{ key?: string }} [options]  caller identity for the attempt limit
+   * @returns {Promise<import('../stores.js').DeviceRecord | undefined>}
+   */
+  const getByUserCode = async (userCode, options) => {
+    await assertNotLocked(options);
+    const normalized = normalizeUserCode(userCode);
+    const record = normalized === undefined ? undefined : await config.stores.device.getByUserCode(normalized);
+    if (!record) {
+      await recordFailure(options);
+    }
+    return record;
+  };
+
+  // Plain closures, so `const { approve } = server.device` works too.
   return {
-    /**
-     * @param {string} userCode
-     * @param {{ key?: string }} [options]  caller identity for the attempt limit
-     * @returns {Promise<import('../stores.js').DeviceRecord | undefined>}
-     */
-    async getByUserCode(userCode, options) {
-      await assertNotLocked(options);
-      const normalized = normalizeUserCode(userCode);
-      const record = normalized === undefined ? undefined : await config.stores.device.getByUserCode(normalized);
-      if (!record) {
-        await recordFailure(options);
-      }
-      return record;
-    },
+    getByUserCode,
     /**
      * @param {string} userCode
      * @param {{ subject: string }} approval
      * @param {{ key?: string }} [options]
      */
     async approve(userCode, approval, options) {
-      const record = await this.getByUserCode(userCode, options);
+      const record = await getByUserCode(userCode, options);
       if (!record || record.status !== 'pending') {
         throw invalidArgument('no pending device request for this user_code');
       }
@@ -151,7 +174,7 @@ export function createDeviceApproval(config) {
      * @param {{ key?: string }} [options]
      */
     async deny(userCode, options) {
-      const record = await this.getByUserCode(userCode, options);
+      const record = await getByUserCode(userCode, options);
       if (record && record.status === 'pending') {
         await config.stores.device.update(record.deviceCode, { status: 'denied' });
       }

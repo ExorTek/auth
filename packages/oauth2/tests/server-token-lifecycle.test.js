@@ -134,7 +134,7 @@ test('a store with redeem() is used for single-use redemption', async () => {
       return inner.redeem(code);
     },
   };
-  const { server } = buildServer({ stores: { authCode } });
+  const { server } = buildServer({ stores: { authCode, revocation: createRevocationStore() } });
   const { tokens } = await issue(server);
   assert.ok(tokens.access_token);
   assert.equal(redeems, 1);
@@ -150,7 +150,12 @@ test('concurrent redemption of one code mints exactly one token set', async () =
 // DIGESTS AT REST
 
 import { createHash } from 'node:crypto';
-import { createAuthCodeStore, createRefreshStore, createDeviceStore } from '../src/server/stores.js';
+import {
+  createAuthCodeStore,
+  createRefreshStore,
+  createDeviceStore,
+  createRevocationStore,
+} from '../src/server/stores.js';
 
 const digest = value => createHash('sha256').update(value).digest('base64url');
 
@@ -173,7 +178,11 @@ function spy(store, log) {
 test('authorization code and refresh token reach the stores only as digests', async () => {
   const log = [];
   const { server } = buildServer({
-    stores: { authCode: spy(createAuthCodeStore(), log), refresh: spy(createRefreshStore(), log) },
+    stores: {
+      authCode: spy(createAuthCodeStore(), log),
+      refresh: spy(createRefreshStore(), log),
+      revocation: createRevocationStore(),
+    },
   });
   const flow = await getAuthorizationCode(server, { scope: 'read' });
   const tokens = body(await redeemCode(server, flow));
@@ -214,7 +223,7 @@ test('device_code reaches the store only as a digest, and the flow still complet
   assert.equal(log.join('\n').includes(started.device_code), false);
   assert.ok(log.join('\n').includes(digest(started.device_code)));
 
-  await server.device.approve(started.user_code, { subject: 'user-1' });
+  await server.device.approve(started.user_code, { subject: 'user-1' }, { key: 'test' });
   const grant = () =>
     server.token(
       post({

@@ -40,6 +40,8 @@ import {
   createRedisRefreshStore,
   createRedisParStore,
   createRedisDeviceStore,
+  createRedisRevocationStore,
+  createRedisAttemptStore,
 } from '@exortek/oauth2/server';
 import { createClient } from 'redis';
 
@@ -53,9 +55,16 @@ createServer({
     refresh: createRedisRefreshStore(redis),
     par: createRedisParStore(redis),
     device: createRedisDeviceStore(redis),
+    revocation: createRedisRevocationStore(redis),
+    attempts: createRedisAttemptStore(redis),
   },
 });
 ```
+
+`revocation` is required once `authCode` or `refresh` is shared (`createServer` throws
+`INVALID_ARGUMENT` otherwise): a per-process deny-list refuses a revoked access token or
+token family only on the node that handled the revocation. `attempts` makes the user_code
+attempt limit and the per-client PAR cap count across nodes.
 
 Works with any client exposing `get / set / del / mget / sadd / srem /
 smembers` — `ioredis`, `node-redis@4+`, and `@upstash/redis` are the
@@ -85,6 +94,12 @@ flips `approved` → `redeemed` atomically. The built-in memory and Redis
 stores do all of this; `createRedisReplayStore(redis)` is the Redis
 `replay` store and `createRedisRevocationStore(redis)` the Redis `revocation`
 store.
+
+Without `stores.replay`, DPoP proof and client-assertion ids are kept in
+memory: at most 10 000 per client and 100 000 in all, per kind. A request past
+either cap answers `503 temporarily_unavailable` with `Retry-After`, so one
+client cannot lock the others out. Tune them with
+`security.replay: { maxPerClient, maxEntries }`.
 
 The optional `redeem(code)` claims a code atomically but **keeps** the record
 behind a `redeemed` marker until its TTL, resolving `{ record, replayed }`

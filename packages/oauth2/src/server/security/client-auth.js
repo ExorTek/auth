@@ -198,6 +198,14 @@ async function authenticateAssertion(req, config, assertionType) {
   if (!isNonEmptyString(clientId) || unverified.payload.iss !== clientId) {
     throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_assertion iss and sub must both equal the client_id');
   }
+  // RFC 7521 §4.2: a client_id sent alongside must name the same client.
+  // RFC 6749 §2.3: one authentication method per request.
+  if (isNonEmptyString(req.form.client_id) && req.form.client_id !== clientId) {
+    throw new ServerError(ProtocolError.INVALID_CLIENT, 'client_id does not match the client_assertion');
+  }
+  if (/^basic\s/i.test(req.header('authorization') ?? '') || req.form.client_secret !== undefined) {
+    throw new ServerError(ProtocolError.INVALID_REQUEST, 'a client_assertion must be the only client credential');
+  }
 
   const { client, payload } = await asClientFailure(async () =>
     verifyAssertion(

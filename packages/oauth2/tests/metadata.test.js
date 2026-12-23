@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { generateKeyPairSync } from 'node:crypto';
 
-import { buildServer, body, ISSUER } from './helpers/server.js';
+import { buildServer, body, assertionClient, ISSUER } from './helpers/server.js';
 
 const DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
 
@@ -87,4 +87,39 @@ test('an OpenID Provider without a jwksUri is refused at construction', () => {
     oidc: { idToken: { signingKey: idKp.privateKey, alg: 'ES256' } },
   });
   assert.equal(body(server.metadata()).jwks_uri, `${ISSUER}/jwks`);
+});
+
+test('metadata advertises what the server enforces: client JWT algs, DPoP algs, request_uri, revocation by public clients', async () => {
+  const pk = await assertionClient('pk');
+  const { server } = buildServer({
+    clients: [
+      {
+        clientId: 'pk',
+        tokenEndpointAuthMethod: 'private_key_jwt',
+        jwks: { keys: [pk.jwk] },
+        redirectUris: ['https://a/cb'],
+      },
+      {
+        clientId: 'hs',
+        clientSecret: 'hs-secret-value-strong',
+        tokenEndpointAuthMethod: 'client_secret_jwt',
+        redirectUris: ['https://b/cb'],
+      },
+      { clientId: 'spa', tokenEndpointAuthMethod: 'none', redirectUris: ['https://c/cb'] },
+    ],
+  });
+  const doc = body(server.metadata());
+  assert.ok(doc.token_endpoint_auth_signing_alg_values_supported.includes('ES384'));
+  assert.ok(doc.token_endpoint_auth_signing_alg_values_supported.includes('HS256'));
+  assert.ok(!doc.token_endpoint_auth_signing_alg_values_supported.includes('none'));
+  assert.ok(doc.dpop_signing_alg_values_supported.includes('ES384'), 'every proof alg that is accepted');
+  assert.equal(doc.request_uri_parameter_supported, false);
+  assert.equal(doc.require_request_uri_registration, false);
+  assert.ok(doc.revocation_endpoint_auth_methods_supported.includes('none'));
+  assert.ok(!doc.introspection_endpoint_auth_methods_supported.includes('none'));
+
+  const secretOnly = body(buildServer().server.metadata());
+  assert.equal(secretOnly.token_endpoint_auth_signing_alg_values_supported, undefined);
+  const restricted = body(buildServer({ security: { dpop: { algs: ['ES256'] } } }).server.metadata());
+  assert.deepEqual(restricted.dpop_signing_alg_values_supported, ['ES256']);
 });

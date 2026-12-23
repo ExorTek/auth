@@ -33,22 +33,25 @@ const DEFAULT_HINT_MAX_AGE = '1d';
 /**
  * @typedef {object} OidcProviderConfig
  * @property {string} issuer                       the OP issuer identifier (https URL).
- * @property {{ key: unknown, alg: string, kid?: string, expiresIn?: string|number }} signing  id_token signer.
+ * @property {{ key: unknown, alg: string, kid?: string, expiresIn?: string|number }} [signing]  id_token signer. Required without `server`; with `server` it must use the algorithm the server signs id_tokens with, and when left out the server's signer is reused (then `jwks` is required).
  * @property {object[] | { keys: object[] }} [jwks]  public JWK Set to publish at `jwks_uri`.
  * @property {Record<string, string>} [endpoints]  endpoint URLs/paths to advertise (authorization + token required unless `server` supplies them).
  * @property {{ metadataDocument: () => Record<string, unknown> }} [server]  the `createServer` result from `@exortek/oauth2/server`; the discovery document extends its metadata (grant types, auth methods, response modes, endpoints) instead of restating them.
  * @property {{ supported?: string[], id_token?: string[], userinfo?: string[] }} [claims]  claim policy.
  * @property {string[]} [scopes]                    advertised scopes (default openid/profile/email).
- * @property {string[]} [authMethods]              token_endpoint_auth_methods_supported.
+ * @property {string[]} [authMethods]              token_endpoint_auth_methods_supported. Required without `server`.
+ * @property {string[]} [grantTypes]               grant_types_supported. Required without `server`.
  * @property {{ cors?: string[], dpop?: { replayStore?: { incr: (key: string, ttlMs: number) => number | Promise<number> }, algs?: string[] }, resolve: (accessToken: string, context: { scheme: 'Bearer' | 'DPoP', req: import('../internal/http-io.js').OidcRequest }) => (Promise<UserInfoGrant | null> | UserInfoGrant | null) }} [userinfo]
  *   access-token resolver for the UserInfo endpoint; `cors` lists the exact browser origins allowed to call it from a SPA.
  *   When the resolver returns `cnf.jkt` (as introspection does for a DPoP-bound token), or the token is a JWT that carries
  *   one, the token is accepted only with the `DPoP` scheme and a valid proof for this endpoint; `dpop.replayStore` shares the proof replay check across nodes.
- * @property {{ postLogoutRedirectUris?: string[] | Record<string, string[]>, idTokenHintMaxAge?: string | number, allowUnauthenticated?: boolean, onLogout?: (ctx: { sub?: string, clientId?: string, idTokenHint?: string, hintVerified: boolean, req: object }) => unknown }} [logout]
+ * @property {{ postLogoutRedirectUris?: string[] | Record<string, string[]>, idTokenHintMaxAge?: string | number, allowUnauthenticated?: boolean, onLogout?: (ctx: { sub?: string, sid?: string, clientId?: string, idTokenHint?: string, hintVerified: boolean, req: object }) => unknown }} [logout]
  *   RP-Initiated Logout policy. `postLogoutRedirectUris` is one list for every client, or a map
- *   client_id → URIs (the client is identified by the verified hint's `aud`). `onLogout` receives a
- *   `sub` only from a hint that verifies against the OP's keys; expired hints are accepted for
- *   `idTokenHintMaxAge` (default `'30d'`) past `exp`.
+ *   client_id → URIs (the client is identified by the verified hint's `aud`). `onLogout` runs after
+ *   `post_logout_redirect_uri` is accepted and receives `sub` and `sid` only from a hint that verifies
+ *   against the OP's keys; expired hints are accepted for `idTokenHintMaxAge` (default `'1d'`) past
+ *   `exp`. A hook that throws makes the endpoint answer 500 `server_error` instead of redirecting; a
+ *   hook that returns `{ response }` has that response sent instead.
  * @property {{ cookieName?: string }} [session]  enable Session Management; `cookieName` names the OP browser-state cookie.
  */
 
@@ -94,11 +97,53 @@ export function createProvider(config) {
   });
 
   assertNonEmptyString(issuer, 'createProvider.config.issuer');
-  if (!isObject(signing) || signing.key === undefined || signing.key === null || !isNonEmptyString(signing.alg)) {
+  // Over a server, the provider describes the id_tokens that server issues:
+  // it must be an OpenID Provider, and a `signing` given here must use the
+  // algorithm the server signs with. Left out, the server's signer is used.
+  const serverAlgs = serverDoc?.id_token_signing_alg_values_supported;
+  if (serverDoc && !(isArray(serverAlgs) && serverAlgs.length > 0)) {
+    throw invalidArgument(
+      'createProvider(config): `server` issues no id_token; configure oidc.idToken on createServer first.',
+    );
+  }
+  const serverSigner = /** @type {{ _config?: { idTokenSigner?: { alg: string, sign: Function } } }} */ (
+    /** @type {unknown} */ (config.server)
+  )?._config?.idTokenSigner;
+  if (signing === undefined && serverDoc) {
+    if (!serverSigner) {
+      throw invalidArgument('createProvider(config): `signing` is required when the server signer cannot be reused.');
+    }
+    if (normalizeJwks(config.jwks).length === 0) {
+      throw invalidArgument(
+        'createProvider(config): `jwks` (the public keys of the server id_token signer) is required without `signing`.',
+      );
+    }
+  } else if (
+    !isObject(signing) ||
+    signing.key === undefined ||
+    signing.key === null ||
+    !isNonEmptyString(signing.alg)
+  ) {
     throw invalidArgument('createProvider(config): `signing` must be { key, alg }.');
+  } else if (isArray(serverAlgs) && !serverAlgs.includes(signing.alg)) {
+    throw invalidArgument(
+      `createProvider(config): signing.alg ${JSON.stringify(signing.alg)} is not the algorithm the server signs id_tokens with (${serverAlgs.join(', ')}).`,
+    );
   }
   if (!isObject(endpoints) || !isNonEmptyString(endpoints.authorization) || !isNonEmptyString(endpoints.token)) {
     throw invalidArgument('createProvider(config): `endpoints` must include `authorization` and `token`.');
+  }
+  // Without the server's own document, what the provider advertises about
+  // the token endpoint must come from the caller, not from a guess.
+  if (!serverDoc) {
+    for (const list of /** @type {const} */ (['grantTypes', 'authMethods'])) {
+      const value = config[list];
+      if (!isArray(value) || value.length === 0 || !value.every(isNonEmptyString)) {
+        throw invalidArgument(
+          `createProvider(config): \`${list}\` (a non-empty string list) is required without \`server\`, so discovery advertises what the authorization server accepts.`,
+        );
+      }
+    }
   }
   assertOptionalObject(config.claims, 'createProvider.config.claims');
 
@@ -109,7 +154,11 @@ export function createProvider(config) {
   }
 
   const claimsPolicy = config.claims ?? {};
-  const scopes = isArray(config.scopes) ? config.scopes : DEFAULT_SCOPES;
+  const scopes = isArray(config.scopes)
+    ? config.scopes
+    : isArray(serverDoc?.scopes_supported)
+      ? /** @type {string[]} */ (serverDoc.scopes_supported)
+      : DEFAULT_SCOPES;
 
   // Resolve every advertised endpoint to an absolute URL; default the two the
   // provider itself serves (userinfo + jwks) to conventional paths.
@@ -143,32 +192,44 @@ export function createProvider(config) {
     issuer,
     endpoints: resolved,
     scopes,
-    claimsSupported: isArray(claimsPolicy.supported) ? claimsPolicy.supported : DEFAULT_CLAIMS_SUPPORTED,
-    idTokenAlgs: [signing.alg],
+    claimsSupported: isArray(claimsPolicy.supported)
+      ? claimsPolicy.supported
+      : isArray(serverDoc?.claims_supported)
+        ? /** @type {string[]} */ (serverDoc.claims_supported)
+        : DEFAULT_CLAIMS_SUPPORTED,
+    idTokenAlgs: signing ? [signing.alg] : /** @type {string[]} */ (serverAlgs),
     authMethods: config.authMethods,
+    grantTypes: config.grantTypes,
     base: serverDoc,
   });
 
-  // One owner for `/.well-known/openid-configuration`: this provider's
-  // document extends the server's, so the server's own adapters stand down.
+  // One document at `/.well-known/openid-configuration`, this provider's:
+  // it extends the server's. A server mounted later stands down; one mounted
+  // already answers on its route with this document, and the provider's
+  // adapters then leave the path to it.
   const server = /** @type {{ _config?: any }} */ (/** @type {unknown} */ (config.server));
   if (server && isObject(server._config)) {
     server._config.oidcDiscoveryClaimed = true;
+    server._config.oidcDiscoveryDocument = () => discoveryDoc;
   }
 
   const publicJwks = normalizeJwks(config.jwks);
 
-  const idTokenSigner = createIdTokenSigner({
-    // `createProvider` checked `key` is present; the signer validates its shape.
-    signingKey: /** @type {import('node:crypto').KeyObject | string | Uint8Array} */ (signing.key),
-    alg: signing.alg,
-    kid: signing.kid,
-    expiresIn: signing.expiresIn,
-  });
+  const idTokenSigner = signing
+    ? createIdTokenSigner({
+        // `createProvider` checked `key` is present; the signer validates its shape.
+        signingKey: /** @type {import('node:crypto').KeyObject | string | Uint8Array} */ (signing.key),
+        alg: signing.alg,
+        kid: signing.kid,
+        expiresIn: signing.expiresIn,
+      })
+    : /** @type {NonNullable<typeof serverSigner>} */ (serverSigner);
 
   return {
     issuer,
     idTokenSigner,
+    /** @internal whether the server's adapter already serves the discovery route (with this provider's document) */
+    _discoveryServedByServer: () => server?._config?.openidConfigurationMounted === true,
     /** Whether UserInfo answers CORS (adapters then also route the preflight). */
     userinfoCors: isArray(corsOrigins) && corsOrigins.length > 0,
 
@@ -236,7 +297,12 @@ export function createProvider(config) {
         }
         const presented = accessTokenOf(req);
         if (!presented) {
-          return unauthorized('invalid_request', 'a Bearer access token is required');
+          // RFC 6750 §3.1: no error code when the request had no credentials.
+          return jsonResponse(
+            401,
+            { error: 'invalid_request', error_description: 'a Bearer access token is required' },
+            { 'www-authenticate': 'Bearer', 'cache-control': 'no-store' },
+          );
         }
         let grant;
         try {
@@ -289,8 +355,8 @@ export function createProvider(config) {
       const hintOptions = {
         issuer,
         // Published keys verify hints signed with a rotated-out key too.
-        keys: publicJwks.length > 0 ? publicJwks : signing.key,
-        alg: signing.alg,
+        keys: publicJwks.length > 0 ? publicJwks : signing?.key,
+        alg: idTokenSigner.alg,
         maxAge: logout.idTokenHintMaxAge ?? DEFAULT_HINT_MAX_AGE,
       };
       return async raw => {
@@ -317,23 +383,8 @@ export function createProvider(config) {
             ? audiences[0]
             : undefined;
 
-        // A request without a verified hint proves nothing about whose
-        // session to end, so it cannot trigger the hook (logout CSRF) unless
-        // the host opts in with `logout.allowUnauthenticated`.
-        if (onLogout && (hint || logout.allowUnauthenticated === true)) {
-          try {
-            await onLogout({
-              sub: hint ? hint.sub : undefined,
-              clientId,
-              idTokenHint,
-              hintVerified: Boolean(hint),
-              req,
-            });
-          } catch {
-            // Session teardown is best-effort — never block the logout redirect.
-          }
-        }
-
+        // The redirect target is checked first: a request that will be
+        // refused must not have ended the session already.
         if (isNonEmptyString(postLogout)) {
           const registered = isArray(uris)
             ? uris
@@ -347,6 +398,38 @@ export function createProvider(config) {
               { 'cache-control': 'no-store' },
             );
           }
+        }
+
+        // A request without a verified hint proves nothing about whose
+        // session to end, so it cannot trigger the hook (logout CSRF) unless
+        // the host opts in with `logout.allowUnauthenticated`.
+        if (onLogout && (hint || logout.allowUnauthenticated === true)) {
+          let outcome;
+          try {
+            outcome = await onLogout({
+              sub: hint ? hint.sub : undefined,
+              sid: hint ? hint.sid : undefined,
+              clientId,
+              idTokenHint,
+              hintVerified: Boolean(hint),
+              req,
+            });
+          } catch {
+            // The session may still be alive: never tell the user, or the
+            // relying party, that the logout succeeded.
+            return jsonResponse(
+              500,
+              { error: 'server_error', error_description: 'the session could not be ended' },
+              { 'cache-control': 'no-store' },
+            );
+          }
+          // `{ response }` takes over, e.g. a confirmation page.
+          if (isObject(outcome) && isObject(outcome.response)) {
+            return /** @type {import('../internal/http-io.js').OidcResponse} */ (outcome.response);
+          }
+        }
+
+        if (isNonEmptyString(postLogout)) {
           const target = new URL(postLogout);
           if (isNonEmptyString(state)) {
             target.searchParams.set('state', state);
@@ -404,15 +487,35 @@ function toAbsolute(value, issuer) {
   return new URL(value, issuer.endsWith('/') ? issuer : `${issuer}/`).toString();
 }
 
-/** @param {object[] | { keys: object[] } | undefined} jwks */
+// JWK members that only a private or symmetric key carries (RFC 7518 §6).
+const PRIVATE_JWK_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
+
+/**
+ * The keys to publish at `jwks_uri`: public keys only. The same config takes
+ * the private `signing.key`, and a slip here would publish it to everyone.
+ *
+ * @param {object[] | { keys: object[] } | undefined} jwks
+ * @returns {object[]}
+ */
 function normalizeJwks(jwks) {
-  if (isArray(jwks)) {
-    return jwks;
+  if (jwks === undefined) {
+    return [];
   }
-  if (isObject(jwks) && isArray(jwks.keys)) {
-    return jwks.keys;
+  const keys = isArray(jwks) ? jwks : isObject(jwks) && isArray(jwks.keys) ? jwks.keys : undefined;
+  if (keys === undefined) {
+    throw invalidArgument('createProvider(config): `jwks` must be an array of JWKs or { keys: [...] }.');
   }
-  return [];
+  for (const key of keys) {
+    if (!isObject(key)) {
+      throw invalidArgument('createProvider(config): every `jwks` entry must be a JWK object.');
+    }
+    if (key.kty === 'oct' || PRIVATE_JWK_MEMBERS.some(member => member in key)) {
+      throw invalidArgument(
+        'createProvider(config): `jwks` must contain public keys only; it is published at jwks_uri.',
+      );
+    }
+  }
+  return keys;
 }
 
 /**
@@ -472,7 +575,16 @@ function accessTokenOf(req) {
  * @param {string} origin
  */
 function withCors(res, origin) {
-  return { ...res, headers: { ...res.headers, 'access-control-allow-origin': origin, vary: 'Origin' } };
+  return {
+    ...res,
+    headers: {
+      ...res.headers,
+      'access-control-allow-origin': origin,
+      // A browser client reads the challenge to tell a missing token from a bad one.
+      'access-control-expose-headers': 'WWW-Authenticate',
+      vary: 'Origin',
+    },
+  };
 }
 
 /** @param {string|string[]|undefined} scope */

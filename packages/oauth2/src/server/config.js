@@ -21,8 +21,9 @@ import {
 import { KNOWN_GRANTS } from './handlers/token.js';
 import { DEFAULT_ALLOWED_AUTH_METHODS as DEFAULT_REGISTRATION_AUTH_METHODS } from './handlers/register.js';
 import { applyFapiProfile } from './security/fapi.js';
+import { CLIENT_JWS_ALGS } from '../internal/algs.js';
 import { createIdTokenSigner } from './issuers/id-token.js';
-import { createClientKeyResolver } from './security/client-keys.js';
+import { createClientKeyResolver, jwksHostGate } from './security/client-keys.js';
 import { createDpopNonces } from './security/dpop.js';
 import { digestAuthCodeStore, digestRefreshStore } from './stores-digest.js';
 import { createReplayGuard, isReplayStore } from './security/replay.js';
@@ -59,6 +60,8 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {boolean} fapi
  * @property {boolean} oidcEnabled
  * @property {boolean} [oidcDiscoveryClaimed]  set by a layer that serves the discovery document itself
+ * @property {() => Record<string, unknown>} [oidcDiscoveryDocument]  set by that layer: the document the server's own openid-configuration route answers with
+ * @property {boolean} [openidConfigurationMounted]  set by the adapters once they mounted the openid-configuration route
  * @property {import('./index.js').OidcConfig} [oidc]
  * @property {import('./issuers/id-token.js').IdTokenSigner} [idTokenSigner]
  * @property {import('./clients.js').ClientRegistry} registry
@@ -82,6 +85,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {string} [deviceVerificationUri]
  * @property {import('./index.js').RegistrationConfig} [registration]
  * @property {boolean} registrationEnabled
+ * @property {ReturnType<typeof jwksHostGate>} allowJwksHost  the `jwks_uri` host gate in force
  * @property {ReturnType<typeof createClientKeyResolver>} clientKeys
  */
 
@@ -132,6 +136,17 @@ export function resolveServerConfig(config, sweepers) {
   }
   const endpoints = resolveEndpoints(issuer, config.endpoints);
 
+  // Shared codes or refresh tokens mean several nodes; a per-process deny-list
+  // would then refuse a revoked access token or family on one node only.
+  if (
+    (config.stores?.authCode !== undefined || config.stores?.refresh !== undefined) &&
+    config.stores?.revocation === undefined
+  ) {
+    throw invalidArgument(
+      'stores.revocation must be shared too when stores.authCode or stores.refresh is (e.g. createRedisRevocationStore)',
+    );
+  }
+
   /** @type {<T>(create: (options: { sweepers: import('./stores.js').Sweeper[] }) => T) => () => T} */
   const owned = create => () => create({ sweepers });
   const stores = {
@@ -166,6 +181,31 @@ export function resolveServerConfig(config, sweepers) {
     throw invalidArgument('stores.replay must implement incr(key, ttlMs)');
   }
 
+  // Every switch is read with `=== true`, so a truthy non-boolean (an
+  // environment variable passed through) would leave the protection off.
+  for (const [name, value] of /** @type {Array<[string, unknown]>} */ ([
+    ['security.fapi', security.fapi],
+    ['security.par.required', security.par?.required],
+    ['security.dpop.required', security.dpop?.required],
+    ['security.dpop.nonce', security.dpop?.nonce],
+  ])) {
+    if (value !== undefined && !isBoolean(value)) {
+      throw invalidArgument(`${name} must be a boolean`);
+    }
+  }
+  if (
+    security.dpop?.algs !== undefined &&
+    !(
+      isArray(security.dpop.algs) &&
+      security.dpop.algs.length > 0 &&
+      security.dpop.algs.every(alg => CLIENT_JWS_ALGS.has(alg))
+    )
+  ) {
+    throw invalidArgument(`security.dpop.algs must be a non-empty array of: ${[...CLIENT_JWS_ALGS].join(', ')}`);
+  }
+  if (config.device?.interval !== undefined) {
+    requireIntegerAtLeast(config.device.interval, 'device.interval', 0);
+  }
   // FAPI 2.0 tightens several defaults at once.
   const { fapi, requirePar, dpopRequired } = applyFapiProfile(security);
 
@@ -183,6 +223,12 @@ export function resolveServerConfig(config, sweepers) {
   }
 
   const registrationEnabled = isObject(config.registration) && isFunction(registry.register);
+  // Open registration lets anyone name a client's scope ceiling; without a
+  // server list to check it against, a registrant would name its own.
+  if (registrationEnabled && config.registration?.open === true && !isArray(config.scopes)) {
+    throw invalidArgument('registration.open requires a scopes list to check registered scopes against');
+  }
+  const allowJwksHost = jwksHostGate({ allowJwksHost: security.allowJwksHost, registrationEnabled });
 
   /** @type {ResolvedServerConfig} */
   const resolved = {
@@ -190,10 +236,16 @@ export function resolveServerConfig(config, sweepers) {
     endpoints,
     jwksUri: config.jwksUri,
     grantTypes,
-    scopes: config.scopes,
+    // An OpenID Provider always accepts `openid`, as its metadata advertises,
+    // even when the operator's list leaves it out.
+    scopes:
+      idTokenSigner !== undefined && isArray(config.scopes) && !config.scopes.includes('openid')
+        ? ['openid', ...config.scopes]
+        : config.scopes,
     resources: config.resources,
     authMethods: collectAuthMethods(config.clients, registrationEnabled, config.registration),
-    dpopAlgs: security.dpop?.algs ?? ['ES256', 'RS256', 'EdDSA'],
+    // Advertised as accepted: the configured list, or every asymmetric alg.
+    dpopAlgs: security.dpop?.algs ?? [...CLIENT_JWS_ALGS],
     // Enforced on proofs only when the operator set `security.dpop.algs`.
     dpopAllowedAlgs: isArray(security.dpop?.algs) ? security.dpop.algs : undefined,
     requirePar,
@@ -212,7 +264,7 @@ export function resolveServerConfig(config, sweepers) {
     dpopNonceRequired: security.dpop?.nonce === true,
     dpopNonces: createDpopNonces(security.dpop?.nonceSecret),
     // Per-server single-use jti guard (DPoP, client assertions, JAR).
-    replay: createReplayGuard(replayStore),
+    replay: createReplayGuard(replayStore, resolveReplayLimits(security.replay)),
     fapi,
     authenticateUser: config.authenticateUser,
     authorizationCodeTtlMs: parseDuration(security.authorizationCodeTtl ?? DEFAULT_AUTH_CODE_TTL),
@@ -244,10 +296,8 @@ export function resolveServerConfig(config, sweepers) {
     registration: isObject(config.registration) ? config.registration : undefined,
     registrationEnabled,
     // Per-server client JWKS resolver cache (private_key_jwt, JAR).
-    clientKeys: createClientKeyResolver({
-      allowJwksHost: security.allowJwksHost,
-      registrationEnabled,
-    }),
+    allowJwksHost,
+    clientKeys: createClientKeyResolver({ allowJwksHost }),
   };
 
   return resolved;
@@ -296,20 +346,47 @@ function resolveAttemptLimit(option) {
 }
 
 /**
+ * `security.replay`: the caps of the in-memory jti replay cache.
+ *
+ * @param {unknown} replay
+ * @returns {import('./security/replay.js').ReplayLimits}
+ */
+function resolveReplayLimits(replay) {
+  if (replay === undefined) {
+    return {};
+  }
+  if (!isObject(replay)) {
+    throw invalidArgument('security.replay must be an object');
+  }
+  return {
+    maxEntries: requireIntegerAtLeast(replay.maxEntries ?? 100_000, 'security.replay.maxEntries', 1),
+    maxPerClient: requireIntegerAtLeast(replay.maxPerClient ?? 10_000, 'security.replay.maxPerClient', 1),
+  };
+}
+
+/**
  * @param {string} issuer
  * @param {Partial<Endpoints>} [overrides]
  * @returns {Endpoints}
  */
 function resolveEndpoints(issuer, overrides = {}) {
   const base = issuer.replace(/\/$/, '');
+  for (const required of /** @type {const} */ (['authorization', 'token'])) {
+    if (overrides[required] === '') {
+      throw invalidArgument(`endpoints.${required} cannot be switched off`);
+    }
+  }
+  // `''` switches an optional endpoint off: not advertised, not mounted.
+  /** @type {(value: string | undefined, fallback: string) => string | undefined} */
+  const optional = (value, fallback) => (value === '' ? undefined : (value ?? fallback));
   return {
     authorization: overrides.authorization ?? `${base}/authorize`,
     token: overrides.token ?? `${base}/token`,
-    introspection: overrides.introspection ?? `${base}/introspect`,
-    revocation: overrides.revocation ?? `${base}/revoke`,
-    par: overrides.par ?? `${base}/par`,
-    deviceAuthorization: overrides.deviceAuthorization ?? `${base}/device_authorization`,
-    registration: overrides.registration ?? `${base}/register`,
+    introspection: optional(overrides.introspection, `${base}/introspect`),
+    revocation: optional(overrides.revocation, `${base}/revoke`),
+    par: optional(overrides.par, `${base}/par`),
+    deviceAuthorization: optional(overrides.deviceAuthorization, `${base}/device_authorization`),
+    registration: optional(overrides.registration, `${base}/register`),
   };
 }
 

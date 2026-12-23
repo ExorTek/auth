@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { buildServer, getAuthorizationCode, post, body } from './helpers/server.js';
+import { createRevocationStore } from '../src/server/stores.js';
 
 const APP = { client_id: 'app', client_secret: 's3cret-value-strong' };
 
@@ -102,7 +103,7 @@ const introspect = async (server, token) =>
 
 test('a rotation in flight while the family is revoked leaves no working refresh token', async () => {
   const refreshStore = steppedRefreshStore();
-  const { server } = buildServer({ stores: { refresh: refreshStore } });
+  const { server } = buildServer({ stores: { refresh: refreshStore, revocation: createRevocationStore() } });
   const first = await issueTokens(server);
 
   const hold = refreshStore.holdNextSuccessor();
@@ -126,7 +127,7 @@ test('a rotation in flight while the family is revoked leaves no working refresh
 
 test('a code redemption in flight while a replay burns the family leaves no working refresh token', async () => {
   const refreshStore = steppedRefreshStore();
-  const { server } = buildServer({ stores: { refresh: refreshStore } });
+  const { server } = buildServer({ stores: { refresh: refreshStore, revocation: createRevocationStore() } });
   const { code, pkce, redirectUri } = await getAuthorizationCode(server, { scope: 'read' });
   const redeem = () =>
     server.token(

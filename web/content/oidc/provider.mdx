@@ -25,6 +25,9 @@ const provider = createProvider({
   signing: { key: signingPrivateJwk, alg: 'ES256', kid: 'key-1' },
   jwks: [publicJwk],                          // published at jwks_uri
   endpoints: { authorization: '/authorize', token: '/token' },
+  // without `server`: what your token endpoint accepts (with `server`, taken from it)
+  grantTypes: ['authorization_code', 'refresh_token'],
+  authMethods: ['client_secret_basic'],
   claims: {
     supported: ['sub', 'email', 'email_verified', 'name', 'picture'],
     userinfo: ['email', 'name', 'picture'],   // release policy
@@ -40,11 +43,14 @@ const provider = createProvider({
 | Option | Type | Notes |
 |--------|------|-------|
 | `issuer` | `string` | OP issuer identifier (https). |
-| `signing` | `{ key, alg, kid?, expiresIn? }` | Private signing key for the `id_token`. Reuses oauth2's `createIdTokenSigner`. |
+| `server` | `createServer()` result? | Extend that server's metadata (endpoints, grant types, auth methods, scopes, claims). It must be an OpenID Provider (`oidc.idToken`). |
+| `signing` | `{ key, alg, kid?, expiresIn? }` | Private signing key for the `id_token`. Reuses oauth2's `createIdTokenSigner`. Required without `server`; with `server`, leave it out to reuse the server's signer (then `jwks` is required), or use the server's algorithm. |
 | `jwks` | `JWK[] \| { keys }` | Public key set published at `jwks_uri`. |
 | `endpoints` | object | Advertised endpoint URLs/paths; `authorization` + `token` required. |
 | `claims` | `{ supported?, id_token?, userinfo? }` | Claim policy. |
-| `scopes` | `string[]?` | Advertised scopes (default `openid`/`profile`/`email`). |
+| `grantTypes` | `string[]` | `grant_types_supported`. Required without `server`; taken from the server otherwise. |
+| `authMethods` | `string[]` | `token_endpoint_auth_methods_supported`. Required without `server`; taken from the server otherwise. |
+| `scopes` | `string[]?` | Advertised scopes (default: the server's `scopes_supported`, else `openid`/`profile`/`email`). |
 | `userinfo` | `{ resolve, cors?, dpop? }` | `(accessToken, { scheme, req }) → { sub, scope, claims, cnf? }`. Enables the UserInfo endpoint (GET and POST). Return the token's `cnf` (introspection gives it) so a sender-constrained token is checked. `cors` is an array of exact origins allowed to call it from a browser; no CORS header otherwise. `dpop: { replayStore?, algs? }` shares the DPoP proof replay check across nodes and limits the proof algorithms. |
 | `logout` | `{ postLogoutRedirectUris?, onLogout?, allowUnauthenticated? }` | See [RP-Initiated Logout](/oidc/logout). |
 | `session` | `{ cookieName? }` | See [Session Management](/oidc/session). |
@@ -65,8 +71,9 @@ Each returns a framework-agnostic handler (`{ method, url, headers, query }
 
 ## `idTokenSigner`
 
-The `createIdTokenSigner`-backed signer, exposed so your `createServer` and
-this provider sign `id_token`s with **one** key:
+The `createIdTokenSigner`-backed signer (the server's own when `signing` is
+left out), exposed so your `createServer` and this provider sign `id_token`s
+with **one** key: pass it as `createServer({ oidc: { idToken: provider.idTokenSigner } })`.
 
 ```js
 const idToken = await provider.idTokenSigner.sign({

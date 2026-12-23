@@ -29,6 +29,8 @@ async function providerFor(extra = {}) {
     signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
     jwks: [signer.publicJwk],
     endpoints: { authorization: '/authorize', token: '/token' },
+    grantTypes: ['authorization_code', 'refresh_token'],
+    authMethods: ['client_secret_basic'],
     userinfo: {
       resolve: t => (t === 'ok' ? { sub: 'u1', scope: 'openid email', claims: { email: 'u@e.com' } } : null),
     },
@@ -545,5 +547,75 @@ describe('provider fastify plugin with a slow onSend hook', () => {
     assert.equal(JSON.parse(res.body).issuer, ISSUER);
     assert.equal(sends, 1, 'one response only');
     assert.equal(errors, 0);
+  });
+});
+
+describe('provider discovery path', () => {
+  it('serves openid-configuration below an issuer that has a path (OIDC Discovery §4)', async () => {
+    const { providerRoutes } = await import('../src/provider/routes.js');
+    const root = providerRoutes(await providerFor());
+    assert.equal(root.discovery.path, '/.well-known/openid-configuration');
+    const tenant = providerRoutes(await providerFor({ issuer: 'https://auth.example.com/t1/' }));
+    assert.equal(tenant.discovery.path, '/t1/.well-known/openid-configuration');
+  });
+});
+
+describe('discovery ownership does not depend on mount order', () => {
+  async function serverAndProvider() {
+    const { createServer } = await import('@exortek/oauth2/server');
+    const { generateKeyPairSync } = await import('node:crypto');
+    const kp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const server = createServer({
+      issuer: ISSUER,
+      jwksUri: `${ISSUER}/.well-known/jwks.json`,
+      clients: [
+        {
+          clientId: 'app',
+          clientSecret: 's3cret-value-strong',
+          tokenEndpointAuthMethod: 'client_secret_post',
+          redirectUris: ['https://app.example.com/cb'],
+          grantTypes: ['authorization_code'],
+          scope: ['openid'],
+        },
+      ],
+      grants: ['authorization_code'],
+      tokens: { issue() {}, introspect() {} },
+      authenticateUser: () => null,
+      oidc: { idToken: { signingKey: kp.privateKey, alg: 'ES256' } },
+    });
+    const signer = await makeSigner();
+    const create = () =>
+      createProvider({
+        issuer: ISSUER,
+        server,
+        jwks: [signer.publicJwk],
+        logout: { postLogoutRedirectUris: ['https://app.example.com/out'] },
+      });
+    return { server, create };
+  }
+
+  it('fastify: server mounted before the provider exists', async () => {
+    const { oauth2ServerPlugin } = await import('@exortek/oauth2/server/fastify');
+    const { server, create } = await serverAndProvider();
+    const app = Fastify();
+    cleanups.push(() => app.close());
+    await app.register(oauth2ServerPlugin, { server });
+    await app.register(oidcProviderPlugin, { provider: create() });
+    await app.ready();
+    const res = await app.inject({ method: 'GET', url: '/.well-known/openid-configuration' });
+    assert.equal(JSON.parse(res.body).end_session_endpoint, `${ISSUER}/end_session`);
+  });
+
+  it('express: server mounted before the provider exists', async () => {
+    const { mountOAuth2Server } = await import('@exortek/oauth2/server/express');
+    const { server, create } = await serverAndProvider();
+    const app = express();
+    mountOAuth2Server(app, server);
+    mountOidcProvider(app, create());
+    const listener = app.listen(0, '127.0.0.1');
+    await new Promise(resolve => listener.once('listening', resolve));
+    cleanups.push(() => new Promise(resolve => listener.close(resolve)));
+    const res = await fetch(`http://127.0.0.1:${listener.address().port}/.well-known/openid-configuration`);
+    assert.equal((await res.json()).end_session_endpoint, `${ISSUER}/end_session`);
   });
 });

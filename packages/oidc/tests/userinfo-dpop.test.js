@@ -38,6 +38,8 @@ async function makeProvider(resolve) {
     signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
     jwks: [signer.publicJwk],
     endpoints: { authorization: '/authorize', token: '/token' },
+    grantTypes: ['authorization_code', 'refresh_token'],
+    authMethods: ['client_secret_basic'],
     claims: { supported: ['sub', 'email'] },
     userinfo: { resolve },
   });

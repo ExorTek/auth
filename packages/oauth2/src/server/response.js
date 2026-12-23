@@ -113,24 +113,46 @@ function hasHeader(headers, name) {
  * redirected (open-redirect / phishing lever); the caller passes
  * `redirectUri: undefined` and gets a direct JSON body instead.
  *
+ * `context.signed` is the error parameters already signed as a JARM
+ * `response` JWT (`response_mode=jwt`); it replaces the bare parameters.
+ *
  * @param {string | undefined} redirectUri
  * @param {ServerError} err
- * @param {{ issuer?: string }} [context]
+ * @param {{ issuer?: string, signed?: string }} [context]
  * @returns {ServerResponse}
  */
 export function redirectError(redirectUri, err, context = {}) {
   if (!isNonEmptyString(redirectUri)) {
     return jsonError(err);
   }
-  const response = redirect(redirectUri, {
+  const response = redirect(
+    redirectUri,
+    isNonEmptyString(context.signed) ? { response: context.signed } : errorRedirectParams(err, context.issuer),
+  );
+  RESPONSE_ERRORS.set(response, err);
+  return response;
+}
+
+/**
+ * The authorization error response parameters (RFC 6749 §4.1.2.1, RFC 9207);
+ * members without a value are left out.
+ *
+ * @param {ServerError} err
+ * @param {string | undefined} issuer
+ * @returns {Record<string, string>}
+ */
+export function errorRedirectParams(err, issuer) {
+  /** @type {Record<string, unknown>} */
+  const params = {
     error: err.code,
     error_description: isNonEmptyString(err.message) ? err.message : undefined,
     error_uri: err.errorUri,
     state: err.state,
-    iss: context.issuer,
-  });
-  RESPONSE_ERRORS.set(response, err);
-  return response;
+    iss: issuer,
+  };
+  return /** @type {Record<string, string>} */ (
+    Object.fromEntries(Object.entries(params).filter(([, value]) => isNonEmptyString(value)))
+  );
 }
 
 /**

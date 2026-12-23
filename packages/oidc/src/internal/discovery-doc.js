@@ -15,11 +15,12 @@ import { isNonEmptyString } from '@exortek/shared/predicates';
  * @param {string[]} config.claimsSupported
  * @param {string[]} config.idTokenAlgs       `id_token_signing_alg_values_supported`
  * @param {string[]} [config.authMethods]     token_endpoint_auth_methods_supported
+ * @param {string[]} [config.grantTypes]      grant_types_supported
  * @param {Record<string, unknown>} [config.base]  authorization-server metadata (`server.metadataDocument()`) to extend; its grant types, auth methods, response modes and other capabilities are kept as they are
  * @returns {Record<string, unknown>}
  */
 export function buildDiscoveryDocument(config) {
-  const { issuer, endpoints, scopes, claimsSupported, idTokenAlgs, authMethods, base } = config;
+  const { issuer, endpoints, scopes, claimsSupported, idTokenAlgs, authMethods, grantTypes, base } = config;
 
   /** @type {Record<string, unknown>} */
   const doc = {
@@ -31,7 +32,7 @@ export function buildDiscoveryDocument(config) {
     response_types_supported: ['code'],
     // The authorization server answers in the query (or `jwt` with JARM) only.
     response_modes_supported: ['query'],
-    grant_types_supported: ['authorization_code', 'refresh_token'],
+    grant_types_supported: grantTypes ?? ['authorization_code', 'refresh_token'],
     subject_types_supported: ['public'],
     id_token_signing_alg_values_supported: idTokenAlgs,
     scopes_supported: scopes,
@@ -53,6 +54,7 @@ export function buildDiscoveryDocument(config) {
       'token_endpoint_auth_methods_supported',
       'response_types_supported',
       'code_challenge_methods_supported',
+      'subject_types_supported',
     ]) {
       if (base[key] !== undefined) {
         doc[key] = base[key];

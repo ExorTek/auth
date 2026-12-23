@@ -33,6 +33,12 @@ endpoint is bounded:
   `redirect_uri`, `scope`, `state`, PKCE, `nonce`, `resource`,
   `authorization_details`, the OIDC request parameters, `dpop_jkt`). Other
   fields are dropped.
+- The request is checked as `/authorize` would check it: a registered
+  `redirect_uri`, `response_type=code`, PKCE S256, scope within the
+  client's ceiling, allowed `resource` and `authorization_details`, a
+  supported `response_mode`. A request that fails is refused with the same
+  error code, as JSON, before it is stored. A `dpop_jkt` that differs from
+  the key of the DPoP proof sent with the push is `invalid_request`.
 - `maxRequestBytes` (default `16384`) caps the stored parameters of one
   request, counted as UTF-8; a larger request is refused with
   `invalid_request`.
@@ -107,8 +113,8 @@ For a client library that cannot set the header,
 
 ### Request object `sub` and `jti`
 
-`sub` must not be the `client_id`. `jti` is required for an object pushed to
-`/par` and, under `security.fapi`, for every request object. A `jti` is
+`sub` must not be the `client_id`. Every request object must carry a `jti`,
+sent to `/authorize` or pushed to `/par`. A `jti` is
 single-use per client, and shared with client assertions: use a fresh one for
 each JWT, including the two sent together to `/par`.
 
@@ -150,12 +156,12 @@ user approves on a second screen.
 createServer({ /* … */, device: { verificationUri: 'https://example.com/activate' } });
 
 // Your verification page drives the approval API:
-await server.device.approve(userCode, { subject: 'user-1' });
-await server.device.deny(userCode);
+await server.device.approve(userCode, { subject: 'user-1' }, { key: req.ip });
+await server.device.deny(userCode, { key: req.ip });
 ```
 
-Pass the caller's identity (IP or session id) as `key` so guessing a
-`user_code` is bounded per caller (RFC 8628 §5.1):
+Every call takes the caller's identity (IP or session id) as `key`, so
+guessing a `user_code` is bounded per caller (RFC 8628 §5.1):
 
 ```js
 await server.device.getByUserCode(userCode, { key: req.ip });
@@ -168,9 +174,10 @@ within `window` (default `'15m'`), every call for that key throws an
 `OAuth2Error` with code `RATE_LIMITED` (HTTP `429`), even for a correct
 code. A successful lookup does not reset the count. Tune it with
 `device: { attemptLimit: { max, window } }`, or turn it off with
-`attemptLimit: false`. Calls without a `key` are not limited. The default
-counter is in memory; for several nodes pass a shared store as
-`stores.attempts` (`incr(key, windowMs)` and `peek(key)`).
+`attemptLimit: false`. While the limit is on, a call without a `key` throws
+`INVALID_ARGUMENT`. The default counter is in memory; for several nodes pass
+a shared store as `stores.attempts` (`createRedisAttemptStore(redis)`, or any
+store with `incr(key, windowMs)` and `peek(key)`).
 
 `user_code`s are drawn with rejection sampling from an unambiguous
 alphabet (no `0`/`O`/`1`/`I`), so every code is uniformly likely.

@@ -13,7 +13,7 @@
  */
 import { isArray, isBoolean, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
-import { requireNonEmptyString, invalidArgument } from '../internal/guards.js';
+import { requireIntegerAtLeast, requireNonEmptyString, invalidArgument } from '../internal/guards.js';
 import { ProtocolError, ServerError } from './errors.js';
 import { isLoopbackHost } from '../internal/redirect-uri.js';
 import { assertResourceList } from './security/resource.js';
@@ -24,6 +24,8 @@ import { assertResourceList } from './security/resource.js';
  * (RFC 6749 §2.1) — allowed only because PKCE is mandatory, so a public
  * client is still protected against code interception.
  */
+const DEFAULT_MAX_DYNAMIC_CLIENTS = 10_000;
+
 export const AUTH_METHODS = Object.freeze([
   'none',
   'client_secret_basic',
@@ -86,8 +88,31 @@ export function defineClient(config) {
     throw invalidArgument(`client ${config.clientId}: requireSignedRequestObject must be a boolean`);
   }
 
-  if (config.skipConsent !== undefined && !isBoolean(config.skipConsent)) {
-    throw invalidArgument(`client ${config.clientId}: skipConsent must be a boolean`);
+  // Every flag and list is type-checked: a record in another shape (a
+  // space-separated scope string, a flag stored as 1 or "true") would
+  // otherwise read as "no restriction" and run with wider rights.
+  const fields = /** @type {Record<string, unknown>} */ (config);
+  for (const flag of ['skipConsent', 'requirePushedAuthorizationRequests', 'dpopBoundAccessTokens']) {
+    if (fields[flag] !== undefined && !isBoolean(fields[flag])) {
+      throw invalidArgument(`client ${config.clientId}: ${flag} must be a boolean`);
+    }
+  }
+  for (const list of ['scope', 'grantTypes', 'responseTypes']) {
+    if (fields[list] !== undefined && !isStringList(fields[list])) {
+      throw invalidArgument(`client ${config.clientId}: ${list} must be an array of non-empty strings`);
+    }
+  }
+  if (config.responseTypes !== undefined && config.responseTypes.some(type => type !== 'code')) {
+    throw invalidArgument(`client ${config.clientId}: responseTypes may only contain "code"`);
+  }
+  if (config.jwksUri !== undefined && !isNonEmptyString(config.jwksUri)) {
+    throw invalidArgument(`client ${config.clientId}: jwksUri must be a non-empty string`);
+  }
+  if (
+    config.jwks !== undefined &&
+    !(isObject(config.jwks) && isArray(config.jwks.keys) && config.jwks.keys.every(isObject))
+  ) {
+    throw invalidArgument(`client ${config.clientId}: jwks must be a JWK Set ({ keys: object[] })`);
   }
   if (config.resources !== undefined) {
     assertResourceList(config.resources, `client ${config.clientId}: resources`);
@@ -128,6 +153,14 @@ export function defineClient(config) {
     isPublic,
     skipConsent: config.skipConsent === true,
   });
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is string[]}
+ */
+function isStringList(value) {
+  return isArray(value) && value.every(isNonEmptyString);
 }
 
 // Two or more dot-separated DNS-style labels, e.g. com.example.app.
@@ -186,15 +219,26 @@ function assertRedirectUri(uri, clientId) {
  */
 
 /**
- * Build an in-memory registry from a static client list.
+ * Build an in-memory registry from a static client list. Clients added by
+ * dynamic registration are held in memory too, up to `maxDynamicClients`
+ * (default 10 000); past it, registration answers 503
+ * `temporarily_unavailable`. Use a custom registry backed by a database for
+ * more, or for registrations that must survive a restart.
  *
  * @param {ClientConfig[]} clients
+ * @param {{ maxDynamicClients?: number }} [options]
  * @returns {ClientRegistry}
  */
-export function createClientRegistry(clients) {
+export function createClientRegistry(clients, options = {}) {
   if (!isArray(clients)) {
     throw invalidArgument('createServer requires a clients array (or a custom registry)');
   }
+  const maxDynamicClients = requireIntegerAtLeast(
+    options.maxDynamicClients ?? DEFAULT_MAX_DYNAMIC_CLIENTS,
+    'createClientRegistry.options.maxDynamicClients',
+    1,
+  );
+  let dynamicClients = 0;
   /** @type {Map<string, Client>} */
   const byId = new Map();
   for (const client of clients) {
@@ -218,11 +262,16 @@ export function createClientRegistry(clients) {
      * @returns {Client}
      */
     register(config) {
+      // Registered clients live in memory for the life of the process.
+      if (dynamicClients >= maxDynamicClients) {
+        throw new ServerError(ProtocolError.TEMPORARILY_UNAVAILABLE, 'the client registry is full', { status: 503 });
+      }
       const defined = defineClient(config);
       if (byId.has(defined.clientId)) {
         throw invalidArgument(`duplicate clientId ${JSON.stringify(defined.clientId)}`);
       }
       byId.set(defined.clientId, defined);
+      dynamicClients += 1;
       return defined;
     },
   };
@@ -256,19 +305,24 @@ export function resolveRegistry(clientsOrRegistry) {
  * @returns {ClientRegistry}
  */
 function validatingRegistry(inner) {
-  return Object.create(inner, {
-    getClient: {
-      value: async (/** @type {string} */ clientId) => {
-        const record = await inner.getClient(clientId);
-        if (!isObject(record)) {
-          return undefined;
-        }
-        try {
-          return defineClient(record);
-        } catch (cause) {
-          throw new ServerError(ProtocolError.INVALID_CLIENT, 'the client record is invalid', { cause });
-        }
-      },
+  /** @type {ClientRegistry} */
+  const registry = {
+    async getClient(clientId) {
+      const record = await inner.getClient(clientId);
+      if (!isObject(record)) {
+        return undefined;
+      }
+      try {
+        return defineClient(record);
+      } catch (cause) {
+        throw new ServerError(ProtocolError.INVALID_CLIENT, 'the client record is invalid', { cause });
+      }
     },
-  });
+  };
+  // Called on the registry itself, so a class with private fields (or one
+  // that assigns `this.x`) works as written.
+  if (typeof inner.register === 'function') {
+    registry.register = config => /** @type {Required<ClientRegistry>} */ (inner).register(config);
+  }
+  return registry;
 }

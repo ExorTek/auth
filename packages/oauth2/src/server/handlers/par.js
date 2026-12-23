@@ -23,6 +23,10 @@ import { postEndpoint } from './_endpoint.js';
 import { resolveDpopBinding } from '../security/dpop.js';
 import { requestedResources } from '../security/resource.js';
 import { verifyRequestObject } from '../security/jar-jarm.js';
+import { resolvePkceChallenge } from '../security/pkce.js';
+import { validateAuthorizationDetails } from '../security/rar.js';
+import { assertWithinCeiling, parseScope, scopeCeiling } from '../security/scope.js';
+import { requireRegisteredRedirectUri } from './authorize.js';
 import { requiresSignedRequestObject, SIGNED_REQUEST_PARAM } from '../security/signed-request.js';
 
 const REQUEST_URI_PREFIX = 'urn:ietf:params:oauth:request_uri:';
@@ -82,12 +86,14 @@ export function createParHandler(config) {
     // RFC 9126 §3: a pushed request may itself be a JAR request object.
     // Verify it now, while the client is authenticated, and store the
     // parameters it carries — never the unverified JWT.
-    const source = signed
-      ? await verifyRequestObject(req.form.request, client.clientId, config, { pushed: true })
-      : req.form;
+    const source = signed ? await verifyRequestObject(req.form.request, client.clientId, config) : req.form;
     // RFC 9126 §2.1: an unacceptable request is refused at push time. `/authorize`
     // checks it again, against the lists as they are then.
-    requestedResources(source.resource, config, client);
+    assertAuthorizationRequest(source, client, config);
+    // RFC 9449 §10.1: the proof key and a `dpop_jkt` sent with it must agree.
+    if (isNonEmptyString(dpopJkt) && source.dpop_jkt !== undefined && source.dpop_jkt !== dpopJkt) {
+      throw new ServerError(ProtocolError.INVALID_REQUEST, 'dpop_jkt does not match the key of the DPoP proof');
+    }
     const params = collectParams(source, client.clientId, dpopJkt);
     if (signed) {
       params[SIGNED_REQUEST_PARAM] = true;
@@ -113,6 +119,37 @@ export function createParHandler(config) {
       expires_in: Math.floor(config.parTtlMs / 1000),
     });
   });
+}
+
+/**
+ * The checks `/authorize` runs on the request itself, run at push time
+ * (RFC 9126 §2.1) so a request that would be refused is never stored.
+ *
+ * @param {Record<string, any>} source
+ * @param {import('../clients.js').Client} client
+ * @param {import('../config.js').ResolvedServerConfig} config
+ */
+function assertAuthorizationRequest(source, client, config) {
+  requireRegisteredRedirectUri(source.redirect_uri, client);
+  if (source.response_type !== 'code') {
+    throw new ServerError(ProtocolError.UNSUPPORTED_RESPONSE_TYPE, 'only response_type=code is supported');
+  }
+  if (!client.responseTypes.includes('code')) {
+    throw new ServerError(ProtocolError.UNAUTHORIZED_CLIENT, 'client is not permitted the code response type');
+  }
+  if (
+    source.response_mode !== undefined &&
+    !(config.jarm ? ['query', 'jwt'] : ['query']).includes(source.response_mode)
+  ) {
+    throw new ServerError(
+      ProtocolError.INVALID_REQUEST,
+      `unsupported response_mode ${JSON.stringify(source.response_mode)}`,
+    );
+  }
+  resolvePkceChallenge(source, { redirectableState: undefined });
+  assertWithinCeiling(parseScope(source.scope), scopeCeiling(client, config));
+  requestedResources(source.resource, config, client);
+  validateAuthorizationDetails(source.authorization_details, { allowedTypes: config.authorizationDetailsTypes });
 }
 
 /**

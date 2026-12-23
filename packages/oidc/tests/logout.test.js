@@ -23,6 +23,8 @@ async function makeProvider() {
     signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
     jwks: [signer.publicJwk],
     endpoints: { authorization: '/authorize', token: '/token' },
+    grantTypes: ['authorization_code', 'refresh_token'],
+    authMethods: ['client_secret_basic'],
     logout: { postLogoutRedirectUris: [POST_LOGOUT] },
   });
   return { provider, signer };
@@ -127,6 +129,8 @@ describe('provider.endSessionHandler', () => {
       signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
       jwks: [signer.publicJwk],
       endpoints: { authorization: '/authorize', token: '/token' },
+      grantTypes: ['authorization_code', 'refresh_token'],
+      authMethods: ['client_secret_basic'],
       logout: { postLogoutRedirectUris: [POST_LOGOUT], onLogout: ctx => seen.push(ctx.sub) },
     });
     const hint = await signer.mint({ iss: ISSUER, sub: 'user-9', aud: CLIENT_ID });
@@ -166,6 +170,8 @@ describe('provider.endSessionHandler — id_token_hint verification', () => {
       signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
       jwks: [signer.publicJwk],
       endpoints: { authorization: '/authorize', token: '/token' },
+      grantTypes: ['authorization_code', 'refresh_token'],
+      authMethods: ['client_secret_basic'],
       logout: { onLogout: ctx => seen.push(ctx), ...logout },
     });
     return { provider, signer, seen };
@@ -279,5 +285,89 @@ describe('provider.endSessionHandler — id_token_hint verification', () => {
     assert.equal(cross.status, 400);
     const noHint = await provider.endSessionHandler()({ query: { post_logout_redirect_uri: POST_LOGOUT } });
     assert.equal(noHint.status, 400);
+  });
+});
+
+describe('provider.endSessionHandler — only an id_token is a hint', () => {
+  it('an access token, a JARM response or a sub-less JWT signed with the OP key is not a hint', async () => {
+    const signer = await makeSigner();
+    const seen = [];
+    const provider = createProvider({
+      issuer: ISSUER,
+      signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
+      jwks: [signer.publicJwk],
+      endpoints: { authorization: '/authorize', token: '/token' },
+      grantTypes: ['authorization_code', 'refresh_token'],
+      authMethods: ['client_secret_basic'],
+      logout: { onLogout: ctx => seen.push(ctx), postLogoutRedirectUris: { [CLIENT_ID]: [POST_LOGOUT] } },
+    });
+    const handler = provider.endSessionHandler();
+    const hints = [
+      await signer.mint(
+        { iss: ISSUER, sub: 'alice', aud: 'https://api.example.com', client_id: CLIENT_ID },
+        { typ: 'at+jwt' },
+      ),
+      await signer.mint({ iss: ISSUER, sub: 'alice', aud: CLIENT_ID, scope: 'openid' }),
+      await signer.mint({ iss: ISSUER, aud: CLIENT_ID, code: 'abc', state: 'xyz' }),
+      await signer.mint({ iss: ISSUER, sub: 'alice', aud: CLIENT_ID }, { typ: 'dpop+jwt' }),
+    ];
+    for (const hint of hints) {
+      const res = await handler({ query: { id_token_hint: hint, post_logout_redirect_uri: POST_LOGOUT } });
+      assert.equal(res.status, 400, 'no per-client redirect without a genuine hint');
+    }
+    assert.equal(seen.length, 0);
+    const idToken = await signer.mint({ iss: ISSUER, sub: 'alice', aud: CLIENT_ID });
+    assert.equal(
+      (await handler({ query: { id_token_hint: idToken, post_logout_redirect_uri: POST_LOGOUT } })).status,
+      302,
+    );
+    assert.equal(seen.length, 1);
+  });
+});
+
+describe('provider.endSessionHandler — the onLogout hook', () => {
+  async function setup(onLogout) {
+    const signer = await makeSigner();
+    const provider = createProvider({
+      issuer: ISSUER,
+      signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
+      jwks: [signer.publicJwk],
+      endpoints: { authorization: '/authorize', token: '/token' },
+      grantTypes: ['authorization_code', 'refresh_token'],
+      authMethods: ['client_secret_basic'],
+      logout: { onLogout, postLogoutRedirectUris: [POST_LOGOUT] },
+    });
+    const hint = await signer.mint({ iss: ISSUER, sub: 'alice', aud: CLIENT_ID, sid: 'session-1' });
+    return { handler: provider.endSessionHandler(), hint };
+  }
+
+  it('a failing hook answers 500 instead of redirecting to the post-logout page', async () => {
+    const { handler, hint } = await setup(() => {
+      throw new Error('session store down');
+    });
+    const res = await handler({ query: { id_token_hint: hint, post_logout_redirect_uri: POST_LOGOUT } });
+    assert.equal(res.status, 500);
+    assert.equal(JSON.parse(res.body).error, 'server_error');
+    assert.doesNotMatch(res.body, /session store down/);
+  });
+
+  it('an unregistered post_logout_redirect_uri is refused before the hook runs', async () => {
+    const seen = [];
+    const { handler, hint } = await setup(ctx => seen.push(ctx));
+    const res = await handler({ query: { id_token_hint: hint, post_logout_redirect_uri: 'https://evil.example/' } });
+    assert.equal(res.status, 400);
+    assert.equal(seen.length, 0);
+  });
+
+  it('the hook gets sid and may answer with its own response', async () => {
+    const seen = [];
+    const page = { status: 200, headers: { 'content-type': 'text/html' }, body: '<p>Sign out?</p>' };
+    const { handler, hint } = await setup(ctx => {
+      seen.push(ctx);
+      return { response: page };
+    });
+    const res = await handler({ query: { id_token_hint: hint, post_logout_redirect_uri: POST_LOGOUT } });
+    assert.equal(seen[0].sid, 'session-1');
+    assert.deepEqual(res, page);
   });
 });

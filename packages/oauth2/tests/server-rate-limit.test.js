@@ -90,3 +90,14 @@ test('rateLimit: the express adapter passes req.ip', async () => {
   await expressHandler(server.token)({ method: 'POST', url: '/token', headers: {}, ip: '198.51.100.7' }, res);
   assert.equal(seen, '198.51.100.7');
 });
+
+test('a rateLimit verdict that is neither a boolean nor { allowed } is a configuration error', async () => {
+  for (const verdict of [undefined, null, 'no', 0, {}, { allowed: 'false' }]) {
+    const { server } = buildServer({ security: { rateLimit: () => verdict } });
+    await assert.rejects(
+      server.token(post({ grant_type: 'client_credentials', client_id: 'app', client_secret: 's3cret-value-strong' })),
+      err => err.code === 'INVALID_ARGUMENT',
+      `verdict ${JSON.stringify(verdict)}`,
+    );
+  }
+});

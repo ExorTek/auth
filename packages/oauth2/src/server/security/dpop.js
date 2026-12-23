@@ -124,6 +124,7 @@ export async function resolveDpopBinding(req, config, client, options = {}) {
     // or the PAR endpoint for a `dpop_jkt` pre-binding (RFC 9449 §10.1).
     htu: isNonEmptyString(options.htu) ? options.htu : config.endpoints.token,
     replay: config.replay,
+    replayPartition: client.clientId,
     algs: config.dpopAllowedAlgs,
   });
 
@@ -151,7 +152,7 @@ export async function resolveDpopBinding(req, config, client, options = {}) {
  * `nonce` claim (if any) for the caller's nonce-challenge check.
  *
  * @param {string} proof
- * @param {{ htm: string, htu: string, ath?: string, replay?: import('./replay.js').ReplayGuard, algs?: string[] }} binding  `algs` narrows the accepted proof algs (default: every asymmetric alg)
+ * @param {{ htm: string, htu: string, ath?: string, replay?: import('./replay.js').ReplayGuard, replayPartition?: string, algs?: string[] }} binding  `algs` narrows the accepted proof algs (default: every asymmetric alg); `replayPartition` names the client the proof's jti is counted against
  * @returns {Promise<{ jkt: string, nonce: string | undefined }>}
  */
 async function verifyDpopProof(proof, binding) {
@@ -181,6 +182,12 @@ async function verifyDpopProof(proof, binding) {
     // An embedded PRIVATE key (has `d`) is a client blunder / attack.
     throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof must embed a public JWK');
   }
+  assertRsaKeySize(header.jwk);
+
+  // Everything that costs nothing is checked before the key is imported and
+  // the signature verified: a proof for another request is refused without
+  // any public-key work. The claims are trusted only once the signature holds.
+  assertBinding(decodeClaims(proof), binding);
 
   let key;
   let jkt;
@@ -200,21 +207,8 @@ async function verifyDpopProof(proof, binding) {
     throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof signature is invalid');
   }
 
-  // htm / htu bind the proof to THIS request (RFC 9449 §4.3). htu is
-  // compared without query or fragment.
-  if (payload.htm !== binding.htm) {
-    throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof htm does not match the request method');
-  }
-  if (normalizeHtu(payload.htu) !== normalizeHtu(binding.htu)) {
-    throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof htu does not match the request URI');
-  }
-  // At a resource server the proof must bind to the presented access token
-  // via `ath` (RFC 9449 §7.1) — the base64url SHA-256 of the token.
-  if (isNonEmptyString(binding.ath) && payload.ath !== binding.ath) {
-    throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof ath does not match the access token');
-  }
-  assertFresh(payload.iat);
-  await assertUnique(payload.jti, binding.replay ?? defaultReplay);
+  assertBinding(payload, binding);
+  await assertUnique(payload.jti, binding.replay ?? defaultReplay, binding.replayPartition);
 
   return { jkt, nonce: isNonEmptyString(payload.nonce) ? payload.nonce : undefined };
 }
@@ -252,6 +246,73 @@ export async function verifyDpopForResource(proof, binding) {
 }
 
 /**
+ * The proof's claims, read without checking the signature.
+ *
+ * @param {string} proof
+ * @returns {Record<string, any>}
+ */
+function decodeClaims(proof) {
+  try {
+    const claims = JSON.parse(Buffer.from(proof.split('.')[1] ?? '', 'base64url').toString('utf8'));
+    if (isObject(claims)) {
+      return claims;
+    }
+  } catch {
+    // fall through
+  }
+  throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof payload is not a JSON object');
+}
+
+/**
+ * Bind the proof to this request: htm, htu (RFC 9449 §4.3, compared without
+ * query or fragment), ath at a resource server (§7.1), a fresh iat and a jti.
+ *
+ * @param {Record<string, any>} payload
+ * @param {{ htm: string, htu: string, ath?: string }} binding
+ */
+function assertBinding(payload, binding) {
+  if (payload.htm !== binding.htm) {
+    throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof htm does not match the request method');
+  }
+  if (normalizeHtu(payload.htu) !== normalizeHtu(binding.htu)) {
+    throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof htu does not match the request URI');
+  }
+  // At a resource server the proof must bind to the presented access token
+  // via `ath` — the base64url SHA-256 of the token.
+  if (isNonEmptyString(binding.ath) && payload.ath !== binding.ath) {
+    throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof ath does not match the access token');
+  }
+  assertFresh(payload.iat);
+  if (!isNonEmptyString(payload.jti)) {
+    throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof is missing jti');
+  }
+}
+
+// An RSA public exponent is 65537 in practice; OpenSSL accepts one as large
+// as the modulus, which makes each verification many times dearer.
+const MAX_RSA_EXPONENT_BYTES = 4;
+const MAX_RSA_MODULUS_BYTES = 512; // 4096 bits
+
+/**
+ * Refuse an RSA proof key whose size alone makes it expensive to check.
+ *
+ * @param {Record<string, unknown>} jwk
+ */
+function assertRsaKeySize(jwk) {
+  if (jwk.kty !== 'RSA') {
+    return;
+  }
+  const bytes = (/** @type {unknown} */ value) =>
+    typeof value === 'string' ? Buffer.from(value, 'base64url').length : Infinity;
+  if (bytes(jwk.e) > MAX_RSA_EXPONENT_BYTES || bytes(jwk.n) > MAX_RSA_MODULUS_BYTES) {
+    throw new ServerError(
+      ProtocolError.INVALID_DPOP_PROOF,
+      'DPoP proof RSA key is too large (at most a 4096-bit modulus and a 4-byte exponent)',
+    );
+  }
+}
+
+/**
  * @param {unknown} htu
  * @returns {string}
  */
@@ -283,12 +344,13 @@ function assertFresh(iat) {
 /**
  * @param {unknown} jti
  * @param {import('./replay.js').ReplayGuard} replay
+ * @param {string} [partition]  the client presenting the proof
  */
-async function assertUnique(jti, replay) {
+async function assertUnique(jti, replay, partition) {
   if (!isNonEmptyString(jti)) {
     throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof is missing jti');
   }
-  if (await replay.seen('dpop', jti, REPLAY_TTL_MS)) {
+  if (await replay.seen('dpop', jti, REPLAY_TTL_MS, partition)) {
     throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof jti has already been used (replay)');
   }
 }

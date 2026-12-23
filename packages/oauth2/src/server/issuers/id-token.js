@@ -13,7 +13,7 @@
  */
 import { sign } from '@exortek/jwt';
 import { parseDuration } from '@exortek/shared/duration';
-import { isArray, isNonEmptyString, isNullish, isNumber, isObject } from '@exortek/shared/predicates';
+import { isArray, isFunction, isNonEmptyString, isNullish, isNumber, isObject } from '@exortek/shared/predicates';
 
 import { requireNonEmptyString, invalidArgument } from '../../internal/guards.js';
 import { tokenHash } from '../../internal/id-token.js';
@@ -46,7 +46,7 @@ const ASYMMETRIC_ALGS = Object.freeze([
  */
 
 /**
- * @param {IdTokenSignerConfig} config
+ * @param {IdTokenSignerConfig | IdTokenSigner} config  a signer config, or a ready signer to use as it is
  * @returns {IdTokenSigner}
  *
  * @typedef {{ alg: string, sign: (input: IdTokenInput) => Promise<string> }} IdTokenSigner
@@ -72,11 +72,21 @@ export function createIdTokenSigner(config) {
       `oidc.idToken.alg must be an asymmetric JWS algorithm (${ASYMMETRIC_ALGS.join(', ')}); got ${JSON.stringify(alg)}`,
     );
   }
-  if (isNullish(config.signingKey)) {
+  // A ready signer (`{ alg, sign }`, e.g. an OpenID Provider add-on's
+  // `idTokenSigner`) is used as it is, so one key is configured in one place.
+  if (!('signingKey' in config) && 'sign' in config) {
+    const ready = /** @type {{ sign: unknown }} */ (config).sign;
+    if (!isFunction(ready)) {
+      throw invalidArgument('oidc.idToken.sign must be a function');
+    }
+    return { alg, sign: input => /** @type {IdTokenSigner['sign']} */ (ready)(input) };
+  }
+  const options = /** @type {IdTokenSignerConfig} */ (config);
+  if (isNullish(options.signingKey)) {
     throw invalidArgument('oidc.idToken requires a signingKey');
   }
-  const { signingKey, kid } = config;
-  const expiresInSec = Math.floor(parseDuration(config.expiresIn ?? DEFAULT_EXPIRES_IN) / 1000);
+  const { signingKey, kid } = options;
+  const expiresInSec = Math.floor(parseDuration(options.expiresIn ?? DEFAULT_EXPIRES_IN) / 1000);
 
   return {
     alg,

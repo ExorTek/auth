@@ -51,10 +51,15 @@ the upgrade stop working. See [upgrading](/oauth2/upgrading) for every change an
 The consent screen is yours: the hook is where consent happens. The server issues
 a code only when the result carries `consent: true` (the boolean, nothing else);
 a `subject` without it is redirected back as `access_denied`, or as
-`consent_required` when an `openid` request carries `prompt=none`. The second argument
+`consent_required` when an `openid` request carries `prompt=none`. With `prompt=none` a
+hook that returns `{ response }` (a login or consent page) is answered with
+`interaction_required` instead, since no page may be shown. The second argument
 says what is being asked for: `clientId`, `redirectUri`,
 `scope`, `resource` (an array, empty when none) and `authorizationDetails` (the
-parsed RFC 9396 array, when the request has one).
+parsed RFC 9396 array, when the request has one). To grant less than was asked for (a
+scope the user unticked), return `scope` (a subset of the requested scope) and
+`authorizationDetails` (entries of requested types only); a result that widens the
+grant fails the request with `server_error`.
 
 ```js
 authenticateUser: async (req, { clientId, scope, resource, authorizationDetails, skipConsent }) => {
@@ -149,10 +154,19 @@ metadata stays consistent with where the routes actually live):
 | `/revoke`                                   | 7009                   |
 | `/introspect`                               | 7662                   |
 | `/par`                                      | 9126                   |
-| `/device_authorization`                     | 8628                   |
+| `/device_authorization` (when the device grant is enabled) | 8628     |
 | `/register` (when registration is enabled)  | 7591                   |
 | `/.well-known/oauth-authorization-server`   | 8414                   |
 | `/.well-known/openid-configuration` (OpenID Provider only) | OIDC Discovery |
+
+For an issuer with a path, such as `https://example.com/tenant1`, the two
+documents move where clients look for them: RFC 8414 §3.1 puts the
+well-known segment first (`/.well-known/oauth-authorization-server/tenant1`),
+OIDC Discovery §4 after the issuer path
+(`/tenant1/.well-known/openid-configuration`). The endpoints stay at the
+paths of their URLs. Set an optional endpoint to `''` in `endpoints` to
+switch it off: it is neither advertised nor mounted (`authorization` and
+`token` cannot be switched off).
 
 ## Token backends
 
@@ -235,9 +249,21 @@ What a registrant may ask for is limited: `grant_types` must be in
 — `client_credentials`, device and token exchange act without a user, so
 they are opt-in), `scope` must be scopes the server advertises, and
 `token_endpoint_auth_method` must be in `registration.allowedAuthMethods`.
-Anything else is `400 invalid_client_metadata`. With registration enabled
-and no `security.allowJwksHost` gate, a `jwks_uri` on a loopback, private,
-link-local or metadata address is refused.
+A registrant that names no `scope` gets `registration.defaults.scope`, or no
+scope; on a server without a `scopes` list a requested `scope` is refused and
+`open: true` throws at `createServer`. `jwks` and `jwks_uri` together are
+refused (RFC 7591 §2). A `jwks_uri` must be https and pass the host gate when
+the client registers: with registration enabled and no
+`security.allowJwksHost`, loopback, private, link-local, metadata and
+single-label hosts are refused. The gate reads the URL, not DNS, so set
+`allowJwksHost` to the hosts you trust whenever registration is open.
+Anything else is `400 invalid_client_metadata`.
+
+`createClientRegistry` keeps registered clients in memory, at most
+`maxDynamicClients` (default 10 000); past that `/register` answers
+`503 temporarily_unavailable`. A missing or wrong initial access token is
+`401 invalid_client` with a `WWW-Authenticate: Bearer` challenge.
+`client_name` is stored as sent: escape it wherever you render it.
 
 A registrant may also send `require_signed_request_object: true` (RFC 9101
 §10.5). It can turn the requirement on for its client, not off.
@@ -367,6 +393,8 @@ import {
   createRedisRefreshStore,
   createRedisParStore,
   createRedisDeviceStore,
+  createRedisRevocationStore,
+  createRedisAttemptStore,
 } from '@exortek/oauth2/server';
 
 createServer({
@@ -376,6 +404,13 @@ createServer({
     refresh: createRedisRefreshStore(redis),
     par: createRedisParStore(redis),
     device: createRedisDeviceStore(redis),
+    revocation: createRedisRevocationStore(redis),
+    attempts: createRedisAttemptStore(redis),
   },
 });
 ```
+
+`revocation` is required once `authCode` or `refresh` is shared (`createServer` throws
+`INVALID_ARGUMENT` otherwise): a per-process deny-list refuses a revoked access token or
+token family only on the node that handled the revocation. `attempts` makes the user_code
+attempt limit and the per-client PAR cap count across nodes.

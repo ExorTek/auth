@@ -16,6 +16,7 @@ const ADMIN = 'https://admin.example.com';
 const EVIL = 'https://evil.example.com';
 const CREDS = { client_id: 'app', client_secret: 's3cret-value-strong' };
 const CB = 'https://app.example.com/cb';
+const PKCE = { code_challenge: 'a'.repeat(43), code_challenge_method: 'S256' };
 
 const client = (extra = {}) => ({
   clientId: 'app',
@@ -150,7 +151,9 @@ test('with no server resources, every resource request is invalid_target', async
     const handler = request.body.includes('grant_type') ? server.token : server.deviceAuthorization;
     assertInvalidTarget(await handler(request));
   }
-  assertInvalidTarget(await server.par(post({ ...CREDS, redirect_uri: CB, response_type: 'code', resource: API })));
+  assertInvalidTarget(
+    await server.par(post({ ...CREDS, redirect_uri: CB, response_type: 'code', ...PKCE, resource: API })),
+  );
 });
 
 test('with no server resources, requests without resource still work', async () => {
@@ -185,7 +188,9 @@ test('an empty client resources list permits none', async () => {
 
 test('par: an unlisted resource is refused at push time', async () => {
   const { server } = build();
-  assertInvalidTarget(await server.par(post({ ...CREDS, redirect_uri: CB, response_type: 'code', resource: EVIL })));
+  assertInvalidTarget(
+    await server.par(post({ ...CREDS, redirect_uri: CB, response_type: 'code', ...PKCE, resource: EVIL })),
+  );
 });
 
 test('device authorization: the allowlist applies', async () => {
@@ -267,7 +272,7 @@ test('refresh: a resource removed from the allowlist is no longer issued', async
 test('device: the token request may not widen the bound resource, and a refusal keeps the code', async () => {
   const { server, asKp } = build({ device: { interval: 0 } });
   const da = body(await server.deviceAuthorization(post({ ...CREDS, resource: API })));
-  await server.device.approve(da.user_code, { subject: 'u' });
+  await server.device.approve(da.user_code, { subject: 'u' }, { key: 'test' });
   const poll = extra =>
     server.token(
       post({

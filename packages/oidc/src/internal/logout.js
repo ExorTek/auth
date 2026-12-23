@@ -47,22 +47,30 @@ export function buildEndSessionUrl(endpoint, params) {
  * own signature — a decoded-but-unverified hint lets anyone name any `sub`
  * and force that user's logout. A logout hint is frequently expired, so
  * `exp` is tolerated up to `maxAge` past expiry; signature, `iss` and `alg`
- * are always enforced.
+ * are always enforced, and the token must look like an id_token (`typ` absent
+ * or `JWT`, a `sub`, no `client_id` or `scope`), since access tokens are often
+ * signed with the same key.
  *
  * @param {string | undefined} idTokenHint
  * @param {{ issuer: string, keys: unknown, alg: string, maxAge: string | number }} options
- * @returns {Promise<{ sub?: string, aud?: string | string[] } | null>}  null when the hint is absent or not genuinely ours
+ * @returns {Promise<{ sub?: string, sid?: string, aud?: string | string[] } | null>}  null when the hint is absent or not genuinely ours
  */
 export async function verifyIdTokenHint(idTokenHint, { issuer, keys, alg, maxAge }) {
   if (!isNonEmptyString(idTokenHint)) {
     return null;
   }
   try {
-    const { payload } = await verify(idTokenHint, /** @type {any} */ (keys), {
+    const { header, payload } = await verify(idTokenHint, /** @type {any} */ (keys), {
       alg: [alg],
       issuer,
       clockTolerance: maxAge,
     });
+    // Access tokens, JARM responses and other JWTs signed with the same key
+    // verify too; only something shaped like an id_token names whose session
+    // to end: typ absent or JWT, no client_id or scope, a subject.
+    if (!isIdTokenShaped(header, payload)) {
+      return null;
+    }
     // The tolerance above is for old expiries; a hint that is not valid yet
     // is never genuine, so only a small skew is allowed on nbf.
     const now = Math.floor(Date.now() / 1000);
@@ -71,11 +79,29 @@ export async function verifyIdTokenHint(idTokenHint, { issuer, keys, alg, maxAge
     }
     return {
       sub: /** @type {string|undefined} */ (payload.sub),
+      sid: isNonEmptyString(payload.sid) ? payload.sid : undefined,
       aud: /** @type {string|string[]|undefined} */ (payload.aud),
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * @param {Record<string, unknown>} header
+ * @param {Record<string, unknown>} payload
+ * @returns {boolean}
+ */
+function isIdTokenShaped(header, payload) {
+  if (header.typ !== undefined) {
+    const typ = String(header.typ)
+      .toLowerCase()
+      .replace(/^application\//, '');
+    if (typ !== 'jwt') {
+      return false;
+    }
+  }
+  return !('client_id' in payload) && !('scope' in payload) && isNonEmptyString(payload.sub);
 }
 
 /**

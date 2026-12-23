@@ -9,8 +9,15 @@
  *       refresh:  createRedisRefreshStore(client),
  *       par:      createRedisParStore(client),
  *       device:   createRedisDeviceStore(client),
+ *       revocation: createRedisRevocationStore(client),
+ *       attempts: createRedisAttemptStore(client),
  *     },
  *   });
+ *
+ * `revocation` is required as soon as `authCode` or `refresh` is shared:
+ * otherwise a revoked access token or token family is only refused by the
+ * node that handled the revocation. `attempts` makes the user_code attempt
+ * limit and the per-client PAR cap count across nodes.
  *
  * State lives in Redis, so a code issued on one node redeems on any other
  * and the in-memory single-process caveat is gone. Works with any client
@@ -339,6 +346,30 @@ export function createRedisRevocationStore(client, options = {}) {
     },
     async isRevoked(key) {
       return (await guard('revocation.isRevoked: GET', () => client.get(prefix + key))) !== null;
+    },
+  };
+}
+
+/**
+ * Failed-attempt counter (`stores.attempts`): user_code guesses per caller
+ * and pushed requests per client, counted across nodes. Each key is an INCR
+ * whose window starts at the first hit.
+ *
+ * @param {any} client
+ * @param {{ keyPrefix?: string }} [options]
+ * @returns {import('../stores.js').AttemptStore}
+ */
+export function createRedisAttemptStore(client, options = {}) {
+  const keyPrefix = `${options.keyPrefix ?? DEFAULT_PREFIX}attempts:`;
+  const counter = createRedisIncrStore(client, { keyPrefix, wrapRuntime: storeError }, invalidArgument);
+  return {
+    async incr(key, windowMs) {
+      return (await counter.incr(key, windowMs)).count;
+    },
+    async peek(key) {
+      const raw = await guard('attempts.peek: GET', () => client.get(keyPrefix + key));
+      const count = Number(raw);
+      return raw !== null && raw !== undefined && Number.isFinite(count) ? count : 0;
     },
   };
 }

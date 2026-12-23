@@ -11,7 +11,7 @@
  * registry, a token-issuer strategy, and a way to authenticate the
  * resource owner; the server brings the security.
  */
-import { isFunction, isObject } from '@exortek/shared/predicates';
+import { isBoolean, isFunction, isObject } from '@exortek/shared/predicates';
 
 import { resolveServerConfig } from './config.js';
 import { createMetadataHandler, buildMetadata } from './handlers/metadata.js';
@@ -39,6 +39,7 @@ export {
   createRedisDeviceStore,
   createRedisReplayStore,
   createRedisRevocationStore,
+  createRedisAttemptStore,
 } from './stores/redis.js';
 
 /**
@@ -53,7 +54,8 @@ export {
  * @property {boolean} [requireSignedRequestObject=false]  RFC 9101 §10.5: refuse authorization requests, direct or pushed, that are not a signed request object, for every client; a client's own `requireSignedRequestObject: false` does not relax it
  * @property {boolean} [allowUntypedRequestObject=false]  accept request objects whose `typ` header is missing or `JWT` instead of `oauth-authz-req+jwt` (RFC 9101 §10.8), for client libraries that cannot set it; not recommended
  * @property {boolean} [fapi]                      FAPI 2.0 profile (bundles PAR + PKCE + DPoP/mTLS + iss)
- * @property {(req: import('./request.js').RawRequest, endpoint: string) => (boolean | { allowed: boolean, retryAfter?: number }) | Promise<boolean | { allowed: boolean, retryAfter?: number }>} [rateLimit]  gate every endpoint but metadata; return `false` / `{ allowed: false, retryAfter }` to answer 429. `endpoint` is one of authorize, token, revoke, introspect, par, deviceAuthorization, register; `req.ip` is the client address the adapter saw
+ * @property {(req: import('./request.js').RawRequest, endpoint: string) => (boolean | { allowed: boolean, retryAfter?: number }) | Promise<boolean | { allowed: boolean, retryAfter?: number }>} [rateLimit]  gate every endpoint but metadata; return `false` / `{ allowed: false, retryAfter }` to answer 429, `true` / `{ allowed: true }` to let it through; any other value throws `INVALID_ARGUMENT`. `endpoint` is one of authorize, token, revoke, introspect, par, deviceAuthorization, register; `req.ip` is the client address the adapter saw
+ * @property {{ maxEntries?: number, maxPerClient?: number }} [replay]  caps of the in-memory jti replay cache (DPoP proofs, client assertions): ids held per kind for all clients (default 100 000) and for one client (default 10 000). Past either cap the request answers 503 `temporarily_unavailable`. Not used with `stores.replay`
  * @property {(hostname: string, url: URL) => boolean} [allowJwksHost]  gate the hosts the server will fetch a client's `jwks_uri` from; return false to refuse. With dynamic registration enabled and no gate set, loopback / private / link-local hosts are refused by default, since the URI is then chosen by the registrant.
  *
  * @typedef {Object} ServerConfig
@@ -86,7 +88,7 @@ export {
  * @property {string[]} [allowedAuthMethods]      token-endpoint auth methods a registrant may request (default: every non-mTLS method)
  *
  * @typedef {Object} OidcConfig
- * @property {import('./issuers/id-token.js').IdTokenSignerConfig} idToken   id_token JWS signer (signingKey + alg)
+ * @property {import('./issuers/id-token.js').IdTokenSignerConfig | import('./issuers/id-token.js').IdTokenSigner} idToken   id_token JWS signer: `{ signingKey, alg }`, or a ready `{ alg, sign }` signer such as `createIdTokenSigner()` or an `@exortek/oidc` provider's `idTokenSigner`
  * @property {string} [userinfoEndpoint]           advertised in metadata as `userinfo_endpoint`
  * @property {string[]} [claimsSupported]          advertised as `claims_supported`
  * @property {string[]} [subjectTypes]             advertised as `subject_types_supported` (default `['public']`)
@@ -94,10 +96,12 @@ export {
  * @typedef {Object} UserAuthn
  * @property {string} subject                      resource-owner identifier → `sub`
  * @property {boolean} [consent]                   `true` once the user approved what this request asks for; required unless `ctx.skipConsent`
- * @property {number} [authTime]                   unix seconds of the authentication event (`auth_time`); required when the request carried `max_age`
+ * @property {number} [authTime]                   whole unix seconds of the authentication event (`auth_time`), not in the future; required when the request carried `max_age`. Any other value fails the request with `server_error`
  * @property {string} [acr]                        authentication context class reference (id_token `acr`)
  * @property {string[]} [amr]                      authentication methods references (id_token `amr`)
  * @property {string} [sid]                        session identifier (id_token `sid`)
+ * @property {string[]} [scope]                   the scope the user granted, a subset of `ctx.scope` (omit = all of it)
+ * @property {Array<Record<string, unknown>>} [authorizationDetails]  the RFC 9396 entries the user granted, of requested types only (omit = all of them)
  *
  * @typedef {Object} InteractionResult
  * @property {import('./response.js').ServerResponse} response  send the user to log in / consent; the request is kept for the return trip
@@ -113,7 +117,7 @@ export {
  * @property {number} [maxAge]                     OIDC `max_age` in seconds; the server rejects an older `authTime`
  * @property {string[]} acrValues                  OIDC `acr_values`, in preference order
  * @property {string} [loginHint]
- * @property {string} [idTokenHint]
+ * @property {string} [idTokenHint]               OIDC `id_token_hint` as sent: NOT verified, a hint about the expected user only
  * @property {string[]} uiLocales                    OIDC `ui_locales`, in preference order
  * @property {string[]} claimsLocales              OIDC `claims_locales`, in preference order
  * @property {'page' | 'popup' | 'touch' | 'wap'} [display]  OIDC `display`
@@ -183,9 +187,28 @@ function assembleServer(config, sweepers) {
     return onError === undefined ? limited : createObserved(onError, endpoint, limited);
   };
 
+  const metadata = createMetadataHandler(resolved);
   return {
     /** RFC 8414 authorization-server metadata document. */
-    metadata: createMetadataHandler(resolved),
+    metadata,
+
+    /**
+     * `/.well-known/openid-configuration`: the document of the OpenID layer
+     * that extends this server (an `@exortek/oidc` provider) once one exists,
+     * else this server's metadata. Decided per request, so the route works
+     * whichever of the two was mounted first.
+     */
+    openidConfiguration() {
+      const document = resolved.oidcDiscoveryDocument;
+      if (typeof document !== 'function') {
+        return metadata();
+      }
+      return {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' },
+        body: JSON.stringify(document()),
+      };
+    },
 
     /** The metadata document as a plain object (the body of {@link metadata}), for layers that extend it. */
     metadataDocument: () => structuredClone(buildMetadata(resolved)),
@@ -255,7 +278,14 @@ function stopAll(sweepers) {
 function createRateLimited(rateLimit, endpoint, handler) {
   return async function rateLimitedHandler(/** @type {import('./request.js').RawRequest} */ raw) {
     const verdict = await rateLimit(raw, endpoint);
-    const allowed = isObject(verdict) ? verdict.allowed !== false : verdict !== false;
+    // Anything else (a forgotten `return`, a count) is a host bug: refusing to
+    // guess keeps it from silently allowing every request.
+    if (!isBoolean(verdict) && !(isObject(verdict) && isBoolean(verdict.allowed))) {
+      throw invalidArgument(
+        `security.rateLimit must return a boolean or { allowed: boolean }, got ${verdict === null ? 'null' : typeof verdict}`,
+      );
+    }
+    const allowed = isObject(verdict) ? verdict.allowed : verdict;
     if (allowed) {
       return handler(raw);
     }

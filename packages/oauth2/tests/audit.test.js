@@ -6,7 +6,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { sign as jwtSign } from '@exortek/jwt';
 
 import { jwtIssuer } from '../src/server/index.js';
-import { createParStore, createAuthCodeStore } from '../src/server/stores.js';
+import { createParStore, createAuthCodeStore, createRevocationStore } from '../src/server/stores.js';
 import { mountOAuth2Server } from '../src/server/middleware/express.js';
 import {
   buildServer,
@@ -357,7 +357,7 @@ test('D3: async (Promise-returning) PAR / auth-code stores drive a full flow', a
     Object.fromEntries(Object.entries(store).map(([k, fn]) => [k, async (...args) => fn(...args)]));
   const { server } = buildServer({
     security: { par: { required: true } },
-    stores: { par: asyncify(par), authCode: asyncify(authCode) },
+    stores: { par: asyncify(par), authCode: asyncify(authCode), revocation: createRevocationStore() },
   });
 
   const pushed = body(

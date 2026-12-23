@@ -73,6 +73,8 @@ const provider = createProvider({
   signing: { key: signingPrivateJwk, alg: 'ES256', kid: 'key-1' },
   jwks: [publicJwk],
   endpoints: { authorization: '/authorize', token: '/token' },
+  grantTypes: ['authorization_code', 'refresh_token'],
+  authMethods: ['client_secret_basic'],
   claims: { supported: ['sub', 'email', 'name'], userinfo: ['email', 'name'] },
   userinfo: { resolve: accessToken => introspect(accessToken) },
   logout: { postLogoutRedirectUris: ['https://myapp.com/'] },
@@ -84,8 +86,9 @@ mountOidcProvider(app, provider);
 //   /userinfo · /end_session · /check_session
 ```
 
-`provider.idTokenSigner` is the same signer your `createServer` uses, so both
-sign with one key.
+One key signs every id_token: pass `oidc: { idToken: provider.idTokenSigner }`
+to `createServer`, or give the provider `server` and leave `signing` out to
+reuse the server's signer.
 
 ## Continue
 

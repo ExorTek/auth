@@ -186,3 +186,109 @@ test('acr, amr and sid from the hook land in the id_token', async () => {
   assert.deepEqual(payload.amr, ['pwd', 'otp']);
   assert.equal(payload.sid, 'sess-1');
 });
+
+test('an OpenID Provider whose scopes list omits openid still accepts openid requests', async () => {
+  const idKp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const { server } = buildServer({
+    scopes: ['read'],
+    clients: [
+      {
+        clientId: 'app',
+        clientSecret: 's3cret-value-strong',
+        tokenEndpointAuthMethod: 'client_secret_post',
+        redirectUris: ['https://app.example.com/cb'],
+      },
+    ],
+    jwksUri: `${ISSUER}/jwks`,
+    oidc: { idToken: { signingKey: idKp.privateKey, alg: 'ES256' } },
+  });
+  const { code, pkce, redirectUri } = await getAuthorizationCode(server, { scope: 'openid read' });
+  assert.ok(code);
+  const tokens = body(
+    await server.token(
+      post({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: redirectUri,
+        client_id: 'app',
+        client_secret: 's3cret-value-strong',
+        code_verifier: pkce.codeVerifier,
+      }),
+    ),
+  );
+  assert.ok(tokens.id_token);
+});
+
+test('an authTime in the future or in milliseconds is a host error, never a code', async () => {
+  for (const [authTime, extra] of [
+    [Date.now(), {}],
+    [Date.now(), { max_age: '0' }],
+    [NOW() + 3600, {}],
+    [NOW() - 1.5, {}],
+    ['123', {}],
+  ]) {
+    const { server } = oidcServer(() => ({ subject: 'user-1', consent: true, authTime }));
+    const { res, code } = await getAuthorizationCode(server, { scope: 'openid', extra });
+    assert.equal(code ?? null, null, `authTime ${authTime}`);
+    assert.equal(res.status, 500);
+    assert.equal(JSON.parse(res.body).error, 'server_error');
+  }
+});
+
+test('a fresh-enough authTime passes max_age, an older one is login_required', async () => {
+  const fresh = oidcServer(() => ({ subject: 'user-1', consent: true, authTime: NOW() - 2 })).server;
+  assert.ok((await getAuthorizationCode(fresh, { scope: 'openid', extra: { max_age: '5' } })).code);
+  const stale = oidcServer(() => ({ subject: 'user-1', consent: true, authTime: NOW() - 10 })).server;
+  const { res } = await getAuthorizationCode(stale, { scope: 'openid', extra: { max_age: '5' } });
+  assert.equal(errorOf(res), 'login_required');
+});
+
+test('prompt=none with a hook that asks for interaction answers interaction_required', async () => {
+  const { server } = oidcServer(() => ({ response: { status: 302, headers: { location: `${ISSUER}/login` } } }));
+  const { res } = await getAuthorizationCode(server, { scope: 'openid', extra: { prompt: 'none' } });
+  assert.equal(res.status, 302);
+  assert.ok(res.headers.location.startsWith('https://app.example.com/cb'));
+  assert.equal(errorOf(res), 'interaction_required');
+
+  const { res: login } = await getAuthorizationCode(server, { scope: 'openid' });
+  assert.equal(login.headers.location, `${ISSUER}/login`);
+});
+
+test('oidc.idToken accepts a ready signer, such as the one an OpenID Provider add-on exposes', async () => {
+  const { createIdTokenSigner } = await import('../src/server/index.js');
+  const idKp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const signer = createIdTokenSigner({ signingKey: idKp.privateKey, alg: 'ES256' });
+  const { server } = buildServer({
+    clients: [
+      {
+        clientId: 'app',
+        clientSecret: 's3cret-value-strong',
+        tokenEndpointAuthMethod: 'client_secret_post',
+        redirectUris: ['https://app.example.com/cb'],
+        grantTypes: ['authorization_code'],
+        scope: ['read', 'openid'],
+      },
+    ],
+    authenticateUser: () => ({ subject: 'user-1', consent: true }),
+    jwksUri: `${ISSUER}/jwks`,
+    oidc: { idToken: signer },
+  });
+  const { code, pkce, redirectUri } = await getAuthorizationCode(server, { scope: 'openid read' });
+  const tokens = await exchange(server, { code, pkce, redirectUri });
+  const { payload } = await jwtVerify(tokens.id_token, idKp.publicKey, {
+    alg: ['ES256'],
+    issuer: ISSUER,
+    audience: 'app',
+  });
+  assert.equal(payload.sub, 'user-1');
+
+  for (const idToken of [
+    { alg: 'HS256', sign: signer.sign },
+    { alg: 'ES256', sign: 'nope' },
+  ]) {
+    assert.throws(
+      () => buildServer({ jwksUri: `${ISSUER}/jwks`, oidc: { idToken } }),
+      err => err.code === 'INVALID_ARGUMENT',
+    );
+  }
+});

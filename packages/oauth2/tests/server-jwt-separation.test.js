@@ -44,6 +44,7 @@ function requestObject(client, { claims = {}, typ = JAR_TYP } = {}) {
       code_challenge_method: 'S256',
       aud: ISSUER,
       exp: now() + 60,
+      jti: `ro-${Math.random()}`,
       ...claims,
     },
     client.kp.privateKey,

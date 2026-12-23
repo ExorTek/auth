@@ -5,7 +5,7 @@ import { test } from 'node:test';
 
 import { ErrorCode } from '../src/internal/errors.js';
 import { ServerError } from '../src/server/errors.js';
-import { createAuthCodeStore } from '../src/server/stores.js';
+import { createAuthCodeStore, createRevocationStore } from '../src/server/stores.js';
 import { buildServer, post, get, body } from './helpers/server.js';
 
 const CREDS = { client_id: 'app', client_secret: 's3cret-value-strong' };
@@ -57,7 +57,7 @@ test('onError receives unexpected errors, which still propagate to the caller', 
   authCode.redeem = async () => {
     throw boom;
   };
-  const { server, calls } = recording({ stores: { authCode } });
+  const { server, calls } = recording({ stores: { authCode, revocation: createRevocationStore() } });
   await assert.rejects(
     server.token(post({ ...CREDS, grant_type: 'authorization_code', code: 'c', redirect_uri: 'https://x.example' })),
     err => err === boom,

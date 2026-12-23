@@ -9,21 +9,35 @@ import Fastify from 'fastify';
 import { mountOAuth2Server } from '../src/server/middleware/express.js';
 import { oauth2ServerPlugin } from '../src/server/middleware/fastify.js';
 
-const HANDLERS = ['metadata', 'authorize', 'token', 'revoke', 'introspect', 'par', 'deviceAuthorization', 'register'];
+const HANDLERS = [
+  'metadata',
+  'openidConfiguration',
+  'authorize',
+  'token',
+  'revoke',
+  'introspect',
+  'par',
+  'deviceAuthorization',
+  'register',
+];
+
+const ENDPOINT_URLS = {
+  authorization: 'https://as.example.com/authz',
+  token: 'https://as.example.com/t/token',
+  introspection: 'https://as.example.com/introspect',
+  revocation: 'https://as.example.com/revoke',
+  par: 'https://as.example.com/par',
+  deviceAuthorization: 'https://as.example.com/device_authorization',
+  registration: 'https://as.example.com/register',
+};
 
 /** A server double whose handlers answer with their own name. */
 function stubServer(config = {}) {
   const server = {
     _config: {
-      endpoints: {
-        authorization: 'https://as.example.com/authz',
-        token: 'https://as.example.com/t/token',
-        introspection: 'https://as.example.com/introspect',
-        revocation: 'https://as.example.com/revoke',
-        par: 'https://as.example.com/par',
-        deviceAuthorization: 'https://as.example.com/device_authorization',
-        registration: 'https://as.example.com/register',
-      },
+      issuer: 'https://as.example.com',
+      endpoints: ENDPOINT_URLS,
+      grantTypes: ['authorization_code', 'urn:ietf:params:oauth:grant-type:device_code'],
       oidcEnabled: false,
       registrationEnabled: false,
       ...config,
@@ -36,7 +50,7 @@ function stubServer(config = {}) {
 }
 
 const AS_METADATA = ['GET /.well-known/oauth-authorization-server metadata'];
-const OPENID = ['GET /.well-known/openid-configuration metadata'];
+const OPENID = ['GET /.well-known/openid-configuration openidConfiguration'];
 const ENDPOINTS = [
   'GET /authz authorize',
   'POST /authz authorize',
@@ -71,6 +85,20 @@ const CASES = [
     config: {},
     options: { openidConfiguration: true, basePath: '/oauth' },
     expected: [...AS_METADATA, ...OPENID, ...ENDPOINTS].map(route => route.replace(' /', ' /oauth/')),
+  },
+  {
+    name: 'issuer with a path (RFC 8414 §3.1, OIDC Discovery §4)',
+    config: { issuer: 'https://as.example.com/t1/', oidcEnabled: true },
+    expected: [
+      'GET /.well-known/oauth-authorization-server/t1 metadata',
+      'GET /t1/.well-known/openid-configuration openidConfiguration',
+      ...ENDPOINTS,
+    ],
+  },
+  {
+    name: 'an endpoint switched off with an empty string',
+    config: { endpoints: { ...ENDPOINT_URLS, par: '', deviceAuthorization: undefined } },
+    expected: [...AS_METADATA, ...ENDPOINTS.filter(route => !/ par$| deviceAuthorization$/.test(route))],
   },
 ];
 
@@ -124,3 +152,16 @@ for (const { name, config, options, expected } of CASES) {
     assert.deepEqual(await fastifyRoutes(stubServer(config), options), expected);
   });
 }
+
+test('createServer: an empty endpoint string switches the endpoint off; authorization and token cannot be', async () => {
+  const { buildServer, body } = await import('./helpers/server.js');
+  const { server } = buildServer({ endpoints: { par: '' } });
+  assert.equal(body(server.metadata()).pushed_authorization_request_endpoint, undefined);
+  assert.equal(body(server.metadata()).require_pushed_authorization_requests, undefined);
+  for (const name of ['authorization', 'token']) {
+    assert.throws(
+      () => buildServer({ endpoints: { [name]: '' } }),
+      err => err.code === 'INVALID_ARGUMENT',
+    );
+  }
+});

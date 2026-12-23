@@ -5,7 +5,7 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import { sign as jwtSign, verify as jwtVerify } from '@exortek/jwt';
 import { encode as b64url } from '@exortek/shared/base64url';
 
-import { buildServer, assertionClient, post, form, body, ISSUER } from './helpers/server.js';
+import { buildServer, assertionClient, post, get, form, body, ISSUER } from './helpers/server.js';
 
 const CC = 'client_credentials';
 const DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
@@ -183,7 +183,7 @@ test('device authorization grant: pending → approved → single redeem (RFC 86
   const pending = body(await server.token(post({ grant_type: DEVICE, device_code: da.device_code, client_id: 'dev' })));
   assert.equal(pending.error, 'authorization_pending');
 
-  await server.device.approve(da.user_code, { subject: 'user-42' });
+  await server.device.approve(da.user_code, { subject: 'user-42' }, { key: 'test' });
   const approved = body(
     await server.token(post({ grant_type: DEVICE, device_code: da.device_code, client_id: 'dev' })),
   );
@@ -204,7 +204,7 @@ test('device authorization: user denial surfaces access_denied', async () => {
     device: { interval: 0 },
   });
   const da = body(await server.deviceAuthorization(post({ client_id: 'dev' })));
-  await server.device.deny(da.user_code);
+  await server.device.deny(da.user_code, { key: 'test' });
   const denied = body(await server.token(post({ grant_type: DEVICE, device_code: da.device_code, client_id: 'dev' })));
   assert.equal(denied.error, 'access_denied');
 });
@@ -284,6 +284,7 @@ test('JAR request object + JARM signed response (RFC 9101)', async () => {
       code_challenge_method: 'S256',
       aud: ISSUER,
       exp: now + 60,
+      jti: 'jar-1',
     },
     client.kp.privateKey,
     { alg: 'ES256', header: { kid: 'k1', typ: 'oauth-authz-req+jwt' } },
@@ -341,4 +342,33 @@ test('metadata advertises certificate-bound access tokens only with an mTLS clie
   const doc = buildServer().server.metadataDocument();
   assert.equal(doc.tls_client_certificate_bound_access_tokens, undefined);
   assert.equal(doc.mtls_endpoint_aliases, undefined);
+});
+
+test('JARM: an error response to a response_mode=jwt request is signed too', async () => {
+  const jarmKp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const { server } = buildServer({ jarm: { signingKey: jarmKp.privateKey, alg: 'ES256' } });
+  const res = await server.authorize(
+    get('/authorize', {
+      client_id: 'app',
+      redirect_uri: 'https://app.example.com/cb',
+      response_type: 'code',
+      response_mode: 'jwt',
+      state: 'st-2',
+      scope: 'admin',
+      code_challenge: 'a'.repeat(43),
+      code_challenge_method: 'S256',
+    }),
+  );
+  const location = new URL(res.headers.location);
+  assert.deepEqual([...location.searchParams.keys()], ['response']);
+  const { payload } = await jwtVerify(location.searchParams.get('response'), jarmKp.publicKey, {
+    alg: ['ES256'],
+    issuer: ISSUER,
+    audience: 'app',
+  });
+  assert.equal(payload.error, 'invalid_scope');
+  assert.equal(payload.state, 'st-2');
+
+  const metadata = JSON.parse(server.metadata().body);
+  assert.deepEqual(metadata.authorization_signing_alg_values_supported, ['ES256']);
 });

@@ -13,6 +13,8 @@ async function makeProvider(overrides = {}) {
     signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
     jwks: [signer.publicJwk],
     endpoints: { authorization: '/authorize', token: '/token' },
+    grantTypes: ['authorization_code', 'refresh_token'],
+    authMethods: ['client_secret_basic'],
     claims: { supported: ['sub', 'email', 'email_verified', 'name'] },
     userinfo: { resolve: () => null },
     ...overrides,
@@ -222,6 +224,8 @@ describe('discovery document honesty', () => {
           server: { metadataDocument: () => ({ issuer: 'https://other.example.com' }) },
           signing: { key: signer.privateJwk, alg: signer.alg },
           endpoints: { authorization: '/a', token: '/t' },
+          grantTypes: ['authorization_code', 'refresh_token'],
+          authMethods: ['client_secret_basic'],
         }),
       { code: ErrorCode.INVALID_ARGUMENT },
     );
@@ -277,5 +281,129 @@ describe('userinfo POST + CORS', () => {
 
   it('rejects a non-array cors option', async () => {
     await assert.rejects(makeProvider({ userinfo: { resolve, cors: '*' } }), { code: ErrorCode.INVALID_ARGUMENT });
+  });
+});
+
+describe('provider over a server', () => {
+  async function opServer({ alg = 'ES256', oidc = true, scopes } = {}) {
+    const { createServer } = await import('@exortek/oauth2/server');
+    const { generateKeyPairSync } = await import('node:crypto');
+    const kp =
+      alg === 'RS256'
+        ? generateKeyPairSync('rsa', { modulusLength: 2048 })
+        : generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const server = createServer({
+      issuer: ISSUER,
+      jwksUri: `${ISSUER}/.well-known/jwks.json`,
+      clients: [
+        {
+          clientId: 'app',
+          clientSecret: 's3cret-value-strong',
+          tokenEndpointAuthMethod: 'client_secret_post',
+          redirectUris: ['https://app.example.com/cb'],
+          grantTypes: ['authorization_code'],
+          scope: ['openid', 'read'],
+        },
+      ],
+      grants: ['authorization_code'],
+      tokens: { issue() {}, introspect() {} },
+      authenticateUser: () => null,
+      ...(scopes ? { scopes } : {}),
+      ...(oidc ? { oidc: { idToken: { signingKey: kp.privateKey, alg } } } : {}),
+    });
+    return { server, kp };
+  }
+
+  it('refuses a server that is not an OpenID Provider', async () => {
+    const { server } = await opServer({ oidc: false });
+    const signer = await makeSigner();
+    assert.throws(
+      () =>
+        createProvider({
+          issuer: ISSUER,
+          server,
+          signing: { key: signer.privateJwk, alg: signer.alg },
+          jwks: [signer.publicJwk],
+        }),
+      err => err.code === ErrorCode.INVALID_ARGUMENT && /id_token/.test(err.message),
+    );
+  });
+
+  it('refuses signing with an algorithm the server does not sign id_tokens with', async () => {
+    const { server } = await opServer({ alg: 'RS256' });
+    const signer = await makeSigner();
+    assert.throws(
+      () =>
+        createProvider({
+          issuer: ISSUER,
+          server,
+          signing: { key: signer.privateJwk, alg: signer.alg },
+          jwks: [signer.publicJwk],
+        }),
+      err => err.code === ErrorCode.INVALID_ARGUMENT && /RS256/.test(err.message),
+    );
+  });
+
+  it('reuses the server signer when signing is left out, and inherits the server scopes', async () => {
+    const { server } = await opServer({ scopes: ['openid', 'read'] });
+    const signer = await makeSigner();
+    const provider = createProvider({ issuer: ISSUER, server, jwks: [signer.publicJwk] });
+    assert.equal(provider.idTokenSigner, server._config.idTokenSigner);
+    assert.deepEqual(provider.metadata().id_token_signing_alg_values_supported, ['ES256']);
+    assert.deepEqual(provider.metadata().scopes_supported, ['openid', 'read']);
+    assert.throws(
+      () => createProvider({ issuer: ISSUER, server }),
+      err => err.code === ErrorCode.INVALID_ARGUMENT && /jwks/.test(err.message),
+    );
+  });
+});
+
+describe('published JWKS', () => {
+  it('refuses private or symmetric keys in jwks', async () => {
+    const signer = await makeSigner();
+    for (const jwk of [
+      signer.privateJwk,
+      { ...signer.publicJwk, d: 'AAAA' },
+      { kty: 'RSA', n: 'AQAB', e: 'AQAB', p: 'AA' },
+      { kty: 'oct', k: 'c2VjcmV0' },
+      { kty: 'oct' },
+    ]) {
+      await assert.rejects(
+        () => makeProvider({ jwks: [jwk] }),
+        err => err.code === ErrorCode.INVALID_ARGUMENT && /public keys only/.test(err.message),
+      );
+    }
+    for (const jwks of ['nope', [null], { keys: 'x' }]) {
+      await assert.rejects(() => makeProvider({ jwks }), { code: ErrorCode.INVALID_ARGUMENT });
+    }
+  });
+});
+
+describe('provider without a server', () => {
+  it('requires the grant types and auth methods it advertises', async () => {
+    const signer = await makeSigner();
+    const base = {
+      issuer: ISSUER,
+      signing: { key: signer.privateJwk, alg: signer.alg },
+      jwks: [signer.publicJwk],
+      endpoints: { authorization: '/authorize', token: '/token' },
+      grantTypes: ['authorization_code', 'refresh_token'],
+      authMethods: ['client_secret_basic'],
+    };
+    for (const missing of ['grantTypes', 'authMethods']) {
+      const config = { ...base, grantTypes: ['authorization_code'], authMethods: ['private_key_jwt'] };
+      delete config[missing];
+      assert.throws(
+        () => createProvider(config),
+        err => err.code === ErrorCode.INVALID_ARGUMENT && err.message.includes(missing),
+      );
+    }
+    const doc = createProvider({
+      ...base,
+      grantTypes: ['authorization_code'],
+      authMethods: ['private_key_jwt'],
+    }).metadata();
+    assert.deepEqual(doc.grant_types_supported, ['authorization_code']);
+    assert.deepEqual(doc.token_endpoint_auth_methods_supported, ['private_key_jwt']);
   });
 });

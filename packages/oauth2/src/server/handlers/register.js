@@ -28,6 +28,8 @@ const SECRET_BASED = new Set(['client_secret_basic', 'client_secret_post', 'clie
 // in the loop, so a self-registered client gets them only when the
 // deployment lists them in `registration.allowedGrants`.
 const DEFAULT_ALLOWED_GRANTS = ['authorization_code', 'refresh_token'];
+// RFC 7591 §3: the initial access token is an OAuth 2.0 Bearer token.
+const BEARER_CHALLENGE = 'Bearer realm="oauth2"';
 // mTLS methods need key material (subject DN / thumbprint) that RFC 7591
 // metadata here does not carry, so they are registered out of band.
 export const DEFAULT_ALLOWED_AUTH_METHODS = [
@@ -99,7 +101,9 @@ async function authorizeRegistration(req, reg) {
   if (isFunction(reg.authorize)) {
     const ok = await reg.authorize(req);
     if (!ok) {
-      throw new ServerError(ProtocolError.INVALID_CLIENT, 'registration is not authorized');
+      throw new ServerError(ProtocolError.INVALID_CLIENT, 'registration is not authorized', {
+        headers: { 'www-authenticate': BEARER_CHALLENGE },
+      });
     }
     return;
   }
@@ -108,11 +112,21 @@ async function authorizeRegistration(req, reg) {
   }
   if (!isNonEmptyString(reg.initialAccessToken)) {
     // Neither opened nor gated by a token → refuse rather than run open.
-    throw new ServerError(ProtocolError.INVALID_CLIENT, 'dynamic registration requires an initial access token');
+    throw new ServerError(ProtocolError.INVALID_CLIENT, 'dynamic registration requires an initial access token', {
+      headers: { 'www-authenticate': BEARER_CHALLENGE },
+    });
   }
   const presented = parseBearer(req.header('authorization'));
-  if (!isNonEmptyString(presented) || !timingSafeEqualString(presented, reg.initialAccessToken)) {
-    throw new ServerError(ProtocolError.INVALID_CLIENT, 'a valid initial access token is required to register');
+  if (!isNonEmptyString(presented)) {
+    // RFC 6750 §3.1: no error code when no credentials were sent.
+    throw new ServerError(ProtocolError.INVALID_CLIENT, 'an initial access token is required to register', {
+      headers: { 'www-authenticate': BEARER_CHALLENGE },
+    });
+  }
+  if (!timingSafeEqualString(presented, reg.initialAccessToken)) {
+    throw new ServerError(ProtocolError.INVALID_CLIENT, 'a valid initial access token is required to register', {
+      headers: { 'www-authenticate': `${BEARER_CHALLENGE}, error="invalid_token"` },
+    });
   }
 }
 
@@ -194,6 +208,12 @@ function buildClientConfig(meta, reg, config) {
     cfg.responseTypes = responseTypes;
   }
   const requestedScope = isNonEmptyString(meta.scope) ? meta.scope.split(/\s+/).filter(Boolean) : undefined;
+  if (requestedScope && !isArray(config.scopes)) {
+    throw new ServerError(
+      ProtocolError.INVALID_CLIENT_METADATA,
+      'scope cannot be registered: this server has no scopes list to check it against',
+    );
+  }
   if (requestedScope && isArray(config.scopes)) {
     for (const s of requestedScope) {
       if (!config.scopes.includes(s)) {
@@ -204,11 +224,18 @@ function buildClientConfig(meta, reg, config) {
       }
     }
   }
-  const scope = requestedScope ?? defaults.scope;
+  // No scope asked for and no deployment default: an empty ceiling, never
+  // "every scope the server knows".
+  const scope = requestedScope ?? defaults.scope ?? [];
   if (isArray(scope)) {
     cfg.scope = scope;
   }
+  // RFC 7591 §2: jwks and jwks_uri MUST NOT both be present.
+  if (meta.jwks !== undefined && meta.jwks_uri !== undefined) {
+    throw new ServerError(ProtocolError.INVALID_CLIENT_METADATA, 'jwks and jwks_uri must not both be present');
+  }
   if (isNonEmptyString(meta.jwks_uri)) {
+    assertFetchableJwksUri(meta.jwks_uri, config.allowJwksHost);
     cfg.jwksUri = meta.jwks_uri;
   }
   if (isObject(meta.jwks)) {
@@ -264,6 +291,32 @@ function buildResponse(client, cfg) {
 }
 
 // HELPERS
+
+/**
+ * Apply the `jwks_uri` rules at registration, so a URI the server would
+ * refuse to fetch is refused now rather than at the client's first
+ * assertion: https only, and the host must pass the host gate.
+ *
+ * @param {string} uri
+ * @param {((hostname: string, url: URL) => boolean) | undefined} allowHost
+ */
+function assertFetchableJwksUri(uri, allowHost) {
+  let url;
+  try {
+    url = new URL(uri);
+  } catch {
+    throw new ServerError(ProtocolError.INVALID_CLIENT_METADATA, 'jwks_uri is not a valid URL');
+  }
+  if (url.protocol !== 'https:') {
+    throw new ServerError(ProtocolError.INVALID_CLIENT_METADATA, 'jwks_uri must use https');
+  }
+  if (allowHost !== undefined && !allowHost(url.hostname, url)) {
+    throw new ServerError(
+      ProtocolError.INVALID_CLIENT_METADATA,
+      `jwks_uri host ${JSON.stringify(url.hostname)} is not allowed`,
+    );
+  }
+}
 
 /** @param {unknown} value @returns {string[] | undefined} */
 function toArray(value) {

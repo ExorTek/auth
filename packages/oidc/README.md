@@ -118,6 +118,9 @@ const provider = createProvider({
   signing: { key: signingPrivateJwk, alg: 'ES256', kid: 'key-1' },
   jwks: [publicJwk],                       // published at jwks_uri
   endpoints: { authorization: '/authorize', token: '/token' },
+  // without `server`: what your token endpoint accepts (with `server`, taken from it)
+  grantTypes: ['authorization_code', 'refresh_token'],
+  authMethods: ['client_secret_basic'],
   claims: {
     supported: ['sub', 'email', 'email_verified', 'name', 'picture'],
     userinfo: ['email', 'name', 'picture'],
@@ -147,8 +150,15 @@ to `/end_session` needs `express.urlencoded()` or `@fastify/formbody`.
 
 Handlers are framework-agnostic (`{ method, url, headers, query, body } →
 { status, headers, body }`) — mount them by hand, or use the express /
-fastify adapters. `provider.idTokenSigner` is the same signer your
-`createServer` should use, so both sign with one key.
+fastify adapters.
+
+One key signs every id_token. Either configure it on the server
+(`oidc: { idToken: { signingKey, alg } }`) and pass that server as
+`createProvider({ server, jwks })` without `signing`: the provider reuses the
+server's signer. Or build the provider first, without `server`, and hand
+`oidc: { idToken: provider.idTokenSigner }` to `createServer`. With `server`,
+a `signing` given to the provider must use the server's algorithm, and a
+server that issues no id_token is refused.
 
 ## Why not just `@exortek/oauth2`?
 

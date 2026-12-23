@@ -20,7 +20,7 @@ import { sendExpressResponse } from '@exortek/shared/http';
 
 import { errorResponse } from '../response.js';
 import { peerCertificateOf } from './peer-certificate.js';
-import { serverRoutes } from './routes.js';
+import { markOpenidConfigurationMounted, serverRoutes } from './routes.js';
 
 export { endpointPaths } from './routes.js';
 
@@ -54,11 +54,12 @@ export function expressHandler(handler) {
  *   app.post('/token', rateLimit, oauth2.token); // your own middleware, your own paths
  *
  * @param {ReturnType<import('../index.js').createServer>} server
- * @returns {{ metadata: Function, authorize: Function, token: Function, revoke: Function, introspect: Function, par: Function, deviceAuthorization: Function, register: Function }}
+ * @returns {{ metadata: Function, openidConfiguration: Function, authorize: Function, token: Function, revoke: Function, introspect: Function, par: Function, deviceAuthorization: Function, register: Function }}
  */
 export function oauth2Handlers(server) {
   return {
     metadata: expressHandler(server.metadata),
+    openidConfiguration: expressHandler(server.openidConfiguration),
     authorize: expressHandler(server.authorize),
     token: expressHandler(server.token),
     revoke: expressHandler(server.revoke),
@@ -89,4 +90,5 @@ export function mountOAuth2Server(app, server, options = {}) {
   for (const { method, path, handler } of serverRoutes(server, options.openidConfiguration)) {
     app[method === 'GET' ? 'get' : 'post'](`${base}${path}`, h[handler]);
   }
+  markOpenidConfigurationMounted(server, options.openidConfiguration);
 }
