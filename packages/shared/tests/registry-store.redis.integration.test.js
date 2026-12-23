@@ -24,6 +24,43 @@ const future = () => Math.floor(Date.now() / 1000) + 600;
 forEachRedisDriver('registry store over redis', ({ test, client, ns, raw }) => {
   const mkStore = suffix => createRedisRegistryStore(binding, { client: client(), keyPrefix: ns(suffix) });
 
+  // A client whose connection drops after Redis ran a script but before the
+  // reply arrived: ioredis resends the command by default, so the script runs
+  // twice and only the second reply reaches the store.
+  const resending = () =>
+    new Proxy(client(), {
+      get(target, prop) {
+        if (prop === 'eval') {
+          return async (...args) => {
+            await target.eval(...args);
+            return target.eval(...args);
+          };
+        }
+        const value = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+
+  test('a resent markUsed still reports the swap it made', async () => {
+    const store = createRedisRegistryStore(binding, { client: resending(), keyPrefix: ns('resend-mark') });
+    await store.add('r', future(), { familyId: 'f', usedAt: null });
+    const result = await store.markUsed('r', 1000);
+    assert.equal(result.swapped, true);
+    assert.equal(result.record.metadata.usedAt, 1000);
+    assert.equal((await store.markUsed('r', 1001)).swapped, false);
+  });
+
+  test('a resent rotate still reports the rotation it made', async () => {
+    const store = createRedisRegistryStore(binding, { client: resending(), keyPrefix: ns('resend-rot') });
+    await store.add('p', future(), { familyId: 'f', payload: {}, usedAt: null });
+    const child = { key: 'c', expiresAt: future(), metadata: { familyId: 'f', payload: {}, usedAt: null } };
+    const result = await store.rotate('p', 1000, child, { successor: 'abc' });
+    assert.equal(result.outcome, 'rotated');
+    assert.equal(result.record.metadata.successor, 'abc');
+    assert.equal(await store.has('c'), true);
+    assert.equal((await store.rotate('p', 1001, { ...child, key: 'c2' })).outcome, 'used');
+  });
+
   test('markUsed leaves the stored metadata byte-for-byte intact', async () => {
     const store = mkStore('intact');
     const payload = { roles: [], id: 12345678901234567, ratio: 0.1, nested: { list: [] } };

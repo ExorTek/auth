@@ -91,7 +91,10 @@ test('redis: markUsed dispatches the right EVAL form per dialect', async () => {
   // node-redis — options object { keys, arguments }
   const nrStore = createStore('redis', { client: nodeRedis, keyPrefix: 't:' });
   const nrRes = await nrStore.markUsed('k', 42);
-  assert.deepEqual(nodeRedis.call, { keys: ['t:k'], arguments: ['42'] });
+  assert.deepEqual(nodeRedis.call.keys, ['t:k']);
+  // usedAt, then the attempt id that lets a resent call recognise its own stamp.
+  assert.equal(nodeRedis.call.arguments[0], '42');
+  assert.match(nodeRedis.call.arguments[1], /^[A-Za-z0-9_-]{22}$/);
   assert.equal(nrRes.swapped, false);
   assert.equal(nrRes.record.metadata.usedAt, 7);
 });

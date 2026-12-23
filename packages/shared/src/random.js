@@ -19,3 +19,14 @@ export function randomBuffer(size) {
   }
   return randomBytes(size);
 }
+
+/**
+ * A fresh random id for one attempt at a single-use Redis claim. The claim
+ * stores it, so a command the client resends after a dropped connection can
+ * tell its own earlier write from another caller's.
+ *
+ * @returns {string}  22 base64url characters (128 random bits)
+ */
+export function attemptId() {
+  return randomBytes(16).toString('base64url');
+}

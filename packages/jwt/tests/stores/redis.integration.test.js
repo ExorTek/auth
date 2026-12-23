@@ -104,6 +104,31 @@ forEachRedisDriver('jwt token pair over redis', ({ test, client, ns }) => {
     assert.deepEqual(calls, ['get', 'eval']);
   });
 
+  test('a rotation resent after a lost reply is not read as reuse', async () => {
+    // ioredis resends a command whose reply was lost to a dropped connection,
+    // so Redis runs the rotation script twice for one call.
+    const real = client();
+    const resending = new Proxy(real, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target);
+        if (prop === 'eval') {
+          return async (...args) => {
+            await value.apply(target, args);
+            return value.apply(target, args);
+          };
+        }
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const store = createStore('redis', { client: resending, keyPrefix: ns('tp-resend') });
+    const options = tokenPairOptions(store);
+    const pair = await create({ sub: 'u1' }, options);
+    const next = await rotate(pair.refreshToken, options);
+    assert.equal(next.familyId, pair.familyId);
+    const after = await rotate(next.refreshToken, options);
+    assert.equal(after.familyId, pair.familyId);
+  });
+
   test('a failed mint of the successor leaves the refresh token usable', async () => {
     const store = createStore('redis', { client: client(), keyPrefix: ns('tp-fail') });
     const options = tokenPairOptions(store);

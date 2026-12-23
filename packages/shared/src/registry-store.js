@@ -64,6 +64,7 @@ import { isObject, isNonEmptyString, isFiniteNumber, isInteger } from './predica
 import { assertRedisClient } from './redis-guard.js';
 import { createRedisHelpers, detectDialect, evalScript } from './redis-helpers.js';
 import { createSweeper } from './sweeper.js';
+import { attemptId } from './random.js';
 import { errorMessage } from './errors.js';
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
@@ -347,7 +348,8 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
 // REDIS
 
 // Atomically stamp `usedAt` if the record has not been used yet.
-// Returns [swapped(0|1), raw] or nil when the key doesn't exist.
+// ARGV: usedAt, attempt id. Returns [swapped(0|1), raw] or nil when the key
+// doesn't exist.
 //
 // The stamp is spliced onto the front of the stored JSON as a top-level
 // `usedAt` field instead of decoding and re-encoding the record with cjson:
@@ -357,13 +359,21 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
 // payload kept in the metadata. `add` always writes `{"expiresAt":…`, so a
 // record that starts with `{"usedAt":` has been stamped. KEEPTTL keeps the
 // record's expiry.
+//
+// The stamp carries the caller's attempt id (`usedBy`). A client that loses
+// the reply to a dropped connection resends the command (ioredis does by
+// default), and Redis runs the script a second time; finding its own attempt
+// id, the second run reports the swap the first one made instead of a reuse.
 const MARK_USED_LUA = `
 local raw = redis.call('GET', KEYS[1])
 if not raw then return nil end
 if string.sub(raw, 1, 10) == '{"usedAt":' then
+  if string.match(raw, '^{"usedAt":[^,]*,"usedBy":"([^"]*)"') == ARGV[2] then
+    return {1, raw}
+  end
   return {0, raw}
 end
-local stamped = '{"usedAt":' .. ARGV[1] .. ',' .. string.sub(raw, 2)
+local stamped = '{"usedAt":' .. ARGV[1] .. ',"usedBy":"' .. ARGV[2] .. '",' .. string.sub(raw, 2)
 redis.call('SET', KEYS[1], stamped, 'KEEPTTL')
 return {1, stamped}
 `;
@@ -376,9 +386,10 @@ return {1, stamped}
 // KEYS: parent, successor, family index set, family revocation record.
 // ARGV: usedAt, successor JSON, successor TTL in ms, lineage start (ms, or ''),
 //       sealed successor (or ''), '1' to index the successor, '1' to check the
-//       revocation record.
+//       revocation record, attempt id.
 // Returns nil (no parent), {1, raw} (already used), {2, raw} (revoked) or
-// {3, stamped}.
+// {3, stamped}. A parent already stamped with this call's attempt id is the
+// same rotation resent after a lost reply: it returns {3, raw} again.
 //
 // The parent is stamped the way MARK_USED_LUA does it, by splicing onto the
 // front of the stored JSON, so its metadata is never re-encoded. The decode
@@ -388,6 +399,9 @@ const ROTATE_LUA = `
 local raw = redis.call('GET', KEYS[1])
 if not raw then return nil end
 if string.sub(raw, 1, 10) == '{"usedAt":' then
+  if string.match(raw, '^{"usedAt":[^,]*,"usedBy":"([^"]*)"') == ARGV[8] then
+    return {3, raw}
+  end
   return {1, raw}
 end
 local okParent, parent = pcall(cjson.decode, raw)
@@ -417,7 +431,7 @@ if ARGV[6] == '1' then
   end
 end
 redis.call('SET', KEYS[2], ARGV[2], 'PX', ttl)
-local head = '{"usedAt":' .. ARGV[1]
+local head = '{"usedAt":' .. ARGV[1] .. ',"usedBy":"' .. ARGV[8] .. '"'
 if ARGV[5] ~= '' then
   head = head .. ',"successor":"' .. ARGV[5] .. '"'
 end
@@ -649,7 +663,13 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
     },
     async markUsed(key, markNowSec) {
       try {
-        const result = await evalScript(client, MARK_USED_LUA, [build(key)], [String(markNowSec)], dialect);
+        const result = await evalScript(
+          client,
+          MARK_USED_LUA,
+          [build(key)],
+          [String(markNowSec), attemptId()],
+          dialect,
+        );
         if (result == null) {
           return null;
         }
@@ -685,6 +705,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
         guard.successor ?? '',
         fam === undefined ? '0' : '1',
         guard.revokedKey ? '1' : '0',
+        attemptId(),
       ];
       try {
         const result = await evalScript(client, ROTATE_LUA, keys, args, dialect);

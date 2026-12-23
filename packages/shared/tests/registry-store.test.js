@@ -330,3 +330,23 @@ test('redis: scanLegacyFamilies must be a boolean', () => {
     err => err instanceof StoreError && err.code === CODE,
   );
 });
+
+test('redis: markUsed and rotate tag each call with a fresh attempt id', async () => {
+  const seen = [];
+  const client = createFakeRedis({
+    eval: ({ args }) => {
+      seen.push(args.at(-1));
+      return null;
+    },
+  });
+  client.scan = async () => ['0', []];
+  const store = createRedisRegistryStore(redisBinding, { client });
+  await store.markUsed('a', 1);
+  await store.markUsed('a', 1);
+  await store.rotate('a', 1, rotateChild('c'));
+  assert.equal(seen.length, 3);
+  assert.equal(new Set(seen).size, 3);
+  for (const id of seen) {
+    assert.match(id, /^[A-Za-z0-9_-]{22}$/);
+  }
+});
