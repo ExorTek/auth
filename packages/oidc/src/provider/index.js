@@ -15,9 +15,9 @@
  * RP-Initiated Logout and Session Management add the end-session and
  * check-session handlers.
  */
-import { createIdTokenSigner } from '@exortek/oauth2/server';
-import { parseBearer } from '@exortek/shared/http';
-import { isArray, isNonEmptyString, isObject } from '@exortek/shared/predicates';
+import { createIdTokenSigner, verifyDpopForResource } from '@exortek/oauth2/server';
+import { decode as decodeJwt } from '@exortek/jwt';
+import { isArray, isNonEmptyString, isObject, isString } from '@exortek/shared/predicates';
 
 import { assertNonEmptyString, assertObject, assertOptionalObject, invalidArgument } from '../internal/guards.js';
 import { buildDiscoveryDocument } from '../internal/discovery-doc.js';
@@ -40,13 +40,24 @@ const DEFAULT_HINT_MAX_AGE = '1d';
  * @property {{ supported?: string[], id_token?: string[], userinfo?: string[] }} [claims]  claim policy.
  * @property {string[]} [scopes]                    advertised scopes (default openid/profile/email).
  * @property {string[]} [authMethods]              token_endpoint_auth_methods_supported.
- * @property {{ cors?: string[], resolve: (accessToken: string) => (Promise<{ sub: string, scope?: string|string[], claims?: Record<string, unknown> } | null> | { sub: string, scope?: string|string[], claims?: Record<string, unknown> } | null) }} [userinfo]  access-token resolver for the UserInfo endpoint; `cors` lists the exact browser origins allowed to call it from a SPA.
+ * @property {{ cors?: string[], dpop?: { replayStore?: { incr: (key: string, ttlMs: number) => number | Promise<number> }, algs?: string[] }, resolve: (accessToken: string, context: { scheme: 'Bearer' | 'DPoP', req: import('../internal/http-io.js').OidcRequest }) => (Promise<UserInfoGrant | null> | UserInfoGrant | null) }} [userinfo]
+ *   access-token resolver for the UserInfo endpoint; `cors` lists the exact browser origins allowed to call it from a SPA.
+ *   When the resolver returns `cnf.jkt` (as introspection does for a DPoP-bound token), or the token is a JWT that carries
+ *   one, the token is accepted only with the `DPoP` scheme and a valid proof for this endpoint; `dpop.replayStore` shares the proof replay check across nodes.
  * @property {{ postLogoutRedirectUris?: string[] | Record<string, string[]>, idTokenHintMaxAge?: string | number, allowUnauthenticated?: boolean, onLogout?: (ctx: { sub?: string, clientId?: string, idTokenHint?: string, hintVerified: boolean, req: object }) => unknown }} [logout]
  *   RP-Initiated Logout policy. `postLogoutRedirectUris` is one list for every client, or a map
  *   client_id → URIs (the client is identified by the verified hint's `aud`). `onLogout` receives a
  *   `sub` only from a hint that verifies against the OP's keys; expired hints are accepted for
  *   `idTokenHintMaxAge` (default `'30d'`) past `exp`.
  * @property {{ cookieName?: string }} [session]  enable Session Management; `cookieName` names the OP browser-state cookie.
+ */
+
+/**
+ * @typedef {object} UserInfoGrant  what `userinfo.resolve` returns for an active access token
+ * @property {string} sub
+ * @property {string | string[]} [scope]
+ * @property {Record<string, unknown>} [claims]
+ * @property {{ jkt?: string }} [cnf]  the token's confirmation (RFC 9449 §6); `jkt` makes it DPoP-bound
  */
 
 /**
@@ -91,6 +102,7 @@ export function createProvider(config) {
   }
   assertOptionalObject(config.claims, 'createProvider.config.claims');
 
+  assertOptionalObject(config.userinfo?.dpop, 'createProvider.config.userinfo.dpop');
   const corsOrigins = config.userinfo?.cors;
   if (corsOrigins !== undefined && !(isArray(corsOrigins) && corsOrigins.every(isNonEmptyString))) {
     throw invalidArgument('createProvider(config): `userinfo.cors` must be an array of origin strings.');
@@ -191,6 +203,8 @@ export function createProvider(config) {
         throw invalidArgument('userinfoHandler(): config.userinfo.resolve must be a function.');
       }
       const resolve = config.userinfo.resolve;
+      const dpop = config.userinfo.dpop ?? {};
+      const endpoint = resolved.userinfo;
       const origins = isArray(corsOrigins) ? corsOrigins : [];
       return async raw => {
         const req = normalizeRequest(raw);
@@ -206,7 +220,7 @@ export function createProvider(config) {
             status: 204,
             headers: {
               'access-control-allow-methods': 'GET, POST',
-              'access-control-allow-headers': 'Authorization, Content-Type',
+              'access-control-allow-headers': 'Authorization, Content-Type, DPoP',
               'access-control-max-age': '600',
               'cache-control': 'no-store',
             },
@@ -220,21 +234,43 @@ export function createProvider(config) {
             { allow: 'GET, POST, OPTIONS', 'cache-control': 'no-store' },
           );
         }
-        const token = bearerToken(req);
-        if (!token) {
+        const presented = accessTokenOf(req);
+        if (!presented) {
           return unauthorized('invalid_request', 'a Bearer access token is required');
         }
-        let resolved;
+        let grant;
         try {
-          resolved = await resolve(token);
+          grant = await resolve(presented.token, { scheme: presented.scheme, req });
         } catch {
-          resolved = null;
+          grant = null;
         }
-        if (!isObject(resolved) || !isNonEmptyString(resolved.sub)) {
-          return unauthorized('invalid_token', 'the access token is invalid or expired');
+        if (!isObject(grant) || !isNonEmptyString(grant.sub)) {
+          return unauthorized('invalid_token', 'the access token is invalid or expired', presented.scheme);
         }
-        const grantedScopes = toScopeArray(resolved.scope);
-        const body = buildUserInfo(resolved.sub, resolved.claims ?? {}, grantedScopes, claimsPolicy.userinfo);
+        // RFC 9449 §7: a DPoP-bound token is used only with the DPoP scheme and a
+        // proof by its key for this request; as a Bearer token it is refused.
+        const jkt = boundKeyOf(grant, presented.token);
+        if (jkt !== undefined) {
+          if (presented.scheme !== 'DPoP') {
+            return unauthorized('invalid_token', 'the access token is DPoP-bound', 'DPoP');
+          }
+          try {
+            await verifyDpopForResource(/** @type {string} */ (req.header('dpop')), {
+              htm: req.method,
+              htu: endpoint,
+              accessToken: presented.token,
+              cnfJkt: jkt,
+              replayStore: dpop.replayStore,
+              algs: dpop.algs,
+            });
+          } catch {
+            return unauthorized('invalid_dpop_proof', 'the DPoP proof is invalid', 'DPoP');
+          }
+        } else if (presented.scheme === 'DPoP') {
+          return unauthorized('invalid_token', 'the access token is not DPoP-bound');
+        }
+        const grantedScopes = toScopeArray(grant.scope);
+        const body = buildUserInfo(grant.sub, grant.claims ?? {}, grantedScopes, claimsPolicy.userinfo);
         return jsonResponse(200, body, { 'cache-control': 'no-store', pragma: 'no-cache' });
       }
     },
@@ -379,11 +415,53 @@ function normalizeJwks(jwks) {
   return [];
 }
 
-/** @param {import('../internal/http-io.js').OidcRequest} req */
-function bearerToken(req) {
+/**
+ * The key thumbprint a token is bound to: the resolver's `cnf.jkt`, else the
+ * `cnf.jkt` the token carries itself when it is a JWT, so a resolver that
+ * returns only `{ sub, scope, claims }` cannot turn a bound token into a
+ * Bearer one. The token's own claim is read unverified; the resolver has
+ * already accepted the token, and its signature covers that claim.
+ *
+ * @param {UserInfoGrant} grant
+ * @param {string} token
+ * @returns {string | undefined}
+ */
+function boundKeyOf(grant, token) {
+  if (isObject(grant.cnf) && isNonEmptyString(grant.cnf.jkt)) {
+    return grant.cnf.jkt;
+  }
+  try {
+    const { payload } = decodeJwt(token);
+    return isObject(payload.cnf) && isNonEmptyString(payload.cnf.jkt) ? payload.cnf.jkt : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The access token of a `Bearer` (RFC 6750) or `DPoP` (RFC 9449 §7.1)
+ * Authorization header; the scheme name is case-insensitive.
+ *
+ * @param {import('../internal/http-io.js').OidcRequest} req
+ * @returns {{ scheme: 'Bearer' | 'DPoP', token: string } | null}
+ */
+function accessTokenOf(req) {
   // Header only: a token in the query string (RFC 6750 §2.3) ends up in
   // access logs, browser history and Referer headers.
-  return parseBearer(req.header('authorization'));
+  const header = req.header('authorization');
+  if (!isString(header)) {
+    return null;
+  }
+  const space = header.indexOf(' ');
+  const name = space < 0 ? '' : header.slice(0, space).toLowerCase();
+  const token = header.slice(space + 1).trim();
+  if (token.length === 0) {
+    return null;
+  }
+  if (name === 'bearer') {
+    return { scheme: 'Bearer', token };
+  }
+  return name === 'dpop' ? { scheme: 'DPoP', token } : null;
 }
 
 /**
@@ -411,12 +489,16 @@ function toScopeArray(scope) {
 /**
  * @param {string} error
  * @param {string} description
+ * @param {'Bearer' | 'DPoP'} [scheme]  the scheme of the `WWW-Authenticate` challenge
  * @returns {import('../internal/http-io.js').OidcResponse}
  */
-function unauthorized(error, description) {
+function unauthorized(error, description, scheme = 'Bearer') {
   return jsonResponse(
     401,
     { error, error_description: description },
-    { 'www-authenticate': `Bearer error="${error}", error_description="${description}"`, 'cache-control': 'no-store' },
+    {
+      'www-authenticate': `${scheme} error="${error}", error_description="${description}"`,
+      'cache-control': 'no-store',
+    },
   );
 }
