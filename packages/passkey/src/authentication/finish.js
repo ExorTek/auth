@@ -305,7 +305,9 @@ export async function finish(params) {
     // A reported rollback must not lower the stored counter.
     newCounter: cloneWarning ? stored.counter : authData.signCount,
     cloneWarning,
-    credentialId: /** @type {string} */ (envelope.id ?? envelope.rawId),
+    // The stored record's id, not the client's: the two are equal by now,
+    // and only the stored one is known to be a well-formed string.
+    credentialId: /** @type {string} */ (stored.id),
     userHandle: userHandleVerified || returnUnverifiedUserHandle ? userHandle : null,
     userHandleVerified,
     userId: expectedUserId ?? challengeUserId,

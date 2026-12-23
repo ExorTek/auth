@@ -29,7 +29,14 @@ import { assertMetadataOptions } from './metadata.js';
 import { decodeAttestationObject, assertAttestationAllowed, normaliseFormatConfig } from './attestation-object.js';
 import { verifyAttestation } from './attestation-verify.js';
 import { toCredentialRecord, toRegistrationResult } from './credential-record.js';
-import { CALLER, decodeResponseFields, parseAttestedAuthData, assertSupportedAlgorithm } from './response.js';
+import {
+  CALLER,
+  assertPresentedId,
+  assertPresentedIdMatches,
+  decodeResponseFields,
+  parseAttestedAuthData,
+  assertSupportedAlgorithm,
+} from './response.js';
 import { isObject, isArray, isString, isInteger } from '@exortek/shared/predicates';
 
 export { resolveAttestationOptions } from './attestation-verify.js';
@@ -219,7 +226,11 @@ export async function finish(params) {
     maxX5cCertBytes,
   });
 
-  const envelope = /** @type {{ response: Record<string, unknown>, clientExtensionResults?: unknown }} */ (response);
+  const envelope =
+    /** @type {{ id?: string, rawId?: string, response: Record<string, unknown>, clientExtensionResults?: unknown }} */ (
+      response
+    );
+  const presentedId = assertPresentedId(envelope);
   const { clientDataJSON, attestationObjectBytes } = decodeResponseFields(envelope.response, maxAttestationObjectBytes);
 
   const clientData = verifyClientData(
@@ -258,6 +269,7 @@ export async function finish(params) {
   });
 
   const authData = parseAttestedAuthData(authDataBytes);
+  assertPresentedIdMatches(presentedId, authData.attestedCredentialData.credentialId);
   const rpId = verifyRpAndFlags(
     authData,
     expectedRpId,

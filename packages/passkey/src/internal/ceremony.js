@@ -59,6 +59,13 @@ export function assertCredentialEnvelope(response, caller) {
     // would make a template literal throw a TypeError, so it is not quoted.
     throw invalidArgument(`${caller}: response.type must be 'public-key'`);
   }
+  // A non-string id would otherwise reach the result, the resolver or a
+  // document-store filter as a client-chosen object.
+  for (const field of ['id', 'rawId']) {
+    if (response[field] !== undefined && !(isString(response[field]) && response[field].length > 0)) {
+      throw invalidArgument(`${caller}: response.${field} must be a base64url string`);
+    }
+  }
   // `id` is the base64url of `rawId`; reject a client that disagrees with
   // itself (matches SimpleWebAuthn). Only when both are present.
   if (isString(response.id) && isString(response.rawId) && response.id !== response.rawId) {
