@@ -234,13 +234,21 @@ headers({
   },
 });
 
-// Collector endpoint:
-app.post('/csp-report', express.json(), (req, res) => {
+// Collector endpoint. Browsers post reports as application/csp-report (report-uri) or
+// application/reports+json (report-to); a bare express.json() parses neither.
+const cspBody = express.json({
+  type: ['application/csp-report', 'application/reports+json', 'application/json'],
+  limit: '32kb',
+});
+app.post('/csp-report', cspBody, (req, res) => {
   const report = parseCspReport(req.body);
   if (report) log.warn('csp violation', report);
   res.status(204).end();
 });
 ```
+
+Mount the collector before the CSRF middleware: a browser posts reports without a CSRF token, so behind it every report
+is refused with 403 and the collector stays empty. Before relying on it, check that a report reaches your log.
 
 After a week of quiet reports, flip `reportOnly: false`.
 

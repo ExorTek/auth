@@ -463,7 +463,12 @@ array of `{ type: 'csp-violation', body: { ... } }`) endpoint into a single flat
 `null` for non-CSP payloads.
 
 ```js
-app.post('/csp-report', express.json(), (req, res) => {
+// Browsers send application/csp-report or application/reports+json: name them, or the body is never parsed.
+const cspBody = express.json({
+  type: ['application/csp-report', 'application/reports+json', 'application/json'],
+  limit: '32kb',
+});
+app.post('/csp-report', cspBody, (req, res) => {
   const report = parseCspReport(req.body);
   if (report) {
     log.warn('csp violation', report);
@@ -473,4 +478,20 @@ app.post('/csp-report', express.json(), (req, res) => {
 ```
 
 Handles both dialects transparently. Also accepts string / Buffer input — internally uses
-[`safeJsonParse`](#safejsonparse) so a hostile CSP report can't pollute your prototypes.
+[`safeJsonParse`](#safejsonparse) so a hostile CSP report can't pollute your prototypes. On Fastify, register a parser
+for the two report types and hand the raw string over:
+
+```js
+app.addContentTypeParser(
+  ['application/csp-report', 'application/reports+json'],
+  { parseAs: 'string', bodyLimit: 32 * 1024 },
+  (req, body, done) => done(null, body),
+);
+app.post('/csp-report', async (req, reply) => {
+  const report = parseCspReport(req.body);
+  if (report) req.log.warn({ report }, 'csp violation');
+  return reply.code(204).send();
+});
+```
+
+A report carries no CSRF token: register the collector before (or outside) the CSRF middleware.
