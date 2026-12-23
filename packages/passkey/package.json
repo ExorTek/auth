@@ -57,7 +57,7 @@
     "prepack": "cp ../../LICENSE ./LICENSE"
   },
   "peerDependencies": {
-    "@types/node": ">=22.7.4"
+    "@types/node": ">=22.7.4 <27"
   },
   "peerDependenciesMeta": {
     "@types/node": {

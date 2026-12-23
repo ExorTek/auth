@@ -307,7 +307,7 @@
     "@exortek/paseto": "workspace:^"
   },
   "peerDependencies": {
-    "@types/node": ">=22.7.4",
+    "@types/node": ">=22.7.4 <27",
     "express": "^4.21.0 || ^5.0.0",
     "fastify": "^4.28.0 || ^5.0.0",
     "ioredis": "^5.0.0 || ^6.0.0",

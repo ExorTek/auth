@@ -3,7 +3,7 @@
  * every package and has an upper bound, so a future major (Express 6, redis 7)
  * is refused at install time instead of reaching untested adapter or store
  * code. The oldest major of each range runs in CI's `peers` job; change both
- * together. `@types/node` is a types-only peer and is not listed here.
+ * together. `@types/node` is bounded to the Node majors the packages support.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +19,7 @@ const PEER_RANGES = {
   redis: '^4.6.0 || ^5.0.0 || ^6.0.0',
   argon2: '>=0.44.0 <1',
   bcryptjs: '^3.0.3',
+  '@types/node': '>=22.7.4 <27',
 };
 
 const packagesDir = new URL('../../packages/', import.meta.url);
@@ -32,7 +33,6 @@ test('every runtime peer uses the one range string the repository tests', () => 
   const wrong = [];
   for (const pkg of manifests) {
     for (const [peer, range] of Object.entries(pkg.peerDependencies ?? {})) {
-      if (peer === '@types/node') continue;
       if (PEER_RANGES[peer] !== range) wrong.push(`${pkg.name}: ${peer} "${range}"`);
     }
   }
