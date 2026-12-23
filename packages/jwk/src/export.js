@@ -86,9 +86,8 @@ export async function exportPEM(key, format) {
   }
   if (chosen === 'spki' && key.type === 'private') {
     // Emitting a public SPKI from a private key would silently reveal
-    // only the public projection — allow, but be explicit about intent
-    // by refusing here; callers should extract the public key first via
-    // `createPublicKey(privateKey)`.
+    // only the public projection. Refuse it so the intent is explicit:
+    // callers extract the public key first via `createPublicKey(privateKey)`.
     throw invalidArgument(
       'exportPEM.key: passing a private KeyObject with format="spki" is ambiguous — extract the public key first with createPublicKey(privateKey)',
     );

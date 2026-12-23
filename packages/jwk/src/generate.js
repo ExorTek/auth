@@ -1,11 +1,13 @@
 /**
  * Generate a fresh JWK — RFC 7517 / RFC 7518 §6 / RFC 8037.
  *
- * Emits **both** the public and private JWK for asymmetric kty. For
- * `oct` only a single (symmetric) JWK is produced (both projections
- * reference the same object because `oct` has no public/private split).
+ * Emits **both** the public and private JWK for asymmetric kty, as
+ * `{ publicJwk, privateJwk }`. For `oct` a single symmetric JWK is produced
+ * and returned as `{ secretJwk, privateJwk }` (one object, two names; there
+ * is no `publicJwk`).
  *
- * `kid`, `use`, `alg`, and `key_ops` are forwarded verbatim when supplied.
+ * `kid`, `use`, `alg`, and `key_ops` are checked (including `use` ×
+ * `key_ops` consistency) and then copied onto the JWK.
  */
 
 import { generateKeyPair as _generateKeyPair, randomBytes as _randomBytes } from 'node:crypto';

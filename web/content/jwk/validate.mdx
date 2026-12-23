@@ -8,9 +8,16 @@ import { Callout } from 'nextra/components';
 # `jwk.validate` / `jwk.isValid`
 
 Strict RFC 7517 §4 (common) + RFC 7518 §6 (per-kty) + RFC 8037 §2 (OKP)
-shape enforcement. Runs on every `importJWK` and every `thumbprint`
-implicitly — call it directly when you're receiving JWKs at a
-system boundary (JWKS fetch, admin panel input, DB read).
+shape enforcement. Runs on every `importJWK` implicitly — call it
+directly when you're receiving JWKs at a system boundary (JWKS fetch,
+admin panel input, DB read).
+
+<Callout type="warning">
+  `thumbprint`, `thumbprintURI` and `matches` do **not** run `validate`.
+  They only check that the members RFC 7638 hashes are present strings,
+  then hash them. Call `validate` first before deriving a `kid` or an
+  identity from a JWK you did not create.
+</Callout>
 
 ```js
 import { jwk } from '@exortek/jwk'
@@ -109,3 +116,4 @@ const rotationSet = (jwks.keys || []).filter(k => jwk.isValid(k, { requirePublic
 | `UNSUPPORTED_KTY`         | `kty` not `EC` / `RSA` / `oct` / `OKP`.                                                  |
 | `UNSUPPORTED_CURVE`       | `crv` outside the per-kty matrix.                                                        |
 | `KEY_OPS_CONFLICT`        | `use` and `key_ops` inconsistent per §4.3.                                               |
+| `INVALID_ARGUMENT`        | `minModulusBits` not a positive integer, or `maxModulusBits` not an integer at least `minModulusBits`. |

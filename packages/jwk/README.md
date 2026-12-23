@@ -48,7 +48,7 @@ Requires **Node.js 22.10 or newer**. Zero runtime dependencies.
 ```js
 import { jwk } from '@exortek/jwk'
 
-// 1. Generate — asymmetric returns both projections, `oct` returns one.
+// 1. Generate — asymmetric returns { publicJwk, privateJwk }; `oct` returns { secretJwk, privateJwk }.
 const { publicJwk, privateJwk } = await jwk.generate('EC', {
   curve: 'P-256',
   use: 'sig',
