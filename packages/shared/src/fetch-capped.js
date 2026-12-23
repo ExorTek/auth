@@ -17,7 +17,7 @@
  * raises its own package error; transport failures go through `fail`.
  */
 
-import { errorMessage } from './errors.js';
+import { isString } from './predicates.js';
 
 /**
  * @typedef {'timeout' | 'network' | 'redirect' | 'too_large'} FetchFailure
@@ -48,6 +48,24 @@ export function redactUrl(url) {
 }
 
 /**
+ * ` (CODE)` for an error (or its cause) carrying a system error code such as
+ * `ECONNREFUSED`, otherwise an empty string. Nothing else of the error text
+ * is shown.
+ *
+ * @param {unknown} err
+ * @returns {string}
+ */
+function errorCodeHint(err) {
+  for (const e of [err, /** @type {any} */ (err)?.cause]) {
+    const code = /** @type {any} */ (e)?.code;
+    if (isString(code) && /^[A-Z][A-Z0-9_]{1,40}$/.test(code)) {
+      return ` (${code})`;
+    }
+  }
+  return '';
+}
+
+/**
  * @param {string} url
  * @param {RequestInit} init
  * @param {FetchCappedOptions} options
@@ -68,7 +86,10 @@ export async function fetchCapped(url, init, options) {
     } catch (err) {
       throw deadline.signal.aborted
         ? fail('timeout', `request to ${shown} timed out after ${timeoutMs}ms`, err)
-        : fail('network', `request to ${shown} failed: ${errorMessage(err)}`, err);
+        : // The underlying message is left out: Node puts the full URL, with
+          // its credentials and query string, into it. It stays reachable as
+          // `cause`; only a bare system error code (ECONNREFUSED) is shown.
+          fail('network', `request to ${shown} failed${errorCodeHint(err)}`, err);
     }
 
     if (response.status >= 300 && response.status < 400) {

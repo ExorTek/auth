@@ -99,3 +99,25 @@ test('fetchJsonCapped parses JSON and reports empty and non-JSON bodies', async 
   assert.deepEqual(await run('').then(r => [r.body, r.invalidJson]), [undefined, false]);
   assert.deepEqual(await run('<html>').then(r => [r.body, r.invalidJson]), [undefined, true]);
 });
+
+test('fetchCapped: a network failure keeps the URL secrets out of the message and the error as cause', async () => {
+  const url = 'https://user:s3cr3t@jwks.example/keys?token=abc';
+  const original = new TypeError(`Request cannot be constructed from a URL that includes credentials: ${url}`);
+  const failWithCause = (reason, message, cause) => Object.assign(new Error(message, { cause }), { reason });
+  const err = await fetchCapped(
+    url,
+    {},
+    {
+      timeoutMs: 2000,
+      maxBytes: 1000,
+      fail: failWithCause,
+      fetchImpl: async () => {
+        throw original;
+      },
+    },
+  ).catch(e => e);
+  assert.equal(err.reason, 'network');
+  assert.doesNotMatch(err.message, /s3cr3t|token=abc|user/);
+  assert.match(err.message, /https:\/\/jwks\.example\/keys/);
+  assert.equal(err.cause, original);
+});

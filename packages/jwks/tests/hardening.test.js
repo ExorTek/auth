@@ -92,9 +92,10 @@ describe('ALG_MISMATCH', () => {
   });
 });
 
-describe('remote errors never carry URL credentials or query', () => {
+describe('remote errors never carry the URL query', () => {
   afterEach(() => mock.restoreAll());
-  const URI = 'https://user:pw@example.com/jwks.json?token=secret';
+  // A URI with credentials is refused at creation, so only the query is left to leak.
+  const URI = 'https://example.com/jwks.json?token=secret';
 
   function leaked(err) {
     return /secret|pw@|user:/.test(err.message);
@@ -124,7 +125,7 @@ describe('remote errors never carry URL credentials or query', () => {
       mock.restoreAll();
     }
     mock.method(globalThis, 'fetch', async () => {
-      throw new Error('down');
+      throw new Error(`down: ${URI}`);
     });
     const err = await createRemoteJWKS(URI)({ kid: 'k' }).catch(e => e);
     assert.ok(!leaked(err), err.message);

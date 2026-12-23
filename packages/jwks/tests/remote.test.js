@@ -695,3 +695,43 @@ describe('resolver — use and key_ops', () => {
     assert.equal((await resolver({ kid: 'k1', alg: 'ES256' })).type, 'public');
   });
 });
+
+describe('createRemoteJWKS — credentials and failure causes', () => {
+  afterEach(() => mock.restoreAll());
+
+  test('refuses a URI that carries a username or password', () => {
+    for (const uri of [
+      'https://user:pass@example.com/jwks',
+      'https://user@example.com/jwks',
+      'https://:pw@example.com/jwks',
+    ]) {
+      assert.throws(
+        () => createRemoteJWKS(uri),
+        err => {
+          assert.ok(err instanceof JwksError);
+          assert.equal(err.code, ErrorCode.INVALID_ARGUMENT);
+          assert.match(err.message, /options\.headers/);
+          assert.doesNotMatch(err.message, /pass/);
+          return true;
+        },
+        uri,
+      );
+    }
+  });
+
+  test('a network failure keeps the query string out of the message and the original error as cause', async () => {
+    const original = Object.assign(new TypeError('fetch failed: https://example.com/jwks?token=abc'), {
+      cause: { code: 'ECONNREFUSED' },
+    });
+    mockFetch(async () => {
+      throw original;
+    });
+    const resolver = createRemoteJWKS('https://example.com/jwks?token=abc');
+    const err = await resolver({ kid: 'k1', alg: 'ES256' }).catch(e => e);
+    assert.ok(err instanceof JwksError);
+    assert.equal(err.code, ErrorCode.FETCH_FAILED);
+    assert.doesNotMatch(err.message, /token=abc/);
+    assert.match(err.message, /ECONNREFUSED/);
+    assert.equal(err.cause, original);
+  });
+});

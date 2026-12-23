@@ -50,7 +50,12 @@ export function createRemoteJWKS(uri, options = {}) {
   } catch (cause) {
     throw invalidArgument('createRemoteJWKS.uri is not a valid URL', { cause });
   }
-  // credentials and the query string must not reach error messages or logs
+  // fetch() refuses a URL with credentials and would put the whole URL,
+  // secret included, into its error on every resolve: refuse it up front.
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw invalidArgument('createRemoteJWKS.uri must not carry credentials; send them with options.headers');
+  }
+  // the query string must not reach error messages or logs
   const safeUri = redactUrl(uri);
   const {
     cache: cacheEnabled = true,
@@ -398,13 +403,15 @@ function isVerificationKey(jwk) {
 }
 
 /**
- * Map a transport failure from `fetchCapped` to the package error.
+ * Map a transport failure from `fetchCapped` to the package error, keeping
+ * the underlying error (connection refused, certificate) as `cause`.
  *
  * @param {import('@exortek/shared/fetch-capped').FetchFailure} reason
  * @param {string} message
+ * @param {unknown} [cause]
  * @returns {JwksError}
  */
-function fetchFailure(reason, message) {
+function fetchFailure(reason, message, cause) {
   const hint = reason === 'too_large' ? ' (maxResponseSize)' : '';
-  return new JwksError(ErrorCode.FETCH_FAILED, `JWKS ${message}${hint}`);
+  return new JwksError(ErrorCode.FETCH_FAILED, `JWKS ${message}${hint}`, { cause });
 }
