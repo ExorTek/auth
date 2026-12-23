@@ -707,9 +707,19 @@ for (const algo of ['tokenBucket', 'leakyBucket']) {
       compareAndSet: async (k, e, v, t, h) => (await tick(), base.compareAndSet(k, e, v, t, h)),
     });
     const limiter = make(10_000, 1, store);
-    const results = await Promise.all(Array.from({ length: 100 }, () => limiter.check({ key: 'u' })));
-    assert.equal(results.filter(r => !r.allowed).length, 0);
-    base._stop();
+    // The retry loop is bounded by time, not by attempts. Freeze the clock so
+    // a loaded machine (the whole suite in parallel) cannot run the budget
+    // out: the check is that losers keep retrying, not how fast they do.
+    const realNow = Date.now;
+    const frozen = realNow();
+    Date.now = () => frozen;
+    try {
+      const results = await Promise.all(Array.from({ length: 100 }, () => limiter.check({ key: 'u' })));
+      assert.equal(results.filter(r => !r.allowed).length, 0);
+    } finally {
+      Date.now = realNow;
+      base._stop();
+    }
   });
 }
 

@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { promises as dns } from 'node:dns';
 
@@ -59,6 +59,13 @@ function request(guard, ip, ua = GOOGLEBOT) {
 }
 
 describe('botGuard — verify (forward-confirmed reverse DNS)', () => {
+  // The lookup time-out is an unref'd timer, so it never holds a process
+  // open. On Node 22 the test runner then sees an empty event loop while a
+  // test waits on a hung resolver and cancels the suite; this keeps the loop
+  // alive.
+  const keepAlive = setInterval(() => {}, 1000);
+  after(() => clearInterval(keepAlive));
+
   it('lets a confirmed crawler through, also from a mapped address', async () => {
     const seen = [];
     const guard = botGuard({ verify: { resolver: google() }, onAllowed: bot => seen.push(bot.verification) });
