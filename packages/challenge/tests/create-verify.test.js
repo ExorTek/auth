@@ -284,3 +284,12 @@ test('an empty expected* option is a programmer error, not a silent mismatch', a
     );
   }
 });
+
+test('expiresIn beyond the Date range → throws INVALID_ARGUMENT', async () => {
+  for (const expiresIn of ['99999999999999999999y', '9'.repeat(400)]) {
+    await assert.rejects(
+      createChallenge({ secret: SECRET, userId: 'usr_1', method: 'totp', step: 's', expiresIn }),
+      err => err instanceof ChallengeError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+  }
+});

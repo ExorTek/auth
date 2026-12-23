@@ -207,3 +207,14 @@ describe('introspectionHandler — caller authorization', () => {
     store._stop?.();
   });
 });
+
+describe('expiresIn range', () => {
+  test('a duration beyond the Date range is INVALID_ARGUMENT, not a token that never expires', async () => {
+    for (const expiresIn of ['99999999999999999999y', '9'.repeat(400)]) {
+      await assert.rejects(
+        create({ format: 'hex', expiresIn, store: memoryStore() }),
+        err => err instanceof OpaqueError && err.code === 'INVALID_ARGUMENT',
+      );
+    }
+  });
+});

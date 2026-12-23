@@ -101,7 +101,7 @@ export function parseDuration(input) {
     if (!Number.isFinite(input)) {
       throw new Error(`parseDuration: numeric input must be finite; got ${input}`);
     }
-    return Math.round(input);
+    return inDateRange(Math.round(input), input);
   }
   if (typeof input !== 'string') {
     throw new TypeError(`parseDuration: expected string or number; got ${typeof input}`);
@@ -121,7 +121,35 @@ export function parseDuration(input) {
   if (!Object.hasOwn(UNIT_MS, unit)) {
     throw new Error(`parseDuration: unknown time unit ${JSON.stringify(unit)}. Supported: ${SUPPORTED_UNITS}.`);
   }
-  return Math.round(value * UNIT_MS[/** @type {keyof typeof UNIT_MS} */ (unit)]);
+  return inDateRange(Math.round(value * UNIT_MS[/** @type {keyof typeof UNIT_MS} */ (unit)]), input);
+}
+
+/** The largest span a `Date` can represent, in milliseconds (ECMA-262 §21.4.1.1). */
+const MAX_DATE_MS = 8.64e15;
+
+/**
+ * A digit string can parse to `Infinity` or to 1e30 ms; added to `Date.now()`
+ * such a value is no expiry at all (`new Date(…)` is invalid), so it is
+ * refused here rather than at every call site.
+ *
+ * @param {number} ms
+ * @param {string | number} input
+ * @returns {number}
+ */
+function inDateRange(ms, input) {
+  if (!Number.isSafeInteger(ms) || Math.abs(ms) > MAX_DATE_MS) {
+    throw new Error(`parseDuration: ${shortInput(input)} is out of range (at most ${MAX_DATE_MS} ms)`);
+  }
+  return ms;
+}
+
+/**
+ * @param {string | number} input
+ * @returns {string}
+ */
+function shortInput(input) {
+  const text = typeof input === 'string' ? input : String(input);
+  return JSON.stringify(text.length > 32 ? `${text.slice(0, 32)}…` : text);
 }
 
 const BARE_NUMBER_RE = /^\s*(-?\d+(?:\.\d+)?)\s*$/;
@@ -147,16 +175,28 @@ export function parseDurationSeconds(input) {
     if (!Number.isFinite(input)) {
       throw new Error(`parseDurationSeconds: numeric input must be finite; got ${input}`);
     }
-    return input;
+    return secondsInDateRange(input, input);
   }
   if (typeof input !== 'string') {
     throw new TypeError(`parseDurationSeconds: expected string or number; got ${typeof input}`);
   }
   const bare = BARE_NUMBER_RE.exec(input);
   if (bare) {
-    return Number(bare[1]);
+    return secondsInDateRange(Number(bare[1]), input);
   }
   return parseDuration(input) / 1000;
+}
+
+/**
+ * @param {number} seconds
+ * @param {string | number} input
+ * @returns {number}
+ */
+function secondsInDateRange(seconds, input) {
+  if (!Number.isFinite(seconds) || Math.abs(seconds) > MAX_DATE_MS / 1000) {
+    throw new Error(`parseDurationSeconds: ${shortInput(input)} is out of range (at most ${MAX_DATE_MS / 1000} s)`);
+  }
+  return seconds;
 }
 
 /**
