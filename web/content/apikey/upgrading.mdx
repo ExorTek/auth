@@ -15,8 +15,9 @@ shape did not change. Most changes are in the middleware responses and in how st
 
 - **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0`. Package managers that enforce `engines` refuse the
   install on Node 22.0 to 22.9.
-- **Optional peers.** `express` (`>=4`), `fastify` (`>=4`), `ioredis` (`>=5.0.0`) and `redis` (`>=4.0.0`) are
-  declared as optional peer dependencies. Install only the ones you use.
+- **Optional peers.** `express` (`^4.21.0 || ^5.0.0`), `fastify` (`^4.28.0 || ^5.0.0`), `ioredis`
+  (`^5.0.0 || ^6.0.0`), `redis` (`^4.6.0 || ^5.0.0 || ^6.0.0`) and `@types/node` (`>=22.7.4 <27`) are declared as
+  optional peer dependencies. Install only the ones you use.
 - **Clients that parse error bodies.** If a client reads `reason` from a 401 or the `error` of a 403, change the
   client or set `exposeReason: true` before you deploy.
 

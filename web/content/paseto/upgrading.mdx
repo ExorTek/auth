@@ -35,11 +35,20 @@ the 2.0.0 section of the changelog first, then this page.
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Run Node 22.10 or later. |
 | Signature error code | `SIGNATURE_INVALID` | `INVALID_SIGNATURE` | Compare against `ErrorCode.INVALID_SIGNATURE` or the string `'INVALID_SIGNATURE'`. `ErrorCode.SIGNATURE_INVALID` is a deprecated alias with the new value. |
 | `nbf` error code | `NOT_YET_VALID` | `TOKEN_NOT_YET_VALID` | Compare against `ErrorCode.TOKEN_NOT_YET_VALID`. `ErrorCode.NOT_YET_VALID` is a deprecated alias with the new value. |
-| Issuer, subject, audience mismatch | `CLAIM_MISMATCH` | `INVALID_ISSUER`, `INVALID_SUBJECT`, `INVALID_AUDIENCE` | Branch on the three new codes. `CLAIM_MISMATCH` now means a missing `exp` / `iat`, a `maxAge` failure, or claims required from a non-object payload. |
+| Issuer, subject, audience mismatch | `CLAIM_MISMATCH` | `INVALID_ISSUER`, `INVALID_SUBJECT`, `INVALID_AUDIENCE` | Branch on the three new codes. `CLAIM_MISMATCH` now means a missing `exp` / `iat`, a future `iat`, a `maxAge` failure, or claims required from a non-object payload. |
 | Bare-number durations | A number was milliseconds, so `expiresIn: 900` made a 0.9 s token | A bare number from 1 to 999, or a unit-less numeric string in that range, throws `INVALID_ARGUMENT` | Pass a unit: `'15m'`, `'30s'`. Applies to `expiresIn`, `notBefore`, `clockTolerance` and `maxAge`. `0` and values of 1000 or more still mean milliseconds. |
-| Claim options vs payload claims | A claim already on the payload won over the option | The option wins: `expiresIn`, `notBefore`, `issuer`, `subject`, `audience`, `jti` overwrite the claim; `iat` is always stamped unless `iat: false` | Do not rely on a payload `exp` / `iss` / `aud` / `sub` / `iat` beating the option. Drop the option if the payload must set the claim. |
-| Time claim parsing | Any string `Date.parse` accepted | Strict RFC 3339 with a zone; anything else throws `INVALID_TOKEN` | Issue `exp` / `nbf` / `iat` as ISO strings with `Z` or an offset. Tokens minted by this package already do. |
-| `requireExp`, `maxAge` (decrypt / verify) | Not available | New opt-in options | Optional. `maxAge` needs `iat` and also refuses an `iat` in the future, with `CLAIM_MISMATCH`. |
+| Claim options vs payload claims | A claim already on the payload won over the option | The option wins: `notBefore`, `issuer`, `subject`, `audience`, `jti` overwrite the claim; `iat` is always stamped unless `iat: false` | Do not rely on a payload `nbf` / `iss` / `aud` / `sub` / `iat` beating the option. Drop the option if the payload must set the claim. |
+| `payload.exp` together with `expiresIn` (also in the token pair) | The payload `exp` was kept | Throws `INVALID_ARGUMENT` (`payload.exp and options.expiresIn are both set`) | Set the lifetime in one place: remove `exp` from the payload, or drop `expiresIn`. |
+| `expiresIn` value | Any duration | Must be positive, else `INVALID_ARGUMENT` | Pass a positive duration such as `'15m'`. |
+| `maxTokenSize` | Any value | Must be a non-negative integer, else `INVALID_ARGUMENT` | Pass a number of bytes, or leave the default 8192. |
+| Time claim parsing | Any string `Date.parse` accepted | Strict RFC 3339 with a zone; anything else, or a date that does not exist (February 31st), throws `INVALID_TOKEN` | Issue `exp` / `nbf` / `iat` as ISO strings with `Z` or an offset. Tokens minted by this package already do. |
+| Claims token without `exp` (decrypt / verify) | Accepted; never expired | Refused with `CLAIM_MISMATCH` by default | Issue tokens with `expiresIn`. Pass `requireExp: false` to accept a token without `exp`. |
+| `requireExp`, `maxAge` (decrypt / verify) | Not available | New options. `requireExp` defaults to `true`; `maxAge` is opt-in | `maxAge` needs `iat`, with `CLAIM_MISMATCH` when it is missing or too old. |
+| `iat` in the future | Accepted | A present `iat` later than now + `clockTolerance` throws `CLAIM_MISMATCH`, with or without `maxAge` | Keep issuer and verifier clocks in sync, or set `clockTolerance`. |
+| Negative `clockTolerance` | Accepted | Throws `INVALID_ARGUMENT` | Pass `0` or a positive duration. |
+| `requireExp: true` or `maxAge` on a payload that is not a claims object (string, bytes, array) | Passed, with no expiry checked | Throws `CLAIM_MISMATCH` | Drop these options for non-claims tokens, or send a claims object. |
+| `keys.secret` / `keys.public` with a `KeyObject` that is not Ed25519 | A P-256 or X25519 key was read as Ed25519 key material | Throws `INVALID_KEY` | Pass an Ed25519 `KeyObject` or raw Ed25519 bytes. |
+| Small-order Ed25519 public key | Accepted | Throws `INVALID_KEY` | Use a real Ed25519 public key. |
 | `Buffer` / `Uint8Array` payload or footer | JSON-encoded as an object of bytes | Passed through as the raw bytes | If you sent bytes and read back the JSON form, read the bytes instead. |
 | `decode` with an empty footer segment | Accepted | Throws `INVALID_TOKEN`, as `decrypt` and `verify` already did | None, unless you build tokens by hand. |
 | `@exortek/paseto/token-pair` subpath | Unusable: every key was refused, because each subpath bundled its own `PasetoKey` class | Works with keys from `@exortek/paseto` | Use the subpath. See below. |
@@ -102,27 +111,37 @@ Token-pair durations (`access.expiresIn`, `refresh.expiresIn`,
 ## Claim options win over the payload
 
 In 2.0.0 a claim already on the payload was kept and the option ignored.
-Now the option overwrites it. This matters when the payload comes from
-user input.
+Now `notBefore`, `issuer`, `subject`, `audience`, `jti` and `iat` overwrite
+it. This matters when the payload comes from user input.
+
+`exp` is the exception: a payload `exp` together with `expiresIn` throws
+`INVALID_ARGUMENT`, in `encrypt`, `sign` and the token pair.
 
 ```diff
   const token = encrypt(
--   { sub: 'u1', exp: someLaterDate },   // payload exp won over expiresIn
-+   { sub: 'u1' },                       // set the lifetime with the option
+-   { sub: 'u1', exp: someLaterDate },   // payload exp kept, expiresIn ignored
++   { sub: 'u1' },                       // now INVALID_ARGUMENT with both set
     key,
     { expiresIn: '15m' },
   );
 ```
 
-## New verify options
+## `exp` is required by default
+
+`decrypt` and `verify` refuse a claims token without `exp` with
+`CLAIM_MISMATCH`. Issue tokens with `expiresIn`, or opt out for tokens that
+never expire:
 
 ```diff
   const data = decrypt(token, key, {
     issuer: 'api.myapp.com',
-+   requireExp: true,   // refuse a token without exp
-+   maxAge: '1h',       // require iat, no older than 1 hour, not in the future
++   requireExp: false,  // accept a token without exp
++   maxAge: '1h',       // require iat, no older than 1 hour
   });
 ```
+
+A present `iat` later than now + `clockTolerance` is refused with
+`CLAIM_MISMATCH` whether or not `maxAge` is set.
 
 ## Token pair
 

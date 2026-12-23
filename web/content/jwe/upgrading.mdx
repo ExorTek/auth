@@ -41,9 +41,20 @@ message of a `DECRYPTION_FAILED` error.
 | `clockTolerance` | Seconds as a number. A string made the check `NaN`, so expired tokens were accepted | Seconds as a number or numeric string, or a duration such as `'30s'`. Anything else, or a negative value, throws `INVALID_ARGUMENT` | Check the value you pass. It is validated on every call, even when the token has no `exp`. |
 | Non-numeric `exp` claim | Ignored, so the token never expired | `INVALID_PAYLOAD` (new error code) | Treat `INVALID_PAYLOAD` like a rejected token. |
 | Key arrays and resolver functions | Not supported | `decrypt` and `decryptJson` accept an array of JWKs, an array of `{ kid, key }` entries, or a `(header) => key` function. A key that cannot be selected throws `KEY_NOT_FOUND` | No action. A single key works as before. |
-| `decryptJson` and unexpected errors | Any error from a recipient was swallowed and could end as `KEY_NOT_FOUND` | A non-`JweError` (for example a key store outage in your resolver) is rethrown as is | Handle your own resolver errors. The fallback `KEY_NOT_FOUND` now carries the last recipient error as `cause`. |
+| `decryptJson` and resolver errors | Any error from a recipient was swallowed and could end as `KEY_NOT_FOUND` | A resolver error with code `KEY_NOT_FOUND`, of any class, moves on to the next recipient. A recipient whose `kid` differs from the `kid` of a single supplied JWK is skipped. Any other non-`JweError` (for example a key store outage) is rethrown as is. When no recipient matches, the last recipient's `JweError` is thrown; after a resolver miss that is `KEY_NOT_FOUND` with the resolver's error as `cause` | Throw an error with code `KEY_NOT_FOUND` from a resolver that does not know the key. A `@exortek/jwks` resolver already does. Handle your other resolver errors yourself. |
+| `aad` member in `decryptJson` | Any string; non-ASCII characters were folded to one byte before authentication | Must be canonical base64url, else `INVALID_TOKEN`. The authenticated bytes are returned as `result.aad` | Read `result.aad`, never `jwe.aad`. See below. |
+| Payload `exp` | Expired only when `now > exp + clockTolerance` | Expired from the `exp` second on: `now >= exp + clockTolerance` | None. A token is valid one second less. |
+| Payload `nbf` | Not checked | A future `nbf` (beyond `clockTolerance`) throws the new code `TOKEN_NOT_YET_VALID`; a non-numeric `nbf` throws `INVALID_PAYLOAD` | Handle `TOKEN_NOT_YET_VALID` like a rejected token. |
+| Header `kid` that is not a string | Passed to the key resolver unchanged | `INVALID_HEADER` before the resolver runs, in any header (protected, shared or per-recipient) | Re-issue such tokens with a string `kid`. |
+| `kid` option that is not a string in `encrypt` / `encryptJson` | Copied into the header | `INVALID_HEADER` | Pass `kid` as a string. |
+| `options.header` on encrypt | Copied as given; `alg`, `enc`, `zip`, `epk`, `apu`, `apv` were emitted without being applied | Those names, an own `__proto__` member and a non-string `typ` / `kid` / `cty` throw `INVALID_HEADER`. A bag that is not an object throws `INVALID_ARGUMENT`. A recipient `header` in `encryptJson` also refuses `crit` | Set `alg`, `enc`, `apu` and `apv` through their options. Put `crit` in the protected `options.header` only. Drop `zip`. |
+| `maxTokenSize`, `maxRecipients`, `knownCriticalHeaders` | Not checked | `maxTokenSize` and `maxRecipients` must be non-negative integers, `knownCriticalHeaders` an iterable of strings that is not a string. Otherwise `INVALID_ARGUMENT` | Pass numbers, not strings, and an array or `Set` of names. |
+| Default `maxRecipients` in `decryptJson` | 8 | 4. A JWE with more recipients throws `INVALID_TOKEN` | Pass `maxRecipients` if you decrypt JWEs with more than 4 recipients. |
+| ECDH-ES key curve | Decrypt did not check the curve, so a secp256k1 key was used. Encrypt refused X448 | Decrypt with a key outside P-256, P-384, P-521, X25519 and X448 throws `INVALID_KEY`. Encrypt also produces X448 tokens | Use a key on a supported curve. |
+| EC or OKP private JWK with a short `d` | Imported on Node.js 22 (OpenSSL 3.0), refused on newer Node.js | `INVALID_KEY` on every supported Node.js version, before the import | Use a key whose `d` has the curve's full length, for example 32 bytes for P-256. |
+| Duration beyond the `Date` range (more than 8.64e15 ms) | `'99999999999999999999y'` gave an expiry of `Infinity` or a meaningless timestamp | Refused: `clockTolerance` throws `INVALID_ARGUMENT`, `expiresIn` a plain `Error` | Nothing for real durations. |
 | `decryptJson` with a non-object recipient | Plain `TypeError` | `INVALID_TOKEN` | Branch on `err.code`. |
-| Compact `maxTokenSize` | Measured in UTF-16 characters | Measured in UTF-8 bytes, like `decryptJson` | No action for normal tokens. Defaults are unchanged: 8192 compact, 65536 JSON. |
+| Compact `maxTokenSize` | Measured in UTF-16 characters | Measured in UTF-8 bytes, like `decryptJson` | No action for normal tokens. The size defaults are unchanged: 8192 compact, 65536 JSON. The `maxRecipients` default changed, see its row. |
 | Inherited names as `alg` or `enc` (for example `toString`) | Could reach the algorithm table and fail with a plain error | `UNSUPPORTED_ALGORITHM` or `UNSUPPORTED_ENCRYPTION` | No action. |
 | `decrypt` result | `{ protectedHeader, payload }` | Adds `header` and `kid`. `protectedHeader` stays | No action. |
 | `@exortek/jwe/decode` exports | Also exported `_splitCompact` | `_splitCompact` removed. It was never documented | Use `decode` or `decodeProtectedHeader`. |
@@ -158,6 +169,18 @@ A value that is not a valid duration, or is negative, throws
 If you passed a string `clockTolerance` to 2.0.0, expired tokens were
 accepted. Upgrading closes this; pass a valid duration.
 </Callout>
+
+## Read the AAD from the result
+
+`decryptJson` returns the authenticated AAD bytes as `result.aad` (a
+`Buffer`). Read it from there. The `aad` member of the JWE object is
+attacker-controlled text that you would decode yourself.
+
+```diff
+  const result = await decryptJson(jwe, key, { alg: ['ECDH-ES+A256KW'], enc: ['A256GCM'] })
+- const tenant = Buffer.from(jwe.aad, 'base64url').toString('utf8')
++ const tenant = result.aad?.toString('utf8')
+```
 
 ## Key sets and resolvers
 

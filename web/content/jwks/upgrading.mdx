@@ -39,14 +39,24 @@ which error code it throws, and when it serves a cached key set.
 | Remote cache expired and refetch failed, default `staleWhileError: false` | Calls inside `cooldownMs` were verified against the expired keys | Every call fails with `FETCH_FAILED` until a refetch succeeds | Set `staleWhileError: true` (and `maxStale`) if you want the old fallback. |
 | `staleWhileError: true` | Stale keys served with no time limit | Same by default; new `maxStale` option caps it | Set `maxStale`, for example `'1h'`, to bound it. |
 | Invalid URI in `createRemoteJWKS` | Raw `TypeError` (`ERR_INVALID_URL`) | `JwksError` with code `INVALID_ARGUMENT`; the original error is `cause` | Catch `JwksError` instead of `TypeError`. |
-| Fetch error messages | Contained the full URI | Name only the origin and path; credentials and query string are removed | Do not parse error messages. Branch on `err.code`. |
+| Fetch error messages | Contained the full URI | Name only the origin and path; the query string is removed | Do not parse error messages. Branch on `err.code`. |
+| URI with a username or password (`https://user:pass@host/...`) | Accepted at creation; every fetch failed and the error carried the secret | `INVALID_ARGUMENT` at creation | Remove the credentials from the URI and send them with `options.headers`. See below. |
+| `allowHost` gate | An `async` gate passed every host (a Promise is truthy), and any truthy value passed | Awaited before every fetch; only `true` passes. A truthy non-boolean, or a gate that throws or rejects, refuses with `INVALID_ARGUMENT` | Return exactly `true` for an allowed host. See below. |
+| `FETCH_FAILED` from a network error | The message included the underlying error's text | The underlying error is `cause`; the message no longer includes its text | Read `err.cause` for the transport detail. |
+| Remote key that validates but cannot be imported (a point off its curve, say) | Raw `JwkError` from the import | `JwksError` `KEY_NOT_FOUND`, the import error as `cause`; the key is dropped from the cache and reported to `onInvalidKey` | Catch `JwksError`. |
+| `onInvalidKey` that throws | Its error replaced the resolver's error | Ignored; the resolver throws its own `JwksError` | Do not throw from `onInvalidKey` to signal a failure. |
+| `reload()` when the fetch fails | Dropped the working key set first, so every verification failed for at least `cooldownMs` | Keeps the key set until a fetch succeeds. After a failed reload the set counts as stale: it is served only with `staleWhileError` (within `maxStale`) | None. Set `staleWhileError` if you want keys served through a failed reload. |
 | Generated `kid` in `createLocalKeySet` / `rotate` | `<alg>-<time>-<counter>` | RFC 7638 thumbprint of the public key | Pass `kid` yourself if you rely on its format. |
 | `addKey(privateJwk)` | Accepted any object with `kid` and `alg` | Throws `INVALID_ARGUMENT` unless it is a valid private JWK, `use` is absent or `sig`, and `alg` fits the key type and curve | Fix the stored key before adding it. |
 | `rotate({ alg, kid })` with a `kid` already in the set | Added a second key under that `kid` | Throws `INVALID_ARGUMENT` | Use a new `kid`, or omit it. |
 | `rotate()` order | Retired the old key first; `getSigningKey(alg)` returned `null` while the new key was generated | Generates the new key first, then retires the old one | None. Remove any retry you added around signing during rotation. |
 | `use` of a rotated key | Always `sig` | Keeps the `use` of the key it replaces | None. |
 | `instanceof JwksError` across subpaths | An error from `@exortek/jwks/remote` did not match `JwksError` from `@exortek/jwks` | It matches | None. Remove any workaround that compared `err.name`. |
-| `timeout` and `maxResponseSize` in `createRemoteJWKS` | Any value. `timeout: 0` aborted every fetch and `maxResponseSize: 0` refused every body | Positive integers, `timeout` at most 2147483647 ms. Otherwise `INVALID_ARGUMENT` | Pass positive values, or leave the defaults (5000 ms, 1 MB). See below. |
+| `timeout` and `maxResponseSize` in `createRemoteJWKS` | Any value. `timeout: 0` aborted every fetch and `maxResponseSize: 0` refused every body. A string switched the cap off | Positive integers, `timeout` at most 2147483647 ms. Otherwise `INVALID_ARGUMENT` | Pass positive values, or leave the defaults (5000 ms, 1 MB). See below. |
+| `cooldownMs`, `maxCacheKeys`, `cacheTtl`, `maxStale`, `gracePeriod` | Any value. A string `cooldownMs` or `maxCacheKeys` compared as `NaN` and switched the bound off | `cooldownMs` and `maxCacheKeys` non-negative integers; `cacheTtl`, `maxStale` (`createRemoteJWKS`) and `gracePeriod` (`createLocalKeySet`) non-negative durations. Otherwise `INVALID_ARGUMENT` | Pass numbers for counts and milliseconds, or a duration string such as `'10m'`. |
+| Local key set `resolve()` for a key with `use` other than `sig`, or `key_ops` without `verify` | Returned the key | `KEY_NOT_FOUND` | Keep only signing keys in the set. |
+| Curve in `createLocalKeySet` / `rotate` | Any curve was passed to key generation, for example `ES256` with `P-384` | A curve outside the alg's list throws `INVALID_ARGUMENT` | Pass the curve the alg signs with (`ES256` → `P-256`), or omit `curve`. |
+| `addKey` with an Ed448 key for `EdDSA` | Refused | Accepted | None. |
 | `304` reply or a body with a UTF-8 byte order mark | A `304` was reported as a redirect. A body that starts with a byte order mark was not valid JSON. Both `FETCH_FAILED` | A `304` fails as a non-2xx reply, still `FETCH_FAILED`. The byte order mark is skipped and the body parses | None. |
 | Duration options beyond the `Date` range | `'99999999999999999999y'` or a string of 400 digits gave an expiry of `Infinity` or a meaningless timestamp | More than 8.64e15 ms throws `INVALID_ARGUMENT` | None for real durations. |
 
@@ -137,10 +147,39 @@ never sees a gap.
   `createLocalKeySet` and `rotate` now also accept `ES256K` (secp256k1).
 </Callout>
 
+## Host gate: `allowHost`
+
+`allowHost` is now awaited before every fetch, and only a return value of exactly `true` lets the
+request through. In 1.1.2 an `async` gate passed every host, because the Promise it returned is
+truthy. A truthy value other than `true`, or a gate that throws or rejects, now refuses the fetch
+with `INVALID_ARGUMENT`. A synchronous answer is also checked at creation, so a refused host fails
+there.
+
+```diff
+  const resolver = createRemoteJWKS(jwksUri, {
+-   allowHost: async host => allowed.find(h => h === host),
++   allowHost: async host => allowed.includes(host),
+  });
+```
+
+## Credentials in the URI
+
+`createRemoteJWKS` refuses a URI with a username or password with `INVALID_ARGUMENT`. Such a URI
+never fetched, and the secret ended up in every error. Send the credentials as a header:
+
+```diff
+- const resolver = createRemoteJWKS('https://user:secret@auth.example.com/jwks.json');
++ const resolver = createRemoteJWKS('https://auth.example.com/jwks.json', {
++   headers: { authorization: `Basic ${Buffer.from('user:secret').toString('base64')}` },
++ });
+```
+
 ## Fetch limits
 
 `createRemoteJWKS` now checks `timeout` and `maxResponseSize` when it is created. In 1.1.2 a `0`
-in either one made every fetch fail.
+in either one made every fetch fail. `cooldownMs` and `maxCacheKeys` must be non-negative
+integers, and `cacheTtl` and `maxStale` non-negative durations; a string limit used to switch the
+bound off.
 
 ```diff
   const resolver = createRemoteJWKS('https://auth.example.com/.well-known/jwks.json', {

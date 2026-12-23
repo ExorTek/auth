@@ -15,8 +15,8 @@ defaults, input checks and cost ceilings.
 
 - **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0`. Package managers that enforce `engines` refuse the
   install on Node 22.0 to 22.9.
-- **Peer dependencies are unchanged.** `argon2` (`>=0.44.0`) and `bcryptjs` (`>=3.0.3`) are optional peers. Install
-  the one you use.
+- **Peer dependency ranges are bounded.** `argon2` (`>=0.44.0 <1`), `bcryptjs` (`^3.0.3`) and `@types/node`
+  (`>=22.7.4 <27`) are optional peers. Install the one you use, inside its range.
 - **Rolling deploys with bcrypt.** 3.0.0 hashes passwords over 72 bytes with `mode: 'prehash-v2'`. 2.0.0 cannot
   verify those hashes. Finish the rollout before such users change their password, or pass `mode: 'prehash'` to
   `hash` until every instance runs 3.0.0.
@@ -43,6 +43,7 @@ defaults, input checks and cost ceilings.
 | `createHibpClient` with an `http:` endpoint | Accepted | `INVALID_ARGUMENT` | Use `https:`, or pass `allowInsecureEndpoint: true` for a mirror you trust |
 | HIBP response size | Unbounded | Capped by `maxBytes` (default 256 KiB). No redirects | Raise `maxBytes` only for a mirror that needs it |
 | HIBP check of a password with a NUL byte or over the length cap | Checked as is | Throws | Validate the password first |
+| HIBP hash of the password | SHA-1 of the password as given | SHA-1 of the NFKC-normalised password, the same bytes `hash()` stores | Nothing for NFKC input. A password that NFKC changes (full-width letters, ligatures, compatibility characters) is now looked up in its normalised form |
 | `constantTimeVerify` decoy | Always scrypt at default params. A non-hash stored value, or one above the cost ceilings, returned in about 0 ms | `options.decoy` and `createDecoy(algorithm, params)`. Non-hash values, and hashes refused for their cost or malformed parameters, run the decoy too. A bad `decoy` throws `INVALID_ARGUMENT` for every user | Pass a decoy that matches your real hashes |
 | `constantTimeVerify` without `decoy` | No warning | One-time `EXORTEK_PASSWORD_DECOY` process warning | Pass `decoy` to silence it |
 | Stored hashes above the cost ceilings | Verified at any cost | Return `false` without doing the work. Defaults: bcrypt rounds 16, PBKDF2 2,000,000 (SHA-256) / 1,500,000 (SHA-512), scrypt `128 * N * r` 512 MiB and `p` 4, Argon2 memory 256 MiB, passes 6, parallelism 8 | Pass `limits` to `verify`, `constantTimeVerify`, `createHistory` and `needsRehash` if you store heavier hashes. The first refused hash emits an `EXORTEK_PASSWORD_OVER_LIMIT` warning, and `needsRehash` returns `true` for it |
