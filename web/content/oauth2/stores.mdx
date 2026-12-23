@@ -40,6 +40,8 @@ import {
   createRedisRefreshStore,
   createRedisParStore,
   createRedisDeviceStore,
+  createRedisRevocationStore,
+  createRedisAttemptStore,
 } from '@exortek/oauth2/server';
 import { createClient } from 'redis';
 
@@ -53,9 +55,16 @@ createServer({
     refresh: createRedisRefreshStore(redis),
     par: createRedisParStore(redis),
     device: createRedisDeviceStore(redis),
+    revocation: createRedisRevocationStore(redis),
+    attempts: createRedisAttemptStore(redis),
   },
 });
 ```
+
+`revocation` is required once `authCode` or `refresh` is shared (`createServer` throws
+`INVALID_ARGUMENT` otherwise): a per-process deny-list refuses a revoked access token or
+token family only on the node that handled the revocation. `attempts` makes the user_code
+attempt limit and the per-client PAR cap count across nodes.
 
 Works with any client exposing `get / set / del / mget / sadd / srem /
 smembers` — `ioredis`, `node-redis@4+`, and `@upstash/redis` are the

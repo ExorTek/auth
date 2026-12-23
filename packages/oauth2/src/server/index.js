@@ -39,6 +39,7 @@ export {
   createRedisDeviceStore,
   createRedisReplayStore,
   createRedisRevocationStore,
+  createRedisAttemptStore,
 } from './stores/redis.js';
 
 /**

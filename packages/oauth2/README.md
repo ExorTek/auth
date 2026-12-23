@@ -334,6 +334,8 @@ import {
   createRedisParStore,
   createRedisDeviceStore,
   createRedisReplayStore,
+  createRedisRevocationStore,
+  createRedisAttemptStore,
 } from '@exortek/oauth2/server';
 
 const server = createServer({
@@ -343,12 +345,19 @@ const server = createServer({
     refresh: createRedisRefreshStore(redis),
     par: createRedisParStore(redis),
     device: createRedisDeviceStore(redis),
+    revocation: createRedisRevocationStore(redis),
+    attempts: createRedisAttemptStore(redis),
     replay: createRedisReplayStore(redis), // or any store with incr(key, ttlMs)
   },
   // With DPoP nonces on, every instance must share the nonce secret (≥ 32 bytes).
   security: { dpop: { nonce: true, nonceSecret: process.env.DPOP_NONCE_SECRET } },
 });
 ```
+
+`revocation` is required once `authCode` or `refresh` is shared (`createServer` throws
+`INVALID_ARGUMENT` otherwise): a per-process deny-list refuses a revoked access token or
+token family only on the node that handled the revocation. `attempts` makes the user_code
+attempt limit and the per-client PAR cap count across nodes.
 
 Refresh rotation and device-code redemption are compare-and-set in the
 built-in stores: of two simultaneous redemptions exactly one wins (a lost

@@ -132,6 +132,17 @@ export function resolveServerConfig(config, sweepers) {
   }
   const endpoints = resolveEndpoints(issuer, config.endpoints);
 
+  // Shared codes or refresh tokens mean several nodes; a per-process deny-list
+  // would then refuse a revoked access token or family on one node only.
+  if (
+    (config.stores?.authCode !== undefined || config.stores?.refresh !== undefined) &&
+    config.stores?.revocation === undefined
+  ) {
+    throw invalidArgument(
+      'stores.revocation must be shared too when stores.authCode or stores.refresh is (e.g. createRedisRevocationStore)',
+    );
+  }
+
   /** @type {<T>(create: (options: { sweepers: import('./stores.js').Sweeper[] }) => T) => () => T} */
   const owned = create => () => create({ sweepers });
   const stores = {

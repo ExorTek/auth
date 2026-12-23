@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { verify as jwtVerify } from '@exortek/jwt';
 
 import { buildServer, getAuthorizationCode, post, body, ISSUER } from './helpers/server.js';
-import { createRefreshStore } from '../src/server/stores.js';
+import { createRefreshStore, createRevocationStore } from '../src/server/stores.js';
 
 const APP = { client_id: 'app', client_secret: 's3cret-value-strong' };
 
@@ -51,7 +51,7 @@ test('an expired record returned by a custom store is refused', async () => {
       return record && { ...record, expiresAt: Date.now() - 1000 };
     },
   };
-  const { server } = buildServer({ stores: { refresh: store } });
+  const { server } = buildServer({ stores: { refresh: store, revocation: createRevocationStore() } });
   const tokens = await codeTokens(server);
   const res = await refresh(server, tokens.refresh_token);
   assert.equal(res.status, 400);
