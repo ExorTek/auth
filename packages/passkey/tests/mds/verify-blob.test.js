@@ -137,6 +137,24 @@ describe('mds — verifyMdsBlob', { skip: !HAS_OPENSSL ? 'openssl not installed'
     );
   });
 
+  test('the signature is checked before the payload is decoded', () => {
+    const signer = mintMdsSigner();
+    const header = { alg: 'RS256', x5c: [Buffer.from(signer.der).toString('base64')] };
+    const headerB64 = encodeJsonB64u(header);
+    const notJson = base64url.encode(new TextEncoder().encode('{"no": 1, "entries": [')); // truncated JSON
+    const signingInput = new TextEncoder().encode(`${headerB64}.${notJson}`);
+    const signature = createSign('RSA-SHA256').update(signingInput).sign(createPrivateKey(signer.keyPem));
+    const signed = `${headerB64}.${notJson}.${base64url.encode(new Uint8Array(signature))}`;
+    const forged = `${headerB64}.${notJson}.${base64url.encode(new Uint8Array(signature.length))}`;
+    const invalid = pattern => err =>
+      err instanceof PasskeyError && err.code === ErrorCode.MDS_BLOB_INVALID && pattern.test(err.message);
+
+    // A bad signature over an undecodable payload is a signature failure.
+    assert.throws(() => verifyMdsBlob(forged, { rootAnchors: [signer.pem] }), invalid(/signature/));
+    // A good one gets as far as the payload.
+    assert.throws(() => verifyMdsBlob(signed, { rootAnchors: [signer.pem] }), invalid(/payload is not valid JSON/));
+  });
+
   test('rejects header.alg outside RS256/ES256', () => {
     const signer = mintMdsSigner();
     const header = { alg: 'HS256', x5c: [Buffer.from(signer.der).toString('base64')] };

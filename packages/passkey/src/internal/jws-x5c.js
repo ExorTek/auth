@@ -16,8 +16,12 @@ const MAX_X5C_ENTRY_CHARS = 8192;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 /**
- * Split and decode a compact JWS. Does NOT verify the signature or the
- * chain — call {@link verifyJwsSignature} and `verifyChain` for that.
+ * Split a compact JWS and decode its header and certificates. Does NOT
+ * verify the signature or the chain — call {@link verifyJwsSignature} and
+ * `verifyChain` for that — and does not decode the payload: call
+ * `decodePayload()` once the signature (and, where it decides acceptance,
+ * the chain) has been checked, so an invalid blob never costs a payload
+ * parse.
  *
  * @param {string} compact
  * @param {object} options
@@ -26,7 +30,7 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
  * @param {string[]} options.algs  accepted `header.alg` values
  * @returns {{
  *   header: Record<string, any>,
- *   payload: Record<string, any>,
+ *   decodePayload: () => Record<string, any>,
  *   signature: Uint8Array,
  *   signingInput: Uint8Array,
  *   chain: import('node:crypto').X509Certificate[],
@@ -57,21 +61,25 @@ export function parseCompactJwsWithX5c(compact, { code, label, algs }) {
     }
   };
 
-  const parts = compact.split('.');
-  if (parts.length !== 3) {
+  const firstDot = compact.indexOf('.');
+  const lastDot = compact.lastIndexOf('.');
+  if (firstDot === -1 || firstDot === lastDot || compact.indexOf('.', firstDot + 1) !== lastDot) {
     throw fail('compact JWS must have three segments');
   }
-  const [headerB64, payloadB64, signatureB64] = parts;
+  const headerB64 = compact.slice(0, firstDot);
+  const payloadB64 = compact.slice(firstDot + 1, lastDot);
   const header = decodeJsonSegment(headerB64, 'header');
-  const payload = decodeJsonSegment(payloadB64, 'payload');
-  if (!isObject(header) || !isObject(payload)) {
-    throw fail('JWS header and payload must be objects');
+  if (!isObject(header)) {
+    throw fail('JWS header must be an object');
   }
-  const signature = decodeBytes(signatureB64, 'signature');
+  const signature = decodeBytes(compact.slice(lastDot + 1), 'signature');
 
-  if (!algs.includes(header.alg)) {
+  // Check the type before the value reaches a message: an object whose
+  // toString is not callable would make the template literal throw.
+  if (!isString(header.alg) || !algs.includes(header.alg)) {
     const expected = algs.length === 1 ? `"${algs[0]}"` : algs.join(' or ');
-    throw fail(`header.alg must be ${expected} (got "${header.alg}")`);
+    const got = isString(header.alg) ? `"${header.alg}"` : `a ${header.alg === null ? 'null' : typeof header.alg}`;
+    throw fail(`header.alg must be ${expected} (got ${got})`);
   }
   if (!isArray(header.x5c) || header.x5c.length === 0) {
     throw fail('header.x5c must be a non-empty array');
@@ -101,10 +109,19 @@ export function parseCompactJwsWithX5c(compact, { code, label, algs }) {
     return cert;
   });
 
-  // The signature covers the ASCII bytes of `<header>.<payload>`.
-  const signingInput = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
+  // The signature covers the ASCII bytes of `<header>.<payload>`, which are
+  // the input up to the last dot: no re-encoding of the segments.
+  const signingInput = new Uint8Array(Buffer.from(compact.slice(0, lastDot), 'latin1'));
 
-  return { header, payload, signature, signingInput, chain };
+  const decodePayload = () => {
+    const payload = decodeJsonSegment(payloadB64, 'payload');
+    if (!isObject(payload)) {
+      throw fail('JWS payload must be an object');
+    }
+    return payload;
+  };
+
+  return { header, decodePayload, signature, signingInput, chain };
 }
 
 /**

@@ -9,6 +9,7 @@ import { verifyApple } from '../src/attestation/apple.js';
 import { verifyTpm } from '../src/attestation/tpm.js';
 import { verifyAndroidKey } from '../src/attestation/android-key.js';
 import { verifyAndroidSafetynet } from '../src/attestation/android-safetynet.js';
+import { verifyMdsBlob } from '../src/mds.js';
 import { PasskeyError, ErrorCode } from '../src/errors.js';
 
 const enc = new TextEncoder();
@@ -175,6 +176,16 @@ describe('safetynet response is validated before use', () => {
   test('a JSON `null` payload', () => {
     const err = codeOf(() => attest(jws('{"alg":"RS256","x5c":["AA=="]}', 'null')));
     assert.ok(err instanceof PasskeyError);
+  });
+});
+
+describe('verifyMdsBlob: a header.alg that cannot become a string', () => {
+  test('{"toString": 1} is MDS_BLOB_INVALID, not a TypeError', () => {
+    const b64u = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const blob = `${b64u({ alg: { toString: 1 }, x5c: ['AA=='] })}.${b64u({ no: 1 })}.AA`;
+    const err = codeOf(() => verifyMdsBlob(blob, { rootAnchors: ['unused'] }));
+    assert.ok(err instanceof PasskeyError, String(err));
+    assert.equal(err.code, ErrorCode.MDS_BLOB_INVALID);
   });
 });
 

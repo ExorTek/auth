@@ -62,7 +62,11 @@ a model with any `REVOKED` / `*_COMPROMISE` report is refused
 
 `verifyMdsBlob` runs the full chain verification via
 `x509/chain.verifyChain` — the GHSA-6hxq-p678-4hr2 self-signed-x5c
-guard applies.
+guard applies. The signature, the chain and the signer name are checked
+before the payload is decoded, so a forged blob costs no JSON parse.
+Verifying the real blob (several megabytes) is still one synchronous
+block of tens of milliseconds: run it in a start-up or scheduled job,
+not in a request handler, and reuse the index it yields.
 
 ## Signer name
 

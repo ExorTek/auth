@@ -133,7 +133,7 @@ export function verifyMdsBlob(jwsCompact, options) {
   if (signerName !== false && !(isString(signerName) && signerName.length > 0)) {
     throw invalidArgument('mds: signerName must be a non-empty string, or false to skip the check');
   }
-  const { header, payload, signature, signingInput, chain } = parseCompactJwsWithX5c(jwsCompact, {
+  const { header, decodePayload, signature, signingInput, chain } = parseCompactJwsWithX5c(jwsCompact, {
     code: ErrorCode.MDS_BLOB_INVALID,
     label: 'mds',
     algs: ['RS256', 'ES256'],
@@ -155,6 +155,10 @@ export function verifyMdsBlob(jwsCompact, options) {
   if (signerName !== false) {
     assertSignerName(chain[0], signerName);
   }
+
+  // Only a blob from the right signer is worth decoding: a multi-megabyte
+  // payload is parsed after every check above has passed.
+  const payload = decodePayload();
 
   if (!isObject(payload) || !isArray(payload.entries)) {
     throw new PasskeyError(ErrorCode.MDS_BLOB_INVALID, 'mds: payload.entries must be an array');
