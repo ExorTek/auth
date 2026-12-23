@@ -28,14 +28,19 @@ createLocalKeySet(
 | `alg` | `string` | Algorithm identifier (required) |
 | `kid` | `string?` | Explicit kid — defaults to the key's RFC 7638 thumbprint |
 | `use` | `string?` | JWK `use` parameter (default `'sig'`) |
-| `curve` | `string?` | EC/OKP curve override |
+| `curve` | `string?` | EC/OKP curve override — must be one the alg signs with (see below) |
 | `modulusLength` | `number?` | RSA modulus length (default 2048) |
 
 **`options.gracePeriod`** — how long a rotated key stays in the set for verification (default `'24h'`).
 Accepts a duration string (`'1h'`, `'30m'`) or milliseconds.
 
-Supported algorithms: `ES256`, `ES384`, `ES512`, `RS256`, `RS384`, `RS512`, `PS256`, `PS384`,
-`PS512`, `EdDSA`.
+Supported algorithms: `ES256`, `ES256K`, `ES384`, `ES512`, `RS256`, `RS384`, `RS512`, `PS256`,
+`PS384`, `PS512`, `EdDSA`.
+
+Curves per alg: `ES256` → `P-256`, `ES256K` → `secp256k1`, `ES384` → `P-384`, `ES512` → `P-521`,
+`EdDSA` → `Ed25519` (default) or `Ed448`. Any other `curve` throws `INVALID_ARGUMENT` at creation
+and at `rotate`, and `addKey` checks the same table. A `gracePeriod` that is not a non-negative
+duration throws `INVALID_ARGUMENT`.
 
 ## LocalKeySet API
 
@@ -99,6 +104,8 @@ resolve({
 
 Resolver function for `jwt.verify(token, ks.resolve, { alg: [...] })`. Looks up by `kid`, validates
 `alg` if provided. Throws `JwksError` with `KEY_NOT_FOUND` on a miss and `ALG_MISMATCH` when the `alg` differs.
+Like the remote resolver, it refuses a key whose `use` is not `sig` or whose `key_ops` lacks
+`verify` (`KEY_NOT_FOUND`), so a set created with `use: 'enc'` never verifies a signature.
 
 ## Example — full rotation flow
 

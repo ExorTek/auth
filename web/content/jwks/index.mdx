@@ -93,7 +93,7 @@ const { payload } = await verify(token, resolver, { alg: ['ES256'] });
 - **Concurrent coalescing** — multiple callers waiting on the same fetch share a single request.
 - **`staleWhileError`** — serve stale cached keys when refetch fails.
 - **`AbortSignal` passthrough** — caller-provided signal forwarded to fetch.
-- **`onInvalidKey` callback** — fires on kid-not-found or alg mismatch for logging/metrics.
+- **`onInvalidKey` callback** — fires on kid-not-found, alg mismatch or an unimportable key, for logging/metrics.
 - **LRU eviction** — `KeyObject` cache uses LRU, not FIFO.
 - **`reload()`** / **`cachedKids()`** — manual cache control.
 

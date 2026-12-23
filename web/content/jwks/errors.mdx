@@ -16,9 +16,9 @@ import { JwksError, ErrorCode } from '@exortek/jwks';
 
 | Code | HTTP Status | When |
 |---|---|---|
-| `INVALID_ARGUMENT` | 400 | Bad options — wrong type, missing required field, unsupported algorithm |
+| `INVALID_ARGUMENT` | 400 | Bad options — wrong type, missing required field, unsupported algorithm or curve, a URI with credentials, a host `allowHost` refuses |
 | `FETCH_FAILED` | 502 | Remote JWKS fetch failed — network error, non-ok response, invalid body, timeout |
-| `KEY_NOT_FOUND` | 401 | No key with the requested `kid` in the JWKS, or the key is not a signature key |
+| `KEY_NOT_FOUND` | 401 | No key with the requested `kid` in the JWKS, the key is not a signature key, or it cannot be imported (`cause` holds the import error) |
 | `ALG_MISMATCH` | 401 | A key with the requested `kid` exists but its `alg` differs from the token's |
 
 Renamed in 2.0.0: `KID_NOT_FOUND` → `KEY_NOT_FOUND`; `ErrorCode.KID_NOT_FOUND` remains as a deprecated alias with the new value.
