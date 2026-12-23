@@ -52,7 +52,6 @@ export function sliding(config) {
       const previousCount = previous ? Number(previous.count) || 0 : 0;
 
       const interpolated = current.count + previousCount * (1 - positionInWindow);
-      const reset = new Date(now + Math.ceil(windowMs * (1 - positionInWindow)));
 
       if (interpolated > limit) {
         // Roll back the tentative increment so future checks report the
@@ -71,12 +70,13 @@ export function sliding(config) {
         } else {
           await store.set(currentKey, current.count - 1, Math.max(1, current.expiresAt - now), hint);
         }
+        const waitMs = slidingWaitMs(current.count - 1, previousCount, positionInWindow, limit, windowMs);
         return {
           allowed: false,
           remaining: 0,
           ...quota,
-          reset,
-          retryAfter: Math.max(1, Math.ceil(((interpolated - limit) / limit) * (windowMs / 1000))),
+          reset: new Date(now + waitMs),
+          retryAfter: Math.max(1, Math.ceil(waitMs / 1000)),
         };
       }
 
@@ -84,9 +84,40 @@ export function sliding(config) {
         allowed: true,
         remaining: Math.max(0, Math.floor(limit - interpolated)),
         ...quota,
-        reset,
+        reset: new Date(now + Math.ceil(windowMs * (1 - positionInWindow))),
         retryAfter: null,
       };
     },
   };
+}
+
+/**
+ * Milliseconds until a denied caller's next request is allowed, given the
+ * counts left after the roll-back. `Retry-After` and `reset` are both taken
+ * from it, so a client that waits as told is admitted on its next try.
+ *
+ * - The current window has room (`current + 1 <= limit`): only the weighted
+ *   share of the previous window blocks, and it shrinks as the window slides;
+ *   the request fits once `current + 1 + previous × (1 − pos) <= limit`.
+ * - The current window is full: nothing decays until it ends, and its hits
+ *   then weigh in as the previous window; the request fits once
+ *   `1 + current × (1 − pos) <= limit` in the next window.
+ *
+ * @param {number} current  hits in the current window, without the denied one
+ * @param {number} previous hits in the previous window
+ * @param {number} pos      position in the current window, 0..1
+ * @param {number} limit
+ * @param {number} windowMs
+ * @returns {number}
+ */
+function slidingWaitMs(current, previous, pos, limit, windowMs) {
+  let wait;
+  if (current + 1 <= limit) {
+    const fitsAt = previous > 0 ? 1 - (limit - current - 1) / previous : pos;
+    wait = Math.max(0, fitsAt - pos) * windowMs;
+  } else {
+    wait = (1 - pos) * windowMs + Math.max(0, 1 - (limit - 1) / current) * windowMs;
+  }
+  // One millisecond over the exact point keeps float rounding on the right side.
+  return Math.ceil(wait) + 1;
 }
