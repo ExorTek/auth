@@ -197,7 +197,7 @@ import { OtpError, ErrorCode } from '@exortek/otp'
 try {
   totp(malformedSecret)
 } catch (err) {
-  if (err instanceof OtpError && err.code === ErrorCode.INVALID_SECRET) { … }
+  if (err instanceof OtpError && err.code === ErrorCode.INVALID_SECRET) { /* … */ }
 }
 ```
 
@@ -276,8 +276,12 @@ TOTP with a 6-digit code and `window: 1` gives an attacker a 3/1,000,000 chance 
 and you'll want a throttle in front:
 
 ```js
+import { verifyTotp } from '@exortek/otp';
 import { rateLimit } from '@exortek/security';
 
+// Two stores: the limiter's own counter store, and the replay-guard store verifyTotp uses.
+// rateLimit.sliding() returns { namespace, check } and has no .store, so keep your own reference.
+const replayStore = rateLimit.stores.memory(); // Redis when you run more than one process
 const throttle = rateLimit.sliding({
   requests: 5,
   window: '10m',
@@ -289,7 +293,7 @@ async function verify(userId, code, secret) {
   if (!rl.allowed) throw new Error(`retry in ${rl.retryAfter}s`);
   return verifyTotp(code, secret, {
     window: 1,
-    replay: { store: throttle.store, key: `user:${userId}` },
+    replay: { store: replayStore, key: `user:${userId}` },
   });
 }
 ```
