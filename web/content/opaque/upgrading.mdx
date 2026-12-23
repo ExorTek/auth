@@ -37,12 +37,17 @@ still accepted.
 | `memoryStore({ sweepMs })` and `maxEntries` | Not checked. `sweepMs: 0` started a 1 ms timer. | Must be positive integers, else `OpaqueError` `INVALID_ARGUMENT` | Pass valid numbers or leave the defaults. |
 | `create` with `expiresIn` of `0` or a negative value | Minted an already expired token | Throws `OpaqueError` `INVALID_ARGUMENT` | Pass a positive duration, or `null` for a non-expiring token. |
 | `create` with an `expiresIn` that does not parse | Plain `Error` or `TypeError` | `OpaqueError` `INVALID_ARGUMENT` | Branch on `err.code`. |
-| `create` with `metadata` | Not checked | Must be an object, and may not use the key `_exp` | Rename a `_exp` key in your metadata. |
+| `create` with `metadata` | Not checked | Must be an object, and may not use the keys `_exp` or `_iat` | Rename a `_exp` or `_iat` key in your metadata. |
 | Expiry enforcement | Left to the store | `create` stores the absolute expiry in the record (`_exp`). `verify` checks it and strips it from `metadata`. | Nothing. An expired token still reports `reason: 'not_found'`. |
 | `generate({ format })` or `generator` set to a name like `'toString'` | Returned a constant string such as `"[object Object]"` | Throws `OpaqueError` `INVALID_ARGUMENT` | Use one of the listed formats and generators. |
 | `introspectionHandler` / `revocationHandler` `onError` | Received the raw store error | Receives an `OpaqueError` (`STORE_ERROR` or `STORE_FULL`), original on `err.cause` | Update logging that reads driver fields. The HTTP response is unchanged. |
 | `ErrorCode` enum | `INVALID_ARGUMENT` | Adds `STORE_ERROR` and `STORE_FULL` | Add the new codes to any exhaustive `switch`. |
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node first. |
+| `now` in `create` / `verify` | `NaN`, `null` or a string was accepted and disabled the expiry check | Must be a finite number, else `INVALID_ARGUMENT`. A stored `_exp` that is not a number counts as expired | Pass a number, or leave `now` out. |
+| `hashAlgo` | Any digest `@exortek/crypto` knows, md5 and sha1 included | `'sha256'`, `'sha384'` or `'sha512'`, else `INVALID_ARGUMENT` (handlers check it when built) | Move tokens hashed with another digest by reissuing them. |
+| `generate` / `create` size | No upper bound on `bytes` / `length`; a huge value failed with a raw runtime error | `bytes` at most 128, alphanumeric `length` at most 256, a minted token at most 512 characters; else `INVALID_ARGUMENT` | Use a smaller size or a shorter `prefix` / `version` / `type`. |
+| `verify` / `revoke` with a token over 512 characters | Hashed and looked up | `not_found` / `false` without touching the store | Nothing. |
+| Introspection reply for an active token | Metadata and `active` | Also `exp` and `iat` (seconds) from the record; the record gains `_iat` | Nothing, unless a test compares the whole body. |
 
 Also new and not breaking: `verify` accepts a `now` clock override for tests, and the
 memory store exposes `_stop()` next to `stop()`.
