@@ -4,7 +4,7 @@ import { encryptAsymmetric, decryptAsymmetric } from './asymmetric.js';
 import { encryptHybrid, decryptHybrid } from './hybrid.js';
 import { deriveSharedSecret } from './derive.js';
 import { encryptWithPassphrase, decryptWithPassphrase } from './passphrase.js';
-import { seal, unseal } from './seal.js';
+import { seal, unseal, clearSealKeyCache } from './seal.js';
 import { SYMMETRIC_ALGOS, ASYMMETRIC_ALGOS, KEY_AGREEMENT_ALGOS } from './algorithms.js';
 import { encrypt, decrypt } from './polymorphic.js';
 
@@ -43,6 +43,7 @@ export const cipher = Object.freeze({
   deriveSharedSecret,
   seal,
   unseal,
+  clearSealKeyCache,
   SYMMETRIC_ALGOS,
   ASYMMETRIC_ALGOS,
   KEY_AGREEMENT_ALGOS,
@@ -64,6 +65,7 @@ export {
   deriveSharedSecret,
   seal,
   unseal,
+  clearSealKeyCache,
   SYMMETRIC_ALGOS,
   ASYMMETRIC_ALGOS,
   KEY_AGREEMENT_ALGOS,
