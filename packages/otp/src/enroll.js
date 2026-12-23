@@ -1,7 +1,7 @@
 import { generateSecret } from './secret.js';
 import { provisioningUri } from './uri.js';
 import { backupCodes, hashBackupCodes } from './backup.js';
-import { assertNonEmptyString, assertObject } from './internal/guards.js';
+import { assertNonEmptyString, assertObject, invalidArgument } from './internal/guards.js';
 
 /**
  * @typedef {object} EnrollOptions
@@ -17,6 +17,8 @@ import { assertNonEmptyString, assertObject } from './internal/guards.js';
  * @property {import('./hotp.js').OtpAlgorithm} [algorithm='SHA1']
  * @property {import('./secret.js').SecretOptions} [secretOptions]
  *   Overrides for the underlying `generateSecret` call — bytes, encoding.
+ *   `encoding` must be `'base32'` (default) or `'base32padded'`: the URI
+ *   carries the secret as base32.
  * @property {number} [backupCodeCount=10]
  *   Set to `0` to skip generating backup codes.
  * @property {import('./backup.js').BackupCodesOptions} [backupCodeOptions]
@@ -61,6 +63,15 @@ export function enroll(options) {
   assertNonEmptyString(options.label, 'enroll.options.label');
   const type = options.type ?? 'totp';
   const backupCodeCount = options.backupCodeCount ?? 10;
+  // The URI carries the secret as base32, the only form authenticator apps
+  // read. A hex or raw secret would only fail later inside provisioningUri,
+  // with a message about an option the caller never passed.
+  const encoding = options.secretOptions?.encoding;
+  if (encoding !== undefined && encoding !== 'base32' && encoding !== 'base32padded') {
+    throw invalidArgument(
+      `enroll.options.secretOptions.encoding must be 'base32' or 'base32padded' (authenticator apps read base32 only); got ${JSON.stringify(encoding)}`,
+    );
+  }
 
   const secret = /** @type {string} */ (generateSecret(options.secretOptions));
   const uri = provisioningUri({

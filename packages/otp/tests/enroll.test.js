@@ -36,10 +36,19 @@ test('enroll: threads secretOptions through to generateSecret', () => {
 });
 
 test('enroll: refuses a non-base32 secret encoding (authenticator apps only read base32)', () => {
-  assert.throws(
-    () => enroll({ label: 'alice', secretOptions: { bytes: 32, encoding: 'hex' } }),
-    err => err.code === 'INVALID_ARGUMENT',
-  );
+  for (const encoding of ['hex', 'raw']) {
+    assert.throws(() => enroll({ label: 'alice', secretOptions: { bytes: 32, encoding } }), {
+      name: 'OtpError',
+      code: 'INVALID_ARGUMENT',
+      message: /^enroll\.options\.secretOptions\.encoding must be 'base32' or 'base32padded'/,
+    });
+  }
+});
+
+test('enroll: base32padded secrets still enrol', () => {
+  const bundle = enroll({ label: 'alice', secretOptions: { encoding: 'base32padded' } });
+  assert.match(bundle.secret, /^[A-Z2-7]+=*$/);
+  assert.ok(bundle.uri.includes('secret='));
 });
 
 test('enroll: hotp variant emits counter', () => {
