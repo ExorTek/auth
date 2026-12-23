@@ -635,3 +635,55 @@ test('maxPendingPerEmail validates its value and needs listByEmail', async () =>
     store._stop();
   }
 });
+
+test('a consume reply other than true/1/false/0/null is a STORE_ERROR, never a success', async () => {
+  const store = memoryStore();
+  try {
+    for (const reply of ['OK', { ok: 1 }, 2, undefined]) {
+      const { token } = await mint(store, 'reply@example.com', { maxPendingPerEmail: Infinity });
+      const odd = { ...store, consume: async () => reply };
+      await assert.rejects(
+        verifyMagicLink(token, { secret: SECRET, store: odd }),
+        err => err instanceof MagicLinkError && err.code === ErrorCode.STORE_ERROR,
+        String(reply),
+      );
+    }
+    for (const [reply, valid] of [
+      [true, true],
+      [1, true],
+      [false, false],
+      [0, false],
+      [null, false],
+    ]) {
+      const { token } = await mint(store, 'reply@example.com', { maxPendingPerEmail: Infinity });
+      const res = await verifyMagicLink(token, { secret: SECRET, store: { ...store, consume: async () => reply } });
+      assert.equal(res.valid, valid, String(reply));
+      if (!valid) assert.equal(res.reason, 'consumed');
+    }
+  } finally {
+    store._stop();
+  }
+});
+
+test('addresses with control characters, angle brackets or quotes are refused', async () => {
+  const store = memoryStore();
+  try {
+    for (const email of [
+      'a\u0000@b.co',
+      'a\u0008@b.co',
+      'a@b.co\u0085',
+      '<a@b.co>',
+      '"a"@b.co',
+      'a@b.co\r\nBcc: x@y.z',
+    ]) {
+      await assert.rejects(
+        mint(store, email),
+        err => err instanceof MagicLinkError && err.code === ErrorCode.INVALID_ARGUMENT,
+        JSON.stringify(email),
+      );
+      await assert.rejects(listPendingForEmail(email, { store }), err => err.code === ErrorCode.INVALID_ARGUMENT);
+    }
+  } finally {
+    store._stop();
+  }
+});

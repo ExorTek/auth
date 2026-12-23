@@ -9,7 +9,16 @@
  */
 
 import { timingSafeEqual } from '@exortek/shared/timing-safe';
-import { isArray, isFunction, isInteger, isNumber, isObject, isString, isUndefined } from '@exortek/shared/predicates';
+import {
+  isArray,
+  isBoolean,
+  isFunction,
+  isInteger,
+  isNumber,
+  isObject,
+  isString,
+  isUndefined,
+} from '@exortek/shared/predicates';
 
 import { MagicLinkError, ErrorCode } from './errors.js';
 import { coerceSecret, invalidArgument, assertNonEmptyString, assertStore, parseDuration } from './internal/guards.js';
@@ -29,6 +38,10 @@ export { MagicLinkError, ErrorCode } from './errors.js';
 export { DEFAULT_PREFIX, hashEmailValue } from './token.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Characters no address handed to a mailer or a store key should carry: C0 and
+// C1 controls (header and log injection), angle brackets and quotes (a display
+// name or a quoted local part smuggled into the address field).
+const UNSAFE_EMAIL_CHARS = /[\p{Cc}<>"]/u;
 
 const STORE_METHODS = ['put', 'getById', 'consume'];
 const invalidPrefix = (/** @type {string} */ msg) => new MagicLinkError(ErrorCode.INVALID_PREFIX, msg);
@@ -52,6 +65,8 @@ const invalidPrefix = (/** @type {string} */ msg) => new MagicLinkError(ErrorCod
  *   Atomic compare-and-set. Returns `true` when this call marked the
  *   record consumed for the first time; `false` on every subsequent
  *   call (including when the record doesn't exist / already consumed).
+ *   `1`, `0` and `null` are read as `true`, `false` and `false`; any other
+ *   reply is a `STORE_ERROR`, never a success.
  * @property {(email: string, ttlMs: number, hint?: { limit?: number }) => Promise<{ count: number }>} [incrRate]
  *   Optional per-email rate-limit counter. First call for a fresh
  *   key returns `{ count: 1 }`; subsequent calls before expiry return
@@ -140,6 +155,12 @@ const invalidPrefix = (/** @type {string} */ msg) => new MagicLinkError(ErrorCod
  *   half-authenticated session).
  * @property {string} [prefix]                Must match create-time prefix.
  *   The default also accepts unexpired `mlink_v1` tokens.
+ * @property {boolean} [acceptLegacy=true]
+ *   Also verify links issued before v2, which were signed with the raw
+ *   secret (`mlink_v1`, or a custom prefix tried with the raw secret after
+ *   the sub-key fails). Such links live at most `maxExpiresIn` (24 h by
+ *   default), so set `false` once that long has passed since upgrading.
+ *   The default will become `false` in the next major.
  * @property {number} [now]
  */
 
@@ -267,8 +288,12 @@ export async function verifyMagicLink(token, options) {
     ? DEFAULT_PREFIX
     : assertPrefix(/** @type {string} */ (options.prefix), 'verifyMagicLink.options.prefix', invalidPrefix);
   const consume = options.consume !== false; // default true
+  if (!isUndefined(options.acceptLegacy) && !isBoolean(options.acceptLegacy)) {
+    throw invalidArgument('verifyMagicLink.options.acceptLegacy must be a boolean when provided');
+  }
+  const acceptLegacy = options.acceptLegacy !== false; // default true
 
-  const parsed = decodeVersioned(token, secret, prefix);
+  const parsed = decodeVersioned(token, secret, prefix, acceptLegacy);
   if ('reason' in parsed) {
     return { valid: false, reason: parsed.reason };
   }
@@ -324,14 +349,23 @@ export async function verifyMagicLink(token, options) {
   }
 
   if (consume) {
+    /** @type {unknown} */
     let ok;
     try {
       ok = await options.store.consume(payload.id);
     } catch {
       return { valid: false, reason: 'store_unavailable' };
     }
-    if (!ok) {
-      return { valid: false, reason: 'consumed' };
+    if (ok !== true && ok !== 1) {
+      if (ok === false || ok === 0 || ok === null) {
+        return { valid: false, reason: 'consumed' };
+      }
+      // A driver reply passed through ('OK', a row object) is not "this call
+      // consumed the link": reading it as truthy would make every link reusable.
+      throw new MagicLinkError(
+        ErrorCode.STORE_ERROR,
+        'store.consume must resolve to true or false (1 or 0); got another value',
+      );
     }
   }
 
@@ -405,7 +439,7 @@ function _now(/** @type {number | undefined} */ override) {
 function _requireEmail(/** @type {unknown} */ v, /** @type {string} */ name) {
   // Reject over-long input before the regex (RFC 5321 caps an address at 254
   // chars) so no pathological string can reach EMAIL_RE at all.
-  if (!isString(v) || v.length > 254 || !EMAIL_RE.test(v.trim())) {
+  if (!isString(v) || v.length > 254 || UNSAFE_EMAIL_CHARS.test(v) || !EMAIL_RE.test(v.trim())) {
     throw invalidArgument(`${name} must be a well-formed email address`);
   }
   return normalizeEmail(v);

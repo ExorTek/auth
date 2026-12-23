@@ -160,3 +160,24 @@ for (const prefix of ['mlink_v1', 'mlink_v2']) {
       assert.equal(parse(token).prefix, 'mlink_v2');
     }));
 }
+
+for (const [name, fixture, prefix] of [
+  ['default prefix', V1, undefined],
+  ['custom prefix', V1_CUSTOM, 'login_v1'],
+]) {
+  test(`acceptLegacy: false refuses a raw-secret v1 token — ${name}`, () =>
+    withStore(async store => {
+      await store.put({ ...fixture.record });
+      assert.deepEqual(await verify(fixture.token, store, { prefix, acceptLegacy: false }), {
+        valid: false,
+        reason: 'bad_signature',
+      });
+      const { token } = await create(store, { prefix });
+      assert.equal((await verify(token, store, { prefix, acceptLegacy: false })).valid, true);
+    }));
+}
+
+test('acceptLegacy must be a boolean', () =>
+  withStore(async store => {
+    await assert.rejects(verify(V1.token, store, { acceptLegacy: 'no' }), err => err.code === 'INVALID_ARGUMENT');
+  }));

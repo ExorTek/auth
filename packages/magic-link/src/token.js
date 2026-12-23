@@ -144,17 +144,23 @@ export function decode(token, key, prefix = DEFAULT_PREFIX) {
  * With a default prefix (either version) the token's own prefix picks
  * the key, so a tag never verifies under the other version's key. A
  * custom prefix carries no version: the sub-key is tried first, then
- * the raw secret for links issued before v2.
+ * the raw secret for links issued before v2. With `acceptLegacy` false
+ * the raw secret is never tried and an `mlink_v1` token is a bad signature.
  *
  * @param {string} token
  * @param {Buffer} secret
  * @param {string} prefix
+ * @param {boolean} [acceptLegacy=true]
  * @returns {{ payload: object, emailKey: Buffer } | { reason: 'malformed' | 'bad_signature' }}
  */
-export function decodeVersioned(token, secret, prefix) {
+export function decodeVersioned(token, secret, prefix, acceptLegacy = true) {
   const keys = deriveKeys(secret);
   if (isDefaultPrefix(prefix)) {
     const isV2 = isString(token) && token.startsWith(`${DEFAULT_PREFIX}.`);
+    if (!isV2 && !acceptLegacy) {
+      const isV1 = isString(token) && token.startsWith(`${LEGACY_PREFIX}.`);
+      return { reason: isV1 ? 'bad_signature' : 'malformed' };
+    }
     const parsed = isV2 ? decode(token, keys.sig, DEFAULT_PREFIX) : decode(token, secret, LEGACY_PREFIX);
     return 'reason' in parsed ? parsed : { payload: parsed.payload, emailKey: isV2 ? keys.email : secret };
   }
@@ -162,7 +168,7 @@ export function decodeVersioned(token, secret, prefix) {
   if (!('reason' in parsed)) {
     return { payload: parsed.payload, emailKey: keys.email };
   }
-  if (parsed.reason !== 'bad_signature') {
+  if (parsed.reason !== 'bad_signature' || !acceptLegacy) {
     return parsed;
   }
   const legacy = decode(token, secret, prefix);
