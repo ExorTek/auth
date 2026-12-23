@@ -250,3 +250,14 @@ test("verifyJson: a resolver that does not know one signer's key moves on to the
   );
   assert.equal(calls, 1);
 });
+
+test('verifyJson: the size guard counts the decoded members, still refusing a 70 kB JWS', async () => {
+  const key = randomBytes(32);
+  const jws = await signJson({ blob: 'x'.repeat(70_000) }, [{ key, options: { alg: 'HS256' } }]);
+  await assert.rejects(verifyJson(jws, key, { alg: ['HS256'] }), err => err.code === 'TOKEN_TOO_LARGE');
+  const ok = await verifyJson(jws, key, { alg: ['HS256'], maxTokenSize: 200_000 });
+  assert.equal(ok.payload.blob.length, 70_000);
+  // members that are never read do not count
+  const small = await signJson({ a: 1 }, [{ key, options: { alg: 'HS256' } }]);
+  await verifyJson({ ...small, ignored: 'y'.repeat(70_000) }, key, { alg: ['HS256'] });
+});

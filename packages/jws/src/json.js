@@ -10,7 +10,7 @@
  */
 
 import { isArray, isObject, isString } from '@exortek/shared/predicates';
-import { DEFAULT_MAX_JSON_SIZE, assertTokenSize } from '@exortek/shared/token-size';
+import { DEFAULT_MAX_JSON_SIZE } from '@exortek/shared/token-size';
 
 import { JwsError, ErrorCode } from './internal/errors.js';
 import { assertNonEmptyString, assertPositiveInt } from './internal/guards.js';
@@ -120,22 +120,29 @@ export async function verifyJson(jwsJson, keyish, options) {
 
   // Bound the work before decoding anything: every signature is a
   // signature verification, and the payload is decoded up front.
-  assertTokenSize(
-    JSON.stringify(jwsJson),
-    readVerifyLimits(options, 'verifyJson', DEFAULT_MAX_JSON_SIZE),
-    (bytes, max) =>
-      new JwsError(ErrorCode.TOKEN_TOO_LARGE, `verifyJson: JWS is ${bytes} bytes, exceeds maxTokenSize=${max}`),
-  );
+  const maxTokenSize = readVerifyLimits(options, 'verifyJson', DEFAULT_MAX_JSON_SIZE);
+  const maxSignatures = options.maxSignatures ?? DEFAULT_MAX_SIGNATURES;
+  assertPositiveInt(maxSignatures, 'verifyJson.options.maxSignatures');
   const sigList = _extractSignatures(jwsJson);
   if (sigList.length === 0) {
     throw new JwsError(ErrorCode.INVALID_TOKEN, 'verifyJson: JWS carries no signatures');
   }
-  const maxSignatures = options.maxSignatures ?? DEFAULT_MAX_SIGNATURES;
-  assertPositiveInt(maxSignatures, 'verifyJson.options.maxSignatures');
   if (sigList.length > maxSignatures) {
     throw new JwsError(
       ErrorCode.INVALID_TOKEN,
       `verifyJson: JWS carries ${sigList.length} signatures, exceeds maxSignatures=${maxSignatures}`,
+    );
+  }
+  // The size of the members that are decoded and verified; summing them
+  // costs nothing next to re-serialising the whole object to measure it.
+  const size = sigList.reduce(
+    (total, sig) => total + _byteLength(sig.protected) + _byteLength(sig.signature),
+    Buffer.byteLength(encPayload, 'utf8'),
+  );
+  if (size > maxTokenSize) {
+    throw new JwsError(
+      ErrorCode.TOKEN_TOO_LARGE,
+      `verifyJson: JWS is ${size} bytes, exceeds maxTokenSize=${maxTokenSize}`,
     );
   }
 
@@ -158,6 +165,14 @@ export async function verifyJson(jwsJson, keyish, options) {
     lastError ||
     new JwsError(ErrorCode.INVALID_SIGNATURE, `verifyJson: no signature verified (tried ${sigList.length})`)
   );
+}
+
+/**
+ * @param {unknown} value
+ * @returns {number} UTF-8 byte length of a string member, 0 for anything else
+ */
+function _byteLength(value) {
+  return isString(value) ? Buffer.byteLength(value, 'utf8') : 0;
 }
 
 /**
