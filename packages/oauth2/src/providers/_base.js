@@ -19,6 +19,9 @@ export const WarningCode = Object.freeze({
   PKCE_UNSUPPORTED: 'PKCE_UNSUPPORTED',
   SCOPE_NARROWED: 'SCOPE_NARROWED',
   EMAIL_UNVERIFIED: 'EMAIL_UNVERIFIED',
+  // The secondary email endpoint (GitHub, Bitbucket) refused the call, e.g.
+  // for a token without the email scope; the login has no verified email.
+  EMAIL_UNAVAILABLE: 'EMAIL_UNAVAILABLE',
 });
 
 /** Sent where a provider's API refuses requests without a `User-Agent`. */

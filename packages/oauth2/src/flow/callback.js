@@ -59,7 +59,7 @@ export async function handleCallback(provider, opts) {
   warnNarrowedScope(warnings, provider, session, tokens);
 
   const idTokenClaims = provider.kind === 'oidc' ? await verifyIdentity(provider, ep, tokens, opts) : undefined;
-  const { raw, userinfo } = await fetchProfile(provider, ep, tokens, idTokenClaims);
+  const { raw, userinfo } = await fetchProfile(provider, ep, tokens, idTokenClaims, warnings);
   const user = resolveUser(provider, raw, idTokenClaims, opts, warnings);
   return { tokens, user, warnings, idTokenClaims, userinfo };
 }
@@ -270,15 +270,20 @@ async function verifyIdentity(provider, ep, tokens, { query, session, clockToler
 
 /**
  * Start from the id_token claims (Apple has no userinfo) and layer the
- * userinfo endpoint on top when there is one.
+ * userinfo endpoint on top when there is one. A secondary email endpoint
+ * (GitHub, Bitbucket) is called at the same time; it is optional, so an
+ * error answer there (a token without the email scope) leaves the login
+ * without the list and adds an `EMAIL_UNAVAILABLE` warning. A transport
+ * failure still fails the login.
  *
  * @param {ResolvedProvider} provider
  * @param {ResolvedEndpoints} ep
  * @param {Record<string, unknown>} tokens
  * @param {Record<string, unknown> | undefined} idClaims
+ * @param {Warning[]} warnings
  * @returns {Promise<{ raw: Record<string, unknown>, userinfo: Record<string, unknown> | undefined }>}
  */
-async function fetchProfile(provider, ep, tokens, idClaims) {
+async function fetchProfile(provider, ep, tokens, idClaims, warnings) {
   /** @type {Record<string, unknown>} */
   let raw = idClaims ? { ...idClaims } : {};
   if (!isNonEmptyString(ep.userinfoEndpoint) || !isNonEmptyString(tokens.access_token)) {
@@ -291,7 +296,11 @@ async function fetchProfile(provider, ep, tokens, idClaims) {
       { headers: provider.def.userinfoHeaders ?? provider.def.tokenHeaders, errorCode: ErrorCode.USERINFO_FAILED },
     );
 
-  const userinfo = await get(ep.userinfoEndpoint);
+  const emailEndpoint = provider.def.emailEndpoint;
+  const [userinfo, emails] = await Promise.all([
+    get(ep.userinfoEndpoint),
+    isNonEmptyString(emailEndpoint) ? optionalEmails(get(emailEndpoint), provider, warnings) : undefined,
+  ]);
   // OIDC Core §5.3.2: the UserInfo `sub` MUST be present and MUST be the
   // id_token subject, or none of the response may be used.
   if (idClaims && (!isNonEmptyString(userinfo.sub) || userinfo.sub !== idClaims.sub)) {
@@ -299,12 +308,31 @@ async function fetchProfile(provider, ep, tokens, idClaims) {
   }
   // Spread, not Object.assign: a `__proto__` member must stay plain data.
   raw = { ...raw, ...userinfo };
-
-  // github-style secondary email fetch.
-  if (isNonEmptyString(provider.def.emailEndpoint)) {
-    raw.emails = await get(provider.def.emailEndpoint);
+  if (emails !== undefined) {
+    raw.emails = emails;
   }
   return { raw, userinfo };
+}
+
+/**
+ * @param {Promise<Record<string, unknown>>} call  the secondary email request
+ * @param {ResolvedProvider} provider
+ * @param {Warning[]} warnings
+ * @returns {Promise<Record<string, unknown> | undefined>}
+ */
+async function optionalEmails(call, provider, warnings) {
+  try {
+    return await call;
+  } catch (err) {
+    if (!(err instanceof OAuth2Error) || err.code !== ErrorCode.USERINFO_FAILED) {
+      throw err;
+    }
+    warnings.push({
+      code: WarningCode.EMAIL_UNAVAILABLE,
+      message: `${provider.id} did not return the email list; the login has no verified email`,
+    });
+    return undefined;
+  }
 }
 
 /**
