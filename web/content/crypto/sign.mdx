@@ -13,23 +13,29 @@ correct signature encoding for JWT / JWS interop, and SPKI key fingerprints.
 <Tabs items={['ESM', 'CommonJS']}>
   <Tabs.Tab>
     ```js
+    import { signatures } from '@exortek/crypto'
+    // or individually
     import { sign, verify, generateSignKeyPair, thumbprint,
-             SIGN_ALGOS } from '@exortek/crypto'
+             SIGN_ALGOS } from '@exortek/crypto/sign'
     ```
   </Tabs.Tab>
   <Tabs.Tab>
     ```js
+    const { signatures } = require('@exortek/crypto')
+    // or individually
     const { sign, verify, generateSignKeyPair, thumbprint,
-            SIGN_ALGOS } = require('@exortek/crypto')
+            SIGN_ALGOS } = require('@exortek/crypto/sign')
     ```
   </Tabs.Tab>
 </Tabs>
 
+The same functions are also exported from the package root (`import { sign, verify } from '@exortek/crypto'`).
+
 <Callout type="warning">
   **`generateSignKeyPair` is async — `await` it.** Passing a bare
   `Promise` where a `KeyObject` is expected throws
-  `INVALID_KEY: key must be a KeyObject; got a Promise — did you forget
-  "await"?`.
+  `INVALID_KEY: privateKey must be a private KeyObject; got a Promise — did
+  you forget "await"?`.
 
 ```js
 const kp = await generateSignKeyPair('es256'); // ← await here
@@ -134,8 +140,11 @@ Compute a signature over `data` with `privateKey` and the chosen algorithm.
 const kp = await generateSignKeyPair('es256');
 
 const sig = sign('claim=1', kp.privateKey, { algo: 'es256' }); // Buffer
-const sigStr = sign(header + '.' + payload, kp.privateKey, { algo: 'ps256', encoding: 'base64url' }); // JWS-ready
+const sigStr = sign('header.payload', kp.privateKey, { algo: 'es256', encoding: 'base64url' }); // JWS-ready string
 ```
+
+The key must match `algo`: an ES256 pair signs only with `es256`. For `ps256`, generate the pair with
+`generateSignKeyPair('ps256')`; any other key throws `INVALID_KEY`.
 
 **ECDSA encoding matters.** ECDSA signatures come in two shapes — DER (ASN.1-encoded, Node's default) and IEEE-P1363
 (raw R‖S, what JOSE/JWS expects). This library uses **IEEE-P1363 for every `es*` algorithm**, so `sign` output is
@@ -174,8 +183,8 @@ malformed ASN.1 all resolve to `false` (not a thrown error).
 const ok = verify('claim=1', sig, kp.publicKey, { algo: 'es256' });
 if (!ok) throw new Error('bad signature');
 
-// Signature as a base64url string (JWS-style)
-const ok = verify(payload, sigStr, kp.publicKey, { algo: 'ps256', encoding: 'base64url' });
+// Signature as a base64url string (JWS-style); a string is read as base64url by default
+const okStr = verify('header.payload', sigStr, kp.publicKey, { algo: 'es256' });
 ```
 
 Only **argument type errors** or **wrong `KeyObject` types** throw:
@@ -202,8 +211,8 @@ thumbprint(key: KeyObject,
            }): string | Buffer
 ```
 
-Compute a stable, short fingerprint of a public key — the value you put in a JWT's `kid` header so verifiers know which
-key to use.
+Compute a stable, short fingerprint of a public key — a key id of your own (`kid`) that tells your verifiers which key to
+use. It is not the RFC 7638 JWK thumbprint; for that, use `@exortek/jwk` (see the note below).
 
 Accepts either a public `KeyObject` (thumbprint of the key itself) or a private `KeyObject` (thumbprint of the paired
 public key).
@@ -217,8 +226,7 @@ const kid = thumbprint(kp.publicKey);
 thumbprint(kp.publicKey, { encoding: 'hex' }).slice(0, 16); // '3a7f8b2c9d1e4f56'
 ```
 
-Default output is base64url — matches the format most JWT libraries emit for `kid`. Options let you switch encoding or
-hash.
+Default output is base64url. Options let you switch encoding or hash.
 
 <Callout type="info">
   **This is a fingerprint of the DER-encoded SubjectPublicKeyInfo**, not the RFC 7638 JWK thumbprint: the two give
@@ -303,8 +311,8 @@ after the longest- lived token has passed its `exp`.
 ## Common mistakes
 
 <Callout type="error">
-  **Forgetting `await` on `generateSignKeyPair`.** You'll hit `INVALID_KEY: key must be a KeyObject; got a Promise — did
-  you forget "await"?` at `sign` / `verify` / `thumbprint`.
+  **Forgetting `await` on `generateSignKeyPair`.** You'll hit `INVALID_KEY` at `sign` (`privateKey must be a private
+  KeyObject; got a Promise — did you forget "await"?`), at `verify` (the same, for `publicKey`) and at `thumbprint`.
 </Callout>
 
 <Callout type="error">
@@ -313,9 +321,9 @@ after the longest- lived token has passed its `exp`.
 </Callout>
 
 <Callout type="error">
-  **Handing a raw signature Buffer where a base64url string is expected (or vice versa).** `verify` accepts both, but
-  you must set `options.encoding` when passing a string. If you signed with `encoding: 'base64url'`, verify with the
-  same.
+  **Handing a raw signature Buffer where a base64url string is expected (or vice versa).** `verify` accepts both. A
+  string signature is read as base64url unless `options.encoding` says otherwise, so if you signed with
+  `encoding: 'hex'` or `'base64'`, verify with the same.
 </Callout>
 
 <Callout type="warning">
