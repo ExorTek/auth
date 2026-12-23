@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { totp, verifyTotp, remainingSeconds, OtpError } from '../src/index.js';
+import { totp, verifyTotp, verifyTotpDetailed, remainingSeconds, OtpError } from '../src/index.js';
 
 // RFC 6238 Appendix B — official test vectors.
 // SHA-1 uses 20-byte ASCII "12345678901234567890"
@@ -198,5 +198,28 @@ test('totp / verifyTotp: a too-short secret throws INVALID_SECRET', async () => 
   await assert.rejects(() => verifyTotp('501315', Buffer.alloc(0)), { code: 'INVALID_SECRET' });
   await assert.rejects(() => verifyTotp('501315', Buffer.alloc(12, 1), { minSecretBytes: 16 }), {
     code: 'INVALID_SECRET',
+  });
+});
+
+test('timestamp must be a finite non-negative number of ms', async () => {
+  const bad = [1e300, String(Date.now()), -1, Number.NaN, Infinity, 2 ** 53];
+  for (const timestamp of bad) {
+    const check = err => {
+      assert.ok(err instanceof OtpError, `${String(timestamp)}: ${err}`);
+      assert.equal(err.code, 'INVALID_ARGUMENT');
+      assert.match(err.message, /options\.timestamp|timestamp must be/);
+      return true;
+    };
+    await assert.rejects(verifyTotp('123456', SHA1_SECRET, { timestamp }), check);
+    await assert.rejects(verifyTotpDetailed('123456', SHA1_SECRET, { timestamp }), check);
+    assert.throws(() => totp(SHA1_SECRET, { timestamp }), check);
+    assert.throws(() => remainingSeconds(30, timestamp), check);
+  }
+});
+
+test('verifyTotp: a t0 that pushes the time step past 2^53 throws INVALID_ARGUMENT', async () => {
+  await assert.rejects(verifyTotp('123456', SHA1_SECRET, { timestamp: 0, t0: -1e300 }), {
+    name: 'OtpError',
+    code: 'INVALID_ARGUMENT',
   });
 });

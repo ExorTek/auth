@@ -1,7 +1,7 @@
 import { hotp } from './hotp.js';
 import { verifyHotpForward } from './internal/hotp-core.js';
 import { invalidArgument, assertNonEmptyString } from './internal/guards.js';
-import { assertPeriod, assertT0 } from './internal/params.js';
+import { assertPeriod, assertT0, assertTimestamp } from './internal/params.js';
 import { decodeSecret } from './secret.js';
 import { createHash } from 'node:crypto';
 import { readIncrCount } from '@exortek/shared/incr-count';
@@ -61,7 +61,9 @@ const DEFAULT_PERIOD = 30;
  *   `T+1` — the same tolerance Google Authenticator applies internally.
  *   `window: 0` is strict; `window: 2+` gets progressively less
  *   defensive against brute-force.
- * @property {number} [timestamp]        Override "now" (ms since epoch).
+ * @property {number} [timestamp]        Override "now" (ms since epoch). A
+ *                                       finite number in [0, 2^53 - 1];
+ *                                       anything else throws `INVALID_ARGUMENT`.
  * @property {number} [t0=0]             Epoch offset in seconds. Match the value
  *                                       used at enrollment.
  * @property {ReplayGuard} [replay]
@@ -99,6 +101,7 @@ export function totp(secret, options = {}) {
   const t0 = options.t0 ?? 0;
   assertPeriod(period);
   assertT0(t0);
+  assertTimestamp(timestamp, 'totp.options.timestamp');
   const counter = counterForTimestamp(timestamp, period, t0);
   return hotp(secret, counter, {
     digits: options.digits,
@@ -122,6 +125,7 @@ export function totp(secret, options = {}) {
 export function remainingSeconds(period = DEFAULT_PERIOD, timestamp = Date.now(), t0 = 0) {
   assertPeriod(period);
   assertT0(t0);
+  assertTimestamp(timestamp, 'remainingSeconds.timestamp');
   const secondsIntoPeriod = Math.floor(timestamp / 1000 - t0) % period;
   return period - secondsIntoPeriod;
 }
@@ -170,6 +174,7 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
   const t0 = options.t0 ?? 0;
   assertPeriod(period);
   assertT0(t0);
+  assertTimestamp(timestamp, 'verifyTotp.options.timestamp');
   if (!Number.isInteger(window) || window < 0 || window > 10) {
     throw invalidArgument(`verifyTotp.options.window must be an integer in [0, 10]; got ${window}`);
   }
@@ -191,6 +196,9 @@ export async function verifyTotpDetailed(code, secret, options = {}) {
   const center = counterForTimestamp(timestamp, period, t0);
   const start = Math.max(0, center - window);
   const end = center + window;
+  if (!Number.isSafeInteger(end)) {
+    throw invalidArgument('verifyTotp: options.timestamp and options.t0 give a time step past 2^53 - 1');
+  }
 
   // Symmetric skew window mapped onto a forward-only HOTP scan: try every
   // counter in [start, end]. Uses the shared core directly (not verifyHotp)
