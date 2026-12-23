@@ -194,3 +194,37 @@ describe('botGuard() / botGuardPlugin', () => {
     assert.equal(sent, 403);
   });
 });
+
+describe('option checks that keep a bad value out of every response', () => {
+  test('uaMiddleware: hints must be header names', () => {
+    rejects(
+      hints => uaMiddleware({ hints }),
+      [
+        [['sec-ch-ua\r\nx: 1'], 'hints'],
+        [['not a token'], 'hints'],
+        [[''], 'hints'],
+      ],
+    );
+    assert.doesNotThrow(() => uaMiddleware({ hints: ['sec-ch-ua-model', 'Sec-CH-UA-Arch'] }));
+  });
+
+  test('uaMiddleware: attach and property cannot name a prototype member', () => {
+    for (const name of ['__proto__', 'constructor', 'prototype']) {
+      assert.throws(() => uaMiddleware({ attach: name }), invalid('attach'));
+      assert.throws(() => uaMiddleware({ property: name }), invalid('property'));
+    }
+  });
+
+  test('createFingerprint: request signals of the wrong type count as absent instead of throwing', () => {
+    const plain = createFingerprint({ ua: CHROME }, { includeIP: true });
+    assert.equal(createFingerprint({ ua: CHROME, ip: 12345 }, { includeIP: true }), plain);
+    assert.equal(
+      createFingerprint({ ua: CHROME, headers: { 'accept-language': 5 } }),
+      createFingerprint({ ua: CHROME }),
+    );
+    assert.equal(
+      createFingerprint({ ua: CHROME, headers: { 'accept-language': ['en-US,en;q=0.9', 'de'] } }),
+      createFingerprint({ ua: CHROME, headers: { 'accept-language': 'en-US,en;q=0.9' } }),
+    );
+  });
+});

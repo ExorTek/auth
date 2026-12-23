@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expandIpv6Groups, normalizeIp, readRequestIp } from '@exortek/shared/ip';
+import { isArray, isString } from '@exortek/shared/predicates';
 import { parse } from './index.js';
 import {
   assertBoolean,
@@ -96,7 +97,12 @@ export function createFingerprint(input, options) {
     parts.push('bv:' + (parsed.browser.major || ''));
     parts.push('ov:' + (parsed.os.version || ''));
 
-    const lang = headers['accept-language'] || '';
+    // Request signals are read leniently, like the user agent: a repeated
+    // header arriving as an array counts by its first value, anything else
+    // that is not a string counts as absent.
+    const rawLang = headers['accept-language'];
+    const firstLang = isArray(rawLang) ? rawLang[0] : rawLang;
+    const lang = isString(firstLang) ? firstLang : '';
     const langNorm = lang
       .split(',')
       .map(l => l.split(';')[0].trim().toLowerCase())
@@ -106,7 +112,7 @@ export function createFingerprint(input, options) {
   }
 
   // Volatile layer (opt-in)
-  if (input.ip && (opts.includeIP || opts.subnet)) {
+  if (isString(input.ip) && input.ip && (opts.includeIP || opts.subnet)) {
     const ip = normalizeIp(input.ip);
     if (opts.subnet) {
       if (ip.includes(':')) {

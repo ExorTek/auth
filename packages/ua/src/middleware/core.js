@@ -62,6 +62,11 @@ function assertEach(options, path, names, assert) {
   }
 }
 
+// The names become `Accept-CH` and `Vary` values: each must be a header name.
+const HTTP_TOKEN = /^[!#$%&'*+\-.^_`|~0-9a-z]+$/i;
+// `attach` names a property set on the request.
+const RESERVED_PROPERTIES = new Set(['__proto__', 'constructor', 'prototype']);
+
 /**
  * @param {UAMiddlewareOptions} [options]
  */
@@ -71,8 +76,13 @@ export function normalizeUaOptions(options) {
   if (options) {
     assertEach(options, path, ['clientHints', 'sendAcceptCH', 'detectBots'], assertBoolean);
     assertEach(options, path, ['onUnknown', 'onBot', 'onParsed'], assertFunction);
-    assertOptionalNonEmptyString(options.attach, `${path}.attach`);
-    assertOptionalNonEmptyString(options.property, `${path}.property`);
+    for (const name of ['attach', 'property']) {
+      const value = /** @type {Record<string, unknown>} */ (options)[name];
+      assertOptionalNonEmptyString(value, `${path}.${name}`);
+      if (RESERVED_PROPERTIES.has(/** @type {string} */ (value))) {
+        throw invalidArgument(`${path}.${name} must not be ${String(value)}`);
+      }
+    }
   }
   const opts = {
     clientHints: true,
@@ -96,7 +106,7 @@ function resolveHints(hints) {
   if (hints === 'all') {
     return ACCEPT_CH.split(', ');
   }
-  if (!isArray(hints) || !hints.every(isString)) {
+  if (!isArray(hints) || !hints.every(name => isString(name) && HTTP_TOKEN.test(name))) {
     throw invalidArgument("uaMiddleware.options.hints must be 'all' or an array of header names");
   }
   return hints.map(name => name.toLowerCase());
