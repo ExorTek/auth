@@ -15,11 +15,11 @@ const sh = cmd => execSync(cmd, { stdio: 'ignore' });
 const DAY = 86_400_000;
 
 /** A CA, plus a way to issue leaves from it. */
-function mintCa(tag, { days = 3650 } = {}) {
+function mintCa(tag, { days = 3650, keyAlg = 'ec' } = {}) {
   const key = join(WORK, `${tag}-ca.key`);
   const pem = join(WORK, `${tag}-ca.pem`);
   const cnf = join(WORK, `${tag}-ca.cnf`);
-  sh(`openssl ecparam -name P-256 -genkey -noout -out ${key}`);
+  sh(keyAlg === 'rsa' ? `openssl genrsa -out ${key} 2048` : `openssl ecparam -name P-256 -genkey -noout -out ${key}`);
   writeFileSync(
     cnf,
     '[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=v3\n[dn]\nCN=Hardening CA\n[v3]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\n',
@@ -28,14 +28,27 @@ function mintCa(tag, { days = 3650 } = {}) {
   return { key, pem, text: readFileSync(pem, 'utf8'), tag };
 }
 
-function issueLeaf(ca, tag, { keyAlg = 'ec', digest = 'sha256', ext = [], days = 3650 } = {}) {
+// Leaf key recipes. Keys go to files, never through stdin.
+const LEAF_KEYS = {
+  ec: key => sh(`openssl ecparam -name P-256 -genkey -noout -out ${key}`),
+  rsa1024: key => sh(`openssl genrsa -out ${key} 1024`),
+  pss1024: key => sh(`openssl genpkey -algorithm rsa-pss -pkeyopt rsa_keygen_bits:1024 -out ${key}`),
+  pss2048: key => sh(`openssl genpkey -algorithm rsa-pss -pkeyopt rsa_keygen_bits:2048 -out ${key}`),
+  p224: key => sh(`openssl ecparam -name secp224r1 -genkey -noout -out ${key}`),
+  k256: key => sh(`openssl ecparam -name secp256k1 -genkey -noout -out ${key}`),
+  p384: key => sh(`openssl ecparam -name secp384r1 -genkey -noout -out ${key}`),
+  dsa: key => {
+    sh(`openssl genpkey -genparam -algorithm DSA -pkeyopt dsa_paramgen_bits:2048 -out ${key}.params`);
+    sh(`openssl genpkey -paramfile ${key}.params -out ${key}`);
+  },
+};
+
+function issueLeaf(ca, tag, { keyAlg = 'ec', digest = 'sha256', sigopt = '', ext = [], days = 3650 } = {}) {
   const key = join(WORK, `${tag}.key`);
   const csr = join(WORK, `${tag}.csr`);
   const pem = join(WORK, `${tag}.pem`);
   const cnf = join(WORK, `${tag}.cnf`);
-  sh(
-    keyAlg === 'rsa1024' ? `openssl genrsa -out ${key} 1024` : `openssl ecparam -name P-256 -genkey -noout -out ${key}`,
-  );
+  LEAF_KEYS[keyAlg](key);
   writeFileSync(
     cnf,
     [
@@ -51,7 +64,7 @@ function issueLeaf(ca, tag, { keyAlg = 'ec', digest = 'sha256', ext = [], days =
   );
   sh(`openssl req -new -key ${key} -out ${csr} -config ${cnf}`);
   sh(
-    `openssl x509 -req -in ${csr} -CA ${ca.pem} -CAkey ${ca.key} -CAcreateserial -days ${days} -${digest} -out ${pem} -extfile ${cnf} -extensions v3`,
+    `openssl x509 -req -in ${csr} -CA ${ca.pem} -CAkey ${ca.key} -CAcreateserial -days ${days} -${digest} ${sigopt} -out ${pem} -extfile ${cnf} -extensions v3`,
   );
   return readFileSync(pem, 'utf8');
 }
@@ -134,6 +147,81 @@ describe('x509 — weak certificate algorithms', { skip: !HAS_OPENSSL ? 'openssl
       err => err instanceof PasskeyError && err.code === ErrorCode.ATTESTATION_INVALID && /1024|RSA/.test(err.message),
     );
     verifyChain({ x5c: [leaf], trustAnchors: [ca.text], allowWeakCertAlgorithms: true });
+  });
+
+  const weak = err =>
+    err instanceof PasskeyError &&
+    err.code === ErrorCode.ATTESTATION_INVALID &&
+    /weak|minimum|curve|DSA/i.test(err.message);
+  const refusedUnlessWaived = (t, leaf, anchor, why) => {
+    if (!leaf) {
+      return t.skip(`openssl cannot make this certificate here (${why})`);
+    }
+    assert.throws(() => verifyChain({ x5c: [leaf], trustAnchors: [anchor] }), weak, why);
+    verifyChain({ x5c: [leaf], trustAnchors: [anchor], allowWeakCertAlgorithms: true });
+  };
+  const rsaCa = mintCa('weak-rsa', { keyAlg: 'rsa' });
+
+  test('an RSASSA-PSS signature with SHA-1 is refused unless allowWeakCertAlgorithms', t => {
+    const leaf = tryMint(() =>
+      issueLeaf(rsaCa, 'weak-sha1pss', { digest: 'sha1', sigopt: '-sigopt rsa_padding_mode:pss' }),
+    );
+    refusedUnlessWaived(t, leaf, rsaCa.text, 'SHA-1 PSS');
+  });
+
+  test('an RSASSA-PSS signature with SHA-256 is accepted', t => {
+    const leaf = tryMint(() =>
+      issueLeaf(rsaCa, 'ok-sha256pss', { digest: 'sha256', sigopt: '-sigopt rsa_padding_mode:pss' }),
+    );
+    if (!leaf) {
+      return t.skip('openssl cannot sign with PSS here');
+    }
+    verifyChain({ x5c: [leaf], trustAnchors: [rsaCa.text] });
+  });
+
+  test('a 1024-bit rsa-pss key is refused unless allowWeakCertAlgorithms', t => {
+    refusedUnlessWaived(
+      t,
+      tryMint(() => issueLeaf(ca, 'weak-pss1024', { keyAlg: 'pss1024' })),
+      ca.text,
+      'rsa-pss 1024',
+    );
+  });
+
+  test('a 2048-bit rsa-pss key is accepted', t => {
+    const leaf = tryMint(() => issueLeaf(ca, 'ok-pss2048', { keyAlg: 'pss2048' }));
+    if (!leaf) {
+      return t.skip('openssl cannot make an rsa-pss key here');
+    }
+    verifyChain({ x5c: [leaf], trustAnchors: [ca.text] });
+  });
+
+  test('an EC key on a curve other than P-256 / P-384 / P-521 is refused unless allowWeakCertAlgorithms', t => {
+    refusedUnlessWaived(
+      t,
+      tryMint(() => issueLeaf(ca, 'weak-p224', { keyAlg: 'p224' })),
+      ca.text,
+      'secp224r1',
+    );
+    refusedUnlessWaived(
+      t,
+      tryMint(() => issueLeaf(ca, 'weak-k256', { keyAlg: 'k256' })),
+      ca.text,
+      'secp256k1',
+    );
+  });
+
+  test('a P-384 key is accepted', () => {
+    verifyChain({ x5c: [issueLeaf(ca, 'ok-p384', { keyAlg: 'p384' })], trustAnchors: [ca.text] });
+  });
+
+  test('a DSA key is refused unless allowWeakCertAlgorithms', t => {
+    refusedUnlessWaived(
+      t,
+      tryMint(() => issueLeaf(ca, 'weak-dsa', { keyAlg: 'dsa' })),
+      ca.text,
+      'DSA',
+    );
   });
 
   test('a trust anchor is never judged on its own algorithm', () => {
