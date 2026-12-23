@@ -245,6 +245,12 @@ export function createMemoryRecordStore(config) {
  * @property {boolean} [bestEffortIndexTtl=false]
  *   Ignore a failure to extend the index set's expiry instead of failing the
  *   write that triggered it.
+ * @property {{ field: string, prefix?: string }} [touch]
+ *   A numeric field (e.g. `lastUsedAt`) written by `touch(id, value)` to its
+ *   own `<prefix><touch.prefix><id>` key (default prefix `lu:`) instead of
+ *   rewriting the record, and merged into the record on every read (the
+ *   larger value wins). Telemetry that updates on every request then never
+ *   races a real update of the record.
  * @property {(record: StoredRecord, parsedTomb: StoredRecord) => StoredRecord} [applyTombstone]
  *   Required when `tombstones: true`. Receives the parsed record and
  *   the parsed tombstone — must mutate and return the record.
@@ -262,6 +268,7 @@ export function createMemoryRecordStore(config) {
  *   getById: (id: string) => Promise<StoredRecord|null>,
  *   update: (id: string, patch: StoredRecord, ttlMs?: number | ((next: any) => number), current?: any) => Promise<StoredRecord|null>,
  *   listByIndex: (indexValue: string) => Promise<StoredRecord[]>,
+ *   touch: (id: string, value: number, ttlMs?: number) => Promise<void>,
  *   readRecord: (id: string) => Promise<StoredRecord|null>,
  *   writeRecord: (record: StoredRecord, ttlMs?: number) => Promise<void>,
  *   writeTombstone: (id: string, data: StoredRecord, ttlMs?: number) => Promise<void>,
@@ -289,7 +296,12 @@ export function createRedisRecordStore(client, config) {
     ttl = false,
     bestEffortIndexTtl = false,
     applyTombstone,
+    touch,
   } = config;
+  if (touch !== undefined && !(isString(touch?.field) && touch.field !== '')) {
+    throw wrap('record-store: config.touch.field must be a non-empty string');
+  }
+  const touchPrefix = touch?.prefix ?? 'lu:';
 
   // Every command goes through these, so no driver error leaves the store raw.
   /**
@@ -318,6 +330,52 @@ export function createRedisRecordStore(client, config) {
 
   const rk = (/** @type {string} */ id) => `${keyPrefix}${id}`;
   const revk = (/** @type {string} */ id) => `${keyPrefix}${tombstonePrefix}${id}`;
+  const touchk = (/** @type {string} */ id) => `${keyPrefix}${touchPrefix}${id}`;
+
+  // The keys read with a record, in order: the record, its tombstone, its
+  // touch key.
+  const keysOf = (/** @type {string} */ id) => {
+    const keys = [rk(id)];
+    if (tombstones) {
+      keys.push(revk(id));
+    }
+    if (touch) {
+      keys.push(touchk(id));
+    }
+    return keys;
+  };
+  const stride = 1 + (tombstones ? 1 : 0) + (touch ? 1 : 0);
+
+  /**
+   * @param {StoredRecord | null} record
+   * @param {unknown} rawTouch
+   */
+  function overlayTouch(record, rawTouch) {
+    if (!record || !touch || rawTouch == null) {
+      return record;
+    }
+    const value = Number(rawTouch);
+    const current = record[touch.field];
+    if (Number.isFinite(value) && !(typeof current === 'number' && current >= value)) {
+      record[touch.field] = value;
+    }
+    return record;
+  }
+
+  /**
+   * Decode the rows `keysOf` read for one record.
+   *
+   * @param {unknown[]} rows
+   * @param {number} at  index of the record row
+   */
+  function decodeRows(rows, at) {
+    const record = helpers.parseRecord(/** @type {any} */ (rows[at]));
+    if (!record) {
+      return null;
+    }
+    const withTomb = tombstones ? overlayTombstone(record, rows[at + 1]) : record;
+    return touch ? overlayTouch(withTomb, rows[at + stride - 1]) : withTomb;
+  }
   if (!isString(kind) || kind === '' || kind.includes(':')) {
     throw wrap('record-store: config.kind must be a non-empty string without ":"');
   }
@@ -345,12 +403,29 @@ export function createRedisRecordStore(client, config) {
 
   /** @param {string} id */
   async function readRecord(id) {
-    if (tombstones) {
-      const [rawRecord, rawTomb] = await helpers.mget([rk(id), revk(id)]);
-      const record = helpers.parseRecord(rawRecord);
-      return record ? overlayTombstone(record, rawTomb) : null;
+    if (stride > 1) {
+      return decodeRows(await helpers.mget(keysOf(id)), 0);
     }
     return helpers.parseRecord(await get(rk(id)));
+  }
+
+  /**
+   * Write the touch field of a record to its own key. Never reads or
+   * rewrites the record.
+   *
+   * @param {string} id
+   * @param {number} value
+   * @param {number} [ttlMs]
+   */
+  async function touchRecord(id, value, ttlMs) {
+    if (!touch) {
+      throw wrap('record-store: touch() needs config.touch');
+    }
+    if (ttl && ttlMs !== undefined) {
+      await helpers.setWithTTL(touchk(id), String(value), ttlMs);
+    } else {
+      await helpers.setPlain(touchk(id), String(value));
+    }
   }
 
   /**
@@ -456,21 +531,11 @@ export function createRedisRecordStore(client, config) {
     if (ids.length === 0) {
       return [];
     }
-    const keys = [];
-    for (const id of ids) {
-      keys.push(rk(id));
-      if (tombstones) {
-        keys.push(revk(id));
-      }
-    }
-    const rows = await helpers.mget(keys);
-    const stride = tombstones ? 2 : 1;
+    const rows = await helpers.mget(ids.flatMap(keysOf));
     /** @type {[string, StoredRecord | null][]} */
     const pairs = [];
     for (let i = 0; i < ids.length; i++) {
-      const raw = rows[i * stride];
-      const rawTomb = tombstones ? rows[i * stride + 1] : null;
-      const record = helpers.parseRecord(raw);
+      const record = helpers.parseRecord(rows[i * stride]);
       // A record that is not one of this store's (another store sharing the
       // prefix wrote it into the old shared set) is skipped, never pruned.
       if (record && record[idField] !== ids[i]) {
@@ -485,7 +550,7 @@ export function createRedisRecordStore(client, config) {
         pairs.push([ids[i], null]);
         continue;
       }
-      pairs.push([ids[i], overlayTombstone(record, rawTomb)]);
+      pairs.push([ids[i], decodeRows(rows, i * stride)]);
     }
     return pairs;
   }
@@ -538,6 +603,7 @@ export function createRedisRecordStore(client, config) {
       return /** @type {StoredRecord[]} */ (pairs.map(([, r]) => r).filter(r => r !== null));
     },
 
+    touch: touchRecord,
     readRecord,
     writeRecord,
     writeTombstone,

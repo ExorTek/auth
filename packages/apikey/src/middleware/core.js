@@ -37,6 +37,7 @@ import { verifyApiKey } from '../index.js';
  * @property {string[]} [requiredScopes]
  * @property {string} [expectedPrefix]
  * @property {boolean} [updateLastUsed=false]
+ * @property {number} [lastUsedThrottleMs]   see `verifyApiKey` (default 60000)
  * @property {string} [headerName='authorization']
  *   Case-insensitive. The default reads `Authorization: Bearer <key>`;
  *   a `x-api-key` config reads `X-API-Key: <key>` directly.
@@ -104,6 +105,7 @@ export function normalizeOptions(options) {
     requiredScopes: options.requiredScopes,
     expectedPrefix: options.expectedPrefix,
     updateLastUsed: options.updateLastUsed === true,
+    lastUsedThrottleMs: options.lastUsedThrottleMs,
     headerName: (options.headerName ?? DEFAULT_HEADER).toLowerCase(),
     scheme: options.scheme ?? 'bearer',
     allowQueryParam: options.allowQueryParam === true,
@@ -175,6 +177,7 @@ export async function runApiKey(ctx, config) {
     requiredScopes: config.requiredScopes,
     expectedPrefix: config.expectedPrefix,
     updateLastUsed: config.updateLastUsed,
+    lastUsedThrottleMs: config.lastUsedThrottleMs,
   });
   if (!verifyResult.valid) {
     await _notify(config, ctx, verifyResult);

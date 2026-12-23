@@ -54,6 +54,9 @@ export function redisStore(client, options = {}) {
     tombstones: true,
     tombstonePrefix: 'rev:',
     indexPrefix: 'u:',
+    // `lastUsedAt` lives in `<keyPrefix>lu:<id>`: bumping it on every verify
+    // must never rewrite the record from a stale read.
+    touch: { field: 'lastUsedAt', prefix: 'lu:' },
     applyTombstone(record, tomb) {
       // The tombstone carries the revocation time; Date.now() only covers
       // tombstones written before `at` was recorded.
@@ -81,6 +84,7 @@ export function redisStore(client, options = {}) {
     getById: id => /** @type {Promise<import('../index.js').ApiKeyRecord | null>} */ (store.getById(id)),
     update: (id, patch) => /** @type {Promise<import('../index.js').ApiKeyRecord | null>} */ (store.update(id, patch)),
     listByUser: userId => /** @type {Promise<import('../index.js').ApiKeyRecord[]>} */ (store.listByIndex(userId)),
+    touch: (id, at) => store.touch(id, at),
 
     async revoke(id, reason) {
       const existing = await store.readRecord(id);
