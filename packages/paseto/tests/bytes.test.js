@@ -24,7 +24,7 @@ test('v4.local Uint8Array payload round-trips as the original bytes', () => {
 
 test('v4.local Buffer footer is carried verbatim', () => {
   const key = generateKey();
-  const token = encrypt({ a: 1 }, key, { footer: footerBytes });
+  const token = encrypt({ a: 1 }, key, { footer: footerBytes, expiresIn: '1h' });
   const res = decrypt(token, key, { complete: true });
   assert.equal(res.footer, 'footer-bytes');
 });
@@ -37,7 +37,7 @@ test('v4.public Buffer payload round-trips as the original bytes', () => {
 
 test('v4.public Buffer footer is carried verbatim', () => {
   const { secretKey, publicKey } = generateKeyPair();
-  const token = sign({ a: 1 }, secretKey, { footer: footerBytes });
+  const token = sign({ a: 1 }, secretKey, { footer: footerBytes, expiresIn: '1h' });
   assert.equal(verify(token, publicKey, { complete: true }).footer, 'footer-bytes');
   assert.equal(decode(token).footer, 'footer-bytes');
 });

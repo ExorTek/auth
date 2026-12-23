@@ -36,7 +36,7 @@ test('clockTolerance lets a just-expired token through', () => {
 
 test('not-yet-valid token is rejected with NOT_YET_VALID', () => {
   const key = generateKey();
-  const token = encrypt({ a: 1 }, key, { notBefore: '1h' });
+  const token = encrypt({ a: 1 }, key, { notBefore: '1h', expiresIn: '2h' });
   assert.throws(
     () => decrypt(token, key),
     err => err instanceof PasetoError && err.code === ErrorCode.NOT_YET_VALID,
@@ -45,7 +45,7 @@ test('not-yet-valid token is rejected with NOT_YET_VALID', () => {
 
 test('issuer / subject / audience mismatches raise the jwt error codes', () => {
   const key = generateKey();
-  const token = encrypt({ x: 1 }, key, { issuer: 'a', subject: 's', audience: 'aud1' });
+  const token = encrypt({ x: 1 }, key, { issuer: 'a', subject: 's', audience: 'aud1', expiresIn: '1h' });
   assert.equal(decrypt(token, key, { issuer: 'a', subject: 's', audience: 'aud1' }).x, 1);
   for (const [bad, code] of [
     [{ issuer: 'b' }, 'INVALID_ISSUER'],
@@ -104,7 +104,7 @@ test('an over-large token is rejected before any crypto (TOKEN_TOO_LARGE)', () =
     err => err instanceof PasetoError && err.code === ErrorCode.TOKEN_TOO_LARGE,
   );
   // A tighter maxTokenSize is honoured…
-  const token = encrypt({ a: 1 }, key);
+  const token = encrypt({ a: 1 }, key, { expiresIn: '1h' });
   assert.throws(
     () => decrypt(token, key, { maxTokenSize: 8 }),
     err => err.code === ErrorCode.TOKEN_TOO_LARGE,
@@ -143,10 +143,10 @@ test('each operation only takes its own key purpose', () => {
 
 test('keys.local / keys.public wrap existing raw material', () => {
   const raw = generateKey().export();
-  const token = encrypt({ ok: 1 }, keys.local(raw));
+  const token = encrypt({ ok: 1 }, keys.local(raw), { expiresIn: '1h' });
   assert.equal(decrypt(token, keys.local(raw)).ok, 1);
   const { secretKey, publicKey } = generateKeyPair();
-  assert.equal(verify(sign({ ok: 2 }, secretKey), keys.public(publicKey.export())).ok, 2);
+  assert.equal(verify(sign({ ok: 2 }, secretKey, { expiresIn: '1h' }), keys.public(publicKey.export())).ok, 2);
 });
 
 test('a trailing "." (empty footer) is not a second spelling of the token', () => {
@@ -232,7 +232,7 @@ test('RFC 3339 offsets are accepted', () => {
 test('requireExp rejects a token without exp', () => {
   const key = generateKey();
   const token = encrypt({ a: 1 }, key);
-  assert.equal(decrypt(token, key).a, 1);
+  assert.equal(decrypt(token, key, { requireExp: false }).a, 1);
   assert.throws(
     () => decrypt(token, key, { requireExp: true }),
     err => err instanceof PasetoError && err.code === ErrorCode.CLAIM_MISMATCH,
@@ -245,10 +245,10 @@ test('maxAge rejects old and future-dated iat, and a missing iat', () => {
   const old = encrypt({ iat: new Date(Date.now() - 3600_000).toISOString() }, key, { iat: false });
   const future = encrypt({ iat: new Date(Date.now() + 3600_000).toISOString() }, key, { iat: false });
   const none = encrypt({ a: 1 }, key, { iat: false });
-  const fresh = encrypt({ a: 1 }, key);
+  const fresh = encrypt({ a: 1 }, key, { expiresIn: '1h' });
   for (const t of [old, future, none]) {
     assert.throws(
-      () => decrypt(t, key, { maxAge: '10m' }),
+      () => decrypt(t, key, { maxAge: '10m', requireExp: false }),
       err => err instanceof PasetoError && err.code === ErrorCode.CLAIM_MISMATCH,
     );
   }
@@ -261,7 +261,7 @@ test('signature and nbf failures use the jwt code names, old enum members alias 
   assert.equal(ErrorCode.TOKEN_NOT_YET_VALID, 'TOKEN_NOT_YET_VALID');
   assert.equal(ErrorCode.NOT_YET_VALID, 'TOKEN_NOT_YET_VALID');
   const key = generateKey();
-  const early = encrypt({ a: 1 }, key, { notBefore: '1h' });
+  const early = encrypt({ a: 1 }, key, { notBefore: '1h', expiresIn: '2h' });
   assert.throws(() => decrypt(early, key), { code: 'TOKEN_NOT_YET_VALID', status: 401 });
   const { secretKey } = generateKeyPair();
   const token = sign({ a: 1 }, secretKey);
