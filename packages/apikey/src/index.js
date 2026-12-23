@@ -504,6 +504,12 @@ function _isStringArray(/** @type {unknown} */ v) {
   return true;
 }
 
+// Normalised peppers per caller array. Applications pass the same array on
+// every verify, so the validation and Buffer copies run once; the entry
+// keeps the elements it was built from and is rebuilt if any has changed.
+/** @type {WeakMap<unknown[], { items: unknown[], out: Buffer[] }>} */
+const pepperCache = new WeakMap();
+
 function _normalizePeppers(/** @type {unknown} */ input, /** @type {string} */ name) {
   if (isUndefined(input)) {
     return null;
@@ -511,6 +517,16 @@ function _normalizePeppers(/** @type {unknown} */ input, /** @type {string} */ n
   if (!isArray(input) || input.length === 0) {
     throw new ApiKeyError(ErrorCode.INVALID_PEPPER, `${name} must be a non-empty array when provided (newest first)`);
   }
+  const cached = pepperCache.get(input);
+  if (cached && cached.items.length === input.length && cached.items.every((item, i) => item === input[i])) {
+    return cached.out;
+  }
+  const out = _buildPeppers(input, name);
+  pepperCache.set(input, { items: [...input], out });
+  return out;
+}
+
+function _buildPeppers(/** @type {unknown[]} */ input, /** @type {string} */ name) {
   const out = [];
   for (let i = 0; i < input.length; i++) {
     const p = input[i];
