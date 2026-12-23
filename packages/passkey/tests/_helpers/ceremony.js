@@ -22,8 +22,12 @@ const common = store => ({
  * @param {number} [options.flags]  authenticator data flags
  * @param {object} [options.extra]  extra `registration.finish` options
  * @param {object} [options.clientExtensionResults]  what the client reports
+ * @param {unknown} [options.attachment]  the client's authenticatorAttachment
  */
-export async function register(store, { crossOrigin, topOrigin, flags, clientExtensionResults, extra = {} } = {}) {
+export async function register(
+  store,
+  { crossOrigin, topOrigin, flags, clientExtensionResults, attachment, extra = {} } = {},
+) {
   const begin = await regBegin({
     rp: { id: RP_ID, name: 'Example' },
     user: { id: 'u_1', name: 'alice', displayName: 'Alice' },
@@ -39,7 +43,7 @@ export async function register(store, { crossOrigin, topOrigin, flags, clientExt
     flags,
   });
   const res = await regFinish({
-    response: { ...fixture.response, clientExtensionResults },
+    response: { ...fixture.response, clientExtensionResults, authenticatorAttachment: attachment },
     challengeToken: begin.challengeToken,
     ...common(store),
     expectedUserId: 'u_1',
@@ -59,6 +63,7 @@ export async function register(store, { crossOrigin, topOrigin, flags, clientExt
  * @param {boolean} [options.crossOrigin]
  * @param {string} [options.topOrigin]
  * @param {string} [options.responseHandle]  user id the authenticator returns as userHandle
+ * @param {unknown} [options.attachment]  the client's authenticatorAttachment
  * @param {object} [options.extra]  extra `authentication.finish` options
  */
 export async function login(store, options) {
@@ -77,7 +82,7 @@ export async function login(store, options) {
     userHandle: options.responseHandle,
   });
   return authFinish({
-    response: assertion,
+    response: { ...assertion, authenticatorAttachment: options.attachment },
     challengeToken: begin.challengeToken,
     ...common(store),
     credential,

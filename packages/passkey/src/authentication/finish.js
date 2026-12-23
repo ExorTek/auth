@@ -45,6 +45,7 @@ const CALLER = 'authentication.finish';
  * @property {string} [rawId]
  * @property {Record<string, unknown>} response
  * @property {unknown} [clientExtensionResults]
+ * @property {unknown} [authenticatorAttachment]
  */
 
 /**
@@ -233,6 +234,9 @@ function checkCounter(received, stored, onCounterRollback) {
  *   userHandle: Uint8Array | null,
  *   userHandleVerified: boolean,
  *   userId: string | undefined,
+ *   userPresent: boolean,
+ *   userVerified: boolean,
+ *   authenticatorAttachment: 'platform' | 'cross-platform' | undefined,
  *   deviceType: 'singleDevice' | 'multiDevice',
  *   backedUp: boolean,
  *   extensionResults: { client: object, authenticator: object },
@@ -350,7 +354,13 @@ export async function finish(params) {
     userHandle: userHandleVerified || returnUnverifiedUserHandle ? userHandle : null,
     userHandleVerified,
     userId: expectedUserId ?? challengeUserId,
-    ...ceremonyResult({ authData, clientData, clientExtensionResults: envelope.clientExtensionResults, rpId }),
+    ...ceremonyResult({
+      authData,
+      clientData,
+      clientExtensionResults: envelope.clientExtensionResults,
+      authenticatorAttachment: envelope.authenticatorAttachment,
+      rpId,
+    }),
     ...(resolveCredential === undefined ? {} : { credential: stored }),
   };
 }

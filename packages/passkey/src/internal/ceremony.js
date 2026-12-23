@@ -18,6 +18,7 @@ import { readClientExtensionResults, readAuthenticatorExtensions } from '../weba
 import { isString, isArray, isObject, isFunction, isInteger, isBoolean } from '@exortek/shared/predicates';
 
 const HINT_VALUES = new Set(['security-key', 'client-device', 'hybrid']);
+const ATTACHMENTS = new Set(['platform', 'cross-platform']);
 const DEFAULT_TIMEOUT_MS = 60_000;
 export const DEFAULT_CHALLENGE_TTL = '5m';
 
@@ -235,10 +236,19 @@ export function verifyRpAndFlags(authData, expectedRpId, policy, caller) {
  * @param {import('../webauthn/auth-data.js').ParsedAuthData} params.authData
  * @param {import('../webauthn/client-data.js').ParsedClientData} params.clientData
  * @param {unknown} params.clientExtensionResults
+ * @param {unknown} [params.authenticatorAttachment]  as the client reported it
  * @param {string} params.rpId
  */
-export function ceremonyResult({ authData, clientData, clientExtensionResults, rpId }) {
+export function ceremonyResult({ authData, clientData, clientExtensionResults, authenticatorAttachment, rpId }) {
   return {
+    // Signed flags: lets an app that relaxed requireUserVerification make its
+    // own step-up decision.
+    userPresent: authData.flags.up,
+    userVerified: authData.flags.uv,
+    // Unsigned; only the two values WebAuthn defines are passed on.
+    authenticatorAttachment: ATTACHMENTS.has(/** @type {string} */ (authenticatorAttachment))
+      ? /** @type {'platform' | 'cross-platform'} */ (authenticatorAttachment)
+      : undefined,
     deviceType: deviceTypeFromFlags(authData.flags),
     backedUp: authData.flags.bs,
     extensionResults: {

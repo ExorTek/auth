@@ -163,6 +163,9 @@ function assertRegistrationConfig(options) {
  *   userHandle: string | undefined,
  *   residentKey: boolean | undefined,
  *   aaguid: string,
+ *   userPresent: boolean,
+ *   userVerified: boolean,
+ *   authenticatorAttachment: 'platform' | 'cross-platform' | undefined,
  *   deviceType: 'singleDevice' | 'multiDevice',
  *   backedUp: boolean,
  *   attestation: {
@@ -227,7 +230,7 @@ export async function finish(params) {
   });
 
   const envelope =
-    /** @type {{ id?: string, rawId?: string, response: Record<string, unknown>, clientExtensionResults?: unknown }} */ (
+    /** @type {{ id?: string, rawId?: string, response: Record<string, unknown>, clientExtensionResults?: unknown, authenticatorAttachment?: unknown }} */ (
       response
     );
   const presentedId = assertPresentedId(envelope);
@@ -299,6 +302,7 @@ export async function finish(params) {
     authData,
     clientData,
     clientExtensionResults: envelope.clientExtensionResults,
+    authenticatorAttachment: envelope.authenticatorAttachment,
     rpId,
   });
 
