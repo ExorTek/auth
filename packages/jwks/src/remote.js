@@ -29,7 +29,7 @@ import {
  * @property {string|number}  [maxStale=Infinity]    with staleWhileError, how long past cacheTtl stale keys may still be served (ms or duration string)
  * @property {AbortSignal}    [signal]               caller-provided AbortSignal forwarded to fetch
  * @property {Record<string, string>} [headers]      extra headers sent on the fetch request
- * @property {(header: { kid: string, alg?: string }, error: Error) => void} [onInvalidKey] called when a key cannot be resolved (kid not found or alg mismatch)
+ * @property {(header: { kid: string, alg?: string }, error: Error) => void} [onInvalidKey] called when a key cannot be resolved (kid not found, alg mismatch, or a key that cannot be imported); an error it throws is ignored
  * @property {number}         [maxResponseSize=1048576] max bytes accepted from the JWKS endpoint (default 1 MB)
  * @property {(hostname: string, url: URL) => boolean | Promise<boolean>} [allowHost] gate on the destination host, awaited before every fetch; only `true` lets the request through. A host name check cannot see what the name resolves to at connect time: put an address check in a custom agent or egress proxy
  */
@@ -275,10 +275,14 @@ export function createRemoteJWKS(uri, options = {}) {
    * Resolve a cached `KeyObject` for a JWK, importing it on first access
    * (LRU eviction when `maxCacheKeys` is reached).
    *
+   * A key that passes `validate` but cannot be imported (a point off its
+   * curve, say) is dropped from the set and reported as `KEY_NOT_FOUND`.
+   *
    * @param {Record<string, unknown>} jwk
+   * @param {{ kid?: string, alg?: string }} header
    * @returns {Promise<import('node:crypto').KeyObject>}
    */
-  async function getKeyObject(jwk) {
+  async function getKeyObject(jwk, header) {
     const cached = keyObjectCache.get(jwk);
     if (cached) {
       keyObjectCache.delete(jwk);
@@ -286,7 +290,20 @@ export function createRemoteJWKS(uri, options = {}) {
       return cached;
     }
 
-    const keyObject = await importJWK(jwk);
+    let keyObject;
+    try {
+      keyObject = await importJWK(jwk);
+    } catch (cause) {
+      if (jwksCache) {
+        jwksCache = jwksCache.filter(k => k !== jwk);
+      }
+      throw selectionError(
+        header,
+        `key kid=${JSON.stringify(jwk.kid)} in the JWKS at ${safeUri} cannot be imported`,
+        ErrorCode.KEY_NOT_FOUND,
+        cause,
+      );
+    }
 
     if (keyObjectCache.size >= maxCacheKeys) {
       const first = keyObjectCache.keys().next().value;
@@ -301,12 +318,17 @@ export function createRemoteJWKS(uri, options = {}) {
    * @param {{ kid?: string, alg?: string }} header
    * @param {string} message
    * @param {string} [code]
+   * @param {unknown} [cause]
    * @returns {JwksError}
    */
-  function selectionError(header, message, code = ErrorCode.KEY_NOT_FOUND) {
-    const err = new JwksError(code, message);
+  function selectionError(header, message, code = ErrorCode.KEY_NOT_FOUND, cause = undefined) {
+    const err = new JwksError(code, message, { cause });
     if (onInvalidKey) {
-      onInvalidKey(/** @type {any} */ (header), err);
+      try {
+        onInvalidKey(/** @type {any} */ (header), err);
+      } catch {
+        // a failing notification hook must not replace the typed error
+      }
     }
     return err;
   }
@@ -387,7 +409,7 @@ export function createRemoteJWKS(uri, options = {}) {
 
     let jwk = selectJwk(header);
     if (jwk) {
-      return getKeyObject(jwk);
+      return getKeyObject(jwk, header);
     }
 
     // miss refetch — provider may have rotated keys
@@ -395,7 +417,7 @@ export function createRemoteJWKS(uri, options = {}) {
       await refetch();
       jwk = selectJwk(header);
       if (jwk) {
-        return getKeyObject(jwk);
+        return getKeyObject(jwk, header);
       }
     }
 

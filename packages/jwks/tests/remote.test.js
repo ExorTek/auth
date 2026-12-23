@@ -883,3 +883,46 @@ describe('resolver.reload — the working key set survives a failed reload', () 
     assert.equal(calls, 2);
   });
 });
+
+describe('resolver — a key that validates but cannot be imported', () => {
+  afterEach(() => mock.restoreAll());
+
+  // Right lengths, but not a point on P-256: validate() passes, import fails.
+  const OFF_CURVE = {
+    kty: 'EC',
+    crv: 'P-256',
+    kid: 'bad',
+    alg: 'ES256',
+    x: Buffer.alloc(32, 1).toString('base64url'),
+    y: Buffer.alloc(32, 2).toString('base64url'),
+  };
+
+  test('raises KEY_NOT_FOUND with the import error as cause, calls onInvalidKey and drops the kid', async () => {
+    mockFetch(async () => okResponse(fakeJwksResponse([SAMPLE_EC_JWK, OFF_CURVE])));
+    const seen = [];
+    const resolver = createRemoteJWKS('https://example.com/jwks', {
+      onInvalidKey: (header, err) => seen.push([header.kid, err.code]),
+    });
+    const err = await resolver({ kid: 'bad', alg: 'ES256' }).catch(e => e);
+    assert.ok(err instanceof JwksError, String(err));
+    assert.equal(err.code, ErrorCode.KEY_NOT_FOUND);
+    assert.ok(err.cause instanceof Error);
+    assert.deepEqual(seen, [['bad', ErrorCode.KEY_NOT_FOUND]]);
+    assert.deepEqual(resolver.cachedKids(), ['k1']);
+    assert.equal((await resolver({ kid: 'k1', alg: 'ES256' })).type, 'public');
+  });
+
+  test('an onInvalidKey that throws does not replace the JwksError', async () => {
+    mockFetch(async () => okResponse(fakeJwksResponse()));
+    const resolver = createRemoteJWKS('https://example.com/jwks', {
+      cooldownMs: 60_000,
+      onInvalidKey: () => {
+        throw new TypeError('logger broke');
+      },
+    });
+    await resolver({ kid: 'k1', alg: 'ES256' });
+    const err = await resolver({ kid: 'missing', alg: 'ES256' }).catch(e => e);
+    assert.ok(err instanceof JwksError, String(err));
+    assert.equal(err.code, ErrorCode.KEY_NOT_FOUND);
+  });
+});
