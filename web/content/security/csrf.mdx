@@ -27,8 +27,8 @@ per-request storage). All verification paths are HMAC-based and timing-safe.
 </Tabs>
 
 <Callout type="warning">
-  **CSRF is not a XSS defence.** If an attacker can inject a script into your page, they can read the CSRF cookie and
-  submit any request they want. CSRF stops requests from OTHER origins that happen to carry the user's cookies. Both
+  **CSRF is not a XSS defence.** If an attacker can inject a script into your page, it can read the CSRF token from the
+  page and submit any request it wants. CSRF stops requests from OTHER origins that happen to carry the user's cookies. Both
   protections matter — this one, plus a strict CSP.
 </Callout>
 
@@ -47,13 +47,19 @@ import { csrf } from '@exortek/security';
 const SECRET = process.env.CSRF_SECRET; // ≥ 32 bytes
 const token = csrf.generate(SECRET);
 
-// Set as a cookie on GET / HEAD:
-res.setHeader('Set-Cookie', `__Host-csrf=${token}; HttpOnly; Secure; SameSite=Strict; Path=/`);
+// Set as a cookie on GET / HEAD (res.append keeps the cookies set before it):
+res.append('Set-Cookie', `__Host-csrf=${token}; HttpOnly; Secure; SameSite=Lax; Path=/`);
+// The cookie is HttpOnly: hand the same token to the page yourself.
+res.locals.csrfToken = token; // render it into the form, or return it from a JSON endpoint
 ```
+
+Reuse a cookie that still verifies instead of minting a token on every request: a new token per `GET` replaces the
+cookie and breaks forms already open in another tab. The [middleware](#framework-wiring) does this for you.
 
 - `secret` must be **at least 32 bytes** (either a string of that length or a Buffer). Shorter throws
   `SecurityError(INVALID_ARGUMENT)`.
-- `options.length` defaults to 32 bytes of random entropy (base64url).
+- `options.length` is the random part in bytes: 16 to 128, default 32 (base64url). Outside that range throws
+  `SecurityError(INVALID_ARGUMENT)`.
 
 <Callout type="info">
   **Use the `__Host-` cookie prefix when possible.** It forbids `Domain` and requires `Secure` + `Path=/`, closing
@@ -160,6 +166,7 @@ Middleware options:
 | `getSessionId`     | required with `mode: 'session'`                       | `(req) => string \| undefined`, synchronous          |
 | `cookieName`       | `'__Host-csrf'`                                       | Set-Cookie name. Without the `__Host-` prefix a sibling subdomain can plant a valid token pair, so the middleware warns (`EXORTEK_SECURITY_CSRF_COOKIE_PREFIX`) — keep it in production or bind tokens with `generateForSession` |
 | `headerName`       | `'x-csrf-token'`                                      | Header the client submits                            |
+| `formField`        | `cookieName`                                          | Form body field read when the header is absent      |
 | `ignoreMethods`    | `['GET','HEAD','OPTIONS']`                            | Methods NOT verified                                 |
 | `cookieOptions`    | `{ httpOnly, secure, sameSite: 'lax', path: '/' }`    | Override individual flags (`partitioned: true` for CHIPS, needs `secure`) |
 | `tokenFromRequest` | header → form body                                    | Custom extractor                                     |
@@ -171,6 +178,18 @@ The cookie is issued when a handler calls `req.csrfToken()` to render a form. A 
 own policy cannot let a shared cache store one visitor's token. Pages that render no token set no cookie and keep their
 cache policy. `eager: true` issues the cookie on every safe request that arrives without one, as earlier versions did.
 On unsafe methods, the middleware verifies the cookie-vs-header pair.
+
+### Where does the client get the token?
+
+The middleware's cookie is `HttpOnly`: page script cannot read it, and does not need to. The token reaches the page
+through `req.csrfToken()`:
+
+- **Server-rendered forms** — render it into a hidden field named like the cookie (`formField`, default
+  `__Host-csrf`): `<input type="hidden" name="__Host-csrf" value="<%= csrf %>">`.
+- **Single-page apps** — return it from an endpoint (`app.get('/csrf', (req, res) => res.json({ csrf: req.csrfToken() }))`)
+  and send it back in the `X-CSRF-Token` header.
+- **A client that insists on reading the cookie** — only then set `cookieOptions: { httpOnly: false }`. It gains
+  nothing over the endpoint and exposes the cookie to every script on the page.
 
 ### Session mode
 

@@ -38,7 +38,7 @@ class SessionError extends Error {
 
 ## `ErrorCode`
 
-`@exortek/session` throws exactly 4 codes — everything else (idle
+`@exortek/session` throws six codes — everything else (idle
 timeout, revocation, fingerprint mismatch, concurrent-limit eviction,
 suspicious activity) is a **denial or an event**, not a throw. See
 [Event vs error](#event-vs-error) below.
@@ -50,7 +50,7 @@ suspicious activity) is a **denial or an event**, not a throw. See
 | `EXPIRED`           | 401  | Absolute TTL passed — thrown only from `decodeToken` directly; the higher-level `verify(req)` returns `null` instead. |
 | `SESSION_NOT_FOUND` | 401  | Concurrent rotate already consumed the sid, or a store dropout.                             |
 | `FORBIDDEN`         | 403  | `impersonationAuthorize` refused the impersonation, or `markFresh` was called in an impersonation session. |
-| `STORE_ERROR`       | 500  | A Redis store command failed; the driver error is on `err.cause`. |
+| `STORE_ERROR`       | 500  | A store call failed — Redis or a custom store; the underlying error is on `err.cause`. `issue`, `verify`, `rotate` and `revoke` all reject with it. |
 
 ## `status` field
 
@@ -93,17 +93,20 @@ throws are reserved for **misconfiguration** or **impossible states**:
   is itself an impersonation (chaining is refused to keep the audit
   trail honest), and `INVALID_TOKEN` when the admin session is invalid.
 
-**Never throws:**
+**Never throws for bad client input:**
 
-- `verify(req)` — returns `null` on any failure (expired, revoked,
-  malformed, missing). Fires `onDeny` with a `reason` string so the
-  app can distinguish.
+- `verify(req)` — returns `null` for every token problem (expired,
+  revoked, malformed, missing) and fires `onDeny` with a `reason`
+  string so the app can distinguish. It rejects with `STORE_ERROR`
+  only when the store itself fails: let that reach your error handler
+  (500 / 503).
 - `revoke(req)` — idempotent. Returns `{ cookie, revoked: false }`
   when there was nothing to revoke.
 - `deriveCsrfToken` / `verifyCsrfToken` — never throws on
   user-supplied input; returns false on any mismatch.
-- Trusted-device `verify(req, userId)` — returns boolean; never
-  throws.
+- Trusted-device `verify(req, userId)` — returns `false` for any bad
+  cookie; throws `INVALID_ARGUMENT` only when a revocation hook
+  returns a Promise (use `verifyAsync`).
 
 ## Cause chain
 
@@ -135,7 +138,7 @@ Several failure modes emit **events** rather than throw:
 | Idle timeout                     | No             | `onDeny('idle-timeout')` + `onRevoke`     |
 | Impersonating admin revoked     | No             | `onDeny('impersonator-revoked')` + `onRevoke` |
 | Fingerprint mismatch (strict)    | No             | `onDeny('fingerprint-mismatch')` + `onRevoke` |
-| Fingerprint mismatch (soft)      | No             | `onSuspicious('fingerprint-mismatch')`    |
+| Fingerprint mismatch (soft)      | No             | `suspiciousActivity.onDetected('fingerprint-mismatch')` (required in soft mode) |
 | IP change (`suspiciousActivity`) | No             | `onSuspicious('ip-change')`               |
 | UA change (`suspiciousActivity`) | No             | `onSuspicious('ua-change')`               |
 | Concurrent-limit eviction        | No             | `onRevoke('concurrent-limit')`            |

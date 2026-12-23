@@ -55,6 +55,9 @@ export function createContext(config) {
     throw invalidArgument(`createSessionManager: idleTtl (${idleTtlMs}ms) cannot exceed ttl (${ttlMs}ms)`);
   }
   const { name: cookieName, options: cookieOptions } = splitCookieConfig(config.cookie, '__Host-sid');
+  // Serialise once now: a prefix rule the options break (`__Host-` with a
+  // Domain, no Secure or another Path) fails at start-up, not at the first login.
+  serialiseCookie(cookieName, '', cookieOptions);
   // `sessions.store` hands back the caller's object; the manager itself only
   // talks to the guarded view.
   const userStore = config.store ?? memoryStore();
@@ -93,6 +96,13 @@ export function createContext(config) {
   const labelDevice = config.deviceLabel ?? (config.deviceLabels === true ? deriveDeviceLabel : null);
   const events = config.events ?? {};
   const suspiciousActivity = normaliseSuspicious(config.suspiciousActivity, events);
+  // Soft binding lets a mismatched request through and only reports it. With
+  // nothing to report to, binding would be off without a word.
+  if (bindTo && bindStrictness === 'soft' && !isFunction(suspiciousActivity?.onDetected)) {
+    throw invalidArgument(
+      "createSessionManager: bindStrictness: 'soft' reports a mismatch through suspiciousActivity — set suspiciousActivity: { onDetected } (or true with events.onSuspicious), or use 'strict'",
+    );
+  }
   // Per-key mutex used to serialise the concurrent-limit check and the
   // rotate flow — both are read-modify-write cycles on a shared record
   // that would otherwise be prone to `active === limit` and

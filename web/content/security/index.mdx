@@ -14,8 +14,7 @@ import { Callout, Tabs } from 'nextra/components';
 </Callout>
 
 Framework-agnostic defensive HTTP layer for Node.js 22+. CSRF, rate limiting, helmet-style headers, CORS, safe
-redirects, and 17 focused helpers — everything built on `node:crypto`, `node:path`, and (only if you import the Fastify
-adapter) `fastify-plugin`.
+redirects, and 17 focused helpers — everything built on `node:crypto` and `node:path`, with no npm dependencies.
 
 One install replaces the usual pile: `helmet`, `csrf-csrf`, `express-rate-limit` + `rate-limit-redis`,
 `express-slow-down`, `cors`, `hpp`, `express-mongo-sanitize`. Adapters for **Fastify** and **Express** ship in the box —
@@ -53,7 +52,6 @@ redirects, and a set of sharp-edged helpers — plus adapter modules that reduce
 - **Bounded memory store.** LRU eviction that never drops a key that is holding a caller back (active bans, counters
   at their limit, exhausted buckets). A flood of junk keys cannot lift a victim's throttle.
 - **Namespaced limiters.** Limiters that share a store keep separate counters.
-- **Tests:** 241 currently passing, plus 10 gated on a live Redis instance for the Redis store.
 
 <Callout type="warning">
   **`@exortek/security` gives you the primitives and the wiring; it doesn't turn off your brain.** CSRF still requires a
@@ -142,7 +140,7 @@ Every module has a dedicated page with full API reference.
 | [**headers**](/security/headers)       | CSP, HSTS, COOP/COEP/CORP, Referrer, Permissions, frameguard, noSniff | `headers` · `cspNonce`                                                                                                                                                                                                                                               |
 | [**cors**](/security/cors)             | origin allowlist + preflight + async predicates                       | `cors`                                                                                                                                                                                                                                                               |
 | [**redirect**](/security/redirect)     | open-redirect guard                                                   | `safeRedirect`, `createSafeRedirect`                                                                                                                                                                                                                                 |
-| [**helpers**](/security/helpers)       | 18 defensive utilities                                                | `getClientIp` · `bearer` · `checkOrigin` · `webhookVerify` · `webhookVerifyStripe` · `sanitizeBody` · `sanitizeParams` · `safeJoin` · `sanitizeFilename` · `freezePrototypes` · `timeout` · `bodyLimit` · `honeypot` · `slowDown` · `safeJsonParse` · `constantTimeEqual` · `parseCspReport` |
+| [**helpers**](/security/helpers)       | 17 defensive utilities                                                | `getClientIp` · `bearer` · `checkOrigin` · `webhookVerify` · `webhookVerifyStripe` · `sanitizeBody` · `sanitizeParams` · `safeJoin` · `sanitizeFilename` · `freezePrototypes` · `timeout` · `bodyLimit` · `honeypot` · `slowDown` · `safeJsonParse` · `constantTimeEqual` · `parseCspReport` |
 | [**middleware**](/security/middleware) | Fastify · Express adapters                                            | `securityMiddleware` bundle + per-concern middleware                                                                                                                                                                                                                 |
 | [**errors**](/security/errors)         | typed error surface                                                   | `SecurityError` · `ErrorCode`                                                                                                                                                                                                                                        |
 
@@ -216,8 +214,8 @@ try {
 - **Node 22.10 or newer.** Uses the native test runner internally, and WHATWG `URL`, `Buffer`, `crypto` throughout.
 - **Pure ESM source with a matching CJS output.** Both work.
 - **Types.** `.d.ts` generated from JSDoc at build. Strict TypeScript projects consume it cleanly.
-- **Runtime footprint.** `node:crypto` + `node:path` + (only under `/fastify`) `fastify-plugin` (~3 KB). Every framework
-  itself is an optional peer.
+- **Runtime footprint.** `node:crypto` + `node:path`, zero npm dependencies. Every framework itself is an optional
+  peer.
 
 ## What this package is **not**
 
@@ -227,8 +225,8 @@ try {
   Use DOMPurify at the render layer.
 - **Not a session store.** CSRF-session-bound mode reads a session id you already have; it doesn't manage sessions for
   you.
-- **Not a WebAuthn / OAuth / passkey library.** Those are separate protocols with their own packages in this repo
-  (roadmap).
+- **Not a WebAuthn / OAuth / passkey library.** Those are separate protocols with their own packages:
+  [`@exortek/passkey`](/passkey), [`@exortek/oauth2`](/oauth2) and [`@exortek/oidc`](/oidc).
 
 ## License
 

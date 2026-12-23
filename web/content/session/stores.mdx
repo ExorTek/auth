@@ -133,7 +133,9 @@ listener.on('message', (_ch, payload) => {
 
 ## Custom store
 
-Implement this interface — every method returns a Promise:
+Implement this interface and pass it through `customStore(impl)` (from
+`@exortek/session` or `@exortek/session/stores`): it checks the required
+methods at construction and lets them be sync or async.
 
 ```ts
 interface SessionStore {
@@ -144,15 +146,20 @@ interface SessionStore {
   revokeAllForUser(uid, reason?):      Promise<number>
   revokeAllExcept(uid, keepSid, r?):   Promise<number>
   listByUser(uid):                     Promise<SessionRecord[]>
-  countActive(uid):                    Promise<number>
+  countActive(uid):                    Promise<number>                 // live sessions; concurrentLimit reads it on every issue
+  consume?(sid):                       Promise<boolean>                // optional: atomic single-claim revoke for rotate()
   setUserCutoff?(uid, { at, keep }, ttlMs): Promise<void>       // optional
   getUserCutoff?(uid):                 Promise<{ at, keep } | null>  // optional
 }
 ```
 
-`setUserCutoff` / `getUserCutoff` are optional. With them, a session that
-a `rotate()` in flight stores after `revokeAllForUser` has listed the
-user's sessions is revoked too; without them it survives until it expires.
+`consume` is optional: with it, two concurrent `rotate()` calls on one
+session cannot both succeed; without it, the per-process lock covers one
+process only. `setUserCutoff` / `getUserCutoff` are optional. With them,
+a session that a `rotate()` in flight stores after `revokeAllForUser`
+has listed the user's sessions is revoked too, and the impersonation
+sessions a revoked admin started end with it; without them they survive
+until they expire.
 
 The `SessionRecord` shape is the source of truth — see
 [`packages/session/src/stores/memory.js`](https://github.com/ExorTek/auth/blob/master/packages/session/src/stores/memory.js)

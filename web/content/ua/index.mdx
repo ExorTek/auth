@@ -40,7 +40,7 @@ const result = parse(req.headers['user-agent']);
 
 result.browser;  // { name: 'Chrome', version: '126.0.0.0', major: '126' }
 result.os;       // { name: 'Windows', version: '10' }
-result.device;   // { type: 'mobile', vendor: 'Apple', model: 'iPhone' }
+result.device;   // {} on a desktop; { type: 'mobile', vendor: 'Apple', model: 'iPhone' } on an iPhone
 result.engine;   // { name: 'Blink', version: '126.0.0.0' }
 result.cpu;      // { architecture: 'amd64' }
 ```
@@ -88,12 +88,13 @@ app.get('/health', (req, res) => {
 
 | Subpath                            | What it exports                                            |
 | ---------------------------------- | ---------------------------------------------------------- |
-| `@exortek/ua`                      | `parse`, `parseBrowser`, `parseOS`, `parseDevice`, `parseEngine`, `parseCPU`, `satisfies`, `isFrozenUA`, `clearCache`, `ACCEPT_CH` |
-| `@exortek/ua/bots`                 | `detectBot`, `isBot`, `isAICrawler`, `isSearchBot`, `isSocialPreview`, `isSEOBot`, `createBotDetector` |
+| `@exortek/ua`                      | `parse`, `parseBrowser`, `parseOS`, `parseDevice`, `parseEngine`, `parseCPU`, `satisfies`, `isFrozenUA`, `clearCache`, `ACCEPT_CH`, `VARY_CH`, `BOT_CATEGORY`, `UaError`, `ErrorCode` |
+| `@exortek/ua/bots`                 | `detectBot`, `isBot`, `isAICrawler`, `isAIAssistant`, `isSearchBot`, `isSocialPreview`, `isSEOBot`, `isSecurityScanner`, `isAutomation`, `createBotDetector`, `clearBotCache`, `BOT_CATEGORY` |
 | `@exortek/ua/fingerprint`          | `createFingerprint`, `fingerprintRequest`                  |
 | `@exortek/ua/middleware/express`    | `uaMiddleware` — Express adapter                           |
 | `@exortek/ua/middleware/fastify`    | `uaPlugin` — Fastify adapter                               |
 | `@exortek/ua/middleware/bot-guard`  | `botGuard` — Express bot filter                            |
+| `@exortek/ua/middleware/bot-guard/express` | `botGuard` — the same, under an explicit name        |
 | `@exortek/ua/middleware/bot-guard/fastify` | `botGuardPlugin` — Fastify bot filter               |
 
 ## Coverage
@@ -103,8 +104,8 @@ The parser ships with built-in regex sets covering:
 - **60+ browsers** — Chrome, Firefox, Safari, Edge, Opera, Brave, Samsung Internet, UC Browser, Vivaldi, Arc, and many more (including in-app, email clients, media players)
 - **30+ operating systems** — Windows, macOS, Linux, Android, iOS, ChromeOS, HarmonyOS, and more
 - **8 device categories** — mobile, tablet, smarttv, console, xr, vehicle, wearable, embedded
-- **100+ bot signatures** — search, AI training, AI assistant, social preview, SEO, monitoring, CLI, library
-- **128 unit tests** covering parsing, bot detection, Client Hints, middleware hooks, and bot guard.
+- **100+ bot signatures** in 17 categories — search, AI training, AI assistant, social preview, SEO, monitoring and
+  more (see [bots](/ua/bots))
 
 <Callout type="warning">
   User-Agent and Client Hints headers are **client-controlled** — they can
@@ -122,6 +123,7 @@ The parser ships with built-in regex sets covering:
 - [Middleware](/ua/middleware) — Express and Fastify adapters with hooks
 - [Bot guard](/ua/bot-guard) — category-based allow/deny filtering
 - [Version targeting](/ua/satisfies) — `satisfies()` for browserslist-style queries
+- [Errors](/ua/errors) — `UaError` and the one code it carries
 
 <Callout type="info">
   The middleware is the recommended entry point — it handles `Accept-CH` /

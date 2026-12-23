@@ -141,3 +141,45 @@ test('events: suspiciousActivity fires on IP change', async () => {
   assert.equal(alerts[0].reason, 'ip-change');
   sessions.store._stop();
 });
+
+test('events: revokeAllForUser fires onRevoke once per revoked session, with its id', async () => {
+  const revocations = [];
+  const sessions = createSessionManager({
+    secret: SECRET,
+    ttl: '7d',
+    idleTtl: '30m',
+    events: { onRevoke: (sid, reason) => revocations.push([sid, reason]) },
+  });
+  const a = await sessions.issue({ userId: 'u1' });
+  const b = await sessions.issue({ userId: 'u1' });
+  await sessions.issue({ userId: 'u2' });
+  assert.equal(await sessions.revokeAllForUser('u1', { reason: 'compromise' }), 2);
+  assert.deepEqual(
+    revocations.sort(),
+    [
+      [a.session.id, 'compromise'],
+      [b.session.id, 'compromise'],
+    ].sort(),
+  );
+
+  revocations.length = 0;
+  assert.equal(await sessions.revokeAllForUser('u1'), 0);
+  assert.deepEqual(revocations, []);
+  sessions.store._stop();
+});
+
+test('events: revokeAllExceptCurrent fires onRevoke for each other session, not the kept one', async () => {
+  const revocations = [];
+  const sessions = createSessionManager({
+    secret: SECRET,
+    ttl: '7d',
+    idleTtl: '30m',
+    events: { onRevoke: (sid, reason) => revocations.push([sid, reason]) },
+  });
+  const kept = await sessions.issue({ userId: 'u1' });
+  const other = await sessions.issue({ userId: 'u1' });
+  const req = mkReq(`__Host-sid=${encodeURIComponent(kept.token)}`);
+  assert.equal(await sessions.revokeAllExceptCurrent(req), 1);
+  assert.deepEqual(revocations, [[other.session.id, 'revoke-all-except']]);
+  sessions.store._stop();
+});

@@ -79,3 +79,37 @@ test('rejects unknown bindStrictness value', () => {
     }),
   );
 });
+
+test('bindStrictness soft: refused at construction when nothing would report a mismatch', () => {
+  const base = { secret: SECRET, ttl: '7d', idleTtl: '30m', bindTo: ['ip'], bindStrictness: 'soft' };
+  const refused = err => err.code === 'INVALID_ARGUMENT' && /suspiciousActivity/.test(err.message);
+  // events.onSuspicious alone is never called: soft mode reports through suspiciousActivity.
+  assert.throws(() => createSessionManager({ ...base, events: { onSuspicious: () => {} } }), refused);
+  assert.throws(() => createSessionManager(base), refused);
+  assert.throws(() => createSessionManager({ ...base, suspiciousActivity: true }), refused);
+  assert.throws(() => createSessionManager({ ...base, suspiciousActivity: {} }), refused);
+
+  createSessionManager({ ...base, suspiciousActivity: true, events: { onSuspicious: () => {} } }).store._stop();
+  createSessionManager({ ...base, suspiciousActivity: { onDetected: () => {} } }).store._stop();
+  // Strict binding and soft mode without bindTo need no handler.
+  createSessionManager({ ...base, bindStrictness: 'strict' }).store._stop();
+  createSessionManager({ ...base, bindTo: undefined }).store._stop();
+});
+
+test('bindStrictness soft: suspiciousActivity: true reports a mismatch through events.onSuspicious', async () => {
+  const alerts = [];
+  const sessions = createSessionManager({
+    secret: SECRET,
+    ttl: '7d',
+    idleTtl: '30m',
+    bindTo: ['ip'],
+    bindStrictness: 'soft',
+    suspiciousActivity: true,
+    events: { onSuspicious: e => alerts.push(e.reason) },
+  });
+  const { token } = await sessions.issue({ userId: 'u1', req: mkReq({ ip: '10.0.0.1' }) });
+  const verified = await sessions.verify(mkReq({ cookie: `__Host-sid=${encodeURIComponent(token)}`, ip: '10.0.0.2' }));
+  assert.ok(verified);
+  assert.ok(alerts.includes('fingerprint-mismatch'));
+  sessions.store._stop();
+});

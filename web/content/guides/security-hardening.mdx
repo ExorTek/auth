@@ -4,7 +4,7 @@ description: 'Harden a web app with @exortek/security: double-submit CSRF tokens
 sidebarTitle: CSRF + headers
 ---
 
-import { Callout, Steps } from 'nextra/components';
+import { Callout } from 'nextra/components';
 
 # CSRF + security headers
 
@@ -12,57 +12,53 @@ Two defences every browser-facing app needs, from [`@exortek/security`](/securit
 **CSRF** protection so a third-party site can't act as your user, and a **secure
 baseline of response headers** so the browser enforces your policy.
 
-## CSRF — double-submit tokens
+## CSRF — the middleware
 
-<Steps>
-
-### Issue — set the token as a `__Host-` cookie
+`csrfMiddleware` (Express) and `csrfPlugin` (Fastify) do the whole double-submit exchange: they issue a signed token in
+a `__Host-csrf` cookie, hand the same token to your handler as `req.csrfToken()`, and check the pair on every unsafe
+request (`POST`, `PUT`, `PATCH`, `DELETE`).
 
 ```js
-import { csrf } from '@exortek/security';
+import express from 'express';
+import { csrfMiddleware } from '@exortek/security/express';
 
-const SECRET = process.env.CSRF_SECRET; // ≥ 32 bytes
+const app = express();
+app.use(express.urlencoded({ extended: false })); // so a form's hidden field can be read
+app.use(csrfMiddleware({ secret: process.env.CSRF_SECRET })); // ≥ 32 bytes
 
-app.get('*', (req, res, next) => {
-  const token = csrf.generate(SECRET);
-  // __Host- forbids Domain and requires Secure + Path=/ — closes subdomain attacks.
-  res.setHeader('Set-Cookie', `__Host-csrf=${token}; HttpOnly; Secure; SameSite=Strict; Path=/`);
-  res.locals.csrfToken = token; // expose to your template so the form can echo it
-  next();
+// Server-rendered form: put the token in a hidden field named like the cookie.
+app.get('/transfer', (req, res) => res.render('transfer', { csrf: req.csrfToken() }));
+
+// Single-page app: fetch the token once and send it back in the X-CSRF-Token header.
+app.get('/csrf', (req, res) => res.json({ csrf: req.csrfToken() }));
+
+app.post('/transfer', (req, res) => {
+  // Only reached when the cookie and the submitted token match.
+  res.json({ ok: true });
 });
 ```
 
-### Verify — check cookie against header on writes
-
-```js
-function requireCsrf(req, res, next) {
-  const fromCookie = parseCookie(req)['__Host-csrf'];
-  const fromHeader = req.get('x-csrf-token');
-  if (!csrf.verify(fromCookie, fromHeader, SECRET)) {
-    return res.status(403).json({ error: 'csrf check failed' });
-  }
-  next();
-}
-
-app.post('/transfer', requireCsrf, handler);
-```
-
-</Steps>
-
 <Callout type="info">
-  `csrf.verify` is timing-safe and returns `true` only when both values are
-  present, structurally valid, and match. The client reads the cookie and echoes
-  it in the `X-CSRF-Token` header — the classic double-submit pattern.
+  The cookie is `HttpOnly`, so page script cannot read it, and it does not need to: the page gets the token from
+  `req.csrfToken()`, either rendered into the HTML or returned by an endpoint such as `/csrf`. The cookie is issued the
+  first time a handler calls `req.csrfToken()` and reused while it is valid, so a second tab or a background request
+  does not invalidate a form that is already on screen. See [where the client gets the
+  token](/security/csrf#where-does-the-client-get-the-token).
 </Callout>
+
+If the app already has a server session (for example [`@exortek/session`](/session)), `mode: 'session'` binds the token
+to the session id and needs no CSRF cookie. `fetchMetadata: true` lets the browser's `Sec-Fetch-Site` header decide
+same-origin requests without a token. Both are described on the [CSRF page](/security/csrf#session-mode), together with
+the primitives (`csrf.generate`, `csrf.verify`) for a framework that has no adapter.
 
 ## Security headers — a secure baseline
 
 ```js
-import { headers } from '@exortek/security';
+import { headersMiddleware } from '@exortek/security/express';
 
-// Called with no arguments, `headers()` already emits a secure default set
+// Called with no options, it already emits a secure default set
 // (strict CSP, HSTS, nosniff, frame-ancestors, …). Override only what you need.
-const map = headers({
+const securityHeaders = headersMiddleware({
   hsts: { maxAge: 31_536_000, includeSubDomains: true, preload: true },
   contentSecurityPolicy: {
     directives: {
@@ -73,17 +69,16 @@ const map = headers({
   frameguard: 'SAMEORIGIN',
 });
 
-app.use((req, res, next) => {
-  for (const [k, v] of Object.entries(map)) res.setHeader(k, v);
-  next();
-});
+app.use(securityHeaders);
 ```
+
+Outside Express or Fastify, `headers(options)` from `@exortek/security` returns the same set as a plain
+`{ name: value }` object to copy onto your response.
 
 ## Going further
 
-`@exortek/security` also ships `rateLimit` (fixed-window / token-bucket, memory
-or Redis), `cors`, safe-redirect validation, and webhook-signature verification
-(including Stripe) — plus Fastify and Express adapters. See the
-[package reference](/security).
+`@exortek/security` also ships `rateLimit` (fixed and sliding window, token and leaky bucket, memory or Redis), `cors`,
+safe-redirect validation and webhook-signature verification (including Stripe), each with Fastify and Express adapters.
+See the [package reference](/security).
 
 Next: back to the [Guides overview](/guides)

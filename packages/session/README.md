@@ -36,7 +36,7 @@ remaining 80% off to the user:
 - **Fingerprint binding.** IP + UA hash bound to the cookie — invalidate on mismatch. Everyone rolls it themselves.
 - **CSRF derivation.** Session-bound synchroniser tokens — the "double submit" variant that ties the CSRF value to the
   session it belongs to.
-- **Device labels.** "iPhone 14 · Safari" instead of a 300-character UA blob on the settings/sessions page. Trivial,
+- **Device labels.** "iPhone (iOS 17.5) · Safari" instead of a 300-character UA blob on the settings/sessions page. Trivial,
   never included.
 
 `@exortek/session` ships every one of these — enabled by config flags, disabled by default, so you pay only for what
@@ -118,12 +118,16 @@ createSessionManager({
                                                         // User-Agent string: a browser update
                                                         // changes it and ends the session
   bindStrictness?:       'strict' | 'soft',             // strict (default): hard revoke on
-                                                        // mismatch. soft: fire onSuspicious
-                                                        // and let the request through (good
-                                                        // for mobile users on 5G ↔ wifi)
+                                                        // mismatch. soft: report through
+                                                        // suspiciousActivity (required) and let
+                                                        // the request through (good for
+                                                        // mobile users on 5G ↔ wifi)
   impersonation?:        boolean,                       // enable impersonate() API
+  impersonationAuthorize?: ({ admin, targetUserId, reason, req }) => boolean | Promise<boolean>,
+                                                        // REQUIRED with impersonation: true;
+                                                        // anything but true is FORBIDDEN (403)
   impersonationTtl?:     string | number,               // default '30m'
-  deviceLabels?:         boolean,                       // auto-generated 'iPhone 14 · Chrome'
+  deviceLabels?:         boolean,                       // auto-generated 'iPhone (iOS 17.5) · Safari'
   deviceLabel?:          (ua) => string,                // your own labeller, e.g. a full UA parser
   maxClaimsBytes?:       number,                        // default 16384; claims must be JSON data
   events?: {                                            // audit trail
@@ -171,12 +175,14 @@ const sessions = createSessionManager({
   ...,
   impersonation:    true,
   impersonationTtl: '15m',    // default '30m' — impersonation sessions run on a short TTL
+  // Required: decides whether this admin may become this user.
+  impersonationAuthorize: ({ admin, targetUserId }) => supportTeam.has(admin.userId),
 });
 
 // Admin acts as user, session carries impersonatedBy + impersonationReason
 const { cookie, session } = await sessions.impersonate(adminReq, targetUserId, {
   reason: 'support ticket #4211',
-  ttl:    '5m',              // per-call override wins over impersonationTtl
+  ttl:    '5m',              // may only shorten impersonationTtl; a longer ttl is INVALID_ARGUMENT
 });
 // session.impersonatedBy === adminId
 // session.impersonationReason === 'support ticket #4211'
@@ -319,7 +325,7 @@ return values in a Promise, so `impl` can be sync or async.
 
 ## Framework adapters
 
-Each adapter installs `req.session` (or `c.get('session')`) + a `sessions` handle to the manager for calling
+Each adapter (Express and Fastify) installs `req.session` + a `sessions` handle to the manager for calling
 `rotate`, `impersonate`, etc. `issue()`, and `rotate` / `upgrade` / `impersonate` / `revoke` called for the same
 request, also update `req.session`, so later code in the request sees the session the response sets.
 
@@ -373,7 +379,9 @@ try {
 }
 ```
 
-Codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `EXPIRED`, `SESSION_NOT_FOUND`, `STORE_ERROR` (a store call failed, custom stores included; its error is on `err.cause`).
+Codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `EXPIRED`, `SESSION_NOT_FOUND`, `FORBIDDEN` (403: the
+`impersonationAuthorize` hook refused), `STORE_ERROR` (a store call failed, custom stores included; its error is on
+`err.cause`).
 
 ## Compliance
 
@@ -384,14 +392,15 @@ Codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `EXPIRED`, `SESSION_NOT_FOUND`, `STO
 
 ## Highlights
 
-- **Sealed cookie by default** — encrypted opaque claims, stateless verify hot-path
+- **Sealed cookie by default** — the cookie carries only the session id and its binding; claims stay server-side,
+  one store read per request (cached for the rest of that request)
 - **Per-request cache** — 3 verify calls in one request → 1 decryption
 - **Multi-secret rotation** — cycle the encryption key without invalidating in-flight tokens
 - **Rolling touch with `touchEvery`** — idle TTL refreshes cost one store write per interval
   (default 60s / half of idleTtl, whichever is smaller)
 - **Fingerprint binding** — IP / UA hash in the cookie payload;
   `bindStrictness: 'strict'` (default) hard-revokes on mismatch, `'soft'` lets the request
-  through and fires `onSuspicious` (mobile 5G ↔ wifi friendly)
+  through and reports it through `suspiciousActivity`, which soft mode requires (mobile 5G ↔ wifi friendly)
 - **Sudo mode** — `requireFreshAuth` + `markFresh` for sensitive actions
 - **Impersonation** — admin-as-user with `impersonatedBy` + `impersonationReason` audit trail
   and a short 30 min default TTL; nesting refused
@@ -406,10 +415,10 @@ Codes: `INVALID_ARGUMENT`, `INVALID_TOKEN`, `EXPIRED`, `SESSION_NOT_FOUND`, `STO
   rolling-touch writes overwriting it (the old lost-revoke class of bug)
 - **Redis pub/sub** — cross-worker revocation propagation
 - **Framework adapters** — Fastify, Express (both with cookie append)
-- **163 unit tests** — token roundtrip, rotation (incl. concurrent-rotate race),
+- **Tests** — token roundtrip, rotation (incl. concurrent-rotate race),
   concurrent-limit convergence, revoke variants, fresh-auth, fingerprint binding
   (both strictness modes), impersonation (TTL, nest-refusal), events, CSRF (masking too),
-  trusted-device (claim-clobber regression), all four adapter shapes, and a live Redis
+  trusted-device (claim-clobber regression), both adapters, and a live Redis
   integration suite that covers the tombstone lost-revoke scenario end-to-end
   (opt-in via `REDIS_URL`)
 

@@ -8,51 +8,74 @@ import { Callout } from 'nextra/components';
 # Bot detection
 
 Detect bots, AI crawlers, search engines, and automated agents from
-their User-Agent string. Ships 100+ built-in signatures across 8
-categories.
+their User-Agent string. Built-in signatures cover the 17 categories
+below.
 
 ```js
 import { detectBot, isBot, isAICrawler } from '@exortek/ua/bots';
 
 const bot = detectBot(req.headers['user-agent']);
 if (bot) {
-  console.log(bot.name);      // 'Googlebot'
-  console.log(bot.category);  // 'search'
-  console.log(bot.url);       // 'http://www.google.com/bot.html'
+  console.log(bot.name);       // 'Googlebot'
+  console.log(bot.category);   // 'search'
+  console.log(bot.type);       // 'crawler'
+  console.log(bot.confidence); // 'high'
 }
 ```
 
 ## Quick predicates
 
 ```js
-import { isBot, isAICrawler, isSearchBot, isSocialPreview, isSEOBot, isAIAssistant } from '@exortek/ua/bots';
+import {
+  isBot, isAICrawler, isAIAssistant, isSearchBot, isSocialPreview, isSEOBot, isSecurityScanner, isAutomation,
+} from '@exortek/ua/bots';
 
-isBot(ua);           // true for any known bot
-isAICrawler(ua);     // GPTBot, ClaudeBot, Google-Extended, etc.
-isAIAssistant(ua);   // ChatGPT-User, PerplexityBot (real-time)
-isSearchBot(ua);     // Googlebot, Bingbot, DuckDuckBot
-isSocialPreview(ua); // Twitterbot, WhatsApp, Slack, Telegram
-isSEOBot(ua);        // AhrefsBot, SemrushBot, MajesticBot
+isBot(ua);             // true for any known bot
+isAICrawler(ua);       // category 'ai-training': GPTBot, ClaudeBot, Google-Extended
+isAIAssistant(ua);     // category 'ai-assistant': ChatGPT-User, Perplexity-User
+isSearchBot(ua);       // category 'search': Googlebot, Bingbot, DuckDuckBot
+isSocialPreview(ua);   // category 'social-preview': Twitterbot, WhatsApp, TelegramBot
+isSEOBot(ua);          // category 'seo': AhrefsBot, SemrushBot, MJ12bot
+isSecurityScanner(ua); // category 'security-scanner': Nikto, masscan
+isAutomation(ua);      // category 'automation': HeadlessChrome, Puppeteer
 ```
 
 ## Categories
 
-| Category         | Description | Examples |
-| ---------------- | ----------- | -------- |
-| `search`         | Search engine crawlers | Googlebot, Bingbot, YandexBot |
-| `ai-training`    | AI model training scrapers | GPTBot, ClaudeBot, Google-Extended |
-| `ai-assistant`   | Real-time AI assistants | ChatGPT-User, PerplexityBot |
-| `ai-agent`       | Autonomous AI agents | Amazon Nova Act |
-| `social-preview` | Link-preview fetchers | Twitterbot, WhatsApp, Slack |
-| `seo`            | SEO analysis bots | AhrefsBot, SemrushBot |
-| `monitoring`     | Uptime / health checks | UptimeRobot, Pingdom, Datadog |
-| `security`       | Security scanners | Nessus, Qualys |
-| `advertising`    | Ad verification | DoubleVerify, IAS |
-| `archiving`      | Web archives | Internet Archive, Wayback Machine |
-| `feed`           | Feed readers / aggregators | Feedly |
-| `generic`        | Unclassified bots | Generic crawlers |
-| `library`        | HTTP client libraries | axios, node-fetch |
-| `cli`            | CLI HTTP tools | curl, wget, HTTPie |
+| Category         | What                                         | Examples                                                         |
+| ---------------- | -------------------------------------------- | ---------------------------------------------------------------- |
+| `search`         | Search engine crawlers                       | Googlebot, Bingbot, YandexBot, Applebot, PerplexityBot           |
+| `ai-training`    | Crawlers that collect AI training data       | GPTBot, ClaudeBot, CCBot, Bytespider, Google-Extended            |
+| `ai-assistant`   | Fetches made for a user's AI chat in real time | ChatGPT-User, Claude-User, Perplexity-User, MistralAI-User     |
+| `ai-agent`       | Autonomous AI agents and coding tools        | claude-code, Cursor, Manus-User                                  |
+| `social-preview` | Link-preview fetchers                        | Twitterbot, facebookexternalhit, LinkedInBot, Discordbot, WhatsApp, TelegramBot |
+| `seo`            | SEO analysis crawlers                        | AhrefsBot, SemrushBot, MJ12bot, DotBot                           |
+| `monitoring`     | Uptime and health checks                     | UptimeRobot, Better Uptime Bot, Datadog Agent                    |
+| `performance`    | Page-speed testers                           | Pingdom                                                          |
+| `security`       | Malware and abuse checkers                   | VirusTotal, Google-Safety                                        |
+| `security-scanner` | Vulnerability and port scanners            | Nikto, masscan, zgrab                                            |
+| `advertising`    | Ad crawlers and verification                 | CriteoBot                                                        |
+| `archiving`      | Web archives                                 | ia_archiver, archive.org_bot                                     |
+| `feed`           | Feed readers and aggregators                 | FeedFetcher-Google, Feedly, FlipboardProxy                       |
+| `automation`     | Headless browsers and test drivers           | HeadlessChrome, PhantomJS, Selenium, Puppeteer                   |
+| `payment`        | Payment webhooks                             | Stripe, PayPal IPN                                               |
+| `link-validator` | Link and markup checkers                     | W3C_Validator, W3C-checklink, LinkChecker                        |
+| `generic`        | Everything else, CLI tools and HTTP libraries included | curl, Wget, HTTPie, axios, node-fetch, Diffbot         |
+
+The names are the values of `BOT_CATEGORY` (exported from `@exortek/ua/bots`). `botGuard` refuses any other name, so a
+misspelt category fails at start-up instead of blocking nothing.
+
+## Bot types
+
+`bot.type` says how the client behaves, independent of its category. CLI tools and HTTP libraries are category
+`generic`; tell them apart by type.
+
+| `bot.type` | What                                          | Examples                         |
+| ---------- | --------------------------------------------- | -------------------------------- |
+| `crawler`  | Walks the web on its own schedule             | Googlebot, GPTBot, AhrefsBot     |
+| `fetcher`  | Fetches one URL because someone asked for it  | ChatGPT-User, Twitterbot, Stripe |
+| `cli`      | Command-line HTTP tool                        | curl, Wget, HTTPie               |
+| `library`  | HTTP client library                           | axios, node-fetch                |
 
 ## Custom patterns
 
@@ -74,9 +97,11 @@ const bot = detect(ua);
 
 ```ts
 interface BotInfo {
-  name: string;       // 'Googlebot'
-  category: string;   // 'search'
-  url?: string;       // bot's info page URL, if known
+  name: string;                                  // 'Googlebot'
+  version?: string;                              // '2.1'
+  type: 'crawler' | 'fetcher' | 'cli' | 'library';
+  category: string;                              // one of BOT_CATEGORY
+  confidence: 'high' | 'medium' | 'low';         // high: named category and a version; low: neither
 }
 // Returns null for non-bot UAs
 ```

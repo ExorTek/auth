@@ -96,16 +96,20 @@ other ways:
 - **Idle TTL** — `Date.now() - lastSeenAt > idleTtl`. The manager
   writes a `revoked: 'idle-timeout'` record so the sid doesn't linger.
 
-Both of these fire `onDeny` on the manager's events — with `reason:
-'expired'` or `'idle-timeout'` respectively — but no `onRevoke`.
+Both fire `onDeny` on the manager's events, with `reason: 'expired'`
+or `'idle-timeout'`. An idle timeout also revokes the record, so it
+fires `onRevoke(sid, 'idle-timeout')` after `onDeny`; an absolute
+expiry does not.
 
 ## Distributed revocation (Redis pub/sub)
 
-Under multi-worker deployments, a `revoke` on worker A leaves the
-`req.__exortekSession` cache on worker B pointing at the pre-revoke
-session until that request completes. Between revoke and the
-tombstone key propagating, worker B could re-verify the same session
-as valid.
+Every `verify` reads the record from the store, so with a shared
+Redis store a revoke on worker A is seen by the next request on
+worker B: there is nothing to propagate. The per-request cache
+(`req.__exortekSession`) only lives for the request that is already
+in flight. Pub/sub is for state your application keeps outside the
+store — a cache of user profiles or permissions keyed by session id
+that should be dropped when the session is revoked.
 
 Enable `publishRevocations: true` on the Redis store:
 
@@ -131,9 +135,9 @@ their local caches — see [stores](/session/stores#distributed-revocation-pubsu
 | ---------------------------- | ---------------------------- | --------------------- |
 | `revoke(req)`                | ✓ with request's reason      | on subsequent verify  |
 | `revokeById(sid)`            | ✓                            | when the sid next verifies |
-| `revokeAllForUser(uid)`      | ✓ once per killed session    | as above              |
-| `revokeAllExceptCurrent(req)`| ✓ once per killed session    | as above              |
-| Idle timeout (auto)          | —                            | ✓ `'idle-timeout'`    |
+| `revokeAllForUser(uid)`      | ✓ once per session that was live, with its sid; none when nothing was revoked | as above |
+| `revokeAllExceptCurrent(req)`| ✓ once per other live session, with its sid | as above   |
+| Idle timeout (auto)          | ✓ `'idle-timeout'`, after `onDeny` | ✓ `'idle-timeout'` |
 | Absolute expiry (auto)       | —                            | ✓ `'expired'`         |
 | Fingerprint mismatch (strict)| ✓ `'fingerprint-mismatch'`   | ✓ same reason         |
 

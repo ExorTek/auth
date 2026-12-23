@@ -34,7 +34,7 @@ All exported from `@exortek/security`.
 
 ```ts
 getClientIp(req, {
-  trustProxy?: boolean | string[],
+  trustProxy?: boolean | string[], // addresses, CIDR ranges, or 'loopback' / 'linklocal' / 'uniquelocal'
   proxyCount?: number,
   headers?: string[],
 }): string | undefined
@@ -154,7 +154,8 @@ The header is a comma-separated list of `key=value` pairs:
 t=1614265636,v1=<hex>,v0=<hex>
 ```
 
-- `t` — Unix timestamp in **seconds** at which Stripe signed the payload.
+- `t` — Unix timestamp in **seconds** at which Stripe signed the payload. `options.now` is in seconds too
+  (`Math.floor(Date.now() / 1000)`); passing `Date.now()` rejects every event.
 - `v1` — HMAC-SHA-256 of `${t}.${payload}` under the endpoint secret. Multiple `v1=` entries are accepted — Stripe
   rotates secrets by signing with several at once.
 - `v0` — legacy scheme; ignored.
@@ -319,6 +320,9 @@ const check = bodyLimit(req.headers['content-length'], 1_000_000);
 if (!check.ok) return res.status(413).end('too large');
 ```
 
+A request without `Content-Length` (a chunked body) returns `{ ok: true, reason: 'missing' }`: this check lets it
+through, so count the bytes while reading, as below.
+
 <Callout type="warning">
   **A lying Content-Length is still an attack surface.** Enforce the same limit while reading the body — count bytes as
   they arrive and abort past the threshold.
@@ -418,7 +422,8 @@ req.body = parsed;
 
 - `mode: 'reject'` (default) — returns `null` on any failure (parse error, banned key, oversize).
 - `mode: 'strip'` — silently drops the banned keys, keeps the rest.
-- `mode: 'throw'` — raises `SecurityError` for actionable failure.
+- `mode: 'throw'` — raises `SecurityError`: `BODY_TOO_LARGE` over `maxBytes`, `INVALID_ARGUMENT` for a banned key or
+  nesting over `maxDepth`. A JSON syntax error still returns `null`, so check for it in this mode too.
 - **Never** mutates `Object.prototype`, even on adversarial input.
 
 ## `constantTimeEqual`
@@ -463,7 +468,12 @@ array of `{ type: 'csp-violation', body: { ... } }`) endpoint into a single flat
 `null` for non-CSP payloads.
 
 ```js
-app.post('/csp-report', express.json(), (req, res) => {
+// Browsers send application/csp-report or application/reports+json: name them, or the body is never parsed.
+const cspBody = express.json({
+  type: ['application/csp-report', 'application/reports+json', 'application/json'],
+  limit: '32kb',
+});
+app.post('/csp-report', cspBody, (req, res) => {
   const report = parseCspReport(req.body);
   if (report) {
     log.warn('csp violation', report);
@@ -473,4 +483,20 @@ app.post('/csp-report', express.json(), (req, res) => {
 ```
 
 Handles both dialects transparently. Also accepts string / Buffer input — internally uses
-[`safeJsonParse`](#safejsonparse) so a hostile CSP report can't pollute your prototypes.
+[`safeJsonParse`](#safejsonparse) so a hostile CSP report can't pollute your prototypes. On Fastify, register a parser
+for the two report types and hand the raw string over:
+
+```js
+app.addContentTypeParser(
+  ['application/csp-report', 'application/reports+json'],
+  { parseAs: 'string', bodyLimit: 32 * 1024 },
+  (req, body, done) => done(null, body),
+);
+app.post('/csp-report', async (req, reply) => {
+  const report = parseCspReport(req.body);
+  if (report) req.log.warn({ report }, 'csp violation');
+  return reply.code(204).send();
+});
+```
+
+A report carries no CSRF token: register the collector before (or outside) the CSRF middleware.

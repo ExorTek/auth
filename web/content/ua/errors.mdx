@@ -1,0 +1,44 @@
+---
+title: 'ua/errors — UaError'
+sidebarTitle: errors
+---
+
+# `errors`
+
+`@exortek/ua` throws only for programmer errors: a bad option or a bad argument to a factory. The User-Agent string and
+the request headers are untrusted input, not programmer errors, so a missing or odd value never throws: `parse`
+returns empty sections, `detectBot` returns `null`.
+
+```js
+import { UaError, ErrorCode } from '@exortek/ua';
+
+try {
+  app.use(botGuard({ deny: ['ai-training'] }));
+} catch (err) {
+  if (err instanceof UaError && err.code === ErrorCode.INVALID_ARGUMENT) {
+    console.error('ua misconfigured:', err.message);
+    process.exit(1);
+  }
+  throw err;
+}
+```
+
+## `ErrorCode`
+
+| Code               | HTTP | Meaning                                                    |
+| ------------------ | ---- | ---------------------------------------------------------- |
+| `INVALID_ARGUMENT` | 400  | A bad option or argument. The message names the option.    |
+
+Branch on `err.code`, never on the message text: messages change across versions.
+
+## Which call throws
+
+| Call                                 | Throws `INVALID_ARGUMENT` for                                                                 |
+| ------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `uaMiddleware`, `uaPlugin`           | a bad option, e.g. `hints` that is neither `'all'` nor an array of header names              |
+| `botGuard`, `botGuardPlugin`         | an `allow` / `deny` name that is not a [bot category](/ua/bots), a bad `status`, a bad `verify` option |
+| `createBotDetector`                  | `extraPatterns` that is not an array, an entry whose `pattern` is not a `RegExp`             |
+| `createFingerprint`                  | an `algorithm` that `node:crypto` does not support                                           |
+| `satisfies`                          | a condition that is neither a string nor an object of strings                                |
+
+Every one of these runs when the app starts (or when you build the detector), so a misconfiguration fails at boot.

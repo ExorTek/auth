@@ -76,6 +76,7 @@ change made since 2.0.0. Every older line (1.x and 2.x) is end of life and depre
 | `response.type` that is not a string | Raw `TypeError` | `INVALID_ARGUMENT` | Catch `PasskeyError` only. |
 | Trust anchors with the same subject | The first one was tried | All are tried | Nothing. |
 | Trust anchor arrays | Parsed on every registration | Parsed once per array and cached | Pass a new array instead of changing one in place. |
+| Unknown `finish` options | Ignored: a misspelt option (`requireUV`, `expectedUserID`) or a shape no API has never applied, and nothing said so | `registration.finish` and `authentication.finish` refuse an option they do not take with `INVALID_ARGUMENT` naming it, before the challenge is consumed | Fix the name. If you pass one object to `begin` and `finish`, split it: `rp`, `user` and other `begin` options are refused at `finish`. |
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node. |
 
 ## Code changes

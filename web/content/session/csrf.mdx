@@ -30,8 +30,8 @@ import {
 ### `deriveCsrfToken(sessionId, secret)`
 
 Returns a 32-character base64url string:
-`HMAC-SHA-256(secret, "session-csrf" || sessionId)` truncated to 24
-bytes. Deterministic — the same session id + secret always produces
+`HMAC-SHA-256(secret, "exortek/session/csrf/v1" || sessionId)` truncated
+to 24 bytes. `secret` must be at least 32 bytes. Deterministic — the same session id + secret always produces
 the same token.
 
 ### `verifyCsrfToken(candidate, sessionId, secret)`
@@ -71,12 +71,12 @@ The client can carry the token in:
 - A `<meta name="csrf" content="...">` for JS to read
 - A non-HttpOnly cookie for JS to read and echo in a header
 
-<Callout type="warning">
-  **The CSRF cookie must NOT be HttpOnly.** The point of double-submit
-  is that JS reads the value from the cookie and echoes it in a header
-  — an HttpOnly cookie defeats that. Use HttpOnly on the *session*
-  cookie only. See `@exortek/security/csrf` for the cookie-based
-  double-submit pattern in full.
+<Callout type="info">
+  If your client reads the token from a cookie, that cookie cannot be
+  `HttpOnly`. The `@exortek/security` CSRF middleware keeps its cookie
+  `HttpOnly` and hands the token out through `req.csrfToken()` instead;
+  see [where the client gets the
+  token](/security/csrf#where-does-the-client-get-the-token).
 </Callout>
 
 ## BREACH resistance — mask before rendering
@@ -149,16 +149,15 @@ Two implementations, both correct, different shapes:
 
 - **`session.csrf`** — this page. Token derives from `session.id +
   secret`. Zero server state, one-line to generate.
-- **`security.csrf`** — the double-submit-cookie flow in the
-  security package. Independent of session — issues its own opaque
-  token, stores in cookie, verifies on submit. Works even without a
-  session (guest form submissions).
+- **`security.csrf`** — the security package's signed-token flow.
+  Its middleware issues and checks the token cookie for you, and it
+  works without a session (guest form submissions); `verifyForSession`
+  binds a token to a session id when you have one (`generateForSession`).
 
 Pick session's when your app already has a session and you want a
-CSRF token per user with no extra state. Pick security's when you
-need a first-class double-submit implementation with cookie
-management built in, or when your endpoints don't have a session
-attached.
+CSRF token per session with no extra state. Pick security's when you
+want the middleware to manage the token cookie, or when your endpoints
+don't have a session attached.
 
 ## Compliance
 

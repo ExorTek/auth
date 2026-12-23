@@ -420,24 +420,25 @@ if (isFrozenUA(ua)) {
 
 ## Bot taxonomy
 
-| Category | Examples |
-| --- | --- |
-| `search` | Googlebot, Bingbot, DuckDuckBot, Baiduspider, YandexBot |
-| `ai-training` | GPTBot, Google-Extended, CCBot, Bytespider, Diffbot |
-| `ai-assistant` | ChatGPT-User, Perplexity, YouBot |
-| `ai-agent` | Claude-Web, Anthropic-AI |
-| `social-preview` | Twitterbot, facebookexternalhit, LinkedInBot, Slackbot, WhatsApp, TelegramBot |
-| `monitoring` | UptimeRobot, Pingdom, Site24x7, DatadogSynthetics |
-| `advertising` | AdsBot-Google, Mediapartners-Google |
-| `seo` | AhrefsBot, SemrushBot, MJ12bot, DotBot |
-| `security-scanner` | Nessus, Qualys, Nuclei, ZAP |
-| `automation` | HeadlessChrome, PhantomJS, Selenium, Puppeteer |
-| `archiving` | archive.org_bot, Wayback |
-| `feed` | Feedfetcher-Google, Feedly |
-| `link-validator` | W3C_Validator, W3C-checklink |
-| `payment` | Stripe, PayPal IPN |
-| `performance` | Lighthouse, PageSpeed |
-| `generic` | Everything else |
+| Category         | What                                         | Examples                                                         |
+| ---------------- | -------------------------------------------- | ---------------------------------------------------------------- |
+| `search`         | Search engine crawlers                       | Googlebot, Bingbot, YandexBot, Applebot, PerplexityBot           |
+| `ai-training`    | Crawlers that collect AI training data       | GPTBot, ClaudeBot, CCBot, Bytespider, Google-Extended            |
+| `ai-assistant`   | Fetches made for a user's AI chat in real time | ChatGPT-User, Claude-User, Perplexity-User, MistralAI-User     |
+| `ai-agent`       | Autonomous AI agents and coding tools        | claude-code, Cursor, Manus-User                                  |
+| `social-preview` | Link-preview fetchers                        | Twitterbot, facebookexternalhit, LinkedInBot, Discordbot, WhatsApp, TelegramBot |
+| `seo`            | SEO analysis crawlers                        | AhrefsBot, SemrushBot, MJ12bot, DotBot                           |
+| `monitoring`     | Uptime and health checks                     | UptimeRobot, Better Uptime Bot, Datadog Agent                    |
+| `performance`    | Page-speed testers                           | Pingdom                                                          |
+| `security`       | Malware and abuse checkers                   | VirusTotal, Google-Safety                                        |
+| `security-scanner` | Vulnerability and port scanners            | Nikto, masscan, zgrab                                            |
+| `advertising`    | Ad crawlers and verification                 | CriteoBot                                                        |
+| `archiving`      | Web archives                                 | ia_archiver, archive.org_bot                                     |
+| `feed`           | Feed readers and aggregators                 | FeedFetcher-Google, Feedly, FlipboardProxy                       |
+| `automation`     | Headless browsers and test drivers           | HeadlessChrome, PhantomJS, Selenium, Puppeteer                   |
+| `payment`        | Payment webhooks                             | Stripe, PayPal IPN                                               |
+| `link-validator` | Link and markup checkers                     | W3C_Validator, W3C-checklink, LinkChecker                        |
+| `generic`        | Everything else, CLI tools and HTTP libraries included | curl, Wget, HTTPie, axios, node-fetch, Diffbot         |
 
 ## Coverage
 

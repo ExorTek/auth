@@ -67,10 +67,13 @@ Wrong for:
 
 ### `'soft'`
 
-Fingerprint mismatch → session **stays alive**, `onSuspicious` fires
-with `reason: 'fingerprint-mismatch'`. The application can react
-(email the user, force a step-up ceremony, add a UI banner) without
-killing the request in flight.
+Fingerprint mismatch → session **stays alive**, and
+`suspiciousActivity.onDetected` (or `events.onSuspicious` with
+`suspiciousActivity: true`) fires with `reason: 'fingerprint-mismatch'`.
+The application can react (email the user, force a step-up ceremony,
+add a UI banner) without killing the request in flight. Soft mode
+without such a handler would let every mismatch through unreported, so
+`createSessionManager` refuses it with `INVALID_ARGUMENT`.
 
 ```js
 const sessions = createSessionManager({
@@ -97,6 +100,11 @@ depends on your framework's `trustProxy` setting — see
   network egress.
 - **Weak** against an attacker on the same NAT / same corporate VPN.
 - **Mobile-hostile** in `strict` mode — network switches invalidate.
+
+Behind a proxy or load balancer, set your framework's trust-proxy
+option (Express `app.set('trust proxy', …)`, Fastify `trustProxy`).
+Without it `req.ip` is the proxy's address, every user shares it,
+and the binding protects nothing.
 
 ### `ua`
 

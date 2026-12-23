@@ -65,7 +65,10 @@ authentication.finish({
     counter: number,           // stored signCount, an integer 0 … 2^32 - 1
     backupEligible?: boolean,  // stored BE; an assertion whose BE flag differs is AUTH_DATA_INVALID
   },
+  resolveCredential?: (credentialId, userHandle?) => row | null | Promise<row | null>, // in place of credential; userHandle is base64url
   expectedUserId?: string,     // the user this ceremony is for — the credential must belong to them
+  onCounterRollback?: 'throw' | 'report', // default 'throw'; see Counter policy
+  returnUnverifiedUserHandle?: boolean,   // default false
   requireUserVerification?: boolean,   // default true
   requireBackedUp?: boolean,
   allowCrossOriginCeremony?: boolean,
@@ -73,6 +76,8 @@ authentication.finish({
   allowAnyTopOrigin?: boolean,
 }): Promise<{
   verified: true,
+  cloneWarning: boolean,       // true only with onCounterRollback: 'report' and a counter that did not increase
+  credential?: row,            // the row resolveCredential returned (only with resolveCredential)
   newCounter: number,          // persist this — overwrite credential.counter
   credentialId: string,        // credential.id, the stored id
   userHandle: Uint8Array | null,  // only when it matches credential.userHandle
@@ -97,10 +102,21 @@ separately. The `userHandle` comparison runs only after the signature
 verified, so a wrong guess without the private key fails as
 `SIGNATURE_INVALID` and tells nothing about the handle.
 
+`expectedUserId` is also checked against the challenge: it must be the
+`userId` passed to `begin`. Use the pair for step-up and second-factor
+ceremonies, where the user is known before the ceremony starts. A
+challenge from `begin` without `userId` and a `finish` with
+`expectedUserId` always fails with `CHALLENGE_INVALID` (reason
+`user_mismatch`), so for usernameless login pass neither and identify
+the user from the stored credential (see
+[discoverable login](#discoverable-usernameless-login)).
+
 Every option is type-checked before the challenge is consumed: a policy
 flag that is not a boolean (`"false"` from an environment variable,
 `null` from JSON config) is `INVALID_ARGUMENT`, not read by truthiness, and
-a configuration error never spends the challenge. Response fields are
+a configuration error never spends the challenge. An option `finish` does
+not take (a misspelling, a `begin` option) is `INVALID_ARGUMENT` too.
+Response fields are
 bounded before they are decoded: `clientDataJSON` 4,096 bytes,
 `authenticatorData` 66,000, `signature` 2,048, `userHandle` 64, and the
 credential id 1,023.

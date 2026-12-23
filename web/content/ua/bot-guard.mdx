@@ -99,11 +99,14 @@ app.use(uaMiddleware());
 ## Available categories
 
 See the [bot detection categories table](/ua/bots#categories) for the
-full list. Common deny-list entries:
+full list; `allow` and `deny` take only those names (`BOT_CATEGORY`
+values) and throw `INVALID_ARGUMENT` on any other. `cli` and `library`
+are bot *types*, not categories: curl and axios are `generic`. Common
+deny-list entries:
 
 - `ai-training` — GPTBot, ClaudeBot, Google-Extended, CCBot
-- `seo` — AhrefsBot, SemrushBot, MajesticBot
-- `monitoring` — UptimeRobot, Pingdom (usually you want to _allow_ these)
+- `seo` — AhrefsBot, SemrushBot, MJ12bot
+- `monitoring` — UptimeRobot, Better Uptime Bot (usually you want to _allow_ these)
 - `social-preview` — Twitterbot, WhatsApp (usually you want to _allow_ these)
 
 <Callout type="info">
@@ -141,4 +144,5 @@ app.use(botGuard({ verify: { onError: 'block', timeout: 1000 } }));
 - One resolver serves every lookup. A `'spoofed'` or `'unverified'` verdict for an IPv6 address covers its /64.
 - Only a DNS answer that there is no PTR record makes an address `'spoofed'`. A resolver failure (SERVFAIL, REFUSED,
   unreachable) is `'unverified'` and follows `onError`.
-- `onBlocked` / `onAllowed` receive `bot.verification`: `'verified'`, `'spoofed'` or `'unverified'`.
+- `onBlocked` / `onAllowed` receive `bot.verification`: `'verified'`, `'spoofed'` or `'unverified'`. It is
+  `undefined` for a bot the verifier does not check (any bot outside the list above).

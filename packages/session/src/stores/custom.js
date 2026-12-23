@@ -4,7 +4,7 @@ import { invalidArgument } from '../internal/guards.js';
 
 const validate = createCustomStoreValidator({
   required: ['get', 'put', 'update', 'revoke', 'revokeAllForUser', 'revokeAllExcept', 'listByUser', 'countActive'],
-  optional: ['consume'],
+  optional: ['consume', 'setUserCutoff', 'getUserCutoff'],
   wrap: invalidArgument,
 });
 
@@ -16,7 +16,11 @@ const validate = createCustomStoreValidator({
  * Required: `get`, `put`, `update`, `revoke`, `revokeAllForUser`,
  * `revokeAllExcept`, `listByUser`, `countActive`.
  * Optional: `consume` — atomic single-claim revoke used by `rotate()`;
- * `_stop` — wrapped verbatim (a sync cleanup, not promisified).
+ * `setUserCutoff` / `getUserCutoff` — the per-user cut-off that lets
+ * `revokeAllForUser` catch a session a `rotate()` in flight stores after the
+ * revocation listed the user's sessions, and ends the impersonation sessions
+ * a revoked admin started; `_stop` — wrapped verbatim (a sync cleanup, not
+ * promisified).
  *
  * @param {any} impl  A partial `SessionStore`; methods may be sync.
  * @returns {import('./memory.js').SessionStore}

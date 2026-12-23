@@ -104,6 +104,7 @@ outside the session flow — analytics, rate limiting by device class,
 or bot-vs-human disambiguation.
 
 <Callout type="info">
-  Fingerprints are one-way SHA-256 hashes prefixed with `fp_`. They
-  cannot be reversed to recover the original User-Agent or IP address.
+  Fingerprints are one-way hashes (SHA-256 by default) truncated to
+  128 bits, 32 hex characters, and prefixed with `fp_`. They cannot be
+  reversed to recover the original User-Agent or IP address.
 </Callout>

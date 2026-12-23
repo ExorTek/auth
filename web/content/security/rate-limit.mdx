@@ -45,6 +45,8 @@ Every `check()` returns:
   remaining: number,
   reset: Date | null,        // when the current window / bucket resets
   retryAfter: number | null, // seconds to wait, null when allowed
+  limit?: number,            // requests per window, or bucket capacity
+  window?: number,           // window length in seconds
 }
 ```
 
@@ -160,13 +162,16 @@ by the account being tried as well as by client IP.
 ```js
 const login = rateLimit.presets.login({ store: rateLimit.stores.memory() });
 
-const verdict = await login.check({ key: `acct:${email}` });
+const verdict = await login.check({ key: `acct:${email.trim().toLowerCase()}` }); // one key per account, however typed
 if (!verdict.allowed) return res.status(429).set('Retry-After', String(verdict.retryAfter)).end();
-if (await passwordOk(email, password)) await login.reset({ key: `acct:${email}` });
+if (await passwordOk(email, password)) await login.reset({ key: `acct:${email.trim().toLowerCase()}` });
 ```
 
 Every attempt counts, the successful ones too, so call `reset` after a correct password; otherwise a user who signs in
-five times in a quarter of an hour is locked out.
+five times in a quarter of an hour is locked out. Normalise the account name before it becomes a key (trim, lower-case),
+or `Alice@x` and `alice@x` count separately. The key is chosen by the caller, so keep this limiter on the Redis store in
+production: on the memory store, a flood of made-up account names can evict an unfinished count (see
+[`memory`](#memory)).
 
 <Callout type="warning">
   A key per account lets anyone who knows the account name lock its owner out for the window. That is the price of
@@ -204,7 +209,7 @@ const limiter = rateLimit.multi({ limiters: [byIp, byAccount], sequential: true 
 ## `withBan`
 
 ```ts
-rateLimit.withBan(limiter, { store, threshold, banDuration, trackingWindow? }): Limiter
+rateLimit.withBan(limiter, { store, threshold, banDuration, trackingWindow?, name? }): Limiter
 ```
 
 Escalation policy. After `threshold` denials from the wrapped limiter land within `trackingWindow` (defaults to
@@ -222,8 +227,9 @@ const limiter = rateLimit.withBan(base, {
 });
 ```
 
-State keys inside the store: `bs:v:<key>` (violation counter) and `bs:b:<key>` (ban marker). Prefixes chosen so they
-don't collide with the base limiter's own keys — you can reuse the same store.
+State keys inside the store: `bs:<namespace>v:<key>` (violation counter) and `bs:<namespace>b:<key>` (ban marker), where
+the namespace is `name`, else the wrapped limiter's own (see [Namespaces](#namespaces)), so bans never leak between
+limiters that share a store. `name: false` keeps the legacy `bs:v:<key>` / `bs:b:<key>` keys.
 
 ## Namespaces
 
@@ -356,7 +362,7 @@ app.use(
       window: '1m',
       store: rateLimit.stores.memory(),
     }),
-    keyGenerator: req => req.ip, // default: req.ip; may be async
+    // keyGenerator: default is the client IP, with IPv6 grouped by /64 (ipv6Subnet); may be async
     onDenied: (req, res, result) => {
       // optional custom denial; the request ends afterwards
       res.status(429).json({ error: 'chill' });
@@ -366,6 +372,8 @@ app.use(
 ```
 
 Standard response headers on every request: `X-RateLimit-Remaining`, `X-RateLimit-Reset`, and (on deny) `Retry-After`.
+A request with no derivable key, and the IPv6 grouping, are set by `onMissingKey` and `ipv6Subnet`: see
+[middleware](/security/middleware).
 
 ### Customising response headers
 
@@ -375,9 +383,11 @@ Every rate-limit middleware accepts a `headers` option:
 rateLimitMiddleware({
   limiter,
   headers: 'legacy', // default — X-RateLimit-* + Retry-After
-  // headers: 'draft', // draft-ietf-httpapi-ratelimit-headers-06 — RateLimit-* + Retry-After
-  // headers: false,   // emit nothing (info-leak posture)
+  // headers: 'draft',   // draft-ietf-httpapi-ratelimit-headers-06 — RateLimit-* + Retry-After
+  // headers: 'draft-8', // draft-08 — RateLimit + RateLimit-Policy + Retry-After
+  // headers: false,     // emit nothing (info-leak posture)
   // headers: {                               // per-field override
+  //   limit:      'X-Quota-Limit',           // off unless named
   //   remaining:  'X-Quota-Remaining',
   //   reset:      false,                     // skip just this one
   //   retryAfter: 'X-Wait-Seconds',
@@ -388,8 +398,9 @@ rateLimitMiddleware({
 - **`'legacy'` (default)** — matches `express-rate-limit`, helmet demos, and most existing clients that parse rate-limit
   headers.
 - **`'draft'`** — [draft-ietf-httpapi-ratelimit-headers-06][draft]: `RateLimit-Limit`, `RateLimit-Remaining` and
-  `RateLimit-Reset` as seconds until the window resets (not a timestamp). Adopt this on new APIs; the ecosystem is
-  slowly moving here.
+  `RateLimit-Reset` as seconds until the window resets (not a timestamp).
+- **`'draft-8'`** — the current draft's structured fields: `RateLimit: "default";r=<remaining>;t=<seconds>` and
+  `RateLimit-Policy: "default";q=<limit>;w=<window seconds>`. Prefer it on new APIs.
 - **`false`** — emit nothing. Useful when you don't want to hint your quotas to potential abusers.
 - **object** — replace individual names, or set any field to `false` to skip just that header.
 

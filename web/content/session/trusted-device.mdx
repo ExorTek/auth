@@ -35,7 +35,7 @@ Different scope, different lifetime, different threat model:
 | Scope                 | One sign-in                          | This browser, across sign-ins        |
 | TTL                   | 7 days (typical)                     | 30-90 days                           |
 | What proves it        | Password + 2FA                       | Full 2FA ceremony completed          |
-| Killed by             | Logout, password change              | Explicit "forget this device" only   |
+| Killed by             | Logout, password change              | "Forget this device" in that browser, or `revokedBefore` / `isDeviceRevoked` on the server |
 | What it authorises    | Access to app                        | Skipping the TOTP prompt at sign-in  |
 
 The trusted-device cookie doesn't sign you in on its own — it only
@@ -184,7 +184,9 @@ once the hook is set, so those users do 2FA once more.
 Boolean. Returns `true` when the incoming request carries a
 trusted-device cookie whose sealed payload's `uid === userId` and
 whose `exp` is in the future. Returns `false` for missing cookie,
-expired cookie, wrong user, malformed cookie — never throws.
+expired cookie, wrong user, malformed cookie. It throws only for a
+configuration mistake: `INVALID_ARGUMENT` when `revokedBefore` or
+`isDeviceRevoked` returns a Promise (see below).
 
 ### Server-side revocation — `revokedBefore`
 
@@ -223,8 +225,10 @@ revoked devices through. Both methods return `false` when `revokedBefore` return
 
 ### `trusted.revoke()`
 
-Returns a delete-cookie header. Wire this into a "forget this
-device" flow:
+Returns a delete-cookie header. It clears the cookie in the browser
+that sends the request, nowhere else: a copy of the cookie stays valid
+until it expires unless `revokedBefore` or `isDeviceRevoked` rejects
+it. Wire it into a "forget this device" flow:
 
 ```js
 app.post('/auth/forget-device', requireAuth, (req, res) => {
@@ -246,9 +250,9 @@ const trusted = createTrustedDeviceCookie({
 });
 ```
 
-Drop the old key from the array after one full `ttl` window (30
-days by default) — every legitimate cookie has died naturally by
-then.
+Drop the old key from the array after one full `ttl` window
+(`ttl` is required; there is no default) — every legitimate cookie
+has died naturally by then.
 
 ## Cookie shape
 
@@ -277,6 +281,8 @@ AAD. Payload:
 ```ts
 {
   uid: string,          // the user id you trust
+  did: string,          // device id (readDeviceId), for isDeviceRevoked
+  typ: 'td',            // marks a trusted-device cookie
   iat: number,          // issued-at (ms)
   exp: number,          // absolute expiry (ms)
   ...extraClaims,       // whatever you passed at issue
@@ -289,8 +295,8 @@ trusted-device cookie for any uid.
 
 <Callout type="warning">
   **Reserved-field guarantee** — even if a form field maps directly
-  into `extraClaims`, the `uid` / `iat` / `exp` written by `issue`
-  will not be overwritten. This closes a 2FA-bypass class of bug
+  into `extraClaims`, the `uid` / `did` / `typ` / `iat` / `exp`
+  written by `issue` will not be overwritten. This closes a 2FA-bypass class of bug
   where a "device nickname" field could otherwise be crafted to
   swap the trusted user.
 </Callout>

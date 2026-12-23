@@ -58,7 +58,8 @@ res.setHeader('Set-Cookie', bye);
 
 | Subpath                                | What it exports                                            |
 | -------------------------------------- | ---------------------------------------------------------- |
-| `@exortek/session`                     | `createSessionManager`, `sessionStore.memory`, CSRF helpers |
+| `@exortek/session`                     | `createSessionManager`, `sessionStore.memory`, `customStore`, CSRF helpers |
+| `@exortek/session/stores`              | `memoryStore`, `customStore` and the `SessionStore` types   |
 | `@exortek/session/stores/redis`        | Redis session store + pub/sub distributed revocation       |
 | `@exortek/session/trusted-device`      | Long-lived "remember this device" cookie for 2FA skip      |
 | `@exortek/session/fastify`             | Fastify plugin                                             |
@@ -68,9 +69,10 @@ res.setHeader('Set-Cookie', bye);
 
 - **`anonymous: true`** — guest sessions with `userId: null`; promote via `sessions.upgrade()`
 - **`concurrentLimit: 3`** — max sessions per user; oldest kicked
-- **`bindTo: ['ip', 'ua']` + `bindStrictness: 'soft'`** — fingerprint binding with mobile-friendly mode
+- **`bindTo: ['ip', 'ua']` + `bindStrictness: 'soft'`** — fingerprint binding with mobile-friendly mode (reports
+  through `suspiciousActivity`, which soft mode requires)
 - **`impersonation: true`** + **`impersonationTtl: '15m'`** — admin-as-user with a short TTL and full audit trail
-- **`deviceLabels: true`** — auto-generated `iPhone 14 · Chrome`
+- **`deviceLabels: true`** — auto-generated `iPhone (iOS 17.5) · Safari`, or your own `deviceLabel(ua)`
 - **`events: { onIssue, onVerify, onRotate, onRevoke, onDeny, onSuspicious }`** — audit callbacks
 - **`suspiciousActivity: true`** — IP + UA change flagging
 - **`touchEvery: '1m'`** — cut store write traffic on hot login endpoints

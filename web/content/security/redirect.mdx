@@ -210,7 +210,7 @@ app.post('/login', async (req, res) => {
   });
 
   // Optional: refuse Referer-based returns from off-site
-  if (req.headers.referer && !isSameOrigin(req.headers.referer, req.headers.origin)) {
+  if (req.headers.referer && !isSameOrigin(req.headers.referer, 'https://app.example.com')) {
     return res.redirect('/dashboard');
   }
 

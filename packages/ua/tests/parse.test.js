@@ -249,6 +249,11 @@ describe('Email clients', () => {
     assert.equal(r.type, 'email');
   });
 
+  it('detects Thunderbird from the full User-Agent it sends, not as "Mozilla 5.0"', () => {
+    const r = parseBrowser('Mozilla/5.0 (X11; Linux x86_64; rv:115.0) Gecko/20100101 Thunderbird/115.10.1');
+    assert.deepEqual(r, { name: 'Thunderbird', version: '115.10.1', major: '115', type: 'email' });
+  });
+
   it('detects Zimbra/Zdesktop', () => {
     const r = parseBrowser('Zimbra/8.8.15');
     assert.equal(r.name, 'Zimbra');
@@ -268,6 +273,11 @@ describe('Media players', () => {
     const r = parseBrowser('iTunes/12.12.9');
     assert.equal(r.name, 'iTunes');
     assert.equal(r.type, 'mediaplayer');
+  });
+
+  it('detects iTunes from the full User-Agent it sends, not as "WebKit"', () => {
+    const r = parseBrowser('iTunes/12.12 (Macintosh; OS X 12.6) AppleWebKit/7613.3.9.1.16');
+    assert.deepEqual(r, { name: 'iTunes', version: '12.12', major: '12', type: 'mediaplayer' });
   });
 
   it('detects Winamp', () => {

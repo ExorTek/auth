@@ -190,24 +190,6 @@ export const browserRules = [
   [/(konqueror)\/([\w.]+)/i],
   [NAME, VERSION],
 
-  [/(webkit|khtml)\/([\w.]+)/i],
-  [NAME, VERSION],
-
-  [/(navigator|netscape\d?)\/([\w.-]+)/i],
-  [[NAME, 'Netscape'], VERSION],
-
-  [/(cobalt)\/([\w.]+)/i],
-  [NAME, VERSION],
-
-  [/(mozilla)\/([\w.]+(?= .+rv:.+gecko\/\d+)|[0-4][\w.]+(?!.+compatible))/i],
-  [NAME, VERSION],
-
-  [
-    /(amaya|dillo|doris|icab|ladybird|lynx|mosaic|netsurf|obigo|polaris|w3m|(?:go|ice|up)[. ]?browser)[-/ ]?v?([\w.]+)/i,
-    /\b(links) \(([\w.]+)/i,
-  ],
-  [NAME, [VERSION, /_/g, '.']],
-
   // Email clients
 
   [/(android)\/([\w.-]+email)/i],
@@ -300,6 +282,27 @@ export const browserRules = [
     /(reeder|netnewswire|newsblur|feeddler|newsboat|gpodder|podcast addict|rssowl|akregator|liferea|miniflux|inoreader|theoldreader|bazqux|feedbin)\/([\w.-]+)/i,
   ],
   [NAME, VERSION, [TYPE, FEEDREADER]],
+
+  // Generic fallbacks: after every named client, so a mail or media client
+  // that sends a WebKit or Gecko token is still named.
+
+  [/(webkit|khtml)\/([\w.]+)/i],
+  [NAME, VERSION],
+
+  [/(navigator|netscape\d?)\/([\w.-]+)/i],
+  [[NAME, 'Netscape'], VERSION],
+
+  [/(cobalt)\/([\w.]+)/i],
+  [NAME, VERSION],
+
+  [/(mozilla)\/([\w.]+(?= .+rv:.+gecko\/\d+)|[0-4][\w.]+(?!.+compatible))/i],
+  [NAME, VERSION],
+
+  [
+    /(amaya|dillo|doris|icab|ladybird|lynx|mosaic|netsurf|obigo|polaris|w3m|(?:go|ice|up)[. ]?browser)[-/ ]?v?([\w.]+)/i,
+    /\b(links) \(([\w.]+)/i,
+  ],
+  [NAME, [VERSION, /_/g, '.']],
 
   // Electron-based
 

@@ -141,12 +141,15 @@ otherwise legitimate; disable the enforcement with:
 ```js
 await registration.finish({
   // ...
-  attestationOptions: { 'android-safetynet': { enforceCtsCheck: false } },
+  attestationOptions: {
+    // Naming a format here also adds it to the allowed formats.
+    'android-safetynet': { enforceCtsCheck: false, timestampWindowMs: 10 * 60_000 },
+  },
 });
 ```
 
-Timestamp skew tolerance defaults to ±5 minutes; override via
-`timestampWindowMs`.
+Timestamp skew tolerance defaults to ±5 minutes; override it with
+`timestampWindowMs`, as above.
 
 ## TPM vendor attributes
 

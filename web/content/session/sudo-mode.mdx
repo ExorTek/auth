@@ -85,8 +85,8 @@ common patterns:
 - **Password re-prompt** — user types their current password again
   (the recipe above).
 - **TOTP** — request a fresh 2FA code from `@exortek/otp`.
-- **WebAuthn touch** — biometric on a passkey (when `@exortek/passkey`
-  ships).
+- **WebAuthn touch** — a passkey assertion with user verification,
+  through [`@exortek/passkey`](/passkey).
 - **Magic-link click** — send a one-shot email link that lands on a
   callback which calls `markFresh`.
 
@@ -130,8 +130,7 @@ authenticators and identities") and OWASP ASVS §V2.10 — see the
 [compliance mapping](/compliance).
 
 <Callout type="info">
-  A dedicated **step-up authentication** row on the compliance page
-  will flip from 🟡 to ✅ once `@exortek/passkey` ships, since
-  step-up over WebAuthn is the strongest form of this ceremony
-  available today.
+  The strongest form of this ceremony today is a passkey assertion with
+  user verification from [`@exortek/passkey`](/passkey), followed by
+  `markFresh`.
 </Callout>

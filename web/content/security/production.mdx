@@ -52,7 +52,8 @@ const limiter = rateLimit.sliding({
 ### Handling Redis outages
 
 <Callout type="warning">
-  **The limiter is only as available as the store.** If Redis goes down, `check()` throws — your middleware will 500.
+  **The limiter is only as available as the store.** If Redis goes down, `check()` throws `STORE_ERROR` and the
+  middleware answers `503`.
   Decide *now* what should happen: fail closed (deny requests) or fail open (allow, log).
 </Callout>
 
@@ -62,44 +63,22 @@ The library doesn't take a stand on fail-open vs fail-closed. Wrap the limiter y
 const primary = rateLimit.stores.redis(client, { prefix: 'app:rl:' });
 const fallback = rateLimit.stores.memory({ maxKeys: 100_000 });
 
-// Fallback strategy — try Redis, degrade to memory on failure.
-const store = rateLimit.stores.custom({
-  async get(key) {
-    try {
-      return await primary.get(key);
-    } catch {
-      return fallback.get(key);
-    }
-  },
-  async read(key) {
-    try {
-      return await primary.read(key);
-    } catch {
-      return fallback.read(key);
-    }
-  },
-  async incr(key, ttlMs) {
-    try {
-      return await primary.incr(key, ttlMs);
-    } catch {
-      return fallback.incr(key, ttlMs);
-    }
-  },
-  async set(key, count, ttlMs) {
-    try {
-      await primary.set(key, count, ttlMs);
-    } catch {
-      await fallback.set(key, count, ttlMs);
-    }
-  },
-  async delete(key) {
-    try {
-      await primary.delete(key);
-    } catch {
-      await fallback.delete(key);
-    }
-  },
-});
+// Fallback strategy — try Redis, degrade to memory on failure. Forward every method,
+// arguments included: without decr / compareAndSet / takeToken the sliding window and
+// the buckets fall back to non-atomic paths, and the trailing hint ({ limit }, { protect })
+// tells the memory store which keys it must not evict.
+const forward = name => async (...args) => {
+  try {
+    return await primary[name](...args);
+  } catch {
+    return fallback[name](...args);
+  }
+};
+const store = rateLimit.stores.custom(
+  Object.fromEntries(
+    ['get', 'read', 'incr', 'set', 'delete', 'decr', 'compareAndSet', 'takeToken'].map(name => [name, forward(name)]),
+  ),
+);
 ```
 
 This favours availability (fail-open with a per-process fallback). Reverse the branches to fail closed.
@@ -149,15 +128,17 @@ X-RateLimit-Reset:     1735689600
 Retry-After:           30
 ```
 
-Adopt the **ratelimit-headers draft** on new APIs — the ecosystem is moving there:
+On new APIs use the current **ratelimit-headers draft** (draft-08):
 
 ```js
-rateLimitMiddleware({ limiter, headers: 'draft' });
-// RateLimit-Limit:     100
-// RateLimit-Remaining: 42
-// RateLimit-Reset:     30      (seconds until reset)
-// Retry-After:         30
+rateLimitMiddleware({ limiter, headers: 'draft-8' });
+// RateLimit:        "default";r=42;t=30
+// RateLimit-Policy: "default";q=100;w=60
+// Retry-After:      30
 ```
+
+`headers: 'draft'` keeps the older draft-06 shape (`RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`) for
+clients that already parse it.
 
 Hide them entirely for high-security surfaces:
 
@@ -234,13 +215,21 @@ headers({
   },
 });
 
-// Collector endpoint:
-app.post('/csp-report', express.json(), (req, res) => {
+// Collector endpoint. Browsers post reports as application/csp-report (report-uri) or
+// application/reports+json (report-to); a bare express.json() parses neither.
+const cspBody = express.json({
+  type: ['application/csp-report', 'application/reports+json', 'application/json'],
+  limit: '32kb',
+});
+app.post('/csp-report', cspBody, (req, res) => {
   const report = parseCspReport(req.body);
   if (report) log.warn('csp violation', report);
   res.status(204).end();
 });
 ```
+
+Mount the collector before the CSRF middleware: a browser posts reports without a CSRF token, so behind it every report
+is refused with 403 and the collector stays empty. Before relying on it, check that a report reaches your log.
 
 After a week of quiet reports, flip `reportOnly: false`.
 
@@ -249,7 +238,7 @@ After a week of quiet reports, flip `reportOnly: false`.
 | Deployment                           | Cookie config                                                                      |
 | ------------------------------------ | ---------------------------------------------------------------------------------- |
 | HTTPS + first-party                  | `__Host-csrf` with `Secure` + `SameSite=Lax` + `HttpOnly` (defaults)               |
-| HTTPS + cross-origin API (JS client) | Drop `HttpOnly` so JS can echo it, keep everything else                            |
+| HTTPS + single-page app              | Keep the defaults; serve `req.csrfToken()` from an endpoint ([details](/security/csrf#where-does-the-client-get-the-token)) |
 | Local http dev                       | Strip `__Host-` prefix, drop `Secure`, keep the rest                               |
 | Mobile-first app (no cookies)        | Use `csrf.generateForSession(req.session.id, secret)` and skip the cookie entirely |
 

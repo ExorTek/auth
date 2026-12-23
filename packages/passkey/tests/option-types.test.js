@@ -71,6 +71,9 @@ const COMMON_FLAGS = [
 ];
 
 const COMMON_BAD_CONFIG = [
+  // An unknown or misspelt option used to be ignored: the setting it meant never applied.
+  ['unknown option requireUV', { requireUV: false }],
+  ['misspelt expectedUserID', { expectedUserID: 'u_1' }],
   ['expectedRpId: [""]', { expectedRpId: [''] }],
   ['expectedRpId: []', { expectedRpId: [] }],
   ['expectedRpId: object', { expectedRpId: { id: RP_ID } }],
@@ -95,6 +98,8 @@ const FLOWS = [
       ['allowedAttestationFormats: "none"', { allowedAttestationFormats: 'none' }],
       ['allowedAttestationFormats: [5]', { allowedAttestationFormats: [5] }],
       ['allowCriticalExtensions: "1.2.3"', { allowCriticalExtensions: '1.2.3' }],
+      // The shape a docs page once showed; the real option is attestationOptions['android-safetynet'].
+      ['attestation: { androidSafetynet }', { attestation: { androidSafetynet: { enforceCtsCheck: false } } }],
       ...['maxAttestationObjectBytes', 'maxX5c', 'maxX5cCertBytes'].flatMap(limit =>
         [NaN, 0, -1, 1.5, '10', Infinity].map(value => [`${limit}: ${String(value)}`, { [limit]: value }]),
       ),
@@ -145,6 +150,14 @@ for (const flow of FLOWS) {
         await expectRefusedThenUsable(override);
       });
     }
+
+    test('an unknown option is named in the error', async () => {
+      const { params } = await flow.attempt();
+      await assert.rejects(
+        () => flow.finish({ ...params, requireUV: false }),
+        err => invalidArgument(err) && /requireUV/.test(err.message),
+      );
+    });
 
     test('booleans and undefined are accepted', async () => {
       const { params } = await flow.attempt();

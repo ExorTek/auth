@@ -89,3 +89,36 @@ test('omitting the optional _stop leaves it undefined on the wrapped store', () 
   const store = customStore(fakeImpl());
   assert.equal(store._stop, undefined);
 });
+
+test('the optional consume, setUserCutoff and getUserCutoff reach the manager through customStore', async () => {
+  const cutoffs = new Map();
+  const calls = [];
+  const impl = {
+    ...fakeImpl(),
+    async consume(sid) {
+      calls.push(['consume', sid]);
+      return true;
+    },
+    async setUserCutoff(uid, cutoff) {
+      calls.push(['setUserCutoff', uid]);
+      cutoffs.set(uid, cutoff);
+    },
+    async getUserCutoff(uid) {
+      return cutoffs.get(uid) ?? null;
+    },
+  };
+  const store = customStore(impl);
+  assert.equal(typeof store.consume, 'function');
+  assert.equal(typeof store.setUserCutoff, 'function');
+  assert.equal(typeof store.getUserCutoff, 'function');
+
+  const sessions = createSessionManager({ secret: SECRET, ttl: '7d', idleTtl: '30m', store });
+  await sessions.issue({ userId: 'u1' });
+  await sessions.revokeAllForUser('u1');
+  // Without the cut-off a rotate() in flight could store a successor the revocation never saw.
+  assert.deepEqual(
+    calls.filter(([name]) => name === 'setUserCutoff'),
+    [['setUserCutoff', 'u1']],
+  );
+  assert.ok(await store.getUserCutoff('u1'));
+});

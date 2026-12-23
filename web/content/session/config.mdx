@@ -47,10 +47,11 @@ cookie?: {
 }
 ```
 
-The `__Host-` prefix enforces three attributes at boot: `secure: true`,
-no `domain`, `path: '/'`. Combining `__Host-` with any of those set
-differently is a boot-time error, on purpose — quiet cookie-scope
-mistakes are how session-adjacent CVEs get filed.
+The `__Host-` prefix enforces three attributes: `secure: true`, no
+`domain`, `path: '/'`. `createSessionManager` serialises the cookie
+once at construction, so combining `__Host-` with any of those set
+differently throws `INVALID_ARGUMENT` at boot, on purpose — quiet
+cookie-scope mistakes are how session-adjacent CVEs get filed.
 
 ## Store
 
@@ -91,7 +92,8 @@ bindStrictness?:     'strict' | 'soft',   // default 'strict'
 impersonation?:      boolean,             // enable impersonate() API (needs impersonationAuthorize)
 impersonationTtl?:   string | number,     // default '30m'
 impersonationAuthorize?: (ctx) => boolean | Promise<boolean>, // required with impersonation: true
-deviceLabels?:       boolean,             // auto 'iPhone 14 · Chrome'
+deviceLabels?:       boolean,             // auto 'iPhone (iOS 17.5) · Safari'
+deviceLabel?:        (userAgent) => string | undefined, // your own labeller; implies deviceLabels
 maxClaimsBytes?:     number,              // default 16384: largest claims object, as JSON
 events?: {
   onIssue, onVerify, onRotate, onRevoke, onDeny, onSuspicious,
@@ -102,9 +104,13 @@ suspiciousActivity?: boolean | { onDetected },
 ### `bindStrictness`
 
 - **`'strict'`** (default) — fingerprint mismatch hard-revokes the session.
-- **`'soft'`** — mismatch fires `onSuspicious` and lets the request
-  through. Mobile users switching between wifi and 5G change IP mid-flow;
-  this mode keeps them logged in while still surfacing the anomaly.
+- **`'soft'`** — mismatch is reported through `suspiciousActivity` and
+  the request goes through. Mobile users switching between wifi and 5G
+  change IP mid-flow; this mode keeps them logged in while still
+  surfacing the anomaly. It needs a handler: `suspiciousActivity:
+  { onDetected }`, or `suspiciousActivity: true` with
+  `events.onSuspicious`. Without one, `createSessionManager` throws
+  `INVALID_ARGUMENT`.
 
 ### `impersonation` + `impersonationTtl`
 
@@ -128,7 +134,7 @@ claims larger than `maxClaimsBytes` (16 KB as JSON by default) throw
 ### `events`
 
 Every lifecycle callback is invoked with structured payloads (see the
-[SessionEvents typedef](https://github.com/ExorTek/auth/blob/master/packages/session/src/manager.js)).
+[SessionEvents typedef](https://github.com/ExorTek/auth/blob/master/packages/session/src/manager/types.js)).
 Handlers that throw are silently swallowed — telemetry mishaps must
 never fail a login.
 

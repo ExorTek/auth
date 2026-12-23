@@ -62,18 +62,22 @@ Client Hints — they parse the raw UA string only.
 
 | Type                   | Example devices |
 | ---------------------- | --------------- |
-| `mobile`               | iPhone, Pixel, Galaxy S |
+| `mobile`               | iPhone, Pixel, Galaxy S, iPod touch |
 | `tablet`               | iPad, Galaxy Tab, Fire HD |
-| `smarttv`              | Samsung Tizen, LG webOS, Roku, Apple TV, Fire TV |
+| `smarttv`              | Samsung Tizen, LG webOS, Roku, Apple TV, Fire TV, Chromecast |
 | `console`              | PlayStation 5, Xbox Series X, Steam Deck, Nintendo Switch |
-| `xr`                   | Meta Quest, Apple Vision Pro, Valve Index, HoloLens |
-| `vehicle`              | Tesla, Mercedes-Benz MBUX, Audi MMI, Rivian |
+| `xr`                   | Meta Quest |
+| `vehicle`              | Tesla, Mercedes-Benz MBUX |
 | `wearable`             | Apple Watch, Galaxy Watch |
-| `embedded`             | Raspberry Pi, Arduino |
-| `smart-speaker`        | Echo Show (speaker mode) |
-| `smart-display`        | Echo Show, Nest Hub |
-| `camera`               | GoPro |
-| `portable-media-player`| iPod |
+| `embedded`             | HomePod, Windows IoT |
+| `smart-speaker`        | Echo (Alexa), HomePod mini |
+| `smart-display`        | Echo Show, Echo Spot, Facebook Portal |
+| `camera`               | GoPro Hero, Canon EOS |
+| `portable-media-player`| Zune |
+
+A device that runs a full browser often sends that browser's ordinary User-Agent: Apple Vision Pro reports as a Mac,
+and Google Nest Hub and Home devices report as Chromecast (`smarttv`). The table lists what the User-Agent string
+alone yields.
 
 When `device.type` is `undefined`, the device is a standard desktop
 or laptop — the parser doesn't assign a type to the default form factor.
@@ -85,13 +89,14 @@ Some UA strings identify non-browser clients. The parser sets
 
 | Type           | Examples |
 | -------------- | -------- |
-| `email`        | Thunderbird, Outlook, Apple Mail |
+| `email`        | Thunderbird, Outlook, Mailbird |
 | `mediaplayer`  | VLC, iTunes, Winamp, foobar2000 |
 | `inapp`        | VS Code (Electron), TikTok, Instagram |
-| `crawler`      | Googlebot, Bingbot |
-| `fetcher`      | Axios, node-fetch, Puppeteer |
-| `feedreader`   | Feedly |
-| `cli`          | curl, Wget, HTTPie |
+| `feedreader`   | Reeder, Miniflux, Inoreader |
+
+Crawlers, HTTP libraries and CLI tools are not browsers: `parseBrowser` returns `{}` for them. Use
+[`detectBot(ua)`](/ua/bots) (or `req.ua.bot` from the middleware) and read `bot.type` — `crawler`, `fetcher`, `cli` or
+`library`.
 
 ## Input sanitization
 

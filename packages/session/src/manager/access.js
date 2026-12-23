@@ -78,8 +78,39 @@ export function createAccess(ctx, { verify, extractToken }) {
   }
 
   /**
+   * The ids a bulk revocation reports through `onRevoke`: the user's live
+   * sessions, read only when a handler is registered.
+   *
+   * @param {string} userId
+   * @param {string | null} keepSid
+   * @returns {Promise<string[]>}
+   */
+  async function listForEvent(userId, keepSid) {
+    if (!events.onRevoke) {
+      return [];
+    }
+    const records = await store.listByUser(userId);
+    return records.map(record => record.sid).filter(sid => sid !== keepSid);
+  }
+
+  /**
+   * @param {number} count  What the store revoked; nothing is reported when it revoked nothing.
+   * @param {string[]} sids
+   * @param {string} reason
+   */
+  async function fireEach(count, sids, reason) {
+    if (count === 0) {
+      return;
+    }
+    for (const sid of sids) {
+      await fire(events.onRevoke, sid, reason);
+    }
+  }
+
+  /**
    * Revoke every session for a user — password change, account
-   * compromise, offboarding.
+   * compromise, offboarding. `onRevoke(sid, reason)` fires once for each
+   * session that was live when the call started.
    *
    * @param {string} userId
    * @param {{ reason?: string }} [options]
@@ -87,20 +118,20 @@ export function createAccess(ctx, { verify, extractToken }) {
    */
   async function revokeAllForUser(userId, options = {}) {
     assertNonEmptyString(userId, 'revokeAllForUser.userId');
+    const listed = await listForEvent(userId, null);
     // Cut-off first: a rotate() in flight that stores its successor after the
     // store has listed the user's sessions sees it and revokes the successor.
     // It also ends the impersonation sessions this user started.
     await recordUserCutoff(store, userId, null, cutoffTtlMs(ctx));
     const count = await store.revokeAllForUser(userId, options.reason);
-    if (count > 0) {
-      await fire(events.onRevoke, `user:${userId}`, options.reason ?? 'revoke-all-for-user');
-    }
+    await fireEach(count, listed, options.reason ?? 'revoke-all-for-user');
     return count;
   }
 
   /**
    * "Log out everywhere else" — revoke the user's other sessions,
-   * keeping the one authenticated on `req`.
+   * keeping the one authenticated on `req`. `onRevoke(sid, reason)` fires
+   * once for each other session that was live when the call started.
    *
    * @param {any} req
    * @param {{ reason?: string, now?: number }} [options]
@@ -111,11 +142,10 @@ export function createAccess(ctx, { verify, extractToken }) {
     if (!session || !session.userId) {
       return 0;
     }
+    const listed = await listForEvent(session.userId, session.id);
     await recordUserCutoff(store, session.userId, session.id, cutoffTtlMs(ctx));
     const count = await store.revokeAllExcept(session.userId, session.id, options.reason);
-    if (count > 0) {
-      await fire(events.onRevoke, `user:${session.userId}:except:${session.id}`, options.reason ?? 'revoke-all-except');
-    }
+    await fireEach(count, listed, options.reason ?? 'revoke-all-except');
     return count;
   }
 

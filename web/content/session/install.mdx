@@ -107,10 +107,10 @@ app.use(middleware);
 
 ## What if a peer isn't installed?
 
-The umbrella `@exortek/session` never touches Redis or a framework at
-module-load time — subpaths are lazy. The first call into a subpath
-whose peer is missing throws a helpful error message that names the
-exact `yarn add` you need.
+The package never imports Redis or a framework itself: the adapters
+work on the request and reply objects your framework hands them, and
+`redisStore(client)` takes a client you created. A peer you do not use
+does not need to be installed.
 
 That means `import { createSessionManager }` and `sessionStore.memory()`
 work on any Node 22+ environment with zero manual peer setup.
