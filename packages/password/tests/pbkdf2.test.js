@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as pbkdf2 from '../src/algorithms/pbkdf2.js';
 
-const FAST = { iterations: 1000 };
+const FAST = { iterations: 1000, allowWeakParams: true };
 
 test('pbkdf2.hash returns PHC with sha256 default', async () => {
   const s = await pbkdf2.hash('pw', FAST);

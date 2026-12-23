@@ -22,24 +22,24 @@ try {
 }
 
 test('verify: routes scrypt hash to scrypt.verify', async () => {
-  const s = await scrypt.hash('pw', { N: 1 << 12 });
+  const s = await scrypt.hash('pw', { N: 1 << 12, allowWeakParams: true });
   assert.equal(await verify('pw', s), true);
   assert.equal(await verify('wrong', s), false);
 });
 
 test('verify: routes pbkdf2 hash', async () => {
-  const s = await pbkdf2.hash('pw', { iterations: 1000 });
+  const s = await pbkdf2.hash('pw', { iterations: 1000, allowWeakParams: true });
   assert.equal(await verify('pw', s), true);
   assert.equal(await verify('wrong', s), false);
 });
 
 test('verify: routes argon2', { skip: !argon2Available && 'argon2 peer not installed' }, async () => {
-  const s = await argon2.hash('pw', { memoryCost: 8, timeCost: 1, parallelism: 1 });
+  const s = await argon2.hash('pw', { memoryCost: 8, timeCost: 1, parallelism: 1, allowWeakParams: true });
   assert.equal(await verify('pw', s), true);
 });
 
 test('verify: routes bcrypt', { skip: !bcryptAvailable && 'bcryptjs peer not installed' }, async () => {
-  const s = await bcrypt.hash('pw', { rounds: 4 });
+  const s = await bcrypt.hash('pw', { rounds: 4, allowWeakParams: true });
   assert.equal(await verify('pw', s), true);
 });
 
@@ -50,15 +50,15 @@ test('verify: unrecognised hash → false', async () => {
 });
 
 test('identifyAlgorithm: correctly labels each format', async () => {
-  const s = await scrypt.hash('pw', { N: 1 << 12 });
+  const s = await scrypt.hash('pw', { N: 1 << 12, allowWeakParams: true });
   assert.equal(identifyAlgorithm(s), 'scrypt');
-  const p = await pbkdf2.hash('pw', { iterations: 1000 });
+  const p = await pbkdf2.hash('pw', { iterations: 1000, allowWeakParams: true });
   assert.equal(identifyAlgorithm(p), 'pbkdf2-sha256');
   assert.equal(identifyAlgorithm('not-a-hash'), null);
 });
 
 test('needsRehash: target=scrypt, stored pbkdf2 → true', async () => {
-  const p = await pbkdf2.hash('pw', { iterations: 1000 });
+  const p = await pbkdf2.hash('pw', { iterations: 1000, allowWeakParams: true });
   assert.equal(needsRehash(p, { target: 'scrypt' }), true);
 });
 
@@ -68,7 +68,7 @@ test('needsRehash: target=scrypt, stored current scrypt → false', async () => 
 });
 
 test('needsRehash: unknown target rejected', async () => {
-  const s = await scrypt.hash('pw', { N: 1 << 12 });
+  const s = await scrypt.hash('pw', { N: 1 << 12, allowWeakParams: true });
   assert.throws(() => needsRehash(s, { target: 'md5' }));
 });
 
@@ -77,7 +77,7 @@ test('needsRehash: unknown target rejected', async () => {
 import { constantTimeVerify } from '../src/verify.js';
 
 test('constantTimeVerify: with a real hash → same as verify', async () => {
-  const s = await scrypt.hash('correct', { N: 1 << 12 });
+  const s = await scrypt.hash('correct', { N: 1 << 12, allowWeakParams: true });
   assert.equal(await constantTimeVerify('correct', s), true);
   assert.equal(await constantTimeVerify('wrong', s), false);
 });
@@ -111,7 +111,7 @@ test('needsRehash without a target keeps the stored algorithm (no perpetual reha
 });
 
 test('needsRehash without a target still flags weak parameters of the stored algorithm', async () => {
-  const weak = await scrypt.hash('pw', { N: 1 << 12 });
+  const weak = await scrypt.hash('pw', { N: 1 << 12, allowWeakParams: true });
   assert.equal(needsRehash(weak), true);
 });
 

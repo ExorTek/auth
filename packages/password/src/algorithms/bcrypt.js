@@ -7,7 +7,7 @@ import { verifyBcryptRecord } from '../internal/verify-record.js';
 import { assertLimiterOption, runLimited } from '../internal/run-limited.js';
 import { parseHash } from '../phc.js';
 import { invalidArgument } from '../internal/guards.js';
-import { assertCost, bcryptViolation, resolveVerifyLimits } from '../internal/limits.js';
+import { assertCost, assertFloors, bcryptShortfall, bcryptViolation, resolveVerifyLimits } from '../internal/limits.js';
 
 // OWASP Password Storage Cheat Sheet (2024): bcrypt is acceptable if
 // argon2id / scrypt are unavailable. Work factor ≥ 10 is the floor;
@@ -29,6 +29,10 @@ const DEFAULTS = Object.freeze({
  *   Work factor. Each +1 doubles the compute cost. 10 is the minimum
  *   OWASP will accept; 12 is a modern default; 14 pushes verify to
  *   ~1s on typical server hardware.
+ * @property {boolean} [allowWeakParams=false]
+ *   Mint below the floors hash() enforces (PBKDF2 100,000 / 50,000 iterations,
+ *   scrypt N ≥ 2^14 and 16 MiB, argon2 7168 KiB, bcrypt 10 rounds, 16-byte
+ *   salt). For tests and KAT vectors only.
  * @property {BcryptMode} [mode='prehash-v2']
  *   How to handle passwords longer than 72 bytes — see module notes.
  *   Default `'prehash-v2'` makes every byte contribute without making a
@@ -77,6 +81,7 @@ export async function hash(password, options = {}) {
   }
   assertRounds(rounds);
   assertCost(bcryptViolation({ rounds }, resolveVerifyLimits(options.limits, 'bcrypt.options.limits')), 'bcrypt');
+  assertFloors([bcryptShortfall({ rounds })], 'bcrypt', options.allowWeakParams);
   const pwBytes = normalizePassword(password);
   const prepared = preparePasswordForBcrypt(pwBytes, mode);
   const impl = await loadBcrypt();

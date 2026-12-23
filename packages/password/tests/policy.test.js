@@ -100,7 +100,7 @@ test('policy: anything policy() accepts, hash() accepts', async () => {
   const wide = Array.from(randomBytes(512), b => String.fromCodePoint(0x430 + (b % 32))).join('');
   for (const pw of [wide, 'correct horse battery staple']) {
     assert.equal(policy(pw).valid, true);
-    await assert.doesNotReject(pbkdf2.hash(pw, { iterations: 1000 }));
+    await assert.doesNotReject(pbkdf2.hash(pw, { iterations: 1000, allowWeakParams: true }));
   }
 });
 

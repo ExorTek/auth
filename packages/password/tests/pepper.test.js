@@ -80,7 +80,7 @@ test('rotation flow: hash under old, verify walks list, matches under old', asyn
 
   // Pretend we minted this hash before rotation
   const scrypt = await import('../src/algorithms/scrypt.js');
-  const stored = await scrypt.hash(OLD_ONLY.wrap('userpass'), { N: 1 << 12 });
+  const stored = await scrypt.hash(OLD_ONLY.wrap('userpass'), { N: 1 << 12, allowWeakParams: true });
 
   // Walk candidates newest-first; the second one (OLD_KEY) should match
   const candidates = ROTATION.wrapAll('userpass');

@@ -1,3 +1,4 @@
+import { isBoolean, isUndefined } from '@exortek/shared/predicates';
 import { invalidArgument } from './guards.js';
 
 /**
@@ -191,4 +192,99 @@ export function assertCost(violation, algorithm) {
     ? ` (limits.${limit}), so verify() would reject the hash; raise it with ${algorithm}.options.limits and pass the same limits to verify()`
     : ', the most verify() accepts';
   throw invalidArgument(`${subject}=${actual} exceeds ${max}${advice}`);
+}
+
+// FLOORS
+//
+// The lowest cost hash() mints without `allowWeakParams: true`. A parameter
+// object read from configuration with a wrong unit (`iterations: 600` meant
+// as thousands, `memoryCost` in MiB instead of KiB) would otherwise mint
+// hashes far below any guidance without a sign. Verify has no floors: old
+// weak hashes keep working and `needsRehash` flags them.
+
+export const HASH_FLOORS = Object.freeze({
+  pbkdf2Sha256Iterations: 100_000,
+  pbkdf2Sha512Iterations: 50_000,
+  scryptN: 1 << 14,
+  scryptMemoryBytes: 16 * 1024 * 1024,
+  argon2MemoryKiB: 7 * 1024,
+  argon2Passes: 1,
+  bcryptRounds: 10,
+  saltBytes: 16,
+});
+
+/**
+ * @typedef {object} CostShortfall
+ * @property {string} cost
+ * @property {number} actual
+ * @property {number} min
+ */
+
+/**
+ * @param {string} cost
+ * @param {number} actual
+ * @param {number} min
+ * @returns {CostShortfall | null}
+ */
+function under(cost, actual, min) {
+  return actual < min ? { cost, actual, min } : null;
+}
+
+/** @param {number} saltLength */
+export function saltShortfall(saltLength) {
+  return under('saltLength', saltLength, HASH_FLOORS.saltBytes);
+}
+
+/** @param {{ hash: 'sha256' | 'sha512', iterations: number }} params */
+export function pbkdf2Shortfall({ hash, iterations }) {
+  return under(
+    'iterations',
+    iterations,
+    hash === 'sha256' ? HASH_FLOORS.pbkdf2Sha256Iterations : HASH_FLOORS.pbkdf2Sha512Iterations,
+  );
+}
+
+/** @param {{ N: number, r: number }} params */
+export function scryptShortfall({ N, r }) {
+  return under('N', N, HASH_FLOORS.scryptN) ?? under('128*N*r', 128 * N * r, HASH_FLOORS.scryptMemoryBytes);
+}
+
+/** @param {{ memoryCost: number, timeCost: number }} params */
+export function argon2Shortfall({ memoryCost, timeCost }) {
+  return (
+    under('memoryCost', memoryCost, HASH_FLOORS.argon2MemoryKiB) ??
+    under('timeCost', timeCost, HASH_FLOORS.argon2Passes)
+  );
+}
+
+/** @param {{ rounds: number }} params */
+export function bcryptShortfall({ rounds }) {
+  return under('rounds', rounds, HASH_FLOORS.bcryptRounds);
+}
+
+/**
+ * Throw INVALID_ARGUMENT for the first parameter below its floor, unless
+ * the caller opted out with `allowWeakParams: true` (tests, KAT vectors).
+ *
+ * @param {Array<CostShortfall | null>} shortfalls
+ * @param {'scrypt' | 'pbkdf2' | 'argon2' | 'bcrypt'} algorithm
+ * @param {unknown} allowWeakParams
+ */
+export function assertFloors(shortfalls, algorithm, allowWeakParams) {
+  if (!isUndefined(allowWeakParams) && !isBoolean(allowWeakParams)) {
+    throw invalidArgument(`${algorithm}.options.allowWeakParams must be a boolean`);
+  }
+  if (allowWeakParams) {
+    return;
+  }
+  const shortfall = shortfalls.find(Boolean);
+  if (!shortfall) {
+    return;
+  }
+  const { cost, actual, min } = shortfall;
+  const subject = cost.includes('*') ? `${algorithm}.options: ${cost}` : `${algorithm}.options.${cost}`;
+  throw invalidArgument(
+    `${subject}=${actual} is below the floor of ${min}; such a hash is far below current guidance. ` +
+      'Check the unit of the value, or pass allowWeakParams: true (tests only).',
+  );
 }

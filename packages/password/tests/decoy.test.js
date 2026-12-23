@@ -118,8 +118,8 @@ test('constantTimeVerify: bcrypt decoy matches a bcrypt-stored user', { skip: !b
 );
 
 test('createDecoy: same algorithm + params share one cached promise', async () => {
-  const a = createDecoy('scrypt', { N: 1 << 12 });
-  const b = createDecoy('scrypt', { N: 1 << 12 });
+  const a = createDecoy('scrypt', { N: 1 << 12, allowWeakParams: true });
+  const b = createDecoy('scrypt', { N: 1 << 12, allowWeakParams: true });
   const c = createDecoy('scrypt', { N: 1 << 13 });
   assert.equal(a, b);
   assert.notEqual(a, c);
@@ -134,7 +134,7 @@ test('createDecoy: unknown algorithm → INVALID_ARGUMENT', () => {
 });
 
 test('constantTimeVerify: options.decoy accepts a ready hash string', async () => {
-  const decoy = await scrypt.hash('x', { N: 1 << 12 });
+  const decoy = await scrypt.hash('x', { N: 1 << 12, allowWeakParams: true });
   assert.equal(await constantTimeVerify('anything', null, { decoy }), false);
 });
 

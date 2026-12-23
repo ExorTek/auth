@@ -7,7 +7,15 @@ import { normalizePassword } from '../internal/normalize.js';
 import { assertLimiterOption, runLimited } from '../internal/run-limited.js';
 import { parseHash, serialiseHash } from '../phc.js';
 import { verifyPbkdf2Record } from '../internal/verify-record.js';
-import { assertCost, assertHashLength, pbkdf2Violation, resolveVerifyLimits } from '../internal/limits.js';
+import {
+  assertCost,
+  assertFloors,
+  assertHashLength,
+  pbkdf2Shortfall,
+  pbkdf2Violation,
+  resolveVerifyLimits,
+  saltShortfall,
+} from '../internal/limits.js';
 
 const pbkdf2Async = promisify(pbkdf2Cb);
 
@@ -37,6 +45,10 @@ const SUPPORTED_HASHES = new Set(['sha256', 'sha512']);
  * @property {number} [iterations]           OWASP 2024: 600k for sha256, 210k for sha512.
  * @property {number} [keyLength=32]         Output length in bytes, 16–64.
  * @property {number} [saltLength=16]        Random salt length. 16 bytes = 128 bits.
+ * @property {boolean} [allowWeakParams=false]
+ *   Mint below the floors hash() enforces (PBKDF2 100,000 / 50,000 iterations,
+ *   scrypt N ≥ 2^14 and 16 MiB, argon2 7168 KiB, bcrypt 10 rounds, 16-byte
+ *   salt). For tests and KAT vectors only.
  * @property {Buffer} [salt]                 Pre-generated salt (KAT vectors only).
  * @property {import('../internal/limits.js').VerifyLimits} [limits]
  *                                          Ceilings the cost must stay within (same shape as
@@ -84,6 +96,11 @@ export async function hash(password, options = {}) {
   assertPositiveInt(saltLength, 'pbkdf2.options.saltLength');
   const limits = resolveVerifyLimits(options.limits, 'pbkdf2.options.limits');
   assertCost(pbkdf2Violation({ hash: hashName, iterations }, limits), 'pbkdf2');
+  assertFloors(
+    [pbkdf2Shortfall({ hash: hashName, iterations }), saltShortfall(options.salt ? options.salt.length : saltLength)],
+    'pbkdf2',
+    options.allowWeakParams,
+  );
 
   const pwBytes = normalizePassword(password);
   const salt = options.salt ?? randomBytes(saltLength);

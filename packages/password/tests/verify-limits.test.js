@@ -39,10 +39,10 @@ test('limits raise a ceiling: a custom bcrypt limit accepts rounds the default r
 });
 
 test('limits lower a ceiling: a legitimate hash above the custom limit is refused', async () => {
-  const stored = await pbkdf2.hash('pw', { iterations: 10_000 });
+  const stored = await pbkdf2.hash('pw', { iterations: 10_000, allowWeakParams: true });
   assert.equal(await verify('pw', stored), true);
   assert.equal(await verify('pw', stored, { limits: { pbkdf2Sha256Iterations: 5_000 } }), false);
-  const s = await scrypt.hash('pw', { N: 1 << 12 });
+  const s = await scrypt.hash('pw', { N: 1 << 12, allowWeakParams: true });
   assert.equal(await verify('pw', s, { limits: { scryptMemoryBytes: 128 * 1024 } }), false);
   assert.equal(await verify('pw', s, { limits: { scryptParallelism: 1 } }), true);
 });
@@ -54,7 +54,7 @@ test('default-cost hashes still verify under the default limits', async () => {
 });
 
 test('limits are threaded through constantTimeVerify and createHistory', async () => {
-  const stored = await pbkdf2.hash('pw', { iterations: 10_000 });
+  const stored = await pbkdf2.hash('pw', { iterations: 10_000, allowWeakParams: true });
   const limits = { pbkdf2Sha256Iterations: 5_000 };
   assert.equal(await constantTimeVerify('pw', stored, { limits }), false);
   const history = createHistory({ limits });
@@ -64,7 +64,7 @@ test('limits are threaded through constantTimeVerify and createHistory', async (
 test('invalid limits are rejected with INVALID_ARGUMENT', async () => {
   for (const limits of [{ bcryptRounds: 0 }, { scryptParallelism: 1.5 }, { argon2Passes: -1 }, { bogus: 1 }, 'x']) {
     await assert.rejects(
-      verify('pw', await scrypt.hash('pw', { N: 1 << 12 }), { limits }),
+      verify('pw', await scrypt.hash('pw', { N: 1 << 12, allowWeakParams: true }), { limits }),
       err => err instanceof PasswordError && err.code === ErrorCode.INVALID_ARGUMENT,
     );
   }

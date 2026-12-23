@@ -5,7 +5,15 @@ import { assertLimiterOption, runLimited } from '../internal/run-limited.js';
 import { parseHash } from '../phc.js';
 import { loadArgon2 } from '../internal/peer.js';
 import { verifyArgon2Record } from '../internal/verify-record.js';
-import { argon2Violation, assertCost, assertHashLength, resolveVerifyLimits } from '../internal/limits.js';
+import {
+  argon2Shortfall,
+  argon2Violation,
+  assertCost,
+  assertFloors,
+  assertHashLength,
+  resolveVerifyLimits,
+  saltShortfall,
+} from '../internal/limits.js';
 
 // OWASP Password Storage Cheat Sheet (2024) Argon2id first-line
 // recommendation: m=19 MiB, t=2, p=1. All three parameters are
@@ -53,6 +61,10 @@ const SUPPORTED_TYPES = new Set(['argon2id', 'argon2i', 'argon2d']);
  *   Output length in bytes, 16–64.
  * @property {number} [saltLength=16]
  *   Random salt length. Argon2 recommends ≥ 16 bytes.
+ * @property {boolean} [allowWeakParams=false]
+ *   Mint below the floors hash() enforces (PBKDF2 100,000 / 50,000 iterations,
+ *   scrypt N ≥ 2^14 and 16 MiB, argon2 7168 KiB, bcrypt 10 rounds, 16-byte
+ *   salt). For tests and KAT vectors only.
  * @property {Buffer} [salt]
  *   Pre-generated salt (KAT vectors only).
  * @property {import('../internal/limits.js').VerifyLimits} [limits]
@@ -120,6 +132,11 @@ export async function hash(password, options = {}) {
   assertPositiveInt(saltLength, 'argon2.options.saltLength');
   const limits = resolveVerifyLimits(options.limits, 'argon2.options.limits');
   assertCost(argon2Violation({ memoryCost, timeCost, parallelism }, limits), 'argon2');
+  assertFloors(
+    [argon2Shortfall({ memoryCost, timeCost }), saltShortfall(options.salt ? options.salt.length : saltLength)],
+    'argon2',
+    options.allowWeakParams,
+  );
 
   const pwBytes = normalizePassword(password);
   const impl = await loadArgon2();

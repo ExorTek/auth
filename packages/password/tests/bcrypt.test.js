@@ -14,7 +14,7 @@ try {
 }
 
 // bcrypt rounds=4 is the minimum accepted by bcryptjs; keep tests fast.
-const FAST = { rounds: 4 };
+const FAST = { rounds: 4, allowWeakParams: true };
 
 test('bcrypt.hash returns $2b$-shaped string', { skip: !available && 'bcryptjs not installed' }, async () => {
   const s = await bcrypt.hash('pw', FAST);

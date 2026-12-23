@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHistory } from '../src/history.js';
 import * as scrypt from '../src/algorithms/scrypt.js';
 
-const FAST = { N: 1 << 12 };
+const FAST = { N: 1 << 12, allowWeakParams: true };
 
 test('history.isReused: matches previous hash', async () => {
   const h = createHistory({ keepLast: 3 });
