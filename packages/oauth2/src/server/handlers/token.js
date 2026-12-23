@@ -10,7 +10,7 @@ import { isNonEmptyString } from '@exortek/shared/predicates';
 
 import { ProtocolError, ServerError } from '../errors.js';
 import { json } from '../response.js';
-import { postEndpoint } from './_endpoint.js';
+import { noBodyHint, postEndpoint } from './_endpoint.js';
 import { authenticateClient, certificateConfirmation } from '../security/client-auth.js';
 import { resolveDpopBinding } from '../security/dpop.js';
 import { authorizationCodeGrant } from '../grants/authorization-code.js';
@@ -41,7 +41,7 @@ export function createTokenHandler(config) {
     async req => {
       const grantType = req.form.grant_type;
       if (!isNonEmptyString(grantType)) {
-        throw new ServerError(ProtocolError.INVALID_REQUEST, 'missing grant_type');
+        throw new ServerError(ProtocolError.INVALID_REQUEST, `missing grant_type${noBodyHint(req)}`);
       }
       const grant = GRANTS[/** @type {keyof typeof GRANTS} */ (grantType)];
       if (!grant || !config.grantTypes.includes(grantType)) {

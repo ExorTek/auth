@@ -9,6 +9,20 @@ import { jsonError } from '../response.js';
 import { authenticateClient } from '../security/client-auth.js';
 
 /**
+ * Suffix for an error about a missing parameter when the adapter passed no
+ * body at all: the usual cause is a host app without a body parser, which a
+ * message naming only the parameter hides.
+ *
+ * @param {import('../request.js').ServerRequest} req
+ * @returns {string}
+ */
+export function noBodyHint(req) {
+  return req.bodyMissing
+    ? ' (the request has no parsed body: mount a body parser, e.g. express.urlencoded() / express.json() or @fastify/formbody)'
+    : '';
+}
+
+/**
  * @param {import('../config.js').ResolvedServerConfig} config
  * @param {string} label  endpoint name, for the wrong-method message
  * @param {(req: import('../request.js').ServerRequest, client: any) => Promise<import('../response.js').ServerResponse>} run

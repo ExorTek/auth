@@ -73,7 +73,7 @@ export {
  * @property {OidcConfig} [oidc]                   make this an OpenID Provider (issue id_token on the `openid` scope)
  * @property {RegistrationConfig} [registration]   enable RFC 7591 dynamic client registration (opt-in)
  * @property {{ audiences?: string[] }} [tokenExchange]  RFC 8693: the `resource` / `audience` values a token may be exchanged for (default: none)
- * @property {{ signingKey?: unknown, alg?: string }} [jarm]  JARM (signed authorization responses); ignored without a `signingKey`
+ * @property {{ signingKey?: unknown, alg?: string }} [jarm]  JARM (signed authorization responses); `signingKey` is required
  * @property {{ ttl?: string|number, interval?: number, verificationUri?: string, attemptLimit?: false | { max?: number, window?: string|number } }} [device]  RFC 8628 device grant settings
  * @property {{ allowPublicClients?: boolean, allowCrossClient?: boolean }} [introspection]
  * @property {string[] | '*'} [authorizationDetailsTypes]  accepted RFC 9396 `authorization_details` types

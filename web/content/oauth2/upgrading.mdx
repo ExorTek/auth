@@ -75,6 +75,7 @@ authorization server (`@exortek/oauth2/server`).
 | `jwtIssuer` key checks | Failed on the first token request | Throws at construction for an unsupported alg, an HMAC secret shorter than 32 / 48 / 64 bytes, or a key of the wrong type | Fix the key or the alg. |
 | Rich Authorization Requests | Every `type` was accepted and copied into the token | Refused with `invalid_authorization_details` unless `authorizationDetailsTypes` is set; capped at 8 KB | List your types in `authorizationDetailsTypes`, or set it to `'*'` for the old behaviour. |
 | Unknown `grants` entry | Ignored; a non-array fell back to the defaults | `createServer` throws `INVALID_ARGUMENT` | Fix the grant name, for example `client_credentials`. |
+| `jarm` without `signingKey` | Ignored: nothing was advertised or signed | `createServer` throws `INVALID_ARGUMENT` | Pass `jarm: { signingKey, alg }`, or drop the `jarm` option. |
 | `security.dpop.algs` | Only advertised in metadata | Enforced on proofs at the token and PAR endpoints: `invalid_dpop_proof` | List every alg your clients sign proofs with. |
 | PAR parameters | Every form field was stored | Only the authorization request parameters `/authorize` reads; other fields are dropped | Nothing. |
 | PAR size | Unbounded | `security.par.maxRequestBytes`, default `16384` (UTF-8); a larger push is `invalid_request` | Raise the limit if your clients push larger requests. |

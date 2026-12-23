@@ -19,7 +19,7 @@ import { ProtocolError, ServerError } from '../errors.js';
 import { OAuth2Error } from '../../internal/errors.js';
 import { randomToken } from '../../internal/state.js';
 import { json } from '../response.js';
-import { postEndpoint } from './_endpoint.js';
+import { noBodyHint, postEndpoint } from './_endpoint.js';
 
 const SECRET_BASED = new Set(['client_secret_basic', 'client_secret_post', 'client_secret_jwt']);
 
@@ -63,7 +63,7 @@ export function createRegisterHandler(config) {
       // RFC 7591 §3.1: the body is a JSON client-metadata object.
       const meta = req.form;
       if (!isObject(meta) || Object.keys(meta).length === 0) {
-        throw new ServerError(ProtocolError.INVALID_CLIENT_METADATA, 'client metadata is required');
+        throw new ServerError(ProtocolError.INVALID_CLIENT_METADATA, `client metadata is required${noBodyHint(req)}`);
       }
 
       const clientConfig = buildClientConfig(meta, reg, config);
