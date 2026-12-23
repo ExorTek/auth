@@ -33,10 +33,16 @@ const res = await verifyApiKey(req.headers.authorization?.slice(7), {
 });
 
 if (!res.valid) {
-  return reply.code(401).send({ error: res.reason });
+  console.warn('API key rejected:', res.reason); // for your logs only
+  return reply.code(401).send({ error: 'invalid_api_key' });
 }
 // res.userId, res.scopes, res.metadata are now trusted.
 ```
+
+Send the same body for every failure and keep `res.reason` for your
+logs: telling `not_found` from `bad_secret` tells a caller whether a key
+id exists. The [middleware](/apikey/middleware) does the same unless you
+set `exposeReason: true`.
 
 ## Failure reasons
 
@@ -46,7 +52,7 @@ if (!res.valid) {
 | `not_found`         | Well-shaped but the id has never been issued or was purged. |
 | `expired`           | `expiresAt` has passed.                                   |
 | `revoked`           | Record carries a `revokedAt` timestamp.                   |
-| `bad_secret`        | HMAC compare failed — wrong secret or wrong pepper.       |
+| `bad_secret`        | Hash compare failed — wrong secret or wrong pepper.       |
 | `prefix_mismatch`   | `expectedPrefix` differs, or the record's stored prefix differs from what was submitted (someone guessed the id and swapped the prefix). |
 | `missing_scope`     | `requiredScopes` not covered by the record's `scopes`.    |
 | `store_unavailable` | `store.getById` threw.                                    |

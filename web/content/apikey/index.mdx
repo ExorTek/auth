@@ -1,6 +1,6 @@
 ---
 title: '@exortek/apikey — Overview'
-description: 'Prefixed API keys (sk_live_id_secret) with HMAC-SHA256 hash-at-rest storage, scopes and middleware. Built on node:crypto.'
+description: 'Prefixed API keys (sk_live_id_secret) with hashed storage (SHA-256, or HMAC-SHA256 with a pepper), scopes and middleware. Built on node:crypto.'
 sidebarTitle: Overview
 ---
 
@@ -20,10 +20,11 @@ revocation, per-user list, and middleware — under one coherent API.
 ## Token format
 
 ```
-sk_live_A2X4KJRK5HYFR3E7CBEQZP9WTN_QM5K3EHRSPMY8TDN4GRFB2CGY6VJE1BW7FRXK8ZHDNA9TPY5CV6QM
-   ^^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   type  id (128-bit)               secret (256-bit)
-         plaintext DB lookup key    HMAC-SHA256 storage
+sk_live_<id>_<secret>
+^^^^^^^ ^^^^ ^^^^^^^^
+prefix  id: 26 Base32 characters (128-bit), stored in plaintext
+             secret: 52 Base32 characters (256-bit), stored only as a hash
+        plaintext DB lookup key    stored only as a hash
 ```
 
 Three underscore-separated segments. **id** and **secret** use
@@ -32,16 +33,17 @@ separators, URL-safe. **prefix** is Stripe-style: `sk_live`, `pk_test`,
 `svc_prod_v2` — lowercase alpha, digits, underscore-separated segments.
 
 The id is plaintext because it's not a secret — an attacker who
-guesses an id still fails the HMAC compare on the secret half. The
-secret is never stored in the clear.
+guesses an id still fails the hash compare on the secret half. The
+secret is never stored in the clear: the record keeps its SHA-256
+digest, or its HMAC-SHA256 with the newest pepper when `peppers` is
+set.
 
 ## Why fast SHA-256 storage?
 
 Password packages use Argon2 / scrypt / bcrypt because passwords are
 low-entropy — brute force is fast unless the KDF is deliberately slow.
 API keys are random 256-bit values. There is no brute-force attack to
-slow down. Fast HMAC-SHA256 is correct here, matches Anthropic /
-Stripe / GitHub, and keeps verify at O(1).
+slow down. A fast hash is correct here and keeps verify at O(1).
 
 Optional **peppers** (a server-side secret separate from the DB) turn
 a stolen database into a non-crackable artifact. Rotate them via a
@@ -71,7 +73,10 @@ const res = await verifyApiKey(incomingKey, {
   store,
   requiredScopes: ['read'],
 });
-if (!res.valid) return reply.code(401).send({ error: res.reason });
+if (!res.valid) {
+  console.warn('API key rejected:', res.reason); // for your logs only
+  return reply.code(401).send({ error: 'invalid_api_key' });
+}
 ```
 
 ## Where to next

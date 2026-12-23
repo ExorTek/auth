@@ -32,7 +32,8 @@ createApiKey({
 const { key, id, record } = await createApiKey({ /* ... */ });
 // key    → SHOW to the user immediately, never persist raw.
 // id     → safe to display / log / render in the "manage keys" UI.
-// record → what was persisted; hash is a fast SHA-256 digest.
+// record → what was persisted; hash is the SHA-256 of the secret
+//          (HMAC-SHA256 with the newest pepper when peppers is set).
 ```
 
 Show `key` in a dashboard modal (with a "copy to clipboard" button) or
@@ -74,8 +75,8 @@ keep verifying once you pass `peppers` (with `needsRehash: true`), and
 
 ```js
 await createApiKey({ store, expiresIn: '1y', /* ... */ });      // 1 year
-await createApiKey({ store, expiresIn: 30 * 24 * 3600 * 1000 }); // 30 days in ms
-await createApiKey({ store, /* no expiresIn */ });               // never expires
+await createApiKey({ store, expiresIn: 30 * 24 * 3600 * 1000, /* ... */ }); // 30 days in ms
+await createApiKey({ store, /* ... no expiresIn */ });                    // never expires
 ```
 
 ## Errors
@@ -84,7 +85,7 @@ Throws [`ApiKeyError`](/apikey/errors):
 
 - `INVALID_PREFIX` — prefix doesn't match the Stripe-style grammar.
 - `INVALID_PEPPER` — pepper is missing / `<16` bytes / wrong type.
-- `INVALID_ARGUMENT` — `userId` / `scopes` missing, a scope outside `/^[A-Za-z0-9_.*:-]{1,128}$/` or more than 64 scopes, `metadata` not a plain object, `expiresIn` non-positive.
+- `INVALID_ARGUMENT` — `userId` missing, `scopes` missing or empty, a scope outside `/^[A-Za-z0-9_.*:-]{1,128}$/` or more than 64 scopes, `metadata` not a plain object, `expiresIn` non-positive.
 - `STORE_ERROR` — `store.put` threw (unusual — usually a DB outage).
 
 <Callout type="warn">
