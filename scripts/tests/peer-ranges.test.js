@@ -53,3 +53,17 @@ test('Fastify plugins declare the same Fastify range as the manifests', () => {
   const plugin = definePlugin(() => {}, 'p');
   assert.equal(plugin[Symbol.for('plugin-meta')].fastify, PEER_RANGES.fastify);
 });
+
+test('the umbrella declares every optional peer of the packages it forwards, with the same range', () => {
+  const umbrella = manifests.find(pkg => pkg.name === '@exortek/auth');
+  const expected = {};
+  for (const dep of Object.keys(umbrella.dependencies)) {
+    const leaf = manifests.find(pkg => pkg.name === dep);
+    Object.assign(expected, leaf.peerDependencies);
+  }
+  assert.deepEqual(sortKeys(umbrella.peerDependencies), sortKeys(expected));
+});
+
+function sortKeys(object) {
+  return Object.fromEntries(Object.entries(object).sort(([a], [b]) => a.localeCompare(b)));
+}
