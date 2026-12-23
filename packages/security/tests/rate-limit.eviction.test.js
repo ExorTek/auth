@@ -1,7 +1,13 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { rateLimit, slowDown } from '../src/index.js';
+
+// slowDown sleeps on an unref'd timer, so it never holds a process open. On
+// Node 22 the test runner then sees an empty event loop while a test still
+// awaits that sleep and cancels the file; this keeps the loop alive.
+const keepAlive = setInterval(() => {}, 1000);
+after(() => clearInterval(keepAlive));
 
 // Fill the store with junk keys, as a client that can mint keys would.
 async function flood(limiter, n, tag) {
