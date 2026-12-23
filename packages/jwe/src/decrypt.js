@@ -44,7 +44,7 @@ import { JweError, ErrorCode } from './internal/errors.js';
  * @property {number} [maxTokenSize=8192]  Reject larger tokens with
  *   {@link ErrorCode.TOKEN_TOO_LARGE} before doing any crypto.
  * @property {string[]} [knownCriticalHeaders]  `crit` params this caller understands.
- * @property {number | string} [clockTolerance=0]  Leeway when enforcing `exp`: seconds, or a duration string like `"30s"`.
+ * @property {number | string} [clockTolerance=0]  Leeway when enforcing `exp` and `nbf`: seconds, or a duration string like `"30s"`.
  */
 
 /**

@@ -240,3 +240,33 @@ test('compact size limit counts UTF-8 bytes, not characters', async () => {
     isCode(ErrorCode.TOKEN_TOO_LARGE),
   );
 });
+
+// time claims: exp is exclusive, nbf is enforced
+
+test('a token is expired at the second of exp (RFC 7519 §4.1.4)', async () => {
+  const key = randomBytes(32);
+  const opts = { alg: ['dir'], enc: ['A256GCM'] };
+  const now = Math.floor(Date.now() / 1000);
+  const token = await encrypt({ exp: now }, key, { alg: 'dir', enc: 'A256GCM' });
+  await assert.rejects(decrypt(token, key, opts), isCode(ErrorCode.TOKEN_EXPIRED));
+  const ahead = await encrypt({ exp: now + 60 }, key, { alg: 'dir', enc: 'A256GCM' });
+  assert.equal((await decrypt(ahead, key, opts)).payload.exp, now + 60);
+});
+
+test('a payload whose nbf is in the future is TOKEN_NOT_YET_VALID', async () => {
+  const key = randomBytes(32);
+  const opts = { alg: ['dir'], enc: ['A256GCM'] };
+  const now = Math.floor(Date.now() / 1000);
+  const future = await encrypt({ nbf: now + 3600 }, key, { alg: 'dir', enc: 'A256GCM' });
+  await assert.rejects(decrypt(future, key, opts), isCode(ErrorCode.TOKEN_NOT_YET_VALID));
+  assert.equal(new JweError(ErrorCode.TOKEN_NOT_YET_VALID, 'x').status, 401);
+  // inside the tolerance it passes
+  const soon = await encrypt({ nbf: now + 10 }, key, { alg: 'dir', enc: 'A256GCM' });
+  assert.equal((await decrypt(soon, key, { ...opts, clockTolerance: 30 })).payload.nbf, now + 10);
+  const current = await encrypt({ nbf: now }, key, { alg: 'dir', enc: 'A256GCM' });
+  assert.equal((await decrypt(current, key, opts)).payload.nbf, now);
+  for (const nbf of ['1', null, {}]) {
+    const token = await encrypt(JSON.stringify({ nbf }), key, { alg: 'dir', enc: 'A256GCM' });
+    await assert.rejects(decrypt(token, key, opts), isCode(ErrorCode.INVALID_PAYLOAD), JSON.stringify(nbf));
+  }
+});

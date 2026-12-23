@@ -1,6 +1,7 @@
 /**
  * Cross-surface helpers shared by the compact and JSON serializations —
- * plaintext ↔ bytes conversion, optional `exp` stamping / enforcement,
+ * plaintext ↔ bytes conversion, optional `exp` stamping, `exp` / `nbf`
+ * enforcement,
  * and `crit` (RFC 7516 §4.1.13) validation.
  */
 
@@ -127,8 +128,11 @@ export function resolveClockTolerance(options) {
 }
 
 /**
- * Enforce an `exp` claim if the decrypted payload carries one. A present
- * but non-numeric `exp` is rejected rather than skipped.
+ * Enforce the `exp` and `nbf` claims if the decrypted payload carries
+ * them. The token is expired from the second of `exp` on (RFC 7519
+ * §4.1.4: the current time must be before it) and not valid before `nbf`
+ * (§4.1.5), each widened by `clockTolerance`. A present but non-numeric
+ * claim is rejected rather than skipped.
  *
  * @param {unknown} payload
  * @param {{ clockTolerance?: number | string }} options
@@ -137,17 +141,30 @@ export function enforceExpiry(payload, options) {
   if (!isPlainObject(payload)) {
     return;
   }
-  const exp = /** @type {Record<string, unknown>} */ (payload).exp;
-  if (exp === undefined) {
+  const { exp, nbf } = /** @type {Record<string, unknown>} */ (payload);
+  if (exp === undefined && nbf === undefined) {
     return;
-  }
-  if (!isNumber(exp) || !Number.isFinite(exp)) {
-    throw new JweError(ErrorCode.INVALID_PAYLOAD, '"exp" claim must be a finite NumericDate.');
   }
   const now = Math.floor(Date.now() / 1000);
   const tolerance = resolveClockTolerance(options);
-  if (now > exp + tolerance) {
-    throw new JweError(ErrorCode.TOKEN_EXPIRED, `token expired at ${new Date(exp * 1000).toISOString()}.`);
+  if (exp !== undefined) {
+    if (!isNumber(exp) || !Number.isFinite(exp)) {
+      throw new JweError(ErrorCode.INVALID_PAYLOAD, '"exp" claim must be a finite NumericDate.');
+    }
+    if (now >= exp + tolerance) {
+      throw new JweError(ErrorCode.TOKEN_EXPIRED, `token expired at ${new Date(exp * 1000).toISOString()}.`);
+    }
+  }
+  if (nbf !== undefined) {
+    if (!isNumber(nbf) || !Number.isFinite(nbf)) {
+      throw new JweError(ErrorCode.INVALID_PAYLOAD, '"nbf" claim must be a finite NumericDate.');
+    }
+    if (nbf > now + tolerance) {
+      throw new JweError(
+        ErrorCode.TOKEN_NOT_YET_VALID,
+        `token is not valid before ${new Date(nbf * 1000).toISOString()}.`,
+      );
+    }
   }
 }
 
