@@ -105,7 +105,14 @@ function makeFastifyContext(request, reply) {
 function attachRunner(fastify, runner, hookName = 'onRequest') {
   fastify.addHook(hookName, async (request, reply) => {
     const ctx = makeFastifyContext(request, reply);
-    await runner(ctx);
+    // A runner returns a truthy value once it has answered. An async hook
+    // that answers must return the reply: otherwise Fastify goes on to the
+    // next hook and the route handler while `onSend` hooks still hold the
+    // response, and `reply.sent` stays false until the response has ended.
+    if (await runner(ctx)) {
+      return reply;
+    }
+    return undefined;
   });
 }
 
