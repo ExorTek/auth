@@ -114,7 +114,13 @@ is exported as `COMPROMISED_STATUSES`.
 
 ## Using the index at registration
 
+Ask the browser for an attestation statement at `begin`: with the
+default `attestation: 'none'` the client strips it, and there is nothing
+for the metadata to check.
+
 ```js
+await registration.begin({ /* … */ attestation: 'direct' });
+
 await registration.finish({
   /* …the usual options… */
   metadata: index, // buildAaguidIndex() output
