@@ -30,7 +30,7 @@ Node's `crypto` module is powerful but full of foot-guns:
   quirks; getting them wrong silently corrupts data.
 
 `@exortek/crypto` ships the correct default for each of these, and refuses the wrong one. `random.pin(6)` never returns
-`'000000'`. `hmac` is timing-safe by construction. `sign('...', key, { algo: 'es256' })` emits IEEE-P1363 out of the box.
+`'000000'`. `verifyHmac` and `compare` check a MAC timing-safely, so you never write `hmac(…) === mac`. `sign('...', key, { algo: 'es256' })` emits IEEE-P1363 out of the box.
 `pbkdf2` defaults to OWASP 2023 minimums. Every encoder rejects out-of-alphabet characters with an
 `INVALID_ENCODING` error.
 
@@ -48,8 +48,8 @@ Short answer: yes for the primitives, with the caveats every crypto library has.
   `crypto.timingSafeEqual` on equal-length Buffers.
 - **Every input is validated at the boundary.** Wrong-type arguments raise `CryptoError(INVALID_ARGUMENT)` before
   reaching Node; you don't get a cryptic OpenSSL error thrown from three layers down.
-- **Tests: 454 currently passing** on Node 22 and 24. RFC test vectors are covered where they exist (HMAC-SHA256 RFC
-  4231, HKDF RFC 5869, PBKDF2 RFC 6070, Base32 RFC 4648, UUID RFC 9562).
+- **Tested on Node 22 and 24.** RFC test vectors are covered where they exist (HMAC-SHA256 RFC 4231, HKDF RFC 5869,
+  PBKDF2-SHA-256 RFC 7914 §11, Base32 RFC 4648, UUID RFC 9562).
 - **No supply chain.** Zero runtime dependencies. What you audit is what you run.
 
 What we don't claim: side-channel resistance beyond what `node:crypto` gives you; formal verification; suitability for
@@ -131,7 +131,7 @@ consumers get IDE hints without any extra config.
 ```js
 // ❌ wrong — key is a Promise
 const key = cipher.generateKey();
-cipher.encryptSymmetric('data', key); // "key must be a KeyObject"
+cipher.encryptSymmetric('data', key); // INVALID_KEY: "symmetric key must be a secret KeyObject; got a Promise …"
 
 // ✅ correct
 const key = await cipher.generateKey();
@@ -146,10 +146,10 @@ Every module has a dedicated page with full API reference and worked examples.
 
 | Module                       | Purpose                             | Key exports                                                                                                                                                                                                                              |
 | ---------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [**random**](/crypto/random) | CSPRNG helpers — bytes, IDs, tokens | `bytes` · `hex` · `base64url` · `base58` · `crockford` · `alphanumeric` · `numeric` · `pin` · `code` · `serial` · `token` · `uuid4` · `uuid5` · `uuid7` · `ulid`                                                                         |
-| [**hash**](/crypto/hash)     | digests, MAC, KDFs, signed values   | `hash` · `hmac` · `compare` · `verifyHmac` · `pbkdf2` · `hkdf` · `scrypt` · `signValue` · `unsignValue` · `fingerprint`                                                                                                                  |
-| [**cipher**](/crypto/cipher) | encryption + sealed tokens          | `generateKey` · `generateKeyPair` · `encryptSymmetric` · `decryptSymmetric` · `encryptAsymmetric` · `decryptAsymmetric` · `encryptHybrid` · `deriveSharedSecret` · `encryptWithPassphrase` · `decryptWithPassphrase` · `seal` · `unseal` |
-| [**sign**](/crypto/sign)     | asymmetric signatures               | `sign` · `verify` · `generateSignKeyPair` · `thumbprint`                                                                                                                                                                                 |
+| [**random**](/crypto/random) | CSPRNG helpers — bytes, IDs, tokens | `bytes` · `random.hex` / `.base64` / `.base64url` / `.base58` / `.crockford` · `alphanumeric` · `numeric` · `pin` · `code` · `serial` · `token` · `uuid4` · `uuid5` · `uuid7` · `ulid` · `isUUID` · `isULID` · `NAMESPACE_*` |
+| [**hash**](/crypto/hash)     | digests, MAC, KDFs, signed values   | `hash` · `hmac` · `compare` · `verifyHmac` · `pbkdf2` · `hkdf` · `scrypt` · `signValue` · `unsignValue` · `fingerprint` · `SUPPORTED_HASHES` / `SUPPORTED_PBKDF2_HASHES` / `SUPPORTED_HKDF_HASHES` |
+| [**cipher**](/crypto/cipher) | encryption + sealed tokens          | `generateKey` · `generateKeyPair` · `encryptSymmetric` · `decryptSymmetric` · `encryptToString` · `decryptFromString` · `encryptAsymmetric` · `decryptAsymmetric` · `encryptHybrid` · `decryptHybrid` · `deriveSharedSecret` · `encryptWithPassphrase` · `decryptWithPassphrase` · `seal` · `unseal` · `clearSealKeyCache` · `SYMMETRIC_ALGOS` / `ASYMMETRIC_ALGOS` / `KEY_AGREEMENT_ALGOS`; `cipher.encrypt` / `cipher.decrypt` on the namespace only |
+| [**sign**](/crypto/sign)     | asymmetric signatures               | `signatures` (namespace) · `sign` · `verify` · `generateSignKeyPair` · `thumbprint` · `SIGN_ALGOS` |
 | [**encode**](/crypto/encode) | codec pairs                         | `base64url` · `base64` · `base32` · `base58` · `crockford` · `hex`                                                                                                                                                                       |
 | [**binary**](/crypto/binary) | byte utilities                      | `concat` · `xor` · `wipe` · `equal`                                                                                                                                                                                                      |
 | [**errors**](/crypto/errors) | typed error surface                 | `CryptoError` · `ErrorCode`                                                                                                                                                                                                              |
@@ -164,7 +164,7 @@ Which module do you need? Start here.
 | Verify a Stripe / GitHub / Slack webhook        | [`verifyHmac`](/crypto/hash#verifyhmac)                                                                                                                                 |
 | Sign a cookie / URL parameter                   | [`signValue`](/crypto/hash#signvalue--unsignvalue)                                                                                                                      |
 | Derive an encryption key from a passphrase      | [`pbkdf2`](/crypto/hash#pbkdf2), [`scrypt`](/crypto/hash#scrypt), or [`cipher.encryptWithPassphrase`](/crypto/cipher#encryptwithpassphrase--decryptwithpassphrase) |
-| Encrypt a value into a token                    | [`cipher.encryptToString`](/crypto/cipher#encrypttostring)                                                                                                                   |
+| Encrypt a value into a token                    | [`cipher.encryptToString`](/crypto/cipher#encrypttostring--decryptfromstring)                                                                                                                   |
 | Encrypt something with a human passphrase       | [`cipher.encryptWithPassphrase`](/crypto/cipher#encryptwithpassphrase--decryptwithpassphrase)                                                                                |
 | Mint a 1-hour password-reset ticket             | [`cipher.seal`](/crypto/cipher#seal--unseal)                                                                                                                                 |
 | Produce a stable cache key from an object       | [`fingerprint`](/crypto/hash#fingerprint)                                                                                                                               |
@@ -213,14 +213,16 @@ Every entry point throws `CryptoError` with a stable `code`. Branch on `code`, n
 [errors page](/crypto/errors) for the full enum.
 
 ```js
-import { CryptoError, ErrorCode } from '@exortek/crypto';
+import { cipher, CryptoError, ErrorCode } from '@exortek/crypto';
 
 try {
   const { payload } = cipher.unseal(req.query.t, RESET_SECRET);
 } catch (err) {
   if (!(err instanceof CryptoError)) throw err;
   if (err.code === ErrorCode.TOKEN_EXPIRED) return res.render('expired');
-  if (err.code === ErrorCode.TOKEN_TAMPERED) return res.status(404).end();
+  if (err.code === ErrorCode.TOKEN_TAMPERED || err.code === ErrorCode.TOKEN_MALFORMED) {
+    return res.status(400).end(); // same answer for both
+  }
   throw err;
 }
 ```
