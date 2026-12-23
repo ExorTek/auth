@@ -27,7 +27,7 @@ import { parseDurationSeconds } from './internal/duration.js';
  * @property {string[]} [requiredClaims]
  * @property {string[]} [requiredScopes]
  * @property {number | string} [clockTolerance]  Non-negative; a duration string or seconds.
- * @property {boolean} [requireExp=false]  Refuse tokens that carry no `exp` claim.
+ * @property {boolean} [requireExp=true]  Refuse tokens that carry no `exp` claim. `false` accepts tokens that never expire.
  * @property {number | string} [maxAge]
  * @property {Date} [currentDate]
  */
@@ -59,15 +59,21 @@ export async function validateClaims(payload, header, options) {
     throw invalidArgument(`verify.options.clockTolerance must not be negative; got ${opts.clockTolerance}`);
   }
 
-  if (opts.requireExp === true && payload.exp === undefined) {
-    throw new JwtError(ErrorCode.MISSING_CLAIM, 'verify: token has no `exp` claim and `requireExp` is set');
+  // A token without `exp` never expires; callers who issue such tokens
+  // on purpose opt out with `requireExp: false`.
+  if (opts.requireExp !== false && payload.exp === undefined) {
+    throw new JwtError(
+      ErrorCode.MISSING_CLAIM,
+      'verify: token has no `exp` claim; pass `requireExp: false` to accept tokens that never expire',
+    );
   }
 
   if (payload.exp !== undefined) {
     if (!isFiniteNumber(payload.exp)) {
       throw new JwtError(ErrorCode.INVALID_PAYLOAD, 'verify: `exp` claim must be a NumericDate');
     }
-    if (payload.exp + tolerance < now) {
+    // RFC 7519 §4.1.4: the current time must be before `exp`.
+    if (now >= payload.exp + tolerance) {
       throw new JwtError(
         ErrorCode.TOKEN_EXPIRED,
         `verify: token expired at ${new Date(payload.exp * 1000).toISOString()}`,
@@ -87,20 +93,23 @@ export async function validateClaims(payload, header, options) {
     }
   }
 
-  if (payload.iat !== undefined && !isFiniteNumber(payload.iat)) {
-    throw new JwtError(ErrorCode.INVALID_PAYLOAD, 'verify: `iat` claim must be a NumericDate');
-  }
-
-  if (opts.maxAge !== undefined) {
+  if (payload.iat !== undefined) {
     if (!isFiniteNumber(payload.iat)) {
-      throw new JwtError(ErrorCode.MISSING_CLAIM, 'verify: `maxAge` requires `iat` in the token; got none');
+      throw new JwtError(ErrorCode.INVALID_PAYLOAD, 'verify: `iat` claim must be a NumericDate');
     }
-    // An iat from the future would make any maxAge pass, so only the clock skew is forgiven.
+    // A token issued in the future is not one this issuer minted yet, and
+    // it would make any `maxAge` pass; only the clock skew is forgiven.
     if (payload.iat - tolerance > now) {
       throw new JwtError(
         ErrorCode.INVALID_PAYLOAD,
         `verify: \`iat\` is in the future (${new Date(payload.iat * 1000).toISOString()})`,
       );
+    }
+  }
+
+  if (opts.maxAge !== undefined) {
+    if (!isFiniteNumber(payload.iat)) {
+      throw new JwtError(ErrorCode.MISSING_CLAIM, 'verify: `maxAge` requires `iat` in the token; got none');
     }
     const maxAgeSec = parseDurationSeconds(opts.maxAge);
     if (payload.iat + maxAgeSec + tolerance < now) {

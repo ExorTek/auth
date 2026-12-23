@@ -14,7 +14,7 @@ const isJwtError = code => err => err instanceof JwtError && err.code === code;
 test('sign: a key node:crypto cannot sign with under alg → INVALID_KEY with cause', async () => {
   const { privateKey } = generateKeyPairSync('rsa-pss', { modulusLength: 2048 });
   await assert.rejects(
-    () => sign({ sub: 'u' }, privateKey, { alg: 'RS256' }),
+    () => sign({ sub: 'u' }, privateKey, { alg: 'RS256', expiresIn: '5m' }),
     err => isJwtError(ErrorCode.INVALID_KEY)(err) && err.cause instanceof Error,
   );
 });
@@ -24,7 +24,7 @@ test('sign: a payload JSON.stringify cannot serialise → INVALID_PAYLOAD with c
   cyclic.self = cyclic;
   for (const payload of [{ n: 1n }, cyclic]) {
     await assert.rejects(
-      () => sign(payload, SECRET, { alg: 'HS256' }),
+      () => sign(payload, SECRET, { alg: 'HS256', expiresIn: '5m' }),
       err => isJwtError(ErrorCode.INVALID_PAYLOAD)(err) && err.cause instanceof TypeError,
     );
   }

@@ -40,7 +40,7 @@ test('CVE-2015-2951: alg:"none" token refused unconditionally on verify', async 
 
 test('CVE-2015-2951: sign cannot emit alg:"none" either', async () => {
   await assert.rejects(
-    () => sign({}, SECRET, { alg: 'none' }),
+    () => sign({}, SECRET, { alg: 'none', expiresIn: '5m' }),
     err => err instanceof JwtError && err.code === ErrorCode.ALGORITHM_NONE_FORBIDDEN,
   );
 });
@@ -61,7 +61,7 @@ test('CVE-2015-2951: mixed-case "None" also refused', async () => {
 
 // Silent-allowlist regression class
 test('silent-allowlist: verify without options raises MISSING_ALG_ALLOWLIST', async () => {
-  const token = await sign({}, SECRET, { alg: 'HS256' });
+  const token = await sign({}, SECRET, { alg: 'HS256', expiresIn: '5m' });
   await assert.rejects(
     () => verify(token, SECRET, /** @type {any} */ (undefined)),
     err => err.code === ErrorCode.MISSING_ALG_ALLOWLIST,
@@ -69,7 +69,7 @@ test('silent-allowlist: verify without options raises MISSING_ALG_ALLOWLIST', as
 });
 
 test('silent-allowlist: verify with { alg: [] } raises MISSING_ALG_ALLOWLIST', async () => {
-  const token = await sign({}, SECRET, { alg: 'HS256' });
+  const token = await sign({}, SECRET, { alg: 'HS256', expiresIn: '5m' });
   await assert.rejects(
     () => verify(token, SECRET, { alg: [] }),
     err => err.code === ErrorCode.MISSING_ALG_ALLOWLIST,
@@ -77,7 +77,7 @@ test('silent-allowlist: verify with { alg: [] } raises MISSING_ALG_ALLOWLIST', a
 });
 
 test('silent-allowlist: allowlist without token alg raises ALGORITHM_MISMATCH', async () => {
-  const token = await sign({}, SECRET, { alg: 'HS256' });
+  const token = await sign({}, SECRET, { alg: 'HS256', expiresIn: '5m' });
   await assert.rejects(
     () => verify(token, SECRET, { alg: ['RS256'] }),
     err => err.code === ErrorCode.ALGORITHM_MISMATCH,
@@ -86,7 +86,7 @@ test('silent-allowlist: allowlist without token alg raises ALGORITHM_MISMATCH', 
 
 // Tamper detection
 test('tamper: signature bit-flip → INVALID_SIGNATURE', async () => {
-  const token = await sign({ x: 1 }, SECRET, { alg: 'HS256' });
+  const token = await sign({ x: 1 }, SECRET, { alg: 'HS256', expiresIn: '5m' });
   const parts = token.split('.');
   const sig = Buffer.from(parts[2], 'base64url');
   sig[0] ^= 0xff;
@@ -100,7 +100,7 @@ test('tamper: signature bit-flip → INVALID_SIGNATURE', async () => {
 });
 
 test('tamper: payload bit-flip → INVALID_SIGNATURE', async () => {
-  const token = await sign({ x: 1 }, SECRET, { alg: 'HS256' });
+  const token = await sign({ x: 1 }, SECRET, { alg: 'HS256', expiresIn: '5m' });
   const parts = token.split('.');
   const badPayload = _b64uJson({ x: 2 });
   await assert.rejects(
@@ -110,7 +110,7 @@ test('tamper: payload bit-flip → INVALID_SIGNATURE', async () => {
 });
 
 test('tamper: header bit-flip → INVALID_SIGNATURE (or INVALID_HEADER for structural break)', async () => {
-  const token = await sign({ x: 1 }, SECRET, { alg: 'HS256' });
+  const token = await sign({ x: 1 }, SECRET, { alg: 'HS256', expiresIn: '5m' });
   const parts = token.split('.');
   const badHeader = _b64uJson({ alg: 'HS256', typ: 'JWT', extra: 'attacker' });
   await assert.rejects(
@@ -144,7 +144,7 @@ test('shape: non-base64url header segment → INVALID_HEADER', async () => {
 test('shape: non-JSON payload segment → INVALID_PAYLOAD', async () => {
   const h = Buffer.from(JSON.stringify({ alg: 'HS256' })).toString('base64url');
   const bad = Buffer.from('not json').toString('base64url');
-  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256' });
+  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256', expiresIn: '5m' });
   const sig = token.split('.')[2];
   assert.throws(
     () => decode(`${h}.${bad}.${sig}`),
@@ -153,7 +153,7 @@ test('shape: non-JSON payload segment → INVALID_PAYLOAD', async () => {
 });
 
 test('shape: non-base64url signature segment stays INVALID_TOKEN', async () => {
-  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256' });
+  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256', expiresIn: '5m' });
   const [h, p] = token.split('.');
   await assert.rejects(
     () => verify(`${h}.${p}.a=`, SECRET, { alg: ['HS256'] }),
@@ -164,12 +164,12 @@ test('shape: non-base64url signature segment stays INVALID_TOKEN', async () => {
 test('sign: crit must be well formed and name present headers', async () => {
   for (const crit of [[], ['x', 'x'], ['missing'], ['crit']]) {
     await assert.rejects(
-      () => sign({ a: 1 }, SECRET, { alg: 'HS256', header: { x: 1 }, crit }),
+      () => sign({ a: 1 }, SECRET, { alg: 'HS256', expiresIn: '5m', header: { x: 1 }, crit }),
       err => err.code === ErrorCode.INVALID_HEADER,
       JSON.stringify(crit),
     );
   }
-  const ok = await sign({ a: 1 }, SECRET, { alg: 'HS256', header: { x: 1 }, crit: ['x'] });
+  const ok = await sign({ a: 1 }, SECRET, { alg: 'HS256', expiresIn: '5m', header: { x: 1 }, crit: ['x'] });
   assert.equal(typeof ok, 'string');
 });
 
@@ -196,7 +196,7 @@ test('shape: payload not a JSON object → INVALID_PAYLOAD', async () => {
 // Key material minimums (RFC 7518 §3.2 / §3.3 / §3.5)
 test('RFC 7518 §3.2: HS384 refuses short secret (INVALID_KEY)', async () => {
   await assert.rejects(
-    () => sign({}, randomBytes(32), { alg: 'HS384' }),
+    () => sign({}, randomBytes(32), { alg: 'HS384', expiresIn: '5m' }),
     err => err.code === ErrorCode.INVALID_KEY,
   );
 });
@@ -205,7 +205,7 @@ test('RFC 7518 §3.2: HS256 refuses short-secret KeyObject (INVALID_KEY)', async
   const { createSecretKey } = await import('node:crypto');
   const shortKey = createSecretKey(Buffer.from('x'));
   await assert.rejects(
-    () => sign({}, shortKey, { alg: 'HS256' }),
+    () => sign({}, shortKey, { alg: 'HS256', expiresIn: '5m' }),
     err => err.code === ErrorCode.INVALID_KEY,
   );
 });
@@ -213,7 +213,7 @@ test('RFC 7518 §3.2: HS256 refuses short-secret KeyObject (INVALID_KEY)', async
 test('RFC 7518 §3.3: RS256 refuses RSA-1024 KeyObject (INVALID_KEY)', async () => {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 1024 });
   await assert.rejects(
-    () => sign({}, privateKey, { alg: 'RS256' }),
+    () => sign({}, privateKey, { alg: 'RS256', expiresIn: '5m' }),
     err => err.code === ErrorCode.INVALID_KEY,
   );
 });
@@ -236,7 +236,7 @@ test('HS256 with a public-key PEM fails with INVALID_KEY, not a TypeError', asyn
 });
 
 test('verify: an unknown critical header is CRIT_UNSUPPORTED until knownCriticalHeaders opts it in', async () => {
-  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256', header: { x: 1 }, crit: ['x'] });
+  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256', expiresIn: '5m', header: { x: 1 }, crit: ['x'] });
   await assert.rejects(
     () => verify(token, SECRET, { alg: ['HS256'] }),
     err => err instanceof JwtError && err.code === ErrorCode.CRIT_UNSUPPORTED,
@@ -263,11 +263,16 @@ test('top-level kid / typ win over options.header', async () => {
   const secret = randomBytes(32);
   const token = await sign({ a: 1 }, secret, {
     alg: 'HS256',
+    expiresIn: '5m',
     kid: 'top',
     typ: 'at+jwt',
     header: { kid: 'extra', typ: 'JWT' },
   });
   assert.deepEqual(decodeProtectedHeader(token), { alg: 'HS256', typ: 'at+jwt', kid: 'top' });
-  const fallback = await sign({ a: 1 }, secret, { alg: 'HS256', header: { kid: 'extra', typ: 'x+jwt' } });
+  const fallback = await sign({ a: 1 }, secret, {
+    alg: 'HS256',
+    expiresIn: '5m',
+    header: { kid: 'extra', typ: 'x+jwt' },
+  });
   assert.deepEqual(decodeProtectedHeader(fallback), { alg: 'HS256', typ: 'x+jwt', kid: 'extra' });
 });

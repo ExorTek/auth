@@ -18,7 +18,7 @@ function ed25519() {
 // Algorithm matrix roundtrip
 test('HS256: sign + verify roundtrip (Buffer secret)', async () => {
   const secret = randomBytes(32);
-  const token = await sign({ userId: 1 }, secret, { alg: 'HS256' });
+  const token = await sign({ userId: 1 }, secret, { alg: 'HS256', expiresIn: '5m' });
   const { header, payload } = await verify(token, secret, { alg: ['HS256'] });
   assert.equal(header.alg, 'HS256');
   assert.equal(header.typ, 'JWT');
@@ -28,21 +28,21 @@ test('HS256: sign + verify roundtrip (Buffer secret)', async () => {
 
 test('HS256: string secret (jsonwebtoken interop)', async () => {
   const secret = 'a-string-secret-thats-long-enough-32-bytes';
-  const token = await sign({ x: 1 }, secret, { alg: 'HS256' });
+  const token = await sign({ x: 1 }, secret, { alg: 'HS256', expiresIn: '5m' });
   const { payload } = await verify(token, secret, { alg: ['HS256'] });
   assert.equal(payload.x, 1);
 });
 
 test('HS256: too-short secret rejected with INVALID_KEY', async () => {
   await assert.rejects(
-    () => sign({}, randomBytes(16), { alg: 'HS256' }),
+    () => sign({}, randomBytes(16), { alg: 'HS256', expiresIn: '5m' }),
     err => err instanceof JwtError && err.code === ErrorCode.INVALID_KEY,
   );
 });
 
 test('RS256: KeyObject roundtrip', async () => {
   const { publicKey, privateKey } = rsa2048();
-  const token = await sign({ user: 'u1' }, privateKey, { alg: 'RS256', kid: 'k1' });
+  const token = await sign({ user: 'u1' }, privateKey, { alg: 'RS256', expiresIn: '5m', kid: 'k1' });
   const { header, payload, kid } = await verify(token, publicKey, { alg: ['RS256'] });
   assert.equal(header.kid, 'k1');
   assert.equal(kid, 'k1');
@@ -53,28 +53,28 @@ test('RS256: PEM string input (fs.readFileSync shape)', async () => {
   const { publicKey, privateKey } = rsa2048();
   const priv = privateKey.export({ type: 'pkcs8', format: 'pem' });
   const pub = publicKey.export({ type: 'spki', format: 'pem' });
-  const token = await sign({ x: 1 }, priv, { alg: 'RS256' });
+  const token = await sign({ x: 1 }, priv, { alg: 'RS256', expiresIn: '5m' });
   const { payload } = await verify(token, pub, { alg: ['RS256'] });
   assert.equal(payload.x, 1);
 });
 
 test('PS256: sign + verify roundtrip', async () => {
   const { publicKey, privateKey } = rsa2048();
-  const token = await sign({ x: 1 }, privateKey, { alg: 'PS256' });
+  const token = await sign({ x: 1 }, privateKey, { alg: 'PS256', expiresIn: '5m' });
   const { payload } = await verify(token, publicKey, { alg: ['PS256'] });
   assert.equal(payload.x, 1);
 });
 
 test('ES256: sign + verify roundtrip', async () => {
   const { publicKey, privateKey } = ecP256();
-  const token = await sign({ foo: 'bar' }, privateKey, { alg: 'ES256' });
+  const token = await sign({ foo: 'bar' }, privateKey, { alg: 'ES256', expiresIn: '5m' });
   const { payload } = await verify(token, publicKey, { alg: ['ES256'] });
   assert.equal(payload.foo, 'bar');
 });
 
 test('EdDSA (Ed25519): sign + verify roundtrip', async () => {
   const { publicKey, privateKey } = ed25519();
-  const token = await sign({ ok: true }, privateKey, { alg: 'EdDSA' });
+  const token = await sign({ ok: true }, privateKey, { alg: 'EdDSA', expiresIn: '5m' });
   const { payload } = await verify(token, publicKey, { alg: ['EdDSA'] });
   assert.equal(payload.ok, true);
 });
@@ -83,7 +83,7 @@ test('EdDSA (Ed25519): sign + verify roundtrip', async () => {
 test('sign: iat auto-injected as NumericDate', async () => {
   const before = Math.floor(Date.now() / 1000);
   const secret = randomBytes(32);
-  const token = await sign({ x: 1 }, secret, { alg: 'HS256' });
+  const token = await sign({ x: 1 }, secret, { alg: 'HS256', expiresIn: '5m' });
   const { payload } = await verify(token, secret, { alg: ['HS256'] });
   assert.equal(typeof payload.iat, 'number');
   assert.ok(payload.iat >= before);
@@ -91,7 +91,7 @@ test('sign: iat auto-injected as NumericDate', async () => {
 
 test('sign: noTimestamp:true skips iat', async () => {
   const secret = randomBytes(32);
-  const token = await sign({ x: 1 }, secret, { alg: 'HS256', noTimestamp: true });
+  const token = await sign({ x: 1 }, secret, { alg: 'HS256', expiresIn: '5m', noTimestamp: true });
   const { payload } = await verify(token, secret, { alg: ['HS256'] });
   assert.equal(payload.iat, undefined);
 });
@@ -115,7 +115,7 @@ test('verify: expired token → TOKEN_EXPIRED', async () => {
 
 test('verify: nbf in future → TOKEN_NOT_YET_VALID', async () => {
   const secret = randomBytes(32);
-  const token = await sign({ x: 1 }, secret, { alg: 'HS256', notBefore: '5m' });
+  const token = await sign({ x: 1 }, secret, { alg: 'HS256', expiresIn: '5m', notBefore: '5m' });
   await assert.rejects(
     () => verify(token, secret, { alg: ['HS256'] }),
     err => err instanceof JwtError && err.code === ErrorCode.TOKEN_NOT_YET_VALID,
@@ -126,6 +126,7 @@ test('sign: claim shortcuts (issuer / audience / subject / nonce)', async () => 
   const secret = randomBytes(32);
   const token = await sign({}, secret, {
     alg: 'HS256',
+    expiresIn: '5m',
     issuer: 'https://api.example.com',
     audience: 'myapp',
     subject: 'user-42',
@@ -140,7 +141,7 @@ test('sign: claim shortcuts (issuer / audience / subject / nonce)', async () => 
 
 test('sign: jwtId: true → hex jti', async () => {
   const secret = randomBytes(32);
-  const token = await sign({}, secret, { alg: 'HS256', jwtId: true });
+  const token = await sign({}, secret, { alg: 'HS256', expiresIn: '5m', jwtId: true });
   const { payload } = await verify(token, secret, { alg: ['HS256'] });
   assert.equal(typeof payload.jti, 'string');
   assert.equal(payload.jti.length, 32); // 16 bytes hex
@@ -148,7 +149,7 @@ test('sign: jwtId: true → hex jti', async () => {
 
 test("sign: jwtId { encoding: 'uuid' } → UUID v4 jti", async () => {
   const secret = randomBytes(32);
-  const token = await sign({}, secret, { alg: 'HS256', jwtId: { encoding: 'uuid' } });
+  const token = await sign({}, secret, { alg: 'HS256', expiresIn: '5m', jwtId: { encoding: 'uuid' } });
   const { payload } = await verify(token, secret, { alg: ['HS256'] });
   assert.match(payload.jti, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 });
@@ -157,6 +158,7 @@ test('sign: custom jwtId function', async () => {
   const secret = randomBytes(32);
   const token = await sign({}, secret, {
     alg: 'HS256',
+    expiresIn: '5m',
     jwtId: async () => 'req_custom_id',
   });
   const { payload } = await verify(token, secret, { alg: ['HS256'] });
@@ -166,21 +168,21 @@ test('sign: custom jwtId function', async () => {
 // typ enforcement (RFC 9068)
 test('sign: default typ is JWT', async () => {
   const secret = randomBytes(32);
-  const token = await sign({ x: 1 }, secret, { alg: 'HS256' });
+  const token = await sign({ x: 1 }, secret, { alg: 'HS256', expiresIn: '5m' });
   const { header } = decode(token);
   assert.equal(header.typ, 'JWT');
 });
 
 test('sign: typ override for RFC 9068 access tokens', async () => {
   const secret = randomBytes(32);
-  const token = await sign({ x: 1 }, secret, { alg: 'HS256', typ: 'at+jwt' });
+  const token = await sign({ x: 1 }, secret, { alg: 'HS256', expiresIn: '5m', typ: 'at+jwt' });
   const { header } = decode(token);
   assert.equal(header.typ, 'at+jwt');
 });
 
 test('verify: typ mismatch → INVALID_TYP', async () => {
   const secret = randomBytes(32);
-  const token = await sign({ x: 1 }, secret, { alg: 'HS256', typ: 'at+jwt' });
+  const token = await sign({ x: 1 }, secret, { alg: 'HS256', expiresIn: '5m', typ: 'at+jwt' });
   await assert.rejects(
     () => verify(token, secret, { alg: ['HS256'], typ: 'JWT' }),
     err => err instanceof JwtError && err.code === ErrorCode.INVALID_TYP,
@@ -209,7 +211,7 @@ test('sign: returnMetadata gives { token, jti, expiresAt, issuedAt, alg, kid }',
 // Security surface
 test('sign: alg "none" refused with ALGORITHM_NONE_FORBIDDEN', async () => {
   await assert.rejects(
-    () => sign({}, randomBytes(32), { alg: 'none' }),
+    () => sign({}, randomBytes(32), { alg: 'none', expiresIn: '5m' }),
     err => err instanceof JwtError && err.code === ErrorCode.ALGORITHM_NONE_FORBIDDEN,
   );
 });
@@ -226,7 +228,7 @@ test('verify: alg none token refused unconditionally', async () => {
 
 test('verify: missing options raises MISSING_ALG_ALLOWLIST', async () => {
   const secret = randomBytes(32);
-  const token = await sign({}, secret, { alg: 'HS256' });
+  const token = await sign({}, secret, { alg: 'HS256', expiresIn: '5m' });
   await assert.rejects(
     () => verify(token, secret, /** @type {any} */ (undefined)),
     err => err instanceof JwtError && err.code === ErrorCode.MISSING_ALG_ALLOWLIST,
@@ -235,7 +237,7 @@ test('verify: missing options raises MISSING_ALG_ALLOWLIST', async () => {
 
 test('verify: alg mismatch → ALGORITHM_MISMATCH', async () => {
   const secret = randomBytes(32);
-  const token = await sign({}, secret, { alg: 'HS256' });
+  const token = await sign({}, secret, { alg: 'HS256', expiresIn: '5m' });
   await assert.rejects(
     () => verify(token, secret, { alg: ['RS256'] }),
     err => err instanceof JwtError && err.code === ErrorCode.ALGORITHM_MISMATCH,
@@ -258,7 +260,7 @@ test('peek: verifies signature but skips claim checks', async () => {
 
 test('peek: still refuses invalid signature', async () => {
   const secret = randomBytes(32);
-  const token = await sign({}, secret, { alg: 'HS256' });
+  const token = await sign({}, secret, { alg: 'HS256', expiresIn: '5m' });
   const parts = token.split('.');
   const sigBuf = Buffer.from(parts[2], 'base64url');
   sigBuf[0] ^= 0xff;

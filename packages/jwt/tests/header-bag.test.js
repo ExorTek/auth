@@ -8,7 +8,7 @@ const SECRET = randomBytes(32);
 
 const rejects = (options, code) =>
   assert.rejects(
-    () => sign({ a: 1 }, SECRET, { alg: 'HS256', ...options }),
+    () => sign({ a: 1 }, SECRET, { alg: 'HS256', expiresIn: '5m', ...options }),
     err => err instanceof JwtError && err.code === code,
     JSON.stringify(options),
   );
@@ -26,7 +26,7 @@ test('options.header: must be an object when set', async () => {
   for (const header of ['str', 5, true]) {
     await rejects({ header }, ErrorCode.INVALID_ARGUMENT);
   }
-  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256', header: null });
+  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256', expiresIn: '5m', header: null });
   assert.deepEqual(decodeProtectedHeader(token), { alg: 'HS256', typ: 'JWT' });
 });
 
@@ -44,7 +44,7 @@ test('typ / kid / cty must be strings, in the bag and as top-level options', asy
 });
 
 test('crit: set through the dedicated option, checked against the header', async () => {
-  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256', header: { x: 1 }, crit: ['x'] });
+  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256', expiresIn: '5m', header: { x: 1 }, crit: ['x'] });
   assert.deepEqual(decodeProtectedHeader(token), { alg: 'HS256', typ: 'JWT', x: 1, crit: ['x'] });
   const { payload } = await verify(token, SECRET, { alg: ['HS256'], knownCriticalHeaders: ['x'] });
   assert.equal(payload.a, 1);
