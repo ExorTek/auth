@@ -223,6 +223,7 @@ export function createRevocationStore(options) {
  * @property {string} [subject]
  * @property {string | string[]} [resource]
  * @property {string} [dpopJkt]
+ * @property {unknown} [authorizationDetails]  RFC 9396 details granted with the family
  * @property {number} [expiresAt]    epoch ms after which the token is expired
  * @property {boolean} [used]        set when rotated away — a later presentation is reuse
  * @property {boolean} [revoked]     set when the whole family was burned (reuse detected)

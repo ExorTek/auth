@@ -136,6 +136,8 @@ export async function authorizationCodeGrant(req, ctx) {
       clientId: client.clientId,
       scope: record.scope,
       resource: record.resource,
+      // RFC 9396 §7: the granted details hold for the life of the grant.
+      authorizationDetails: record.authorizationDetails,
       // RFC 9449 §8: only a public client's refresh token is key-bound.
       dpopJkt: client.isPublic ? dpopJkt : undefined,
     });

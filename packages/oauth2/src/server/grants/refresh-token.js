@@ -83,6 +83,7 @@ export async function refreshTokenGrant(req, ctx) {
     subject: record.subject,
     resource: record.resource,
     dpopJkt: record.dpopJkt,
+    authorizationDetails: record.authorizationDetails,
     expiresAt: isNumber(record.expiresAt) ? record.expiresAt : Date.now() + config.refreshTokenTtlMs,
   });
   if (rotated === false) {
@@ -102,7 +103,11 @@ export async function refreshTokenGrant(req, ctx) {
     // key-bound (public client) record the check above made them equal.
     dpopJkt: ctx.dpopJkt ?? record.dpopJkt,
     confirmation: ctx.confirmation,
-    extra: withFamilyClaim(record.familyId),
+    // RFC 9396 §7: every access token of the grant carries the granted details.
+    extra: withFamilyClaim(
+      record.familyId,
+      record.authorizationDetails === undefined ? undefined : { authorization_details: record.authorizationDetails },
+    ),
   });
   body.refresh_token = nextToken;
 

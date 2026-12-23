@@ -156,7 +156,7 @@ export async function maybeIssueIdToken(config, body, grant) {
  * a rotation within its family, or omitted to start a new one.
  *
  * @param {import('../config.js').ResolvedServerConfig} config
- * @param {GrantSubject & { familyId?: string }} grant
+ * @param {GrantSubject & { familyId?: string, authorizationDetails?: unknown }} grant
  * @returns {Promise<string>} the opaque refresh token
  */
 export async function mintRefreshToken(config, grant) {
@@ -170,6 +170,7 @@ export async function mintRefreshToken(config, grant) {
     subject: grant.subject,
     resource: grant.resource,
     dpopJkt: grant.dpopJkt,
+    authorizationDetails: grant.authorizationDetails,
     expiresAt: Date.now() + config.refreshTokenTtlMs,
   });
   return token;
