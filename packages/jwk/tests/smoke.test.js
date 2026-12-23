@@ -222,6 +222,8 @@ test('jwk namespace exposes the same functions', async () => {
   assert.equal(jwk.thumbprint, thumbprint);
   // `jwk.export` is a dispatcher (see below), not equal to `exportJWK`.
   assert.equal(typeof jwk.export, 'function');
+  assert.equal(jwk.exportJWK, exportJWK);
+  assert.equal(jwk.exportPEM, exportPEM);
 });
 
 test('jwk.export defaults to JWK output', async () => {

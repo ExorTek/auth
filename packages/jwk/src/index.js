@@ -67,6 +67,7 @@ export const jwk = Object.freeze({
   import: importJWK,
   importPEM,
   export: _exportDispatch,
+  exportJWK,
   exportPEM,
   toPublic,
   thumbprint,
