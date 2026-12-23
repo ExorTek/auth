@@ -113,7 +113,11 @@ export async function validateClaims(payload, header, options) {
 
   if (opts.typ !== undefined) {
     const expected = isArray(opts.typ) ? opts.typ : [opts.typ];
-    if (typeof header.typ !== 'string' || !expected.includes(header.typ)) {
+    assertStringList(expected, 'verify.options.typ');
+    if (
+      !isString(header.typ) ||
+      !expected.some(t => _mediaType(t) === _mediaType(/** @type {string} */ (header.typ)))
+    ) {
       throw new JwtError(
         ErrorCode.INVALID_TYP,
         `verify: token typ ${JSON.stringify(header.typ)} not in expected [${expected.map(t => JSON.stringify(t)).join(', ')}]`,
@@ -263,6 +267,23 @@ async function _matchClaim(matcher, value) {
 function _testRegExp(re, value) {
   re.lastIndex = 0;
   return re.test(value);
+}
+
+/**
+ * Canonical form of a `typ` value (RFC 7515 §4.1.9): media types compare
+ * case-insensitively, and `application/` may be left out when the rest
+ * has no other `/`, so `application/at+jwt`, `AT+JWT` and `at+jwt` are
+ * the same type.
+ *
+ * @param {string} typ
+ * @returns {string}
+ */
+function _mediaType(typ) {
+  const lower = typ.toLowerCase();
+  if (lower.startsWith('application/') && !lower.slice('application/'.length).includes('/')) {
+    return lower.slice('application/'.length);
+  }
+  return lower;
 }
 
 /**
