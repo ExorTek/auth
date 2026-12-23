@@ -20,13 +20,20 @@ import { StoreFullError, STORE_FULL } from '@exortek/shared/bounded-map';
 /**
  * @param {number} retentionMs   how long an id stays remembered
  * @param {number} [maxEntries=100000]  cap on remembered ids; a new id is refused (never an old one forgotten) when full
- * @returns {{ seen: (id: string) => boolean, size: () => number, clear: () => void }}
+ * @param {number} [maxPerPartition=Infinity]  cap on the ids one partition (one client) may hold, under `maxEntries`,
+ *   so a single caller cannot fill the cache for everyone
+ * @returns {{ seen: (id: string, partition?: string) => boolean, size: () => number, clear: () => void }}
  */
-export function createReplayCache(retentionMs, maxEntries = 100_000) {
+export function createReplayCache(retentionMs, maxEntries = 100_000, maxPerPartition = Infinity) {
   /** @type {Map<string, true>} */
   let live = new Map();
   /** @type {Map<string, true>} */
   let prev = new Map();
+  // Ids held per partition, rotated with the buckets they count.
+  /** @type {Map<string, number>} */
+  let liveCounts = new Map();
+  /** @type {Map<string, number>} */
+  let prevCounts = new Map();
   let rotatedAt = Date.now();
 
   function rotateIfDue() {
@@ -39,8 +46,11 @@ export function createReplayCache(retentionMs, maxEntries = 100_000) {
     // window, so once two windows have elapsed BOTH buckets are stale and
     // promoting `live` would keep expired ids around another window — clear
     // both instead.
-    prev = elapsed >= 2 * retentionMs ? new Map() : live;
+    const stale = elapsed >= 2 * retentionMs;
+    prev = stale ? new Map() : live;
+    prevCounts = stale ? new Map() : liveCounts;
     live = new Map();
+    liveCounts = new Map();
     rotatedAt = Date.now();
   }
 
@@ -49,9 +59,10 @@ export function createReplayCache(retentionMs, maxEntries = 100_000) {
      * Record an id; return true if it was already present (a replay).
      *
      * @param {string} id
+     * @param {string} [partition]  who presented the id (a client id); counted against `maxPerPartition`
      * @returns {boolean}
      */
-    seen(id) {
+    seen(id, partition) {
       rotateIfDue();
       if (live.has(id) || prev.has(id)) {
         return true;
@@ -60,6 +71,15 @@ export function createReplayCache(retentionMs, maxEntries = 100_000) {
       // cache refuses the new id instead.
       if (live.size + prev.size >= maxEntries) {
         throw new StoreFullError(STORE_FULL, `replay cache is full (${maxEntries} ids)`, { details: { maxEntries } });
+      }
+      if (partition !== undefined) {
+        const held = (liveCounts.get(partition) ?? 0) + (prevCounts.get(partition) ?? 0);
+        if (held >= maxPerPartition) {
+          throw new StoreFullError(STORE_FULL, `replay cache share is full (${maxPerPartition} ids)`, {
+            details: { maxPerPartition },
+          });
+        }
+        liveCounts.set(partition, (liveCounts.get(partition) ?? 0) + 1);
       }
       live.set(id, true);
       return false;
@@ -70,6 +90,8 @@ export function createReplayCache(retentionMs, maxEntries = 100_000) {
     clear() {
       live = new Map();
       prev = new Map();
+      liveCounts = new Map();
+      prevCounts = new Map();
       rotatedAt = Date.now();
     },
   };

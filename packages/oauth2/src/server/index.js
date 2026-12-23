@@ -55,6 +55,7 @@ export {
  * @property {boolean} [allowUntypedRequestObject=false]  accept request objects whose `typ` header is missing or `JWT` instead of `oauth-authz-req+jwt` (RFC 9101 §10.8), for client libraries that cannot set it; not recommended
  * @property {boolean} [fapi]                      FAPI 2.0 profile (bundles PAR + PKCE + DPoP/mTLS + iss)
  * @property {(req: import('./request.js').RawRequest, endpoint: string) => (boolean | { allowed: boolean, retryAfter?: number }) | Promise<boolean | { allowed: boolean, retryAfter?: number }>} [rateLimit]  gate every endpoint but metadata; return `false` / `{ allowed: false, retryAfter }` to answer 429, `true` / `{ allowed: true }` to let it through; any other value throws `INVALID_ARGUMENT`. `endpoint` is one of authorize, token, revoke, introspect, par, deviceAuthorization, register; `req.ip` is the client address the adapter saw
+ * @property {{ maxEntries?: number, maxPerClient?: number }} [replay]  caps of the in-memory jti replay cache (DPoP proofs, client assertions): ids held per kind for all clients (default 100 000) and for one client (default 10 000). Past either cap the request answers 503 `temporarily_unavailable`. Not used with `stores.replay`
  * @property {(hostname: string, url: URL) => boolean} [allowJwksHost]  gate the hosts the server will fetch a client's `jwks_uri` from; return false to refuse. With dynamic registration enabled and no gate set, loopback / private / link-local hosts are refused by default, since the URI is then chosen by the registrant.
  *
  * @typedef {Object} ServerConfig

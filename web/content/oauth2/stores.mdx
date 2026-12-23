@@ -95,6 +95,12 @@ stores do all of this; `createRedisReplayStore(redis)` is the Redis
 `replay` store and `createRedisRevocationStore(redis)` the Redis `revocation`
 store.
 
+Without `stores.replay`, DPoP proof and client-assertion ids are kept in
+memory: at most 10 000 per client and 100 000 in all, per kind. A request past
+either cap answers `503 temporarily_unavailable` with `Retry-After`, so one
+client cannot lock the others out. Tune them with
+`security.replay: { maxPerClient, maxEntries }`.
+
 The optional `redeem(code)` claims a code atomically but **keeps** the record
 behind a `redeemed` marker until its TTL, resolving `{ record, replayed }`
 (`replayed` is true for every caller after the first). A replay then still

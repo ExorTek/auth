@@ -93,7 +93,7 @@ export function boundClientJwt(payload, { config, clientId, code, label, missing
   return async () => {
     if (
       isNonEmptyString(jti) &&
-      (await config.replay.seen('assertion', clientJtiKey(clientId, jti), MAX_CLIENT_JWT_LIFETIME_MS))
+      (await config.replay.seen('assertion', clientJtiKey(clientId, jti), MAX_CLIENT_JWT_LIFETIME_MS, clientId))
     ) {
       throw new ServerError(code, `${label} jti has already been used (replay)`);
     }

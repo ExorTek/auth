@@ -124,6 +124,7 @@ export async function resolveDpopBinding(req, config, client, options = {}) {
     // or the PAR endpoint for a `dpop_jkt` pre-binding (RFC 9449 §10.1).
     htu: isNonEmptyString(options.htu) ? options.htu : config.endpoints.token,
     replay: config.replay,
+    replayPartition: client.clientId,
     algs: config.dpopAllowedAlgs,
   });
 
@@ -151,7 +152,7 @@ export async function resolveDpopBinding(req, config, client, options = {}) {
  * `nonce` claim (if any) for the caller's nonce-challenge check.
  *
  * @param {string} proof
- * @param {{ htm: string, htu: string, ath?: string, replay?: import('./replay.js').ReplayGuard, algs?: string[] }} binding  `algs` narrows the accepted proof algs (default: every asymmetric alg)
+ * @param {{ htm: string, htu: string, ath?: string, replay?: import('./replay.js').ReplayGuard, replayPartition?: string, algs?: string[] }} binding  `algs` narrows the accepted proof algs (default: every asymmetric alg); `replayPartition` names the client the proof's jti is counted against
  * @returns {Promise<{ jkt: string, nonce: string | undefined }>}
  */
 async function verifyDpopProof(proof, binding) {
@@ -214,7 +215,7 @@ async function verifyDpopProof(proof, binding) {
     throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof ath does not match the access token');
   }
   assertFresh(payload.iat);
-  await assertUnique(payload.jti, binding.replay ?? defaultReplay);
+  await assertUnique(payload.jti, binding.replay ?? defaultReplay, binding.replayPartition);
 
   return { jkt, nonce: isNonEmptyString(payload.nonce) ? payload.nonce : undefined };
 }
@@ -283,12 +284,13 @@ function assertFresh(iat) {
 /**
  * @param {unknown} jti
  * @param {import('./replay.js').ReplayGuard} replay
+ * @param {string} [partition]  the client presenting the proof
  */
-async function assertUnique(jti, replay) {
+async function assertUnique(jti, replay, partition) {
   if (!isNonEmptyString(jti)) {
     throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof is missing jti');
   }
-  if (await replay.seen('dpop', jti, REPLAY_TTL_MS)) {
+  if (await replay.seen('dpop', jti, REPLAY_TTL_MS, partition)) {
     throw new ServerError(ProtocolError.INVALID_DPOP_PROOF, 'DPoP proof jti has already been used (replay)');
   }
 }

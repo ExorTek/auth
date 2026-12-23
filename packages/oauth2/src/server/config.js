@@ -262,7 +262,7 @@ export function resolveServerConfig(config, sweepers) {
     dpopNonceRequired: security.dpop?.nonce === true,
     dpopNonces: createDpopNonces(security.dpop?.nonceSecret),
     // Per-server single-use jti guard (DPoP, client assertions, JAR).
-    replay: createReplayGuard(replayStore),
+    replay: createReplayGuard(replayStore, resolveReplayLimits(security.replay)),
     fapi,
     authenticateUser: config.authenticateUser,
     authorizationCodeTtlMs: parseDuration(security.authorizationCodeTtl ?? DEFAULT_AUTH_CODE_TTL),
@@ -341,6 +341,25 @@ function resolveAttemptLimit(option) {
     throw invalidArgument('device.attemptLimit.max must be a positive integer');
   }
   return { max, windowMs: parseDuration(o.window ?? '15m') };
+}
+
+/**
+ * `security.replay`: the caps of the in-memory jti replay cache.
+ *
+ * @param {unknown} replay
+ * @returns {import('./security/replay.js').ReplayLimits}
+ */
+function resolveReplayLimits(replay) {
+  if (replay === undefined) {
+    return {};
+  }
+  if (!isObject(replay)) {
+    throw invalidArgument('security.replay must be an object');
+  }
+  return {
+    maxEntries: requireIntegerAtLeast(replay.maxEntries ?? 100_000, 'security.replay.maxEntries', 1),
+    maxPerClient: requireIntegerAtLeast(replay.maxPerClient ?? 10_000, 'security.replay.maxPerClient', 1),
+  };
 }
 
 /**
