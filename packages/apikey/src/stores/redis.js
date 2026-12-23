@@ -27,7 +27,7 @@ import { isNumber, isString } from '@exortek/shared/predicates';
 import { createRedisRecordStore } from '@exortek/shared/record-store';
 
 import { ApiKeyError, ErrorCode } from '../errors.js';
-import { invalidArgument } from '../internal/guards.js';
+import { assertKnownOptions, invalidArgument } from '../internal/guards.js';
 
 /** @type {import('@exortek/shared/asserts').WrapFn} */
 const storeError = (message, extra) => new ApiKeyError(ErrorCode.STORE_ERROR, message, extra);
@@ -43,6 +43,7 @@ const storeError = (message, extra) => new ApiKeyError(ErrorCode.STORE_ERROR, me
  * @returns {import('../index.js').ApiKeyStore}
  */
 export function redisStore(client, options = {}) {
+  assertKnownOptions(options, 'redisStore.options', ['keyPrefix']);
   const keyPrefix = options.keyPrefix ?? 'apikey:';
 
   const store = createRedisRecordStore(client, {

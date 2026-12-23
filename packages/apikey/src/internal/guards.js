@@ -12,6 +12,7 @@ import {
   makeAssertStore,
   makeAssertStringArray,
   makeParseDuration,
+  makeAssertKnownOptions,
 } from '@exortek/shared/asserts';
 import { ApiKeyError, ErrorCode } from '../errors.js';
 
@@ -24,6 +25,7 @@ import { ApiKeyError, ErrorCode } from '../errors.js';
 const wrap = (message, extra) => new ApiKeyError(ErrorCode.INVALID_ARGUMENT, message, extra);
 
 export const invalidArgument = makeInvalidArgument(wrap);
+export const assertKnownOptions = makeAssertKnownOptions(wrap);
 export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 export const assertOptionalString = makeAssertOptionalString(wrap);
 export const assertPositiveInt = makeAssertPositiveInt(wrap);

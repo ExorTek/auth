@@ -18,7 +18,7 @@
 import { isNumber, isString } from '@exortek/shared/predicates';
 import { createMemoryRecordStore } from '@exortek/shared/record-store';
 
-import { assertPositiveInt } from '../internal/guards.js';
+import { assertKnownOptions, assertPositiveInt } from '../internal/guards.js';
 
 /**
  * @typedef {object} MemoryStoreOptions
@@ -30,6 +30,7 @@ import { assertPositiveInt } from '../internal/guards.js';
  * @returns {import('../index.js').ApiKeyStore & { _size: () => number }}
  */
 export function memoryStore(options = {}) {
+  assertKnownOptions(options, 'memoryStore.options', ['maxKeys']);
   const { maxKeys = 100_000 } = options;
   assertPositiveInt(maxKeys, 'memoryStore.options.maxKeys');
   const store = createMemoryRecordStore({
