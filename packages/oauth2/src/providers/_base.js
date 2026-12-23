@@ -51,14 +51,21 @@ export function subjectId(value) {
  * The `mapUser` for a provider that returns the registered OIDC claims
  * (OIDC Core §5.1) under their own names.
  *
+ * `email_verified` is a boolean in OIDC Core; some OPs send the string
+ * `"true"` / `"false"` in UserInfo, which is read the same way. Any other
+ * value (`1`, `"yes"`, `"TRUE"`) is not a statement either way and gives
+ * `undefined`, so the email counts as unverified.
+ *
  * @param {Record<string, unknown>} raw
  * @returns {NormalizedUserFields}
  */
 export function mapStandardClaims(raw) {
+  const verified = raw.email_verified;
   return {
     sub: /** @type {string} */ (raw.sub),
     email: /** @type {string | undefined} */ (raw.email),
-    emailVerified: /** @type {boolean | undefined} */ (raw.email_verified),
+    emailVerified:
+      verified === true || verified === 'true' ? true : verified === false || verified === 'false' ? false : undefined,
     name: /** @type {string | undefined} */ (raw.name),
     picture: /** @type {string | undefined} */ (raw.picture),
   };
