@@ -37,6 +37,19 @@ test('update: patches fields, returns updated record', async () => {
   assert.equal(updated.lastUsedAt, 1234);
 });
 
+test('update: the stored record does not share the patch objects with the caller', async () => {
+  const store = memoryStore();
+  await store.put({ ...record('id1', 'u1'), scopes: ['read', 'admin'], metadata: { plan: 'free' } });
+  const scopes = ['read'];
+  const metadata = { plan: 'free' };
+  await store.update('id1', { scopes, metadata });
+  scopes.push('admin');
+  metadata.plan = 'enterprise';
+  const r = await store.getById('id1');
+  assert.deepEqual(r.scopes, ['read']);
+  assert.deepEqual(r.metadata, { plan: 'free' });
+});
+
 test('update: moving userId reshuffles the reverse index', async () => {
   const store = memoryStore();
   await store.put(record('id1', 'u1'));

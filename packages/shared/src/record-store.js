@@ -176,7 +176,9 @@ export function createMemoryRecordStore(config) {
         return null;
       }
       const oldIndex = existing[indexField];
-      const next = { ...existing, ...patch };
+      // Copy the patch like `put` copies a record, so arrays and objects the
+      // caller passed in are not shared with the stored record.
+      const next = { ...existing, ...copy(patch) };
       byId.set(id, next);
       if (!isUndefined(patch[indexField]) && patch[indexField] !== oldIndex) {
         removeIndex(oldIndex, id);

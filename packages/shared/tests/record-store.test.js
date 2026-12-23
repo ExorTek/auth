@@ -34,6 +34,19 @@ describe('createMemoryRecordStore', () => {
     assert.equal((await store.getById('k1')).meta.x, 1);
   });
 
+  test('update with deep copy — caller mutation of the patch does not leak', async () => {
+    const store = createMemoryRecordStore({ idField: 'id', indexField: 'userId', copyStrategy: 'deep' });
+    await store.put({ id: 'k1', userId: 'u1', scopes: ['read', 'admin'], meta: { plan: 'free' } });
+    const scopes = ['read'];
+    const meta = { plan: 'free' };
+    await store.update('k1', { scopes, meta });
+    scopes.push('admin');
+    meta.plan = 'enterprise';
+    const got = await store.getById('k1');
+    assert.deepEqual(got.scopes, ['read']);
+    assert.deepEqual(got.meta, { plan: 'free' });
+  });
+
   test('put stores shallow copy — caller mutation does not leak', async () => {
     const store = createMemoryRecordStore({ idField: 'id', indexField: 'userId', copyStrategy: 'shallow' });
     const rec = { id: 'k1', userId: 'u1', name: 'Original' };
