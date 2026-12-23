@@ -17,12 +17,20 @@
  * `client.handleCallback` directly instead.
  */
 import { definePlugin } from '@exortek/shared/fastify-adapter';
-import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '@exortek/shared/cookie';
+import { parseCookies, serialiseCookie } from '@exortek/shared/cookie';
 import { appendSetCookieFastify } from '@exortek/shared/http';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 import { sealFlowSession, openFlowSession } from '@exortek/oauth2';
 
-import { resolveFlowCookie } from './flow-cookie.js';
+import { invalidArgument } from '../internal/guards.js';
+import {
+  clearsFlowCookie,
+  expireFlowCookie,
+  missingFlowCookie,
+  packFlow,
+  resolveFlowCookie,
+  unpackFlow,
+} from './flow-cookie.js';
 
 /**
  * @typedef {Omit<import('./express.js').OidcLoginConfig, 'onSuccess' | 'onError'> & {
@@ -39,15 +47,11 @@ import { resolveFlowCookie } from './flow-cookie.js';
  */
 async function oidcLoginPluginFn(fastify, options) {
   if (!isObject(options) || !isObject(options.client) || !isFunction(options.client.authorize)) {
-    throw new TypeError('oidcLoginPlugin requires { client } from createClient()');
+    throw invalidArgument('oidcLoginPlugin requires { client } from createClient()');
   }
   const client = options.client;
-  const {
-    name: cookieName,
-    options: cookieOptions,
-    secret,
-    seal,
-  } = resolveFlowCookie(options.cookie, 'oidcLoginPlugin');
+  const flowCookie = resolveFlowCookie(options.cookie, 'oidcLoginPlugin');
+  const { name: cookieName, options: cookieOptions, secret, seal } = flowCookie;
 
   /** @param {(request: any, reply: any) => unknown} handler */
   const guard = handler => async (/** @type {any} */ request, /** @type {any} */ reply) => {
@@ -66,11 +70,10 @@ async function oidcLoginPluginFn(fastify, options) {
     url: options.loginPath ?? '/login',
     handler: guard(async (request, reply) => {
       const authorizeOptions = isFunction(options.authorizeOptions) ? options.authorizeOptions(request) : {};
-      const { url, session } = await client.authorize(authorizeOptions);
-      appendSetCookieFastify(
-        reply,
-        serialiseCookie(cookieName, await sealFlowSession(session, { secret, seal }), cookieOptions),
-      );
+      // The cookie carries the session; a store on the client is not needed.
+      const { url, session } = await client.authorize({ ...authorizeOptions, persist: false });
+      const sealed = await sealFlowSession(packFlow(session, authorizeOptions), { secret, seal });
+      appendSetCookieFastify(reply, serialiseCookie(cookieName, sealed, cookieOptions));
       return reply.redirect(url);
     }),
   });
@@ -79,18 +82,20 @@ async function oidcLoginPluginFn(fastify, options) {
     method: 'GET',
     url: options.callbackPath ?? '/callback',
     handler: guard(async (request, reply) => {
-      const clear = () =>
-        appendSetCookieFastify(reply, serialiseDeleteCookie(cookieName, { path: cookieOptions.path }));
+      const clear = () => appendSetCookieFastify(reply, expireFlowCookie(flowCookie));
       let result;
       try {
         const carried = parseCookies(request.headers.cookie)[cookieName];
-        const session = await openFlowSession(carried, { secret, seal });
-        if (!session) {
-          throw new TypeError('missing or tampered flow cookie');
+        const opened = await openFlowSession(carried, { secret, seal });
+        if (!opened) {
+          throw missingFlowCookie();
         }
-        result = await client.handleCallback(request.query, { session });
+        const { session, maxAge, acrValues } = unpackFlow(opened);
+        result = await client.handleCallback(request.query, { session, maxAge, acrValues });
       } catch (error) {
-        clear();
+        if (clearsFlowCookie(error)) {
+          clear();
+        }
         throw error;
       }
       clear();

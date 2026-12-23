@@ -103,10 +103,30 @@ export function normalizeLoginConfig(config) {
   if (isNonEmptyString(secret) && Buffer.byteLength(secret, 'utf8') < MIN_SECRET_BYTES) {
     throw invalidArgument(`the flow-session secret must be at least ${MIN_SECRET_BYTES} bytes`);
   }
+  if (mode === 'web' && !isNonEmptyString(secret)) {
+    // web mode carries the flow in a cookie (cookie.secret) or in the hub's
+    // store; with neither, the login would fail only after the provider.
+    if (isNonEmptyString(config.secret)) {
+      throw invalidArgument("web mode takes its secret as cookie.secret; the top-level secret is for mode: 'api'");
+    }
+    if (config.oauth.hasStore === false) {
+      throw invalidArgument('web mode needs cookie.secret, or a store on createOAuth to keep the flow session');
+    }
+  }
 
   const cookieMode = mode === 'web' && isNonEmptyString(secret);
   const cookiePath = isNonEmptyString(cookie.path) ? cookie.path : '/';
   const cookieSecure = cookie.secure ?? true;
+  // The provider sends the browser back with a cross-site redirect (or POST),
+  // which never carries a SameSite=Strict cookie: every login would fail.
+  if (isString(cookie.sameSite) && cookie.sameSite.toLowerCase() === 'strict') {
+    throw invalidArgument(
+      "cookie.sameSite 'strict' cannot work: the provider's cross-site redirect back never carries the cookie",
+    );
+  }
+  if (mode === 'web' && !cookieSecure && needsPostCallback(config)) {
+    throw invalidArgument(FORM_POST_NEEDS_SECURE);
+  }
   // `__Host-` stops a sibling subdomain planting a flow cookie (cookie
   // tossing); it needs Secure and Path=/, so a loopback-http setup falls
   // back to the plain name.
@@ -182,6 +202,9 @@ export async function startLogin(config, provider, options = {}) {
   const { url, session, warnings } = await config.oauth.authorize(provider, {
     scope: options.scope ?? config.scope,
     sessionBinding: binding,
+    // Only store mode needs the hub's store; a cookie or the client carries
+    // the session otherwise, and a stored copy would only pile up.
+    persist: config.bindBrowser,
   });
   const carried = await protectSession(config, session);
   const cookieOptions = flowCookieOptions(config, provider);
@@ -243,6 +266,9 @@ export async function completeLogin(config, provider, query, carrier = {}) {
 // FORM_POST CALLBACK (Sign in with Apple)
 
 const FORM_CONTENT_TYPE = 'application/x-www-form-urlencoded';
+const FORM_POST_NEEDS_SECURE =
+  'a provider on the hub answers with a cross-site POST (form_post), which needs a SameSite=None; Secure cookie: ' +
+  'leave cookie.secure on';
 export const MAX_FORM_BODY_BYTES = 16 * 1024;
 
 /**
@@ -284,22 +310,80 @@ export async function readFormBody(req) {
   return Object.fromEntries(new URLSearchParams(String(body)));
 }
 
-/** @param {AsyncIterable<Buffer>} stream @returns {Promise<string>} */
-async function readCapped(stream) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of stream) {
-    size += chunk.length;
-    // Past the cap, drain without keeping: leaving the loop early would
-    // destroy the socket before the error response is written.
-    if (size <= MAX_FORM_BODY_BYTES) {
+/**
+ * Read a form body of at most {@link MAX_FORM_BODY_BYTES}. A larger declared
+ * `content-length` is refused before anything is read; a body that passes
+ * the cap while streaming is refused at that point and the rest is left
+ * unread (the stream is paused, not drained), so an anonymous upload costs
+ * no more than the cap. The adapter closes the connection after its answer.
+ *
+ * @param {any} stream  the Node request
+ * @returns {Promise<string>}
+ */
+function readCapped(stream) {
+  const declared = Number(stream.headers?.['content-length']);
+  if (Number.isFinite(declared) && declared > MAX_FORM_BODY_BYTES) {
+    return Promise.reject(invalidArgument('the callback body is too large'));
+  }
+  return new Promise((resolve, reject) => {
+    /** @type {Buffer[]} */
+    const chunks = [];
+    let size = 0;
+    const cleanup = () => {
+      stream.off('data', onData);
+      stream.off('end', onEnd);
+      stream.off('error', onFail);
+    };
+    const onData = (/** @type {Buffer} */ chunk) => {
+      size += chunk.length;
+      if (size > MAX_FORM_BODY_BYTES) {
+        cleanup();
+        stream.pause();
+        reject(invalidArgument('the callback body is too large'));
+        return;
+      }
       chunks.push(chunk);
-    }
+    };
+    const onEnd = () => {
+      cleanup();
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    };
+    const onFail = (/** @type {unknown} */ err) => {
+      cleanup();
+      reject(err);
+    };
+    stream.on('data', onData);
+    stream.on('end', onEnd);
+    stream.on('error', onFail);
+  });
+}
+
+/** @type {WeakMap<object, Set<string>>} */
+const postCallbackRoutes = new WeakMap();
+
+/**
+ * Record that a login mount registers `POST path` on `app`, and refuse a
+ * second one: web mode adds a POST callback for a form_post provider, and API
+ * mode takes its callback by POST, so the two cannot share a callback path.
+ * Fastify would refuse the duplicate route with its own error; Express would
+ * let the first route answer the other mode's callbacks.
+ *
+ * @param {object} app  the Express app / router or the Fastify instance
+ * @param {string} path
+ */
+export function claimPostCallback(app, path) {
+  let paths = postCallbackRoutes.get(app);
+  if (!paths) {
+    paths = new Set();
+    postCallbackRoutes.set(app, paths);
   }
-  if (size > MAX_FORM_BODY_BYTES) {
-    throw invalidArgument('the callback body is too large');
+  if (paths.has(path)) {
+    throw invalidArgument(
+      `POST ${path} is already the callback route of another login mount: give web and api mode different ` +
+        'loginPath / callbackPath values',
+    );
   }
-  return Buffer.concat(chunks).toString('utf8');
+  paths.add(path);
 }
 
 /** @param {{ oauth: any }} config @param {string} provider @returns {boolean} */
@@ -325,9 +409,7 @@ function flowCookieOptions(config, provider) {
     return options;
   }
   if (!options.secure) {
-    throw invalidArgument(
-      `${provider} answers with a cross-site POST, which needs a SameSite=None; Secure cookie: leave cookie.secure on`,
-    );
+    throw invalidArgument(FORM_POST_NEEDS_SECURE);
   }
   return { ...options, sameSite: /** @type {const} */ ('none') };
 }
@@ -460,11 +542,20 @@ async function unprotectSession(config, raw) {
  * @typedef {Object} LoginOutcome  what an adapter has to send
  * @property {'redirect' | 'json' | 'result' | 'error'} type
  * @property {string[]} setCookies               serialised `Set-Cookie` values to append
+ * @property {Record<string, string>} headers    response headers to set before anything is sent
  * @property {string} [location]                 `redirect`
  * @property {object} [json]                     `json`: the body; `result`: the default body, without tokens
  * @property {LoginResult} [result]              `result`: everything `onSuccess` receives
  * @property {any} [error]                       `error`
  */
+
+/**
+ * Every login response: the start carries the flow session (with the PKCE
+ * verifier) and the callback the user, so no cache may keep them, and the
+ * callback URL holds the code and state, so no page loaded from the
+ * response may send it on as a referrer.
+ */
+const LOGIN_HEADERS = Object.freeze({ 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
 
 /**
  * The login flow of one config, free of any framework: adapters read the
@@ -475,7 +566,12 @@ async function unprotectSession(config, raw) {
 export function createLoginFlow(config) {
   const cfg = normalizeLoginConfig(config);
   const api = cfg.mode === 'api';
-  const expire = (/** @type {string} */ name) => serialiseDeleteCookie(name, { path: cfg.cookieOptions.path });
+  // Cleared with the attributes it was set with: a browser that refuses a
+  // Secure cookie over http://localhost would otherwise never clear it.
+  const expire = (/** @type {string} */ name, /** @type {string} */ provider) => {
+    const { maxAge: _maxAge, ...attributes } = flowCookieOptions(cfg, provider);
+    return serialiseDeleteCookie(name, attributes);
+  };
 
   /**
    * @param {{ provider: string }} request
@@ -485,12 +581,12 @@ export function createLoginFlow(config) {
     try {
       const { authorizeUrl, session, warnings, setCookie } = await startLogin(cfg, provider);
       if (api) {
-        return { type: 'json', json: { authorizeUrl, session, warnings }, setCookies: [] };
+        return { type: 'json', json: { authorizeUrl, session, warnings }, setCookies: [], headers: LOGIN_HEADERS };
       }
       const setCookies = setCookie ? [serialiseCookie(setCookie.name, setCookie.value, setCookie.options)] : [];
-      return { type: 'redirect', location: authorizeUrl, setCookies };
+      return { type: 'redirect', location: authorizeUrl, setCookies, headers: LOGIN_HEADERS };
     } catch (error) {
-      return { type: 'error', error, setCookies: [] };
+      return { type: 'error', error, setCookies: [], headers: LOGIN_HEADERS };
     }
   }
 
@@ -499,17 +595,19 @@ export function createLoginFlow(config) {
    * @param {string} request.provider
    * @param {string} [request.method]              web mode: the HTTP method of the callback
    * @param {Record<string, unknown>} [request.query]
-   * @param {unknown} [request.body]               api mode: `{ session, code, state, … }`
+   * @param {unknown} [request.body]               api mode: `{ session, code, state, … }`, parsed from JSON
+   * @param {string} [request.contentType]        api mode: the request's `content-type`
    * @param {string} [request.cookieHeader]
    * @param {any} [request.form]                   web mode POST: what {@link readFormBody} reads
    * @returns {Promise<LoginOutcome>}
    */
-  async function callback({ provider, method, query, body, cookieHeader, form }) {
+  async function callback({ provider, method, query, body, cookieHeader, form, contentType }) {
     /** @type {unknown} */
     let state;
     try {
       let done;
       if (api) {
+        assertJsonBody(contentType, body);
         const { session, ...fields } = /** @type {Record<string, any>} */ (isObject(body) ? body : {});
         done = await completeLogin(cfg, provider, fields, { session });
       } else {
@@ -523,17 +621,47 @@ export function createLoginFlow(config) {
         });
       }
       const result = done.result;
-      // The default body never carries the provider tokens.
-      const json = { user: result.user, warnings: result.warnings, provider: result.provider };
-      return { type: 'result', result, json, setCookies: done.clearCookie ? [expire(done.clearCookie)] : [] };
+      // The default body never carries the provider tokens, nor `user.raw`
+      // (every id_token claim, the whole UserInfo answer, the email list).
+      const { raw: _raw, ...user } = /** @type {Record<string, unknown>} */ (result.user);
+      const json = { user, warnings: result.warnings, provider: result.provider };
+      return {
+        type: 'result',
+        result,
+        json,
+        setCookies: done.clearCookie ? [expire(done.clearCookie, provider)] : [],
+        headers: LOGIN_HEADERS,
+      };
     } catch (error) {
       const keep = notThisFlow(error) || !isNonEmptyString(state);
-      const setCookies = cfg.failureClearCookie && !keep ? [expire(cfg.failureClearCookie)] : [];
-      return { type: 'error', error, setCookies };
+      const setCookies = cfg.failureClearCookie && !keep ? [expire(cfg.failureClearCookie, provider)] : [];
+      return { type: 'error', error, setCookies, headers: LOGIN_HEADERS };
     }
   }
 
   return { config: cfg, start, callback };
+}
+
+/**
+ * API mode has no browser binding: the client brings the flow session back.
+ * Only JSON is taken, because a cross-site HTML form can post a
+ * form-encoded body (an attacker's session, code and state) to an app with a
+ * form parser, which is login CSRF as soon as `onSuccess` sets a cookie.
+ *
+ * @param {string | undefined} contentType
+ * @param {unknown} body
+ */
+function assertJsonBody(contentType, body) {
+  const type = String(contentType ?? '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  if (type !== 'application/json') {
+    throw invalidArgument('an api-mode callback must be sent as application/json');
+  }
+  if (body === undefined) {
+    throw invalidArgument('api mode needs a parsed JSON body: mount a JSON body parser such as express.json()');
+  }
 }
 
 // A callback refused for one of these, or one that carries no `state`, was

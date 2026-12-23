@@ -16,7 +16,7 @@ back.
 
 ```js
 const logoutUrl = await client.endSessionUrl({
-  idTokenHint: idToken,                         // required
+  idTokenHint: idToken,                         // recommended
   postLogoutRedirectUri: 'https://myapp.com/',
   state: 'xyz',
 });
@@ -25,6 +25,10 @@ const logoutUrl = await client.endSessionUrl({
 
 The `end_session_endpoint` is taken from `endSessionEndpoint` in the client
 config when set, otherwise resolved from the OP metadata (cached).
+
+`idTokenHint` is recommended but optional: when the app no longer holds the
+id_token, leave it out and the OP asks the user to confirm the logout.
+`client_id` is always sent.
 
 ## OpenID Provider — `endSessionHandler`
 

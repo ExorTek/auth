@@ -1,7 +1,7 @@
 /**
  * The scopes a flow asks for, and what the provider granted of them.
  */
-import { isNonEmptyString } from '@exortek/shared/predicates';
+import { isArray, isNonEmptyString } from '@exortek/shared/predicates';
 
 /** @typedef {import('../providers/_base.js').ResolvedProvider} ResolvedProvider */
 
@@ -21,14 +21,24 @@ export function resolveScopes(provider, override) {
 }
 
 /**
+ * The requested scopes the provider did not grant. RFC 6749 §3.3 writes the
+ * granted `scope` space-delimited; GitHub separates it with commas and Twitch
+ * sends a JSON array, so all three are read. No scope name of a preset
+ * contains a comma.
+ *
  * @param {string[]} requested
- * @param {unknown} grantedScope  the token response `scope` (space-delimited)
+ * @param {unknown} grantedScope  the token response `scope`
  * @returns {string[]}
  */
 export function narrowedScopes(requested, grantedScope) {
-  if (!isNonEmptyString(grantedScope)) {
+  const granted = isArray(grantedScope)
+    ? grantedScope.filter(isNonEmptyString)
+    : isNonEmptyString(grantedScope)
+      ? grantedScope.split(/[\s,]+/).filter(Boolean)
+      : [];
+  if (granted.length === 0) {
     return [];
   }
-  const granted = new Set(grantedScope.split(/\s+/));
-  return requested.filter(s => s !== 'openid' && !granted.has(s));
+  const set = new Set(granted);
+  return requested.filter(s => s !== 'openid' && !set.has(s));
 }

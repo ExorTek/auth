@@ -150,3 +150,40 @@ test('maxAge: an id_token issued longer ago than maxAge + tolerance is refused',
   });
   assert.equal((await verifyIdToken(idToken, { ...opts, maxAge: '2h' })).sub, 'user-1');
 });
+
+// OIDC Core §2: `exp` and `iat` are REQUIRED in an id_token. Without `exp` a
+// signed token would never expire for this client.
+test('an id_token without exp → ID_TOKEN_INVALID', async () => {
+  const idToken = await signer.mint(base());
+  await assert.rejects(verifyIdToken(idToken, { jwks, issuer: as.issuer, clientId: CLIENT_ID, nonce: 'nonce-1' }), {
+    code: ErrorCode.ID_TOKEN_INVALID,
+  });
+});
+
+test('an id_token without iat → ID_TOKEN_INVALID', async () => {
+  const idToken = await signer.mint(base(), { expiresIn: '5m', noTimestamp: true });
+  await assert.rejects(verifyIdToken(idToken, { jwks, issuer: as.issuer, clientId: CLIENT_ID, nonce: 'nonce-1' }), {
+    code: ErrorCode.ID_TOKEN_INVALID,
+  });
+});
+
+// RFC 8725 §3.11: a token of another type (an RFC 9068 access token) must not
+// pass as an id_token. Absent `typ` and `JWT` in any case are what OPs send.
+test('an id_token typed as something other than JWT → ID_TOKEN_INVALID', async () => {
+  for (const typ of ['at+jwt', 'logout+jwt', 'JOSE']) {
+    const idToken = await signer.mint(base(), { expiresIn: '5m', typ });
+    await assert.rejects(
+      verifyIdToken(idToken, { jwks, issuer: as.issuer, clientId: CLIENT_ID, nonce: 'nonce-1' }),
+      { code: ErrorCode.ID_TOKEN_INVALID },
+      typ,
+    );
+  }
+});
+
+test('an id_token typed JWT in any case, or not typed at all, is accepted', async () => {
+  for (const header of [{ typ: 'JWT' }, { typ: 'jwt' }, { typ: undefined }]) {
+    const idToken = await signer.mint(base(), { expiresIn: '5m', header });
+    const { sub } = await verifyIdToken(idToken, { jwks, issuer: as.issuer, clientId: CLIENT_ID, nonce: 'nonce-1' });
+    assert.equal(sub, 'user-1');
+  }
+});

@@ -70,7 +70,10 @@ verifyChallenge(codeVerifier, codeChallenge); // constant-time S256 check
 ```
 
 `discover(issuer)` returns an issuer's discovery document, cached for 24 hours; `doc.raw` holds every field the
-issuer published.
+issuer published, and each call gets its own copy. The issuer must be https (http only on a loopback host, whose
+document may then name loopback http endpoints). Never pass an issuer taken from user input without `allowHost`:
+`discover(issuer, { allowHost: (hostname) => allowed.has(hostname) })` refuses a host before any request and checks
+the host of every endpoint in the document.
 
 ## Log in with a provider
 
@@ -109,7 +112,16 @@ Without `cookie.secret`, web mode keeps the flow in the `createOAuth` store and
 binds it to the browser with a random HttpOnly cookie (`__Host-oauth_bind`), so
 a callback URL handed to someone else cannot complete the login. Calling
 `oauth.callback(name, query)` yourself on a store-backed flow requires the same
-`sessionBinding` (or `security: { allowUnboundStore: true }`).
+`sessionBinding` (or `security: { allowUnboundStore: true }`). Web mode with
+neither `cookie.secret` nor a store throws when the middleware is built.
+
+The store is any object with `set(key, value, ttlMs)`, `get(key)` and
+`delete(key)` (each may return a promise), keyed by `state`. It must drop an
+entry after `ttlMs` itself, because every anonymous request to the login route
+writes one: Redis `SET key value PX ttlMs` does, a `Map` does not and is
+refused. The store is written only in store mode; in cookie and `api` mode the
+session travels with the browser or the client (`authorize(name, { persist:
+false })` does the same when you call the hub yourself).
 
 `oauthLogin` returns the `{ start, callback }` handlers — drop them on your
 own routes (the same factory idiom as `apiKeyMiddleware`):
@@ -134,14 +146,24 @@ server-side failure answers `server_error` with a fixed description; use
 In `web` mode Express passes the original error to `next(err)` and leaves the
 response to your error handler. `onError` replaces either default.
 
-Prefer one call? `mountOAuthLogin(app, { oauth, cookie: { secret } })` registers
-both routes for you. Fastify is the same flow as a plugin:
+Prefer one call? `mountOAuthLogin(app, { oauth, cookie: { secret }, onSuccess })`
+registers both routes for you. Web mode needs `onSuccess` on both frameworks
+(Express also takes `attach: 'oauth'` to hand the result on as `req.oauth`).
+Without it, `api` mode answers `{ user, warnings, provider }`, never the tokens
+or `user.raw`. Every login response carries `Cache-Control: no-store` and
+`Referrer-Policy: no-referrer`. Fastify is the same flow as a plugin:
 
 ```js
 import { oauthLoginPlugin } from '@exortek/oauth2/fastify';
 
 await app.register(oauthLoginPlugin, { oauth, mode: 'api', secret: process.env.SESSION_SECRET });
 ```
+
+An `api` callback is a `POST` with an `application/json` body
+`{ session, code, state, … }`; any other content type is refused with
+`INVALID_ARGUMENT`, so a cross-site HTML form cannot post one. On Express, mount
+`express.json()` in front of it. `api` mode has no browser binding: do not set
+a login cookie from its `onSuccess` without a CSRF check of your own.
 
 Runnable Express + Fastify programs (plus a browser-clickable local demo that
 needs no real provider) live in [`examples/`](./examples).
@@ -167,14 +189,17 @@ apple({
   revokes the user's tokens at Apple with the minted secret.
 - **POST callback.** Apple answers with `response_mode=form_post`.
   `mountOAuthLogin` and `oauthLoginPlugin` add the POST route on the same
-  callback path. They read the urlencoded body themselves (16 KiB at most) and
-  refuse other content types. On your own routes, also register
+  callback path. They read the urlencoded body themselves (16 KiB at most: a
+  larger one is refused without reading the rest, and the connection is
+  closed) and refuse other content types. API mode also takes its callback by
+  POST, so a web and an API mount on one app need different paths; mounting
+  both on the same callback path throws `INVALID_ARGUMENT`. On your own routes, also register
   `app.post(callbackPath, login.callback)`; Fastify then needs an urlencoded
   parser such as `@fastify/formbody`. Calling `oauth.callback()` yourself, pass
   the form body as the query.
 - **Cookie.** A cross-site POST carries only `SameSite=None; Secure` cookies, so
   the flow (or binding) cookie of a `form_post` provider is set that way, and
-  `cookie.secure: false` is refused. Other providers keep `SameSite=Lax`. The
+  `cookie.secure: false` is refused when the middleware is built. Other providers keep `SameSite=Lax`. The
   flow stays bound against CSRF: the POST must carry the `state` this browser's
   cookie holds, and the code is redeemed with that flow's PKCE verifier and
   checked against its nonce.

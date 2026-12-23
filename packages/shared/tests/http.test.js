@@ -116,3 +116,13 @@ test('sendNodeJson writes a JSON response', () => {
   sendNodeJson({ writeHead: (...a) => calls.push(a), end: v => calls.push(v) }, 403, { error: 'x' });
   assert.deepEqual(calls, [[403, { 'Content-Type': 'application/json' }], '{"error":"x"}']);
 });
+
+test('isLoopbackHost: the loopback names URL.hostname reports, nothing else', async () => {
+  const { isLoopbackHost } = await import('../src/http.js');
+  for (const url of ['http://localhost:1', 'http://127.0.0.1', 'http://[::1]:8080']) {
+    assert.equal(isLoopbackHost(new URL(url).hostname), true, url);
+  }
+  for (const host of ['127.0.0.2', 'localhost.example', 'example.com', '']) {
+    assert.equal(isLoopbackHost(host), false, host);
+  }
+});

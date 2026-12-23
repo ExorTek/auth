@@ -4,8 +4,7 @@
  * control here is on by default with no off-switch.
  */
 import { timingSafeEqualString } from '@exortek/shared/timing-safe';
-import { isArray, isFunction, isNonEmptyString, isObject, isString } from '@exortek/shared/predicates';
-import { createRemoteJWKS } from '@exortek/jwks';
+import { isArray, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { getJson } from '../internal/http.js';
@@ -13,7 +12,7 @@ import { verifyIdToken, DEFAULT_ID_TOKEN_ALGS } from '../internal/id-token.js';
 import { WarningCode } from '../providers/_base.js';
 import { resolveEndpoints } from './endpoints.js';
 import { resolveScopes, narrowedScopes } from './scopes.js';
-import { tokenEndpointRequest } from './client-auth.js';
+import { assertTokenResponse, tokenEndpointRequest } from './client-auth.js';
 import { invalidArgument } from '../internal/guards.js';
 
 /**
@@ -56,10 +55,16 @@ export async function handleCallback(provider, opts) {
   const tokens = await exchangeCode(provider, ep, opts);
   /** @type {Warning[]} */
   const warnings = [];
+  if (assertTokenResponse(provider, tokens).typeMissing) {
+    warnings.push({
+      code: WarningCode.TOKEN_TYPE_MISSING,
+      message: `${provider.id} sent no token_type; the access token is used as a bearer token`,
+    });
+  }
   warnNarrowedScope(warnings, provider, session, tokens);
 
   const idTokenClaims = provider.kind === 'oidc' ? await verifyIdentity(provider, ep, tokens, opts) : undefined;
-  const { raw, userinfo } = await fetchProfile(provider, ep, tokens, idTokenClaims);
+  const { raw, userinfo } = await fetchProfile(provider, ep, tokens, idTokenClaims, warnings);
   const user = resolveUser(provider, raw, idTokenClaims, opts, warnings);
   return { tokens, user, warnings, idTokenClaims, userinfo };
 }
@@ -180,35 +185,7 @@ async function exchangeCode(provider, ep, { query, session, redirectUri }) {
   if (session.codeVerifier) {
     params.code_verifier = session.codeVerifier;
   }
-  const tokens = await tokenEndpointRequest(provider, ep.tokenEndpoint, params, ErrorCode.TOKEN_EXCHANGE_FAILED);
-  assertTokenResponse(provider, tokens);
-  return tokens;
-}
-
-// An RFC 6749 §5.2 `error` code: printable ASCII without `"` and `\`.
-const ERROR_CODE = /^[\x20\x21\x23-\x5B\x5D-\x7E]{1,64}$/;
-
-/**
- * A 2xx status does not make a token response usable: some providers
- * (GitHub) answer a bad, expired or replayed code with `200` and an `error`
- * member. A response that carries `error`, or no `access_token` (RFC 6749
- * §5.1 makes it REQUIRED), ends the login here, before any profile or
- * subject is derived from it.
- *
- * @param {ResolvedProvider} provider
- * @param {Record<string, unknown>} tokens
- */
-function assertTokenResponse(provider, tokens) {
-  if (tokens.error !== undefined) {
-    const { error, error_description } = tokens;
-    const quoted = isString(error) && ERROR_CODE.test(error) ? `: ${error}` : '';
-    throw new OAuth2Error(ErrorCode.TOKEN_EXCHANGE_FAILED, `${provider.id} token endpoint returned an error${quoted}`, {
-      details: { error, error_description },
-    });
-  }
-  if (!isNonEmptyString(tokens.access_token)) {
-    throw new OAuth2Error(ErrorCode.TOKEN_EXCHANGE_FAILED, `${provider.id} token endpoint returned no access_token`);
-  }
+  return tokenEndpointRequest(provider, ep.tokenEndpoint, params, ErrorCode.TOKEN_EXCHANGE_FAILED);
 }
 
 /**
@@ -251,10 +228,9 @@ async function verifyIdentity(provider, ep, tokens, { query, session, clockToler
   if (!isNonEmptyString(session.nonce)) {
     throw new OAuth2Error(ErrorCode.NONCE_MISMATCH, 'flow session carries no nonce to bind the id_token to');
   }
-  // One resolver per provider: its TTL cache and kid-miss refetch survive key rotation.
-  provider._jwks ??= createRemoteJWKS(ep.jwksUri, provider.def.jwksOptions);
   const verified = await verifyIdToken(tokens.id_token, {
-    jwks: provider._jwks,
+    // Built by resolveEndpoints for every oidc provider.
+    jwks: /** @type {import('../internal/id-token.js').JwksResolver} */ (provider._jwks),
     issuer: /** @type {string} */ (ep.issuer),
     clientId: provider.clientId,
     nonce: session.nonce,
@@ -270,15 +246,20 @@ async function verifyIdentity(provider, ep, tokens, { query, session, clockToler
 
 /**
  * Start from the id_token claims (Apple has no userinfo) and layer the
- * userinfo endpoint on top when there is one.
+ * userinfo endpoint on top when there is one. A secondary email endpoint
+ * (GitHub, Bitbucket) is called at the same time; it is optional, so an
+ * error answer there (a token without the email scope) leaves the login
+ * without the list and adds an `EMAIL_UNAVAILABLE` warning. A transport
+ * failure still fails the login.
  *
  * @param {ResolvedProvider} provider
  * @param {ResolvedEndpoints} ep
  * @param {Record<string, unknown>} tokens
  * @param {Record<string, unknown> | undefined} idClaims
+ * @param {Warning[]} warnings
  * @returns {Promise<{ raw: Record<string, unknown>, userinfo: Record<string, unknown> | undefined }>}
  */
-async function fetchProfile(provider, ep, tokens, idClaims) {
+async function fetchProfile(provider, ep, tokens, idClaims, warnings) {
   /** @type {Record<string, unknown>} */
   let raw = idClaims ? { ...idClaims } : {};
   if (!isNonEmptyString(ep.userinfoEndpoint) || !isNonEmptyString(tokens.access_token)) {
@@ -291,20 +272,47 @@ async function fetchProfile(provider, ep, tokens, idClaims) {
       { headers: provider.def.userinfoHeaders ?? provider.def.tokenHeaders, errorCode: ErrorCode.USERINFO_FAILED },
     );
 
-  const userinfo = await get(ep.userinfoEndpoint);
-  // the userinfo subject must be the id_token subject.
-  if (idClaims && isNonEmptyString(userinfo.sub) && userinfo.sub !== idClaims.sub) {
+  const emailEndpoint = provider.def.emailEndpoint;
+  const [userinfo, emails] = await Promise.all([
+    get(ep.userinfoEndpoint),
+    isNonEmptyString(emailEndpoint) ? optionalEmails(get(emailEndpoint), provider, warnings) : undefined,
+  ]);
+  // OIDC Core §5.3.2: the UserInfo `sub` MUST be present and MUST be the
+  // id_token subject, or none of the response may be used.
+  if (idClaims && (!isNonEmptyString(userinfo.sub) || userinfo.sub !== idClaims.sub)) {
     throw new OAuth2Error(ErrorCode.SUB_MISMATCH, 'userinfo sub does not match the id_token sub');
   }
   // Spread, not Object.assign: a `__proto__` member must stay plain data.
   raw = { ...raw, ...userinfo };
-
-  // github-style secondary email fetch.
-  if (isNonEmptyString(provider.def.emailEndpoint)) {
-    raw.emails = await get(provider.def.emailEndpoint);
+  if (emails !== undefined) {
+    raw.emails = emails;
   }
   return { raw, userinfo };
 }
+
+/**
+ * @param {Promise<Record<string, unknown>>} call  the secondary email request
+ * @param {ResolvedProvider} provider
+ * @param {Warning[]} warnings
+ * @returns {Promise<Record<string, unknown> | undefined>}
+ */
+async function optionalEmails(call, provider, warnings) {
+  try {
+    return await call;
+  } catch (err) {
+    if (!(err instanceof OAuth2Error) || err.code !== ErrorCode.USERINFO_FAILED) {
+      throw err;
+    }
+    warnings.push({
+      code: WarningCode.EMAIL_UNAVAILABLE,
+      message: `${provider.id} did not return the email list; the login has no verified email`,
+    });
+    return undefined;
+  }
+}
+
+/** The user fields an unsigned callback parameter may fill. */
+const CALLBACK_FIELDS = ['name', 'picture'];
 
 /**
  * @param {ResolvedProvider} provider
@@ -324,8 +332,14 @@ function resolveUser(provider, raw, idClaims, { query, unverifiedEmail }, warnin
 
   /** @type {Record<string, unknown>} */
   const fields = { ...mapped };
-  for (const [key, value] of Object.entries(provider.def.mapCallbackParams?.(query) ?? {})) {
-    fields[key] ??= value;
+  // Callback fields are unsigned (Apple's first-login `user`): they may fill
+  // a display name or picture `mapUser` left empty, never the subject or an
+  // email the policy below would then have to trust.
+  const fromCallback = provider.def.mapCallbackParams?.(query);
+  for (const key of CALLBACK_FIELDS) {
+    if (isObject(fromCallback) && Object.hasOwn(fromCallback, key)) {
+      fields[key] ??= /** @type {Record<string, unknown>} */ (fromCallback)[key];
+    }
   }
   // An email that is not positively verified must not be used to link
   // accounts (Entra's mutable `email`, Facebook, GitHub without

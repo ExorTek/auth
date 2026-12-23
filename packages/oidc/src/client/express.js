@@ -14,12 +14,20 @@
  * mobile clients can call `client.authorize` / `client.handleCallback`
  * directly instead.
  */
-import { parseCookies, serialiseCookie, serialiseDeleteCookie } from '@exortek/shared/cookie';
+import { parseCookies, serialiseCookie } from '@exortek/shared/cookie';
 import { appendSetCookieExpress } from '@exortek/shared/http';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 import { sealFlowSession, openFlowSession } from '@exortek/oauth2';
 
-import { resolveFlowCookie } from './flow-cookie.js';
+import { invalidArgument } from '../internal/guards.js';
+import {
+  clearsFlowCookie,
+  expireFlowCookie,
+  missingFlowCookie,
+  packFlow,
+  resolveFlowCookie,
+  unpackFlow,
+} from './flow-cookie.js';
 
 /**
  * @typedef {object} OidcLoginConfig
@@ -39,12 +47,12 @@ import { resolveFlowCookie } from './flow-cookie.js';
  */
 export function oidcLogin(config) {
   if (!isObject(config) || !isObject(config.client) || !isFunction(config.client.authorize)) {
-    throw new TypeError('oidcLogin requires { client } from createClient()');
+    throw invalidArgument('oidcLogin requires { client } from createClient()');
   }
   const client = config.client;
-  const { name: cookieName, options: cookieOptions, secret, seal } = resolveFlowCookie(config.cookie, 'oidcLogin');
-  const clear = /** @param {any} res */ res =>
-    appendSetCookieExpress(res, serialiseDeleteCookie(cookieName, { path: cookieOptions.path }));
+  const flowCookie = resolveFlowCookie(config.cookie, 'oidcLogin');
+  const { name: cookieName, options: cookieOptions, secret, seal } = flowCookie;
+  const clear = /** @param {any} res */ res => appendSetCookieExpress(res, expireFlowCookie(flowCookie));
 
   return {
     start: settled(start),
@@ -59,11 +67,10 @@ export function oidcLogin(config) {
   async function start(req, res, next) {
     try {
       const options = isFunction(config.authorizeOptions) ? config.authorizeOptions(req) : {};
-      const { url, session } = await client.authorize(options);
-      appendSetCookieExpress(
-        res,
-        serialiseCookie(cookieName, await sealFlowSession(session, { secret, seal }), cookieOptions),
-      );
+      // The cookie carries the session; a store on the client is not needed.
+      const { url, session } = await client.authorize({ ...options, persist: false });
+      const sealed = await sealFlowSession(packFlow(session, options), { secret, seal });
+      appendSetCookieExpress(res, serialiseCookie(cookieName, sealed, cookieOptions));
       res.redirect(url);
     } catch (err) {
       return onError(config, req, res, err, next);
@@ -78,11 +85,12 @@ export function oidcLogin(config) {
   async function callback(req, res, next) {
     try {
       const carried = parseCookies(req.headers.cookie)[cookieName];
-      const session = await openFlowSession(carried, { secret, seal });
-      if (!session) {
-        throw new TypeError('missing or tampered flow cookie');
+      const opened = await openFlowSession(carried, { secret, seal });
+      if (!opened) {
+        throw missingFlowCookie();
       }
-      const result = await client.handleCallback(req.query, { session });
+      const { session, maxAge, acrValues } = unpackFlow(opened);
+      const result = await client.handleCallback(req.query, { session, maxAge, acrValues });
       clear(res);
       if (isFunction(config.onSuccess)) {
         // Awaited, so an async onSuccess that rejects reaches onError too.
@@ -91,7 +99,7 @@ export function oidcLogin(config) {
       res.status(204).end();
     } catch (err) {
       // onSuccess may have answered before it failed; headers are final then.
-      if (!res.headersSent) {
+      if (!res.headersSent && clearsFlowCookie(err)) {
         clear(res);
       }
       return onError(config, req, res, err, next);

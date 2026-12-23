@@ -16,7 +16,7 @@ const SECRET = 'flow-cookie-secret-value-32-bytes!';
 function response() {
   const res = { statusCode: 200, body: undefined, cookies: [] };
   res.getHeader = () => undefined;
-  res.setHeader = (_name, value) => res.cookies.push(...[value].flat());
+  res.setHeader = (name, value) => name.toLowerCase() === 'set-cookie' && res.cookies.push(...[value].flat());
   res.status = code => ((res.statusCode = code), res);
   res.json = body => ((res.body = body), res);
   res.redirect = () => res;
@@ -36,7 +36,7 @@ async function setup(config) {
       ? () => ({
           params: { provider: 'google' },
           method: 'POST',
-          headers: {},
+          headers: { 'content-type': 'application/json' },
           body: { session: started.body.session, state: 's', code: 'c' },
         })
       : () => ({

@@ -30,7 +30,7 @@ made since 2.0.0. Every older line (1.x and 2.x) is end of life and deprecated o
 
 | Change | Before (2.0.0) | Now (3.0.0) | What to do |
 | --- | --- | --- | --- |
-| Login adapter cookie secret | Not needed; the flow cookie was plain base64url JSON | `cookie.secret` (at least 32 bytes) is required; the adapters throw a `TypeError` without it. The cookie is HMAC-signed, and `cookie.seal: 'jwe'` also encrypts it. | Pass `cookie.secret` from your secret store. |
+| Login adapter cookie secret | Not needed; the flow cookie was plain base64url JSON | `cookie.secret` (at least 32 bytes) is required; the adapters throw an `OidcError` with code `INVALID_ARGUMENT` without it. The cookie is HMAC-signed, and `cookie.seal: 'jwe'` also encrypts it. | Pass `cookie.secret` from your secret store. |
 | Login adapter cookie name | `oidc_flow` | `__Host-oidc_flow` when `cookie.secure` is on and `cookie.path` is `/`; `oidc_flow` otherwise | If you read the cookie by name, pass `cookie.name: 'oidc_flow'`. |
 | Login adapter cookie on failure | Kept after a failed callback | Expired on every callback outcome | Nothing. |
 | Async `onSuccess` on Express | A rejection went to the app's error handler, or ended the process on Express 4 | Awaited; a rejection reaches `onError` | Nothing. |

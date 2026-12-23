@@ -16,13 +16,12 @@
  */
 import { createOAuth, defineProvider, discover, mapStandardClaims } from '@exortek/oauth2';
 import { parseDuration } from '@exortek/shared/duration';
+import { isLoopbackHost } from '@exortek/shared/http';
 import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 
 import { authenticationRequirementsNotMet, ErrorCode, OidcError } from '../internal/errors.js';
-import { assertNonEmptyString, assertObject, invalidArgument } from '../internal/guards.js';
+import { assertNonEmptyString, assertObject, assertOptionalObject, invalidArgument } from '../internal/guards.js';
 import { buildEndSessionUrl } from '../internal/logout.js';
-
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /** Map the camelCase OIDC auth-request options onto their wire names. */
 const AUTH_PARAM_NAMES = {
@@ -61,7 +60,32 @@ const AUTH_PARAM_NAMES = {
  * @property {typeof fetch} [fetch]          Override used only for the logout-endpoint metadata fetch (tests / proxies).
  * @property {{ set: Function, get: Function, delete: Function }} [store]  Flow-session store keyed by `state`. To complete a callback from the store (no `session`),
  *   pass the same `sessionBinding` to `authorize` and `handleCallback`.
+ * @property {'post'|'basic'} [clientAuth]  Client authentication at the token endpoint (default `post`); not picked from discovery.
+ * @property {boolean} [requireAtHash]      Refuse an id_token without `at_hash` when an access token was issued (default false).
+ * @property {string|number} [idTokenMaxAge]  Refuse an id_token whose `iat` is older than this (default unbounded).
+ * @property {{ maxAuthAge?: string|number, allowUnboundStore?: boolean, unverifiedEmail?: 'omit'|'warn'|'reject' }} [security]
+ *   Forwarded to the oauth2 hub's `security`; `clockTolerance` stays a top-level option.
  */
+
+const CONFIG_KEYS = new Set([
+  'issuer',
+  'clientId',
+  'clientSecret',
+  'redirectUri',
+  'scope',
+  'idTokenAlgs',
+  'clockTolerance',
+  'maxAge',
+  'acrValues',
+  'jwksOptions',
+  'endSessionEndpoint',
+  'fetch',
+  'store',
+  'clientAuth',
+  'requireAtHash',
+  'idTokenMaxAge',
+  'security',
+]);
 
 /**
  * Create an OpenID Connect relying-party client.
@@ -70,7 +94,14 @@ const AUTH_PARAM_NAMES = {
  */
 export function createClient(config) {
   assertObject(config, 'createClient.config');
+  // A misspelt option would otherwise be dropped, and the control it names
+  // (requireAtHash, idTokenMaxAge, ...) silently left off.
+  const unknown = Object.keys(config).filter(key => !CONFIG_KEYS.has(key));
+  if (unknown.length > 0) {
+    throw invalidArgument(`createClient(config): unknown option ${unknown.map(k => `\`${k}\``).join(', ')}`);
+  }
   const { issuer, clientId, clientSecret, redirectUri } = config;
+  assertOptionalObject(config.security, 'createClient.config.security');
 
   assertNonEmptyString(issuer, 'createClient.config.issuer');
   assertNonEmptyString(clientId, 'createClient.config.clientId');
@@ -94,6 +125,9 @@ export function createClient(config) {
     issuer,
     idTokenAlgs: config.idTokenAlgs,
     jwksOptions: config.jwksOptions,
+    clientAuth: config.clientAuth,
+    requireAtHash: config.requireAtHash,
+    idTokenMaxAge: config.idTokenMaxAge,
     mapUser: mapStandardClaims,
   });
   const provider = providerFactory({
@@ -109,7 +143,10 @@ export function createClient(config) {
     /** @type {Parameters<typeof createOAuth>[0]} */ ({
       providers: [provider],
       store: config.store,
-      security: config.clockTolerance === undefined ? {} : { clockTolerance: config.clockTolerance },
+      security: {
+        ...config.security,
+        ...(config.clockTolerance === undefined ? {} : { clockTolerance: config.clockTolerance }),
+      },
     }),
   );
 
@@ -121,8 +158,9 @@ export function createClient(config) {
      * Build the authorization-request URL (PKCE / `state` / `nonce` handled
      * by the oauth2 hub) with the OIDC auth-request parameters threaded in.
      *
-     * @param {{ scope?: string[], prompt?: string, loginHint?: string, maxAge?: string|number, acrValues?: string, uiLocales?: string, params?: Record<string,string>, sessionBinding?: string }} [options]
+     * @param {{ scope?: string[], prompt?: string, loginHint?: string, maxAge?: string|number, acrValues?: string, uiLocales?: string, params?: Record<string,string>, sessionBinding?: string, persist?: boolean }} [options]
      *   `sessionBinding` ties the flow to the initiating browser (e.g. a pre-login session id); never sent to the OP.
+     *   `persist: false` keeps the session out of `config.store`, for a caller that carries it itself (a cookie).
      * @returns {Promise<{ url: string, session: string }>}
      */
     async authorize(options = {}) {
@@ -139,6 +177,7 @@ export function createClient(config) {
         scope: options.scope,
         sessionBinding: options.sessionBinding,
         params,
+        persist: options.persist,
       });
       return { url, session };
     },
@@ -187,12 +226,19 @@ export function createClient(config) {
      * issuer's `end_session_endpoint` is taken from `config.endSessionEndpoint`
      * when set, else resolved from the OP metadata.
      *
-     * @param {{ idTokenHint: string, postLogoutRedirectUri?: string, state?: string, logoutHint?: string, uiLocales?: string }} params
+     * `idTokenHint` is recommended, not required: an app whose session has
+     * outlived the id_token can still send the user to log out, and the OP
+     * then asks the user to confirm. `client_id` is always sent.
+     *
+     * @param {{ idTokenHint?: string, postLogoutRedirectUri?: string, state?: string, logoutHint?: string, uiLocales?: string }} [params]
      * @returns {Promise<string>}
      */
-    async endSessionUrl(params = /** @type {any} */ ({})) {
-      if (!isObject(params) || !isNonEmptyString(params.idTokenHint)) {
-        throw invalidArgument('endSessionUrl(params): `idTokenHint` must be a non-empty string.');
+    async endSessionUrl(params = {}) {
+      if (!isObject(params)) {
+        throw invalidArgument('endSessionUrl(params): `params` must be an object.');
+      }
+      if (params.idTokenHint !== undefined && !isNonEmptyString(params.idTokenHint)) {
+        throw invalidArgument('endSessionUrl(params): `idTokenHint` must be a non-empty string when given.');
       }
       let endpoint = config.endSessionEndpoint;
       if (!isNonEmptyString(endpoint)) {
@@ -209,12 +255,16 @@ export function createClient(config) {
     },
 
     /**
-     * Exchange a refresh token for fresh tokens (RFC 6749 §6).
+     * Exchange a refresh token for fresh tokens (RFC 6749 §6). An `id_token`
+     * in the answer is verified as at login, without a nonce; pass the `sub`
+     * of the original login to refuse one for another user (`SUB_MISMATCH`).
+     *
      * @param {string} refreshToken
+     * @param {{ sub?: string }} [options]
      * @returns {Promise<Record<string, unknown>>}
      */
-    refresh(refreshToken) {
-      return oauth.refresh('oidc', refreshToken);
+    refresh(refreshToken, options) {
+      return oauth.refresh('oidc', refreshToken, options);
     },
 
     /**
@@ -272,7 +322,7 @@ function isSecureUrl(value) {
   } catch {
     return false;
   }
-  return url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname));
+  return url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname));
 }
 
 /**

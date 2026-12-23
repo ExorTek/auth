@@ -55,8 +55,13 @@ did not report the email as verified — including providers that simply omit
 the flag, such as Entra ID. By default (`security.unverifiedEmail: 'omit'`)
 that address is not returned as `user.email`; it is moved to
 `user.unverifiedEmail`. Use `'warn'` to keep it in `user.email`, or `'reject'`
-to fail the login with `EMAIL_UNVERIFIED`. Don't key accounts on an unverified
-email.
+to fail the login with `EMAIL_UNVERIFIED` (status 403). Don't key accounts on
+an unverified email.
+
+GitHub and Bitbucket list the verified addresses on a second endpoint, which
+needs the email scope. When that call answers with an error, the login still
+completes, without a verified email, and `warnings` carries
+`EMAIL_UNAVAILABLE`. A network failure of that call still fails the login.
 
 <Callout type="warning">
   The `session` is the CSRF/PKCE binding for the flow. Bind it to the
@@ -113,6 +118,22 @@ for different tenants.
 ```js
 const fresh = await oauth.refresh('google', refreshToken); // RFC 6749 §6
 await oauth.revoke('google', token, 'access_token');       // RFC 7009
+```
+
+Both reject with `TOKEN_EXCHANGE_FAILED` when the provider answers `200` with
+an `error` member, as GitHub does for an expired refresh token. `refresh`
+also rejects an answer without an `access_token` or with a `token_type`
+other than `Bearer`; only bearer tokens are supported, at the callback too.
+A token response without `token_type` is taken as bearer, and the callback
+adds a `TOKEN_TYPE_MISSING` warning.
+
+An OIDC provider may send a new `id_token` with the refreshed tokens. `refresh`
+verifies it as at login: the provider's signature, `iss`, `aud`, `exp` / `iat`
+and `at_hash`, without a nonce. Pass the `sub` of the original login to refuse
+an `id_token` for another user with `SUB_MISMATCH`:
+
+```js
+const fresh = await oauth.refresh('google', refreshToken, { sub: user.sub });
 ```
 
 See **[Login middleware](/oauth2/middleware)** to wire the routes without

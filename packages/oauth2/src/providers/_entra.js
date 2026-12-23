@@ -2,7 +2,9 @@
  * Microsoft Entra ID (Azure AD) shared builder — backs both the
  * `microsoft` and `azure` presets, which target the same v2 endpoints.
  *
- * A concrete `tenant` (GUID or verified domain) pins the issuer exactly.
+ * A concrete `tenant` (the directory's GUID) pins the issuer exactly. Entra
+ * always puts the GUID, lower case, in the id_token issuer, so a verified
+ * domain cannot be matched against it and is refused.
  * For the multi-tenant keywords (`common` / `organizations` /
  * `consumers`) the id_token issuer is directory-specific, so the issuer
  * is validated with a pattern that still requires a genuine Microsoft
@@ -11,10 +13,12 @@
 import { isArray } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
+import { invalidArgument } from '../internal/guards.js';
 import { defineProvider, OIDC_DEFAULT_SCOPES } from './_base.js';
 
 const MULTI_TENANT = new Set(['common', 'organizations', 'consumers']);
 const TENANT_ISSUER = /^https:\/\/login\.microsoftonline\.com\/[0-9a-f-]{36}\/v2\.0$/i;
+const TENANT_GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The endpoint base and issuer check, which depend only on the tenant.
@@ -23,11 +27,20 @@ const TENANT_ISSUER = /^https:\/\/login\.microsoftonline\.com\/[0-9a-f-]{36}\/v2
  * @returns {{ base: string, issuer: string | ((claimed: string) => boolean) }}
  */
 function tenantConfig(tenant) {
-  const base = `https://login.microsoftonline.com/${encodeURIComponent(tenant)}`;
-  const issuer = MULTI_TENANT.has(tenant)
-    ? (/** @type {string} */ claimed) => TENANT_ISSUER.test(claimed)
-    : `${base}/v2.0`;
-  return { base, issuer };
+  if (MULTI_TENANT.has(tenant)) {
+    return {
+      base: `https://login.microsoftonline.com/${tenant}`,
+      issuer: (/** @type {string} */ claimed) => TENANT_ISSUER.test(claimed),
+    };
+  }
+  if (typeof tenant !== 'string' || !TENANT_GUID.test(tenant)) {
+    throw invalidArgument(
+      `tenant ${JSON.stringify(tenant)}: pass the directory (tenant) id as a GUID, or common / organizations / ` +
+        'consumers; a domain cannot be matched against the id_token issuer',
+    );
+  }
+  const base = `https://login.microsoftonline.com/${tenant.toLowerCase()}`;
+  return { base, issuer: `${base}/v2.0` };
 }
 
 /**

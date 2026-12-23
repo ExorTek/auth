@@ -19,6 +19,12 @@ export const WarningCode = Object.freeze({
   PKCE_UNSUPPORTED: 'PKCE_UNSUPPORTED',
   SCOPE_NARROWED: 'SCOPE_NARROWED',
   EMAIL_UNVERIFIED: 'EMAIL_UNVERIFIED',
+  // The secondary email endpoint (GitHub, Bitbucket) refused the call, e.g.
+  // for a token without the email scope; the login has no verified email.
+  EMAIL_UNAVAILABLE: 'EMAIL_UNAVAILABLE',
+  // The token response had no token_type (RFC 6749 §5.1 makes it REQUIRED);
+  // the access token was taken as a bearer token.
+  TOKEN_TYPE_MISSING: 'TOKEN_TYPE_MISSING',
 });
 
 /** Sent where a provider's API refuses requests without a `User-Agent`. */
@@ -48,14 +54,21 @@ export function subjectId(value) {
  * The `mapUser` for a provider that returns the registered OIDC claims
  * (OIDC Core §5.1) under their own names.
  *
+ * `email_verified` is a boolean in OIDC Core; some OPs send the string
+ * `"true"` / `"false"` in UserInfo, which is read the same way. Any other
+ * value (`1`, `"yes"`, `"TRUE"`) is not a statement either way and gives
+ * `undefined`, so the email counts as unverified.
+ *
  * @param {Record<string, unknown>} raw
  * @returns {NormalizedUserFields}
  */
 export function mapStandardClaims(raw) {
+  const verified = raw.email_verified;
   return {
     sub: /** @type {string} */ (raw.sub),
     email: /** @type {string | undefined} */ (raw.email),
-    emailVerified: /** @type {boolean | undefined} */ (raw.email_verified),
+    emailVerified:
+      verified === true || verified === 'true' ? true : verified === false || verified === 'false' ? false : undefined,
     name: /** @type {string | undefined} */ (raw.name),
     picture: /** @type {string | undefined} */ (raw.picture),
   };
@@ -90,7 +103,7 @@ export function mapStandardClaims(raw) {
  *   required for `oauth2`; `oidc` defaults to {@link mapStandardClaims}
  * @property {(query: Record<string, unknown>) => Partial<NormalizedUserFields>} [mapCallbackParams]
  *   profile fields a provider sends on the callback itself (Apple's first-login `user`). Unsigned, so
- *   they only fill fields `mapUser` left empty.
+ *   only `name` and `picture` are taken, and only where `mapUser` left them empty.
  *
  * @typedef {Object} ProviderAppOptions
  * @property {string} clientId
@@ -143,6 +156,8 @@ export function defineProvider(def) {
       _endpoints: null,
       /** @type {import('../internal/id-token.js').JwksResolver | null} */
       _jwks: null,
+      /** @type {string | null}  the jwks_uri `_jwks` was built for */
+      _jwksUri: null,
     };
   };
 }
@@ -196,4 +211,5 @@ function checkDefinition(def) {
  * @property {string} [redirectUriOverride]
  * @property {import('../flow/endpoints.js').ResolvedEndpoints | null} _endpoints
  * @property {import('../internal/id-token.js').JwksResolver | null} _jwks
+ * @property {string | null} _jwksUri
  */

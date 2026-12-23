@@ -11,6 +11,9 @@
  *     audiences (cross-client token confusion),
  *   - `at_hash` / `c_hash` bind the access token / authorization code to
  *     the id_token,
+ *   - `exp` and `iat` must be present (OIDC Core §2 makes both REQUIRED),
+ *   - the header `typ`, when present, must be `JWT`: a token of another
+ *     type (an RFC 9068 `at+jwt` access token) is not an id_token,
  *
  * and translates `@exortek/jwt` failures into this package's stable
  * {@link ErrorCode} surface.
@@ -83,8 +86,14 @@ export async function verifyIdToken(idToken, options) {
       nonce,
       clockTolerance,
       maxAge,
+      requiredClaims: ['exp', 'iat'],
     });
   } catch (err) {
+    // The provider's key endpoint failed: an upstream outage, not a forged
+    // token. Its URL and status stay in `cause`, out of the message.
+    if (causedBy(err, 'FETCH_FAILED')) {
+      throw new OAuth2Error(ErrorCode.NETWORK_ERROR, 'could not load the provider signing keys', { cause: err });
+    }
     const mapped =
       isObject(err) && 'code' in err ? JWT_CODE_MAP[/** @type {keyof typeof JWT_CODE_MAP} */ (err.code)] : undefined;
     throw new OAuth2Error(
@@ -95,6 +104,10 @@ export async function verifyIdToken(idToken, options) {
   }
 
   const { header, payload } = result;
+
+  if (header.typ !== undefined && !(isString(header.typ) && header.typ.toLowerCase() === 'jwt')) {
+    throw new OAuth2Error(ErrorCode.ID_TOKEN_INVALID, `id_token has typ ${JSON.stringify(header.typ)}, not JWT`);
+  }
 
   // Multi-audience tokens must name us as the authorized party, and any
   // `azp` that is present must be us (OIDC Core §3.1.3.7 step 4-5).
@@ -122,6 +135,22 @@ export async function verifyIdToken(idToken, options) {
   }
 
   return { claims: payload, header, sub: payload.sub };
+}
+
+/**
+ * Whether `err` or an error in its `cause` chain carries `code`.
+ *
+ * @param {unknown} err
+ * @param {string} code
+ * @returns {boolean}
+ */
+function causedBy(err, code) {
+  for (let e = err, depth = 0; isObject(e) && depth < 5; e = /** @type {any} */ (e).cause, depth++) {
+    if (/** @type {any} */ (e).code === code) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

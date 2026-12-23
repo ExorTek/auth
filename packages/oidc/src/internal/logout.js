@@ -16,13 +16,15 @@ const NBF_SKEW_SECONDS = 60;
  * Build the RP-Initiated Logout URL for the OP's end-session endpoint.
  *
  * @param {string} endpoint  the OP's `end_session_endpoint`
- * @param {{ idTokenHint: string, postLogoutRedirectUri?: string, state?: string, clientId?: string, logoutHint?: string, uiLocales?: string }} params
+ * @param {{ idTokenHint?: string, postLogoutRedirectUri?: string, state?: string, clientId?: string, logoutHint?: string, uiLocales?: string }} params
  * @returns {string}
  */
 export function buildEndSessionUrl(endpoint, params) {
   const url = new URL(endpoint);
   const q = url.searchParams;
-  q.set('id_token_hint', params.idTokenHint);
+  if (isNonEmptyString(params.idTokenHint)) {
+    q.set('id_token_hint', params.idTokenHint);
+  }
   if (isNonEmptyString(params.postLogoutRedirectUri)) {
     q.set('post_logout_redirect_uri', params.postLogoutRedirectUri);
   }

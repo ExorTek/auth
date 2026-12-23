@@ -91,5 +91,31 @@ export async function buildAuthorization(provider, opts) {
     params.set(k, v);
   }
 
-  return { url: `${ep.authorizationEndpoint}?${params.toString()}`, session, warnings };
+  return { url: authorizationUrl(ep.authorizationEndpoint, params), session, warnings };
+}
+
+/**
+ * The endpoint with the request parameters added. RFC 6749 §3.1 lets the
+ * endpoint carry a query of its own (Azure AD B2C puts the policy there),
+ * which is kept; a flow parameter replaces one of the same name in it. A
+ * fragment is not allowed there and would swallow the parameters.
+ *
+ * @param {string} endpoint
+ * @param {URLSearchParams} params
+ * @returns {string}
+ */
+function authorizationUrl(endpoint, params) {
+  let url;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    throw invalidArgument(`authorization endpoint ${JSON.stringify(endpoint)} is not a valid URL`);
+  }
+  if (url.hash !== '' || endpoint.includes('#')) {
+    throw invalidArgument('the authorization endpoint must not have a fragment');
+  }
+  for (const [k, v] of params) {
+    url.searchParams.set(k, v);
+  }
+  return url.toString();
 }

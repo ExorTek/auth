@@ -261,14 +261,11 @@ for (const [name, listen] of [
     }
   });
 
-  test(`${name}: cookie.secure: false cannot start a form_post flow`, async () => {
-    const { base, close } = await listen({ cookie: { secret: SECRET, secure: false } });
-    try {
-      const res = await fetch(`${base}/auth/apple`, { redirect: 'manual' });
-      assert.equal(res.status, 400);
-    } finally {
-      close();
-    }
+  test(`${name}: cookie.secure: false with a form_post provider is refused at construction`, async () => {
+    await assert.rejects(
+      async () => (await listen({ cookie: { secret: SECRET, secure: false } })).close(),
+      /form_post/,
+    );
   });
 }
 
@@ -305,7 +302,7 @@ test('express: no POST route is added when no provider uses form_post', () => {
     ],
   });
   assert.equal(oauth.callbackMethod('plain'), 'GET');
-  mountOAuthLogin(app, { oauth, cookie: { secret: SECRET } });
+  mountOAuthLogin(app, { oauth, cookie: { secret: SECRET }, onSuccess: () => {} });
   assert.deepEqual(
     registered.map(r => r[0]),
     ['GET', 'GET'],

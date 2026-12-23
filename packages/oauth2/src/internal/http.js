@@ -13,7 +13,7 @@
  *   - `JSON.parse` guarded so a malformed body is a typed error, not a
  *     raw `SyntaxError`.
  */
-import { fetchJsonCapped } from '@exortek/shared/fetch-capped';
+import { fetchJsonCapped, redactUrl } from '@exortek/shared/fetch-capped';
 import { isArray, isObject, isString } from '@exortek/shared/predicates';
 import { ErrorCode, OAuth2Error } from './errors.js';
 
@@ -65,7 +65,7 @@ async function requestJson(url, init, options = {}) {
   });
 
   if (invalidJson) {
-    throw new OAuth2Error(errorCode, `${url} responded with a non-JSON body`);
+    throw new OAuth2Error(errorCode, `${redactUrl(url)} responded with a non-JSON body`);
   }
   // An empty body (a revocation 200) reads as `{}`.
   const body = parsed === undefined ? {} : parsed;
@@ -74,7 +74,8 @@ async function requestJson(url, init, options = {}) {
     // OAuth error responses carry a machine-readable `error` field
     // (RFC 6749 §5.2); surface it in the message so callers can see why.
     const detail = isObject(body) && isString(body.error) ? `: ${body.error}` : '';
-    throw new OAuth2Error(errorCode, `${url} responded with ${res.status}${detail}`, {
+    // Without the query: a custom endpoint may carry a secret there.
+    throw new OAuth2Error(errorCode, `${redactUrl(url)} responded with ${res.status}${detail}`, {
       details: isObject(body) ? body : undefined,
     });
   }

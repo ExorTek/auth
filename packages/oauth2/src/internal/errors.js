@@ -57,6 +57,8 @@ export const ErrorCode = Object.freeze({
 export class OAuth2Error extends BaseError {
   static statuses = {
     [ErrorCode.INVALID_ARGUMENT]: 400,
+    // A policy refusal of this login (security.unverifiedEmail: 'reject').
+    [ErrorCode.EMAIL_UNVERIFIED]: 403,
     [ErrorCode.RATE_LIMITED]: 429,
     [ErrorCode.STORE_ERROR]: 500,
     [ErrorCode.MISSING_STATE]: 400,

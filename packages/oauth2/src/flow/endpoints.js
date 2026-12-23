@@ -2,9 +2,11 @@
  * Where a provider's endpoints are: from the preset, or from discovery.
  */
 import { isNonEmptyString } from '@exortek/shared/predicates';
+import { createRemoteJWKS } from '@exortek/jwks';
 
 import { discover } from '../internal/discovery.js';
 import { invalidArgument } from '../internal/guards.js';
+import { isLoopbackHost } from '../internal/redirect-uri.js';
 
 /** @typedef {import('../providers/_base.js').ResolvedProvider} ResolvedProvider */
 
@@ -20,15 +22,17 @@ import { invalidArgument } from '../internal/guards.js';
  */
 
 /**
- * Resolve (and cache on the provider) the endpoint set — from discovery
- * when `def.discover`, otherwise from the static preset. Explicit preset
- * endpoints always win over discovered ones.
+ * Resolve the endpoint set — from discovery when `def.discover`, otherwise
+ * from the static preset. Explicit preset endpoints always win over
+ * discovered ones. A static set is resolved once; a discovered one follows
+ * the discovery cache, so an endpoint the issuer moves is picked up once the
+ * cached document expires (24 h by default), without a restart.
  *
  * @param {ResolvedProvider} provider
  * @returns {Promise<ResolvedEndpoints>}
  */
 export async function resolveEndpoints(provider) {
-  if (provider._endpoints) {
+  if (provider._endpoints && !provider.def.discover) {
     return provider._endpoints;
   }
   const { def } = provider;
@@ -66,6 +70,38 @@ export async function resolveEndpoints(provider) {
     };
   }
 
+  if (provider.kind === 'oidc' && isNonEmptyString(ep.jwksUri)) {
+    // Built here, so a jwks_uri the resolver refuses fails at authorize,
+    // before the user is sent to the provider. One resolver per jwks_uri:
+    // its TTL cache and kid-miss refetch survive key rotation.
+    if (!provider._jwks || provider._jwksUri !== ep.jwksUri) {
+      provider._jwks = jwksResolver(provider, ep.jwksUri);
+      provider._jwksUri = ep.jwksUri;
+    }
+  }
   provider._endpoints = ep;
   return ep;
+}
+
+/**
+ * The id_token key resolver. An http `jwks_uri` on a loopback host is
+ * accepted, as discovery accepts it, so a local OP works without options;
+ * the provider's `jwksOptions` can still override that.
+ *
+ * @param {ResolvedProvider} provider
+ * @param {string} jwksUri
+ */
+function jwksResolver(provider, jwksUri) {
+  let loopbackHttp = false;
+  try {
+    const url = new URL(jwksUri);
+    loopbackHttp = url.protocol === 'http:' && isLoopbackHost(url.hostname);
+  } catch {
+    // createRemoteJWKS reports the invalid URL below.
+  }
+  try {
+    return createRemoteJWKS(jwksUri, { allowInsecure: loopbackHttp, ...provider.def.jwksOptions });
+  } catch (err) {
+    throw invalidArgument(`provider ${provider.id} has a jwks_uri the key resolver refuses`, { cause: err });
+  }
 }

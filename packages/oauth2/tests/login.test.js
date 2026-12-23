@@ -163,7 +163,7 @@ test('express adapter registers the mode-appropriate routes', () => {
     get: path => registered.push(['GET', path]),
     post: path => registered.push(['POST', path]),
   };
-  mountOAuthLogin(app, { oauth: fakeOauth(), cookie: { secret: SECRET } });
+  mountOAuthLogin(app, { oauth: fakeOauth(), cookie: { secret: SECRET }, onSuccess: () => {} });
   assert.deepEqual(new Set(registered.map(r => r[0])), new Set(['GET']));
   assert.ok(registered.some(r => r[1] === '/auth/:provider/callback'));
   assert.ok(registered.some(r => r[1] === '/auth/:provider'));
@@ -192,7 +192,7 @@ test('express web callback runs end-to-end over mock req/res', async () => {
   let cookieHeader;
   const startRes = {
     getHeader: () => undefined,
-    setHeader: (n, v) => (cookieHeader = v),
+    setHeader: (n, v) => n.toLowerCase() === 'set-cookie' && (cookieHeader = v),
     redirect: () => {},
   };
   await routes['/auth/:provider']({ params: { provider: 'google' } }, startRes, () => {});
@@ -236,7 +236,7 @@ test('flow cookie defaults to a __Host- name, plain on loopback http or a custom
 test('express web callback expires the flow cookie when the callback fails', async () => {
   const routes = {};
   const app = { get: (p, h) => (routes[p] = h), post: (p, h) => (routes[p] = h) };
-  mountOAuthLogin(app, { oauth: fakeOauth(), cookie: { secret: SECRET } });
+  mountOAuthLogin(app, { oauth: fakeOauth(), cookie: { secret: SECRET }, onSuccess: () => {} });
   const headers = [];
   let failure;
   await routes['/auth/:provider/callback'](

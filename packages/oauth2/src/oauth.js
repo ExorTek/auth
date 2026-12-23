@@ -17,8 +17,9 @@ import { serializeSession, deserializeSession } from './internal/session.js';
 import { resolveEndpoints } from './flow/endpoints.js';
 import { buildAuthorization } from './flow/authorize.js';
 import { assertSessionBinding, handleCallback } from './flow/callback.js';
-import { tokenEndpointRequest } from './flow/client-auth.js';
+import { assertNoErrorMember, assertTokenResponse, tokenEndpointRequest } from './flow/client-auth.js';
 import { invalidArgument } from './internal/guards.js';
+import { DEFAULT_ID_TOKEN_ALGS, verifyIdToken } from './internal/id-token.js';
 
 const DEFAULT_MAX_AUTH_AGE = '10m';
 
@@ -26,7 +27,8 @@ const DEFAULT_MAX_AUTH_AGE = '10m';
  * @typedef {Object} OAuthConfig
  * @property {string} [baseUrl]                     app origin, e.g. `https://app.com`; required unless every provider sets `redirectUri`
  * @property {string} [callback]                    callback template, e.g. `/auth/{provider}/callback`; required unless every provider sets `redirectUri`
- * @property {SessionStore} [store]                 optional server-side session store (keyed by `state`)
+ * @property {SessionStore} [store]                 optional server-side session store (keyed by `state`); it must
+ *   drop each entry after `ttlMs` itself — anonymous requests to the login route write to it
  * @property {{ maxAuthAge?: string|number, clockTolerance?: string|number, allowUnboundStore?: boolean, unverifiedEmail?: 'omit'|'warn'|'reject' }} [security]
  *   `unverifiedEmail` decides what a callback does with an email the provider
  *   does not positively report as verified (the nOAuth account-linking class):
@@ -39,8 +41,9 @@ const DEFAULT_MAX_AUTH_AGE = '10m';
  *   finished by anyone holding the callback URL (login CSRF).
  * @property {ResolvedProvider[]} providers         provider descriptors from `./providers/*`
  *
- * @typedef {Object} SessionStore
- * @property {(key: string, value: string, ttlMs: number) => unknown} set
+ * @typedef {Object} SessionStore  the flow-session store contract
+ * @property {(key: string, value: string, ttlMs: number) => unknown} set   store `value` under `key` for `ttlMs`
+ *   milliseconds (Redis: `SET key value PX ttlMs`); may return a promise
  * @property {(key: string) => (string | null | undefined) | Promise<string | null | undefined>} get
  * @property {(key: string) => unknown} delete
  *
@@ -61,6 +64,14 @@ export function createOAuth(config) {
   }
   if (store !== undefined && !isStoreShaped(store, ['set', 'get', 'delete'])) {
     throw invalidArgument('store must expose set / get / delete');
+  }
+  // A Map ignores ttlMs, and the login route writes one entry per anonymous
+  // request: memory would grow without bound.
+  if (store instanceof Map) {
+    throw invalidArgument(
+      'a Map cannot be the flow store: it never expires its entries; pass a store whose set(key, value, ttlMs) ' +
+        'drops the entry after ttlMs (Redis SET … PX, or a TTL cache)',
+    );
   }
 
   const maxAuthAgeMs = parseDuration(security.maxAuthAge ?? DEFAULT_MAX_AUTH_AGE);
@@ -106,13 +117,18 @@ export function createOAuth(config) {
     /** How long a flow session is accepted, in ms (`security.maxAuthAge`). */
     maxAuthAgeMs,
 
+    /** Whether the hub has a flow store (`config.store`). */
+    hasStore: store !== undefined,
+
     /**
      * Begin the flow. Returns the authorization `url` to redirect to and
      * an opaque `session` string to stash (cookie / store). When a store
-     * is configured the session is also persisted keyed by `state`.
+     * is configured the session is also persisted keyed by `state`, unless
+     * `persist: false` says the caller carries it itself (a cookie, a
+     * client).
      *
      * @param {string} name
-     * @param {{ scope?: string[], sessionBinding?: string, params?: Record<string,string> }} [options]
+     * @param {{ scope?: string[], sessionBinding?: string, params?: Record<string,string>, persist?: boolean }} [options]
      */
     async authorize(name, options = {}) {
       const provider = getProvider(name);
@@ -123,7 +139,7 @@ export function createOAuth(config) {
         params: options.params,
       });
       const serialized = serializeSession(session);
-      if (store) {
+      if (store && options.persist !== false) {
         await store.set(session.state, serialized, maxAuthAgeMs);
       }
       return { url, session: serialized, warnings };
@@ -160,22 +176,47 @@ export function createOAuth(config) {
     /**
      * Exchange a refresh token for a fresh access token (RFC 6749 §6).
      *
+     * An `id_token` in the answer is verified as at login (OIDC Core
+     * §12.2): the provider's signature, `iss`, `aud`, `exp` / `iat`, and
+     * `at_hash` with the new access token. No nonce: a refresh carries none.
+     * Pass the `sub` of the original login to require the same user.
+     *
      * @param {string} name
      * @param {string} refreshToken
+     * @param {{ sub?: string }} [options]
      * @returns {Promise<Record<string, unknown>>}
      */
-    async refresh(name, refreshToken) {
+    async refresh(name, refreshToken, options = {}) {
       if (!isNonEmptyString(refreshToken)) {
         throw invalidArgument('refresh requires a refresh token');
       }
       const provider = getProvider(name);
       const ep = await resolveEndpoints(provider);
-      return tokenEndpointRequest(
+      const tokens = await tokenEndpointRequest(
         provider,
         ep.tokenEndpoint,
         { grant_type: 'refresh_token', refresh_token: refreshToken },
         ErrorCode.TOKEN_EXCHANGE_FAILED,
       );
+      // The same checks as the code exchange: a 200 with `error`, no
+      // access token, or a token type other than bearer is not a token set.
+      assertTokenResponse(provider, tokens);
+      if (provider.def.kind === 'oidc' && tokens.id_token !== undefined) {
+        const { claims } = await verifyIdToken(/** @type {string} */ (tokens.id_token), {
+          jwks: /** @type {import('./internal/id-token.js').JwksResolver} */ (provider._jwks),
+          issuer: /** @type {string} */ (ep.issuer),
+          clientId: provider.clientId,
+          clockTolerance,
+          algs: provider.def.idTokenAlgs ?? DEFAULT_ID_TOKEN_ALGS,
+          requireAtHash: provider.def.requireAtHash,
+          maxAge: provider.def.idTokenMaxAge,
+          accessToken: isNonEmptyString(tokens.access_token) ? tokens.access_token : undefined,
+        });
+        if (options?.sub !== undefined && claims.sub !== options.sub) {
+          throw new OAuth2Error(ErrorCode.SUB_MISMATCH, 'the refreshed id_token names another user');
+        }
+      }
+      return tokens;
     },
 
     /**
@@ -200,7 +241,9 @@ export function createOAuth(config) {
       if (isNonEmptyString(tokenTypeHint)) {
         body.token_type_hint = tokenTypeHint;
       }
-      return tokenEndpointRequest(provider, ep.revocationEndpoint, body, ErrorCode.TOKEN_EXCHANGE_FAILED);
+      const answer = await tokenEndpointRequest(provider, ep.revocationEndpoint, body, ErrorCode.TOKEN_EXCHANGE_FAILED);
+      assertNoErrorMember(provider, answer, 'revocation endpoint');
+      return answer;
     },
 
     /** @returns {string[]} the registered provider ids */
@@ -233,7 +276,12 @@ export function createOAuth(config) {
    */
   async function loadSession(query, options) {
     if (isNonEmptyString(options.session)) {
-      return assertFresh(deserializeSession(options.session));
+      const session = assertFresh(deserializeSession(options.session));
+      // A copy authorize() stored is spent too: it must not outlive the flow.
+      if (store) {
+        await store.delete(session.state);
+      }
+      return session;
     }
     if (store) {
       const key = query?.state;
@@ -258,13 +306,15 @@ export function createOAuth(config) {
   /**
    * Reject a session older than `maxAuthAge`. A configured store expires
    * its own entries, but a client-held session (cookie / `api` mode) has no
-   * server TTL — without this check a captured session replays forever.
+   * server TTL — without this check a captured session replays forever. A
+   * session without a numeric `createdAt` has no age to check and counts as
+   * expired: `authorize` always sets one.
    *
    * @param {import('./internal/session.js').FlowSession} session
    * @returns {import('./internal/session.js').FlowSession}
    */
   function assertFresh(session) {
-    if (isNumber(session.createdAt) && Date.now() - session.createdAt > maxAuthAgeMs) {
+    if (!isNumber(session.createdAt) || Date.now() - session.createdAt > maxAuthAgeMs) {
       throw new OAuth2Error(
         ErrorCode.SESSION_EXPIRED,
         'the authorization flow session has expired (max auth age exceeded)',

@@ -26,9 +26,10 @@
  * callback route MUST sit at the `callback` template given to createOAuth.
  */
 import { appendSetCookieExpress } from '@exortek/shared/http';
-import { isFunction } from '@exortek/shared/predicates';
+import { isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
-import { createLoginFlow, needsPostCallback, errorAnswer } from './core.js';
+import { claimPostCallback, createLoginFlow, needsPostCallback, errorAnswer } from './core.js';
+import { invalidArgument } from '../internal/guards.js';
 
 /**
  * Build the `{ start, callback }` Express handlers for the login flow —
@@ -42,6 +43,11 @@ import { createLoginFlow, needsPostCallback, errorAnswer } from './core.js';
 export function oauthLogin(config) {
   const flow = createLoginFlow(config);
   const cfg = flow.config;
+  // A web login must say where it goes: `onSuccess`, or an explicit
+  // `attach` that hands the result on to the next handler as req[attach].
+  if (cfg.mode === 'web' && !isFunction(cfg.onSuccess) && !(isObject(config) && isNonEmptyString(config.attach))) {
+    throw invalidArgument('web mode needs onSuccess (or attach, to hand the result on to the next handler)');
+  }
   return {
     start: settled(async (req, res, next) =>
       send(cfg, await flow.start({ provider: req.params.provider }), req, res, next),
@@ -52,9 +58,15 @@ export function oauthLogin(config) {
         method: req.method,
         query: req.query,
         body: req.body,
+        contentType: req.headers?.['content-type'],
         cookieHeader: req.headers?.cookie,
         form: req,
       });
+      if (outcome.type === 'error' && req.method === 'POST' && req.complete === false) {
+        // The body was refused before it was read to the end (over the cap):
+        // close the connection after the answer instead of reading the rest.
+        res.setHeader('connection', 'close');
+      }
       return send(cfg, outcome, req, res, next);
     }),
     method: cfg.mode === 'api' ? 'post' : 'get',
@@ -72,8 +84,12 @@ export function oauthLogin(config) {
  */
 export function mountOAuthLogin(app, config) {
   const { start, callback, method, loginPath, callbackPath } = oauthLogin(config);
+  const postCallback = method === 'post' || needsPostCallback(config);
+  if (postCallback) {
+    claimPostCallback(app, callbackPath);
+  }
   app[method](callbackPath, callback);
-  if (needsPostCallback(config)) {
+  if (method !== 'post' && postCallback) {
     app.post(callbackPath, callback);
   }
   app[method](loginPath, start);
@@ -108,6 +124,9 @@ function settled(handler) {
  * @returns {Promise<unknown>}  an error thrown by `onError` rejects it; {@link settled} passes it to `next`
  */
 async function send(cfg, outcome, req, res, next) {
+  for (const [name, value] of Object.entries(outcome.headers)) {
+    res.setHeader(name, value);
+  }
   for (const cookie of outcome.setCookies) {
     appendSetCookieExpress(res, cookie);
   }

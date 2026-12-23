@@ -125,3 +125,85 @@ test('refetches once the ttl has passed', async () => {
   await discover('https://op.example.com', { fetchImpl, ttl: 20 });
   assert.equal(fetchImpl.calls, 2);
 });
+
+/** A `fetch` serving `doc` (with `issuer` filled in from the URL), counting calls. */
+function docFetch(doc = {}) {
+  const fetchImpl = async url => {
+    fetchImpl.calls++;
+    const u = new URL(url);
+    const issuer = `${u.origin}${u.pathname.replace('/.well-known/openid-configuration', '')}`;
+    return new Response(
+      JSON.stringify({
+        issuer,
+        authorization_endpoint: `${issuer}/authorize`,
+        token_endpoint: `${issuer}/token`,
+        ...doc,
+      }),
+    );
+  };
+  fetchImpl.calls = 0;
+  return fetchImpl;
+}
+
+test('a plain-http issuer on a remote host is refused before any fetch', async () => {
+  const fetchImpl = docFetch();
+  await assert.rejects(discover('http://idp.example', { fetchImpl }), { code: ErrorCode.INVALID_ARGUMENT });
+  assert.equal(fetchImpl.calls, 0);
+});
+
+test('an issuer with credentials, a query or a fragment is refused (OIDC Discovery §3)', async () => {
+  const fetchImpl = docFetch();
+  for (const issuer of ['https://u:p@idp.example', 'https://idp.example?x=1', 'https://idp.example#f', 'not a url']) {
+    await assert.rejects(discover(issuer, { fetchImpl }), { code: ErrorCode.INVALID_ARGUMENT }, issuer);
+  }
+  assert.equal(fetchImpl.calls, 0);
+});
+
+test('a remote https issuer may not name http loopback endpoints', async () => {
+  for (const key of ['token_endpoint', 'userinfo_endpoint', 'jwks_uri']) {
+    _clearDiscoveryCache();
+    const fetchImpl = docFetch({ [key]: 'http://127.0.0.1:6379/x' });
+    await assert.rejects(discover('https://idp.example', { fetchImpl }), { code: ErrorCode.DISCOVERY_FAILED }, key);
+  }
+});
+
+test('a loopback http issuer keeps its loopback http endpoints', async () => {
+  const fetchImpl = docFetch({ jwks_uri: 'http://localhost:9/jwks' });
+  const doc = await discover('http://127.0.0.1:9', { fetchImpl });
+  assert.equal(doc.tokenEndpoint, 'http://127.0.0.1:9/token');
+});
+
+test('allowHost gates the issuer before the fetch, and every endpoint', async () => {
+  const fetchImpl = docFetch({ userinfo_endpoint: 'https://other.example/userinfo' });
+  await assert.rejects(discover('https://idp.example', { fetchImpl, allowHost: () => false }), {
+    code: ErrorCode.INVALID_ARGUMENT,
+  });
+  assert.equal(fetchImpl.calls, 0);
+
+  const allowHost = host => host === 'idp.example';
+  await assert.rejects(discover('https://idp.example', { fetchImpl, allowHost }), {
+    code: ErrorCode.DISCOVERY_FAILED,
+  });
+  // A document cached by a call without allowHost is still checked.
+  _clearDiscoveryCache();
+  await discover('https://idp.example', { fetchImpl });
+  await assert.rejects(discover('https://idp.example', { fetchImpl, allowHost }), {
+    code: ErrorCode.DISCOVERY_FAILED,
+  });
+  const both = await discover('https://idp.example', {
+    fetchImpl,
+    allowHost: host => host.endsWith('.example'),
+  });
+  assert.equal(both.userinfoEndpoint, 'https://other.example/userinfo');
+});
+
+test('a returned document is a copy: a caller cannot change what the next one gets', async () => {
+  const fetchImpl = docFetch({ end_session_endpoint: 'https://idp.example/logout' });
+  const first = await discover('https://idp.example', { fetchImpl });
+  first.raw.end_session_endpoint = 'https://evil.example/logout';
+  first.tokenEndpoint = 'https://evil.example/token';
+  const second = await discover('https://idp.example', { fetchImpl });
+  assert.equal(second.raw.end_session_endpoint, 'https://idp.example/logout');
+  assert.equal(second.tokenEndpoint, 'https://idp.example/token');
+  assert.equal(fetchImpl.calls, 1);
+});
