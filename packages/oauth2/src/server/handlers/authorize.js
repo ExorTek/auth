@@ -36,6 +36,14 @@ export function createAuthorizeHandler(config) {
     let redirectUri;
     try {
       const req = normalizeRequest(raw);
+      // HEAD (which frameworks add to GET routes) must not run the hook and
+      // mint a code; RFC 6749 §3.1 defines GET and POST only.
+      if (req.method !== 'GET' && req.method !== 'POST') {
+        throw new ServerError(ProtocolError.INVALID_REQUEST, 'the authorization endpoint accepts GET and POST only', {
+          status: 405,
+          headers: { allow: 'GET, POST' },
+        });
+      }
       const { params, fromPar, signed, spend } = await resolveRequestParams(req, config);
       const client = await requireClient(params.client_id, config);
 
