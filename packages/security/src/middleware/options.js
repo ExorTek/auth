@@ -50,6 +50,14 @@ import { serializeCookie } from './cookies.js';
  *   common bucket; `'deny'` answers 429. Never unlimited.
  * @property {false | 'legacy' | 'draft' | 'draft-8' | RateLimitHeaderNames} [headers='legacy']
  *   Which rate-limit response headers to send.
+ * @property {'deny' | 'allow' | ((err: unknown, req: unknown) => 'deny' | 'allow' | Promise<'deny' | 'allow'>)} [onStoreError='deny']
+ *   What to do when the limiter cannot answer (its store is down). `'deny'`
+ *   answers 503 `{ error: 'RateLimitUnavailable' }` with `Retry-After: 5` on
+ *   every framework, never the error's message; `'allow'` lets the request
+ *   through unlimited. A function decides per request; a throw means `'deny'`.
+ * @property {(err: unknown, req: unknown) => unknown} [onError]
+ *   Called with the limiter's error before `onStoreError` decides, for
+ *   logging. Its own errors are ignored.
  * @property {number} [ipv6Subnet=64]
  *   The default key groups IPv6 clients by this prefix length — one host
  *   usually owns a whole /64, so a per-address key lets it rotate through
@@ -152,11 +160,20 @@ export function normalizeRateLimit(options) {
   if (!isInteger(ipv6Subnet) || ipv6Subnet < 1 || ipv6Subnet > 128) {
     throw invalidArgument('rateLimit.ipv6Subnet must be an integer between 1 and 128');
   }
+  const onStoreError = options.onStoreError ?? 'deny';
+  if (onStoreError !== 'deny' && onStoreError !== 'allow' && !isFunction(onStoreError)) {
+    throw invalidArgument("rateLimit.onStoreError must be 'deny', 'allow' or a function");
+  }
+  if (options.onError !== undefined && !isFunction(options.onError)) {
+    throw invalidArgument('rateLimit.onError must be a function');
+  }
   return {
     limiter: options.limiter,
     keyGenerator: options.keyGenerator,
     onDenied: options.onDenied,
     onMissingKey,
+    onStoreError,
+    onError: options.onError,
     ipv6Subnet,
     headers: normalizeRateLimitHeaders(options.headers ?? 'legacy'),
   };

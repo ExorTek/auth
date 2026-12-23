@@ -187,6 +187,9 @@ Codes: `INVALID_ARGUMENT`, `PATH_TRAVERSAL`, `BODY_TOO_LARGE`, `REQUEST_TIMEOUT`
   that resolves empty falls back to `onMissingKey` (`'shared'` bucket by default, or `'deny'`), never unlimited.
   `rateLimit.onDenied(req, res, result)` runs on every denial and the request ends afterwards: if it sent no response,
   the default `429` goes out. Return exactly `false` to let the request continue (log-only / shadow mode).
+- **Store outages.** When the limiter's store fails, both adapters answer `503 { error: 'RateLimitUnavailable' }` with
+  `Retry-After: 5` and no driver text; `rateLimit.onStoreError: 'allow'` (or a function) lets requests through instead,
+  and `onError(err, req)` gets the error for logging.
 - **Standard rate-limit headers.** `headers: 'draft-8'` sends `RateLimit` / `RateLimit-Policy` structured fields
   (draft-ietf-httpapi-ratelimit-headers-08); `'draft'` keeps the draft-06 `RateLimit-*` names; the default stays
   `X-RateLimit-*`.
