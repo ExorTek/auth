@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 
 import { forEachRedisDriver } from '../test-helpers/redis-drivers.js';
+import { assertStoreIsolation } from '../test-helpers/store-contract.js';
 import { createRedisRegistryStore } from '../src/registry-store.js';
 
 class StoreError extends Error {
@@ -112,6 +113,14 @@ forEachRedisDriver('registry store over redis', ({ test, client, ns, raw }) => {
     }
     assert.equal(await store.has('a'), true);
     assert.equal(await store.has('b'), true);
+  });
+
+  test('shares no object with its caller', async () => {
+    const store = mkStore('isolation');
+    await assertStoreIsolation({
+      put: data => store.add('k', future(), { data }),
+      get: async () => (await store.get('k')).metadata.data,
+    });
   });
 
   test('markUsed on a missing key returns null', async () => {

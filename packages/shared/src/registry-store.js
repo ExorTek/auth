@@ -263,6 +263,18 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
     }
   };
 
+  // Records are copied in and out, so a caller that mutates the metadata it
+  // passed in, or a record it got back, cannot change what is stored. A
+  // Redis store gets the same isolation from JSON.
+  const copy = (/** @type {StoreRecord} */ record) => structuredClone(record);
+  const copyMetadata = (/** @type {Record<string, unknown>} */ metadata, /** @type {string} */ what) => {
+    try {
+      return structuredClone(metadata);
+    } catch (err) {
+      throw fail(`memory-store.${what}: metadata must be cloneable (${errorMessage(err)})`, err);
+    }
+  };
+
   const sweeper = createSweeper(records.sweep, intervalMs);
   if (intervalMs > 0) {
     sweeper.start();
@@ -276,8 +288,9 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       if (!isFiniteNumber(expiresAt)) {
         throw fail('memory-store.add: expiresAt must be a finite NumericDate');
       }
+      const record = { expiresAt, ...(metadata ? { metadata: copyMetadata(metadata, 'add') } : {}) };
       try {
-        put(key, { expiresAt, ...(metadata ? { metadata } : {}) });
+        put(key, record);
       } catch (err) {
         if (isStoreFull(err)) {
           throw fail(`memory-store.add: store is full (maxSize ${maxSize}); raise maxSize or use a Redis store`, err);
@@ -289,7 +302,8 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       return records.get(key) !== undefined;
     },
     async get(key) {
-      return records.get(key) ?? null;
+      const record = records.get(key);
+      return record ? copy(record) : null;
     },
     async delete(key) {
       records.delete(key);
@@ -324,11 +338,11 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       }
       const meta = record.metadata || {};
       if (meta.usedAt != null) {
-        return { swapped: false, record };
+        return { swapped: false, record: copy(record) };
       }
       const updated = { ...record, metadata: { ...meta, usedAt: markNowSec } };
       put(key, updated);
-      return { swapped: true, record: updated };
+      return { swapped: true, record: copy(updated) };
     },
     async rotate(key, markNowSec, child, guard = {}) {
       assertRotateArgs(fail, 'memory-store', child, guard);
@@ -338,14 +352,15 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       }
       const meta = record.metadata || {};
       if (meta.usedAt != null) {
-        return { outcome: 'used', record };
+        return { outcome: 'used', record: copy(record) };
       }
       if (guard.revokedKey && revocationBlocks(records.get(guard.revokedKey), guard.startedAt)) {
-        return { outcome: 'revoked', record };
+        return { outcome: 'revoked', record: copy(record) };
       }
+      const successor = { expiresAt: child.expiresAt, metadata: copyMetadata(child.metadata, 'rotate') };
       // Successor first: a full store refuses it before the parent is spent.
       try {
-        put(child.key, { expiresAt: child.expiresAt, metadata: child.metadata });
+        put(child.key, successor);
       } catch (err) {
         if (isStoreFull(err)) {
           throw fail(
@@ -358,7 +373,7 @@ export function createMemoryRegistryStore({ StoreError, storeErrorCode, parseInt
       const stamped = { ...meta, usedAt: markNowSec, ...(guard.successor ? { successor: guard.successor } : {}) };
       const updated = { ...record, metadata: stamped };
       put(key, updated);
-      return { outcome: 'rotated', record: updated };
+      return { outcome: 'rotated', record: copy(updated) };
     },
     size() {
       return records.size;

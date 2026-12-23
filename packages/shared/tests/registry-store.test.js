@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryRegistryStore, createRedisRegistryStore } from '../src/registry-store.js';
 import { createFakeRedis } from '../test-helpers/fake-redis.js';
+import { assertStoreIsolation } from '../test-helpers/store-contract.js';
 
 // A minimal typed error stand-in for the package error classes.
 class StoreError extends Error {
@@ -373,4 +374,46 @@ test('memory: lru without a cap uses the default cap', () => {
   const store = createMemoryRegistryStore(binding, { gc: { strategy: 'lru' } });
   assert.equal(store.maxSize, 1_000_000);
   store._stop();
+});
+
+test('memory: records do not alias the caller metadata', async () => {
+  const store = createMemoryRegistryStore(binding, { gc: { strategy: 'lazy' } });
+  const metadata = { userId: 'u1', list: [1] };
+  await store.add('a', future(), metadata);
+  metadata.userId = 'evil';
+  metadata.list.push(2);
+  assert.deepEqual((await store.get('a')).metadata, { userId: 'u1', list: [1] });
+
+  const got = await store.get('a');
+  got.metadata.userId = 'evil';
+  got.metadata.list.push(2);
+  assert.deepEqual((await store.get('a')).metadata, { userId: 'u1', list: [1] });
+
+  const used = await store.markUsed('a', 5);
+  used.record.metadata.usedAt = null;
+  assert.equal((await store.markUsed('a', 6)).swapped, false);
+  const again = await store.markUsed('a', 7);
+  again.record.metadata.list.push(3);
+  assert.deepEqual((await store.get('a')).metadata.list, [1]);
+
+  await store.add('p', future(), unused('f'));
+  const child = rotateChild('c');
+  const rotated = await store.rotate('p', 8, child);
+  child.metadata.payload = 'changed';
+  rotated.record.metadata.usedAt = null;
+  assert.equal((await store.get('p')).metadata.usedAt, 8);
+  assert.notEqual((await store.get('c')).metadata.payload, 'changed');
+});
+
+test('memory and Redis registry stores share no object with their caller', async () => {
+  const stores = [
+    createMemoryRegistryStore(binding, { gc: { strategy: 'lazy' } }),
+    createRedisRegistryStore(redisBinding, { client: fakeNodeRedis(), dialect: 'node-redis' }),
+  ];
+  for (const store of stores) {
+    await assertStoreIsolation({
+      put: data => store.add('k', future(), { data }),
+      get: async () => (await store.get('k')).metadata.data,
+    });
+  }
 });
