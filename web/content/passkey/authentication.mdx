@@ -19,17 +19,30 @@ authentication.begin({
   extensions?: { largeBlob?, prf?, hmacGetSecret?, appid? },
   conditional?: boolean,      // hints browsers to expose passkey autofill
   userId?: string,             // bind challenge to a user: finish requires credential.userId to match
-}): Promise<{ options, challengeToken }>
+}): Promise<{ options, challengeToken, mediation? }>
 ```
 
 When `allowCredentials` is empty, the browser opens a discoverable-
 credential picker (resident keys). Passing an array narrows it.
 
-`conditional: true` emits `mediation: 'conditional'` on the options
-object — modern browsers use it to show passkey suggestions inside
-the username field's autofill dropdown. `allowCredentials` is then sent empty,
-whatever you passed, and the field needs
-`<input autocomplete="username webauthn">`.
+`conditional: true` returns `mediation: 'conditional'` beside `options`.
+`mediation` is a member of the browser's `CredentialRequestOptions`, next to
+`publicKey`, so pass it there; inside the public-key options browsers ignore it:
+
+```js
+// browser
+const { options, mediation } = await (await fetch('/passkey/login/begin')).json();
+const assertion = await navigator.credentials.get({
+  publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options),
+  mediation, // 'conditional': suggestions in the username field's autofill
+});
+```
+
+With `@simplewebauthn/browser`, call
+`startAuthentication({ optionsJSON: options, useBrowserAutofill: true })`.
+`allowCredentials` is then sent empty, whatever you passed, and the field needs
+`<input autocomplete="username webauthn">`. `options.mediation` is still set
+for existing callers and goes in the next major.
 
 ## `authentication.finish(params)`
 

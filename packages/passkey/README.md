@@ -186,7 +186,7 @@ Every code branches on `err.code` and maps to an HTTP status via `err.status`. F
 
 - All seven WebAuthn L3 attestation formats.
 - WebAuthn L3 hints, Related Origin Requests (`relatedOrigins`), several RP IDs (`rpId` and `expectedRpId` accept string or string[]).
-- Conditional UI mediation (`authentication.begin({ conditional: true })`, field marked `autocomplete="username webauthn"`).
+- Conditional UI mediation (`authentication.begin({ conditional: true })` returns `mediation: 'conditional'` for `navigator.credentials.get({ publicKey, mediation })`; field marked `autocomplete="username webauthn"`).
 - `registration.finish` reports `residentKey` (`credProps.rk`, request it with `extensions: { credProps: true }`): `true` or `false` as the client reports it, `undefined` when the client does not know.
 - Backup-state policy dials (`requireBackedUp`, `requireBackupEligible`).
 - SafetyNet CTS toggle, RSA-PSS, EdDSA/Ed25519, ES256/384/512, the RFC 9864 fully-specified ids ESP256 (-9), Ed25519 (-19) and Ed448 (-53) via `supportedAlgorithms`.

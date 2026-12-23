@@ -31,13 +31,16 @@ const UV_VALUES = new Set(['required', 'preferred', 'discouraged']);
  * @param {boolean} [params.conditional]
  *   Autofill (conditional mediation). `allowCredentials` is sent empty so the
  *   browser can offer any discoverable passkey; mark the input
- *   `autocomplete="username webauthn"`.
+ *   `autocomplete="username webauthn"`. The result then carries
+ *   `mediation: 'conditional'`: pass it to the browser beside the options,
+ *   `navigator.credentials.get({ publicKey, mediation })`.
  * @param {string} [params.userId]
  * @param {string | number} [params.challengeExpiresIn='5m']
  * @param {string} [params.challengePrefix]
  * @returns {Promise<{
  *   options: Record<string, unknown>,
  *   challengeToken: string,
+ *   mediation?: 'conditional',
  * }>}
  */
 export async function begin(params) {
@@ -84,7 +87,11 @@ export async function begin(params) {
     options.extensions = extensions;
   }
   if (params.conditional === true) {
+    // Deprecated: `mediation` belongs to CredentialRequestOptions, beside
+    // `publicKey`, and browsers ignore it inside the public-key options. Use
+    // the top-level `mediation` of the result; this copy goes in the next major.
     options.mediation = 'conditional';
+    return { options, challengeToken, mediation: /** @type {const} */ ('conditional') };
   }
 
   return { options, challengeToken };
