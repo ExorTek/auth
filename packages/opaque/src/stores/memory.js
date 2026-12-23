@@ -17,11 +17,12 @@
 import { parseDuration } from '@exortek/shared/duration';
 import { createBoundedMap } from '@exortek/shared/bounded-map';
 import { createSweeper } from '@exortek/shared/sweeper';
-import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
+import { isInteger } from '@exortek/shared/predicates';
+import { invalidArgument } from '../internal/guards.js';
 
 /**
  * @typedef {object} MemoryStoreOptions
- * @property {number} [sweepMs=60000]  Interval for the background TTL sweep.
+ * @property {number} [sweepMs=60000]  Interval for the background TTL sweep: an integer of at least 1000.
  * @property {number} [maxEntries=100000]  Live-token cap. A new token beyond it is refused with `STORE_FULL` (a memory store must not grow without bound, and must not drop live tokens to make room).
  */
 
@@ -32,7 +33,9 @@ import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
  */
 export function memoryStore(options = {}) {
   const { sweepMs = 60000, maxEntries = 100_000 } = options;
-  assertPositiveInt(sweepMs, 'memoryStore.options.sweepMs');
+  if (!isInteger(sweepMs) || sweepMs < 1000) {
+    throw invalidArgument(`memoryStore.options.sweepMs must be an integer >= 1000; got ${String(sweepMs)}`);
+  }
 
   const map = createBoundedMap(
     {

@@ -246,11 +246,14 @@ test('refresh: two simultaneous redemptions cannot fork the family', async () =>
   assert.equal(body(await refresh(server, winners[0].refresh_token)).error, 'invalid_grant');
 });
 
-test('refresh: the memory store evicts expired tokens in the background', async () => {
+test('refresh: the memory store evicts expired tokens in the background', async t => {
   const { createRefreshStore } = await import('../src/server/stores.js');
-  const store = createRefreshStore({ sweepIntervalMs: 10 });
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  const sweepers = [];
+  const store = createRefreshStore({ sweepIntervalMs: 1000, sweepers });
   await store.save({ token: 'r1', familyId: 'f1', clientId: 'app', scope: [], expiresAt: Date.now() + 5 });
-  await new Promise(r => setTimeout(r, 40));
+  t.mock.timers.tick(1000);
+  sweepers.forEach(s => s.stop());
   assert.equal(await store.get('r1'), null);
   await store.revokeFamily('f1');
   assert.equal(await store.get('r1'), null);

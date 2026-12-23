@@ -156,8 +156,16 @@ test('memoryStore reclaims consumed and expired links to make room', async () =>
   }
 });
 
-test('rejects maxRecords / sweepMs that are not positive integers', () => {
-  for (const options of [{ maxRecords: 0 }, { maxRecords: 1.5 }, { sweepMs: 0 }, { sweepMs: -5 }]) {
+test('rejects a maxRecords that is not a positive integer and a sweepMs below 1000', () => {
+  const bad = [
+    { maxRecords: 0 },
+    { maxRecords: 1.5 },
+    { sweepMs: 0 },
+    { sweepMs: -5 },
+    { sweepMs: 1 },
+    { sweepMs: 999 },
+  ];
+  for (const options of [...bad, { sweepMs: 1000.5 }]) {
     assert.throws(
       () => memoryStore(options),
       err => err instanceof MagicLinkError && err.code === 'INVALID_ARGUMENT',

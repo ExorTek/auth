@@ -44,10 +44,11 @@ describe('memoryStore', () => {
     store.stop();
   });
 
-  test('background sweep prunes expired entries', async () => {
-    const store = memoryStore({ sweepMs: 10 });
+  test('background sweep prunes expired entries', async t => {
+    t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+    const store = memoryStore({ sweepMs: 1000 });
     await store.set('hash1', { a: 1 }, { expiresIn: 5 });
-    await new Promise(r => setTimeout(r, 30));
+    t.mock.timers.tick(1000);
     assert.equal(store._size(), 0);
     store.stop();
   });
@@ -65,8 +66,8 @@ describe('memoryStore — bounded', () => {
 });
 
 describe('memoryStore — options', () => {
-  test('rejects a sweepMs that is not a positive integer', () => {
-    for (const sweepMs of [0, -1, 1.5, Number.NaN, '60000']) {
+  test('rejects a sweepMs that is not an integer of at least 1000', () => {
+    for (const sweepMs of [0, -1, 1, 999, 1.5, 1000.5, Number.NaN, '60000']) {
       assert.throws(
         () => memoryStore({ sweepMs }),
         err => err instanceof OpaqueError && err.code === 'INVALID_ARGUMENT',

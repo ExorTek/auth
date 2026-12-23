@@ -25,7 +25,7 @@
 import { createMemoryRecordStore } from '@exortek/shared/record-store';
 import { createMemoryIncrStore } from '@exortek/shared/incr-store';
 import { createSweeper } from '@exortek/shared/sweeper';
-import { isObject, isString } from '@exortek/shared/predicates';
+import { isInteger, isObject, isString } from '@exortek/shared/predicates';
 
 import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
 
@@ -37,14 +37,17 @@ const NO_EXPIRY_TTL_MS = 60_000;
  * forever.
  *
  * @param {{ maxRecords?: number, sweepMs?: number, maxRateKeys?: number }} [options]
- *   `maxRateKeys` caps the per-email rate counters (default: `maxRecords`).
+ *   `maxRateKeys` caps the per-email rate counters (default: `maxRecords`);
+ *   `sweepMs` is an integer of at least 1000 (default 60000).
  * @returns {import('../index.js').MagicLinkStore & { _size: () => number, _stop: () => void }}
  */
 export function memoryStore(options = {}) {
   const { maxRecords = 100_000, sweepMs = 60_000 } = options;
   const maxRateKeys = options.maxRateKeys ?? maxRecords;
   assertPositiveInt(maxRecords, 'memoryStore.options.maxRecords');
-  assertPositiveInt(sweepMs, 'memoryStore.options.sweepMs');
+  if (!isInteger(sweepMs) || sweepMs < 1000) {
+    throw invalidArgument(`memoryStore.options.sweepMs must be an integer >= 1000; got ${String(sweepMs)}`);
+  }
   const store = createMemoryRecordStore({
     idField: 'id',
     indexField: 'email',
