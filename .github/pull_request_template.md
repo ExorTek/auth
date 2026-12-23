@@ -44,7 +44,7 @@ doesn't apply — a "🟢 N/A" is fine, empty checkbox lists are noise.
 
 ## Checklist
 
-- [ ] `yarn verify` passes locally (typecheck + lint + format:check + test)
+- [ ] `yarn verify` passes locally (typecheck + lint + format:check + duplication + test + publint + coverage)
 - [ ] Tests added / updated for the change
 - [ ] Docs updated (README + `web/content/…` where relevant)
 - [ ] Changeset added (`yarn changeset`) — required for any `packages/*` runtime change
