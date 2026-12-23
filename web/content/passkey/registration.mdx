@@ -19,7 +19,7 @@ registration.begin({
   authenticatorSelection?: {
     authenticatorAttachment?: 'platform' | 'cross-platform',
     residentKey?: 'required' | 'preferred' | 'discouraged',
-    userVerification?: 'required' | 'preferred' | 'discouraged',
+    userVerification?: 'required' | 'preferred' | 'discouraged', // default 'required' ('preferred' with conditional)
   },
   attestation?: 'none' | 'direct' | 'enterprise',  // NOT 'indirect' — spec-noise
   hints?: Array<'security-key' | 'client-device' | 'hybrid'>,

@@ -13,7 +13,7 @@ authentication.begin({
   challengeSecret: string | Buffer,
   challengeStore: IncrStore,
   allowCredentials?: Array<{ id, type?, transports? }>,
-  userVerification?: 'required' | 'preferred' | 'discouraged',
+  userVerification?: 'required' | 'preferred' | 'discouraged', // default 'required', as finish requires UV
   hints?: Array<'security-key' | 'client-device' | 'hybrid'>,
   timeoutMs?: number,
   extensions?: { largeBlob?, prf?, hmacGetSecret?, appid? },

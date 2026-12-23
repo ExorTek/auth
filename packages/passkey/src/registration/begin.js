@@ -69,7 +69,9 @@ function checkAuthenticatorSelection(selection) {
  * @param {{ id: string, name: string, displayName: string }} params.user
  * @param {string | Buffer} params.challengeSecret
  * @param {import('@exortek/challenge').IncrStore} params.challengeStore
- * @param {object} [params.authenticatorSelection]
+ * @param {{ authenticatorAttachment?: 'platform' | 'cross-platform', residentKey?: 'required' | 'preferred' | 'discouraged', requireResidentKey?: boolean, userVerification?: 'required' | 'preferred' | 'discouraged' }} [params.authenticatorSelection]
+ *   `userVerification` defaults to `'required'` (`'preferred'` with
+ *   `conditional`), matching `registration.finish`'s `requireUserVerification`.
  * @param {'none' | 'direct' | 'enterprise'} [params.attestation='none']
  * @param {Array<'security-key' | 'client-device' | 'hybrid'>} [params.hints]
  * @param {number} [params.timeoutMs=60_000]
@@ -158,7 +160,13 @@ export async function begin(params) {
     pubKeyCredParams: algorithms.map(alg => ({ type: 'public-key', alg })),
     timeout,
     attestation,
-    authenticatorSelection: params.authenticatorSelection,
+    // finish requires user verification by default; ask the browser for it,
+    // or an authenticator that skips UV is accepted here and refused there.
+    // A conditional create defaults to no UV at finish, so it asks for 'preferred'.
+    authenticatorSelection: {
+      ...params.authenticatorSelection,
+      userVerification: params.authenticatorSelection?.userVerification ?? (conditional ? 'preferred' : 'required'),
+    },
     excludeCredentials: toCredentialDescriptors(params.excludeCredentials),
   };
   if (hints !== undefined) {

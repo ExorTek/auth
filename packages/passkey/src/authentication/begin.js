@@ -25,7 +25,9 @@ const UV_VALUES = new Set(['required', 'preferred', 'discouraged']);
  * @param {string | Buffer} params.challengeSecret
  * @param {import('@exortek/challenge').IncrStore} params.challengeStore
  * @param {Array<{ id: string | Uint8Array, type?: string, transports?: string[] }>} [params.allowCredentials]
- * @param {'required' | 'preferred' | 'discouraged'} [params.userVerification]
+ * @param {'required' | 'preferred' | 'discouraged'} [params.userVerification='required']
+ *   Matches `authentication.finish`'s default `requireUserVerification: true`;
+ *   pass `'preferred'` together with `requireUserVerification: false`.
  * @param {Array<'security-key' | 'client-device' | 'hybrid'>} [params.hints]
  * @param {number} [params.timeoutMs=60_000]
  * @param {object} [params.extensions]
@@ -83,7 +85,8 @@ export async function begin(params) {
     timeout,
     rpId: primaryRpId,
     allowCredentials: params.conditional === true ? [] : toCredentialDescriptors(params.allowCredentials),
-    userVerification: params.userVerification ?? 'preferred',
+    // finish requires user verification by default: ask the browser for it.
+    userVerification: params.userVerification ?? 'required',
   };
   if (params.hints !== undefined) {
     options.hints = [...new Set(params.hints)];
