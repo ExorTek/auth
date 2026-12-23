@@ -77,8 +77,62 @@ jobs:
           yarn build
           yarn verify
 
-      # Docs-only change: just keep the repo prettier-clean. Fast, and the
-      # required check still reports success so the PR can merge.
+      # Docs-only change: prettier-check the files it covers (scripts,
+      # config, JSON; Markdown and MDX are excluded in .prettierignore). The
+      # docs job below checks the samples and builds the site. The required
+      # check still reports success so the PR can merge.
       - name: Format check only (docs-only change)
         if: steps.changes.outputs.code != 'true'
         run: yarn format:check
+
+  docs:
+    name: docs · samples · site build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Runs on docs changes and on package changes (a renamed export breaks
+      # documented imports). Always reports, so it can be a required check.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: changes
+        with:
+          filters: |
+            docs:
+              - 'web/**'
+              - 'docs/**'
+              - '**/*.md'
+              - 'packages/**'
+              - 'scripts/docs/**'
+              - '.github/workflows/**'
+              - 'package.json'
+              - 'yarn.lock'
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changes.outputs.docs == 'true'
+        with:
+          node-version: 22
+      - if: steps.changes.outputs.docs == 'true'
+        run: corepack enable
+      - if: steps.changes.outputs.docs == 'true'
+        run: yarn install --immutable
+
+      # The import check resolves every documented `@exortek/*` import against
+      # the built packages, so build first.
+      - name: Build packages
+        if: steps.changes.outputs.docs == 'true'
+        run: yarn build
+
+      # Every documented import resolves; no sample teaches a known-unsafe
+      # pattern; the site compliance page matches docs/compliance.md.
+      - name: Check documentation samples
+        if: steps.changes.outputs.docs == 'true'
+        run: yarn docs:check
+
+      # Compiles every MDX page: a syntax error or a broken component import
+      # fails here instead of on the deploy after merge.
+      - name: Build the docs site
+        if: steps.changes.outputs.docs == 'true'
+        run: yarn web:build

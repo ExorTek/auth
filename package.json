@@ -30,6 +30,7 @@
     "web:dev": "yarn workspace web dev",
     "web:build": "yarn workspace web build",
     "web:preview": "yarn workspace web preview",
+    "docs:check": "node scripts/docs/imports-check.mjs && node scripts/docs/lint-samples.mjs && node scripts/docs/compliance-sync.mjs",
     "changeset": "changeset",
     "changeset:ver": "changeset version",
     "release": "yarn npm login && yarn changeset version && yarn build && yarn workspaces foreach --all --topological --no-private npm publish --tolerate-republish --access public && changeset tag",
