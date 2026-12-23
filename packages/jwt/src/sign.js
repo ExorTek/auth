@@ -71,10 +71,20 @@ export async function sign(payload, key, options) {
   const header = _buildHeader(alg, options);
   assertCritSign(header.crit, header);
 
-  const encHeader = b64uEncodeJson(header);
-  const encPayload = b64uEncodeJson(claimSet);
+  const encHeader = _encodeJson(header, ErrorCode.INVALID_HEADER, 'header');
+  const encPayload = _encodeJson(claimSet, ErrorCode.INVALID_PAYLOAD, 'payload');
   const signingInput = Buffer.from(`${encHeader}.${encPayload}`, 'utf8');
-  const signature = await meta.sign(keyObj, signingInput);
+  let signature;
+  try {
+    signature = await meta.sign(keyObj, signingInput);
+  } catch (err) {
+    if (err instanceof JwtError) {
+      throw err;
+    }
+    // node:crypto refuses some key / alg pairs only when signing (an
+    // rsa-pss key under RS256); keep the package's error class.
+    throw new JwtError(ErrorCode.INVALID_KEY, `sign: the key cannot sign with ${alg}`, { cause: err });
+  }
   const encSig = b64uEncode(signature);
 
   const token = `${encHeader}.${encPayload}.${encSig}`;
@@ -98,6 +108,22 @@ export async function sign(payload, key, options) {
     result.issuedAt = new Date(claimSet.iat * 1000);
   }
   return result;
+}
+
+/**
+ * `JSON.stringify` throws a `TypeError` on a BigInt or a cycle.
+ *
+ * @param {Record<string, unknown>} value
+ * @param {string} code
+ * @param {string} part
+ * @returns {string}
+ */
+function _encodeJson(value, code, part) {
+  try {
+    return b64uEncodeJson(value);
+  } catch (err) {
+    throw new JwtError(code, `sign: ${part} cannot be serialised as JSON`, { cause: err });
+  }
 }
 
 /**
