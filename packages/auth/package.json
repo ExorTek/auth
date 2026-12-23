@@ -798,6 +798,26 @@
         "default": "./dist/ua/middleware/bot-guard/fastify.cjs"
       }
     },
+    "./ua/express": {
+      "import": {
+        "types": "./dist/ua/express.d.ts",
+        "default": "./dist/ua/express.mjs"
+      },
+      "require": {
+        "types": "./dist/ua/express.d.cts",
+        "default": "./dist/ua/express.cjs"
+      }
+    },
+    "./ua/fastify": {
+      "import": {
+        "types": "./dist/ua/fastify.d.ts",
+        "default": "./dist/ua/fastify.mjs"
+      },
+      "require": {
+        "types": "./dist/ua/fastify.d.cts",
+        "default": "./dist/ua/fastify.cjs"
+      }
+    },
     "./apikey": {
       "import": {
         "types": "./dist/apikey.d.ts",

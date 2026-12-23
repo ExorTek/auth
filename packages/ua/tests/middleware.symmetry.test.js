@@ -26,4 +26,11 @@ describe('adapter symmetry', () => {
     const alias = await import('@exortek/ua/middleware/bot-guard');
     assert.equal(named.botGuard, alias.botGuard);
   });
+
+  it('the adapters are also exported as ./express and ./fastify, like apikey', async () => {
+    const express = await import('@exortek/ua/express');
+    const fastify = await import('@exortek/ua/fastify');
+    assert.equal(express.uaMiddleware, (await import('@exortek/ua/middleware/express')).uaMiddleware);
+    assert.equal(fastify.uaPlugin, (await import('@exortek/ua/middleware/fastify')).uaPlugin);
+  });
 });
