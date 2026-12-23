@@ -89,3 +89,18 @@ function suffixBits(suffix) {
 function isAsciiLetter(char) {
   return CHAR_CLASSES.lower.re.test(char);
 }
+
+/**
+ * The input and its plain spellings under each l33t table, without
+ * duplicates: `'4l1c3'` → `['4l1c3', 'alice', 'allce']`.
+ *
+ * @param {string} word  Lower-cased.
+ * @returns {string[]}
+ */
+export function leetSpellings(word) {
+  const spellings = new Set([word]);
+  for (const table of LEET_TABLES) {
+    spellings.add(word.replace(/[@$013457]/g, char => table[/** @type {keyof typeof table} */ (char)]));
+  }
+  return [...spellings];
+}

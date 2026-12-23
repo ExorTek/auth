@@ -134,3 +134,7 @@ test('input longer than hash() accepts is reported too-long without a scan', () 
   assert.deepEqual(r, { score: 0, entropyBits: 0, weaknesses: ['too-long'], lengthAfterNormalize: 1e6 });
   assert.equal(strength('a'.repeat(1024)).weaknesses.includes('too-long'), false);
 });
+
+test('userInfo is matched through l33t spellings', () => {
+  assert.ok(strength('xx-4l1c3-morning-9', { userInfo: ['alice'] }).weaknesses.includes('contains-user-info'));
+});

@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { policy, assertPolicy } from '../src/policy.js';
 import { PasswordError, ErrorCode } from '../src/errors.js';
@@ -95,7 +96,9 @@ test('policy: maxLength is measured in UTF-8 bytes, matching what hash() accepts
 
 test('policy: anything policy() accepts, hash() accepts', async () => {
   const { pbkdf2 } = await import('../src/index.js');
-  for (const pw of ['é'.repeat(512), 'correct horse battery staple']) {
+  // 512 random two-byte characters: 1024 bytes, no pattern.
+  const wide = Array.from(randomBytes(512), b => String.fromCodePoint(0x430 + (b % 32))).join('');
+  for (const pw of [wide, 'correct horse battery staple']) {
     assert.equal(policy(pw).valid, true);
     await assert.doesNotReject(pbkdf2.hash(pw, { iterations: 1000 }));
   }
@@ -112,4 +115,69 @@ test('policy: too-long skips the strength estimate', () => {
   const r = policy('Xy7!'.repeat(300), { requireMinScore: 3 });
   assert.deepEqual(r.violations, ['too-long']);
   assert.equal(r.strength, undefined);
+});
+
+test('policy: common passwords are rejected by default', () => {
+  for (const pw of [
+    'password1234',
+    'qwertyuiop12',
+    'aaaaaaaaaaaa',
+    'abcdefghijklmn',
+    'P@ssw0rd2024!',
+    'iloveyou1234',
+  ]) {
+    const r = policy(pw);
+    assert.equal(r.valid, false, pw);
+    assert.ok(r.violations.includes('common-password'), pw);
+  }
+  for (const pw of ['SomeReasonableP@ss1', 'correct horse battery staple', 'violet-anchor-quartz-9']) {
+    assert.equal(policy(pw).violations.includes('common-password'), false, pw);
+  }
+});
+
+test('policy: rejectCommon: false turns the common-password check off', () => {
+  assert.deepEqual(policy('password1234', { rejectCommon: false }).violations, []);
+});
+
+test('policy: minLength counts code points, not UTF-16 units', () => {
+  const emoji = '🔒🎲🦊🌋🎻🧭';
+  assert.equal(emoji.length, 12);
+  assert.ok(policy(emoji).violations.includes('too-short'));
+  assert.equal(policy(emoji, { minLength: 6 }).violations.includes('too-short'), false);
+});
+
+test('policy: mistyped rules throw INVALID_ARGUMENT instead of being ignored', () => {
+  const invalid = err => err instanceof PasswordError && err.code === ErrorCode.INVALID_ARGUMENT;
+  for (const rules of [
+    { minLength: 'abc' },
+    { minLength: 1.5 },
+    { minLength: -1 },
+    { maxLength: '1024' },
+    { maxLength: 0 },
+    { requireMinScore: '3' },
+    { requireMinScore: 5 },
+    { requireClasses: 'upper' },
+    { requireClasses: ['Upper'] },
+    { requireClasses: ['other'] },
+    { denyList: 'acme' },
+    { denyList: ['ac'] },
+    { denyList: [42] },
+    { userInfo: 'bob@example.com' },
+    { userInfo: ['bo'] },
+    { rejectCommon: 'yes' },
+    'strict',
+  ]) {
+    assert.throws(() => policy('violet-anchor-quartz-9', rules), invalid, JSON.stringify(rules));
+  }
+});
+
+test('policy: missing userInfo fields (null / undefined) are skipped', () => {
+  assert.equal(policy('violet-anchor-quartz-9', { userInfo: ['alice@example.com', undefined, null] }).valid, true);
+});
+
+test('policy: userInfo is matched through l33t spellings', () => {
+  for (const pw of ['xx-4l1c3-morning-9', 'xx-al1ce-morning-9', 'xx-@lice-morning-9']) {
+    assert.ok(policy(pw, { userInfo: ['alice'] }).violations.includes('contains-user-info'), pw);
+  }
+  assert.equal(policy('xx-bravo-morning-9', { userInfo: ['alice'] }).violations.includes('contains-user-info'), false);
 });

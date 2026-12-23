@@ -31,7 +31,7 @@
  */
 
 import { isArray, isString } from '@exortek/shared/predicates';
-import { matchCommonPassword } from './internal/dictionary.js';
+import { leetSpellings, matchCommonPassword } from './internal/dictionary.js';
 import {
   markKeyboardWalks,
   markRepeatedBlocks,
@@ -116,7 +116,8 @@ export function strength(password, options = {}) {
   }
 
   const userInfo = isArray(options.userInfo) ? options.userInfo : [];
-  if (containsAny(lower, userInfo)) {
+  // Also through l33t spellings: "4l1c3" still contains "alice".
+  if (userInfo.length > 0 && leetSpellings(lower).some(spelling => containsAny(spelling, userInfo))) {
     weaknesses.push('contains-user-info');
   }
 
