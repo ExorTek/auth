@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { isPowerOfTwo, scryptMaxmem } from '@exortek/shared/kdf-params';
 import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
+import { assertLimiterOption, runLimited } from '../internal/run-limited.js';
 import { parseHash, serialiseHash } from '../phc.js';
 import { verifyScryptRecord } from '../internal/verify-record.js';
 import { assertCost, assertHashLength, resolveVerifyLimits, scryptViolation } from '../internal/limits.js';
@@ -46,6 +47,9 @@ const DEFAULTS = Object.freeze({
  * @property {import('../internal/limits.js').VerifyLimits} [limits]
  *                                      Ceilings the cost must stay within (same shape as
  *                                      verify's); pass the same ones to verify().
+ * @property {import('../internal/run-limited.js').LimiterOption} [limiter]
+ *                                      Concurrency cap (see `createLimiter`); default: the shared
+ *                                      limiter, `false` runs the call directly.
  */
 
 /**
@@ -53,6 +57,9 @@ const DEFAULTS = Object.freeze({
  * @property {number} [maxmem]          Same as {@link ScryptHashOptions.maxmem}.
  * @property {import('../internal/limits.js').VerifyLimits} [limits]
  *                                      Ceilings for the stored hash's cost parameters.
+ * @property {import('../internal/run-limited.js').LimiterOption} [limiter]
+ *                                      Concurrency cap (see `createLimiter`); default: the shared
+ *                                      limiter, `false` runs the call directly.
  */
 
 /**
@@ -82,6 +89,7 @@ export const scryptDefaults = DEFAULTS;
  * @returns {Promise<string>}   PHC-formatted hash.
  */
 export async function hash(password, options = {}) {
+  assertLimiterOption(options.limiter, 'scrypt.options.limiter');
   const N = options.N ?? DEFAULTS.N;
   const r = options.r ?? DEFAULTS.r;
   const p = options.p ?? DEFAULTS.p;
@@ -97,12 +105,10 @@ export async function hash(password, options = {}) {
 
   const pwBytes = normalizePassword(password);
   const salt = options.salt ?? randomBytes(saltLength);
-  const derived = await scryptAsync(pwBytes, salt, keyLength, {
-    N,
-    r,
-    p,
-    maxmem: options.maxmem ?? scryptMaxmem(N, r),
-  });
+  const maxmem = options.maxmem ?? scryptMaxmem(N, r);
+  const derived = await runLimited(options.limiter, 'kdf', () =>
+    scryptAsync(pwBytes, salt, keyLength, { N, r, p, maxmem }),
+  );
   return serialiseHash({
     algorithm: 'scrypt',
     params: { ln: Math.log2(N), r, p },
@@ -123,6 +129,7 @@ export async function hash(password, options = {}) {
  * @returns {Promise<boolean>}
  */
 export async function verify(password, phcHash, options = {}) {
+  assertLimiterOption(options.limiter, 'scrypt.verify.options.limiter');
   const record = parseHash(phcHash);
   return record ? (await verifyScryptRecord(password, record, options)).valid : false;
 }

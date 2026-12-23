@@ -6,6 +6,7 @@ import { scryptMaxmem } from '@exortek/shared/kdf-params';
 import { normalizePassword } from './normalize.js';
 import { BCRYPT_MAX_INPUT_BYTES, preparePasswordForBcrypt } from './bcrypt-input.js';
 import { loadArgon2, loadBcrypt } from './peer.js';
+import { runLimited } from './run-limited.js';
 import {
   argon2Violation,
   bcryptViolation,
@@ -47,6 +48,7 @@ import {
  * @property {VerifyLimits} [limits]
  * @property {number} [maxmem]          scrypt only.
  * @property {any} [mode]               bcrypt only.
+ * @property {import('./run-limited.js').LimiterOption} [limiter]
  */
 
 /** @type {VerifyOutcome} */
@@ -116,19 +118,14 @@ export async function verifyScryptRecord(password, record, options = {}) {
   if (!pwBytes) {
     return MISS;
   }
-  let derived;
-  try {
-    derived = await scryptAsync(pwBytes, record.salt, record.hash.length, {
-      N,
-      r,
-      p,
-      maxmem: options.maxmem ?? scryptMaxmem(N, r),
-    });
-  } catch {
-    // Parameters node:crypto rejects are a mismatch, not an exception.
-    return MALFORMED;
-  }
-  return { valid: timingSafeEqual(derived, record.hash) };
+  const { salt, hash } = record;
+  // Parameters node:crypto rejects are a mismatch, not an exception.
+  const derived = await runLimited(options.limiter, 'kdf', () =>
+    scryptAsync(pwBytes, salt, hash.length, { N, r, p, maxmem: options.maxmem ?? scryptMaxmem(N, r) }).catch(
+      () => null,
+    ),
+  );
+  return derived ? { valid: timingSafeEqual(derived, hash) } : MALFORMED;
 }
 
 /**
@@ -159,13 +156,11 @@ export async function verifyPbkdf2Record(password, record, options = {}) {
   if (!pwBytes) {
     return MISS;
   }
-  let derived;
-  try {
-    derived = await pbkdf2Async(pwBytes, record.salt, iterations, record.hash.length, hashName);
-  } catch {
-    return MALFORMED;
-  }
-  return { valid: timingSafeEqual(derived, record.hash) };
+  const { salt, hash } = record;
+  const derived = await runLimited(options.limiter, 'kdf', () =>
+    pbkdf2Async(pwBytes, salt, iterations, hash.length, hashName).catch(() => null),
+  );
+  return derived ? { valid: timingSafeEqual(derived, hash) } : MALFORMED;
 }
 
 /**
@@ -201,12 +196,15 @@ export async function verifyArgon2Record(password, record, options = {}) {
   if (!pwBytes) {
     return MISS;
   }
-  try {
-    return { valid: await impl.verify(record.raw, pwBytes) };
-  } catch {
-    // The `argon2` package throws on malformed input rather than returning false.
-    return MALFORMED;
-  }
+  // The `argon2` package throws on malformed input rather than returning false.
+  const valid = await runLimited(options.limiter, 'kdf', async () => {
+    try {
+      return /** @type {boolean} */ (await impl.verify(record.raw, pwBytes));
+    } catch {
+      return null;
+    }
+  });
+  return valid === null ? MALFORMED : { valid };
 }
 
 /**
@@ -247,10 +245,15 @@ export async function verifyBcryptRecord(password, record, options = {}) {
     } catch {
       return MISS;
     }
-    let ok = false;
-    try {
-      ok = await impl.compare(isBuffer(prepared) ? prepared.toString('utf8') : prepared, record.raw);
-    } catch {
+    const input = isBuffer(prepared) ? prepared.toString('utf8') : prepared;
+    const ok = await runLimited(options.limiter, 'bcrypt', async () => {
+      try {
+        return /** @type {boolean} */ (await impl.compare(input, record.raw));
+      } catch {
+        return null;
+      }
+    });
+    if (ok === null) {
       return MISS;
     }
     if (ok) {

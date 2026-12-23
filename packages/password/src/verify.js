@@ -12,18 +12,20 @@ import * as argon2 from './algorithms/argon2.js';
 import * as bcrypt from './algorithms/bcrypt.js';
 import { isString } from '@exortek/shared/predicates';
 import { createDecoy, resolveDecoy } from './internal/decoy.js';
+import { assertLimiterOption } from './internal/run-limited.js';
 
 // Static route table: one lookup per call, the parsed record handed through
 // so the stored hash is parsed once. Only bcrypt reads `mode`.
 /** @type {Readonly<Record<string, (pw: string | Buffer | Uint8Array, record: import('./phc.js').ParsedHash, opts: VerifyOptions) => Promise<import('./internal/verify-record.js').VerifyOutcome>>>} */
 const ROUTES = Object.freeze({
-  scrypt: (pw, record, opts) => verifyScryptRecord(pw, record, { limits: opts.limits }),
-  'pbkdf2-sha256': (pw, record, opts) => verifyPbkdf2Record(pw, record, { limits: opts.limits }),
-  'pbkdf2-sha512': (pw, record, opts) => verifyPbkdf2Record(pw, record, { limits: opts.limits }),
-  argon2id: (pw, record, opts) => verifyArgon2Record(pw, record, { limits: opts.limits }),
-  argon2i: (pw, record, opts) => verifyArgon2Record(pw, record, { limits: opts.limits }),
-  argon2d: (pw, record, opts) => verifyArgon2Record(pw, record, { limits: opts.limits }),
-  bcrypt: (pw, record, opts) => verifyBcryptRecord(pw, record, { mode: opts.bcryptMode, limits: opts.limits }),
+  scrypt: (pw, record, opts) => verifyScryptRecord(pw, record, { limits: opts.limits, limiter: opts.limiter }),
+  'pbkdf2-sha256': (pw, record, opts) => verifyPbkdf2Record(pw, record, { limits: opts.limits, limiter: opts.limiter }),
+  'pbkdf2-sha512': (pw, record, opts) => verifyPbkdf2Record(pw, record, { limits: opts.limits, limiter: opts.limiter }),
+  argon2id: (pw, record, opts) => verifyArgon2Record(pw, record, { limits: opts.limits, limiter: opts.limiter }),
+  argon2i: (pw, record, opts) => verifyArgon2Record(pw, record, { limits: opts.limits, limiter: opts.limiter }),
+  argon2d: (pw, record, opts) => verifyArgon2Record(pw, record, { limits: opts.limits, limiter: opts.limiter }),
+  bcrypt: (pw, record, opts) =>
+    verifyBcryptRecord(pw, record, { mode: opts.bcryptMode, limits: opts.limits, limiter: opts.limiter }),
 });
 
 export { createDecoy };
@@ -39,6 +41,11 @@ export { createDecoy };
  * @property {import('./algorithms/bcrypt.js').BcryptMode} [bcryptMode]
  *   Forwarded to the bcrypt backend when the stored hash is bcrypt-shaped.
  *   Default (unset): `'prehash-v2'`, falling back to legacy `'prehash'` for long passwords.
+ * @property {import('./internal/run-limited.js').LimiterOption} [limiter]
+ *   Concurrency cap for the backend call, e.g. `createLimiter()`. Default:
+ *   the package's shared limiter (max(1, UV_THREADPOOL_SIZE − 1) concurrent
+ *   scrypt / PBKDF2 / argon2 calls, one bcryptjs call, 256 waiting; past
+ *   that the call rejects with `QUEUE_FULL`). `false` runs the call directly.
  */
 
 /**
@@ -84,9 +91,11 @@ export { createDecoy };
  * @param {VerifyOptions} [options]
  * @returns {Promise<boolean>}
  * @throws {PasswordError} With `code: MISSING_PEER_DEP` if the algorithm's
- *                        backend peer is not installed.
+ *                        backend peer is not installed, and `QUEUE_FULL`
+ *                        when the limiter's queue is full (map it to 503).
  */
 export async function verify(password, storedHash, options = {}) {
+  assertLimiterOption(options.limiter, 'verify.options.limiter');
   if (!isString(storedHash) || storedHash.length === 0) {
     return false;
   }
@@ -145,6 +154,7 @@ export function identifyAlgorithm(storedHash) {
  * @returns {Promise<boolean>}
  */
 export async function constantTimeVerify(input, storedHash, options = {}) {
+  assertLimiterOption(options.limiter, 'constantTimeVerify.options.limiter');
   const record = isString(storedHash) && storedHash.length > 0 ? parseHash(storedHash) : null;
   const route = record && ROUTES[record.algorithm];
   if (record && route) {

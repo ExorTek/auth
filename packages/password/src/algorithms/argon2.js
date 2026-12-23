@@ -1,6 +1,7 @@
 import { PasswordError, ErrorCode } from '../errors.js';
 import { assertPositiveInt } from '../internal/guards.js';
 import { normalizePassword } from '../internal/normalize.js';
+import { assertLimiterOption, runLimited } from '../internal/run-limited.js';
 import { parseHash } from '../phc.js';
 import { loadArgon2 } from '../internal/peer.js';
 import { verifyArgon2Record } from '../internal/verify-record.js';
@@ -57,6 +58,9 @@ const SUPPORTED_TYPES = new Set(['argon2id', 'argon2i', 'argon2d']);
  * @property {import('../internal/limits.js').VerifyLimits} [limits]
  *   Ceilings the cost must stay within (same shape as verify's); pass the
  *   same ones to verify().
+ * @property {import('../internal/run-limited.js').LimiterOption} [limiter]
+ *   Concurrency cap for the backend call (see `createLimiter`). Default: the
+ *   package's shared limiter; `false` runs the call directly.
  */
 
 /**
@@ -100,6 +104,7 @@ function typeToArgon2Enum(impl, type) {
  * @returns {Promise<string>}
  */
 export async function hash(password, options = {}) {
+  assertLimiterOption(options.limiter, 'argon2.options.limiter');
   const type = options.type ?? DEFAULTS.type;
   assertType(type);
   const memoryCost = options.memoryCost ?? DEFAULTS.memoryCost;
@@ -132,7 +137,7 @@ export async function hash(password, options = {}) {
     argonOptions.salt = Buffer.from(options.salt);
   }
 
-  return impl.hash(pwBytes, argonOptions);
+  return runLimited(options.limiter, 'kdf', () => impl.hash(pwBytes, argonOptions));
 }
 
 /**
@@ -142,10 +147,11 @@ export async function hash(password, options = {}) {
  *
  * @param {string | Buffer | Uint8Array} password
  * @param {string} phcHash
- * @param {{ limits?: import('../internal/limits.js').VerifyLimits }} [options]
+ * @param {{ limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption }} [options]
  * @returns {Promise<boolean>}
  */
 export async function verify(password, phcHash, options = {}) {
+  assertLimiterOption(options.limiter, 'argon2.verify.options.limiter');
   const record = parseHash(phcHash);
   return record ? (await verifyArgon2Record(password, record, options)).valid : false;
 }
