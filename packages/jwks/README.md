@@ -129,6 +129,7 @@ Options:
 
 | Option | Default | Description |
 |---|---|---|
+| `cache` | `true` | `false` treats the key set as expired on every call: it is refetched whenever `cooldownMs` allows |
 | `cacheTtl` | `'10m'` | Cache lifetime (ms or duration string) |
 | `maxCacheKeys` | `100` | Max cached KeyObjects (LRU eviction) |
 | `cooldownMs` | `10000` | Min ms between refetches on kid-miss |
@@ -168,8 +169,9 @@ When `staleWhileError: true`, a failed refetch serves keys from the previous suc
 ```js
 const resolver = createRemoteJWKS('https://auth.example.com/jwks', {
   staleWhileError: true,
+  maxStale: '1h', // without it the stale window has no end
 });
-// If auth.example.com goes down, cached keys keep working until cacheTtl expires
+// If auth.example.com goes down, cached keys keep working past cacheTtl, for at most 1 hour
 ```
 
 ## Integration with `@exortek/jwt`

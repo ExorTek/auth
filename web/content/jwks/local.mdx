@@ -110,6 +110,9 @@ Like the remote resolver, it refuses a key whose `use` is not `sig` or whose `ke
 ## Example — full rotation flow
 
 ```js
+import { createLocalKeySet } from '@exortek/jwks/local';
+import { sign } from '@exortek/jwt';
+
 const ks = await createLocalKeySet([{ alg: 'ES256' }]);
 
 // Sign tokens with the active key
@@ -117,6 +120,7 @@ const sigKey = ks.getSigningKey('ES256');
 const token = await sign({ sub: 'usr_123' }, sigKey.privateJwk, {
   kid: sigKey.kid,
   alg: sigKey.alg,
+  expiresIn: '15m',
 });
 
 // Later — rotate (old key verifies for 24h)

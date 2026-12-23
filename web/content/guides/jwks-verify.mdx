@@ -22,7 +22,8 @@ import { verify } from '@exortek/jwt';
 // Build the resolver once and reuse it — it caches keys and coalesces fetches.
 const resolver = createRemoteJWKS('https://auth.example.com/.well-known/jwks.json', {
   cacheTtl: '5m',
-  staleWhileError: true, // keep working if the provider briefly goes down
+  staleWhileError: true, // keep working if the provider briefly goes down...
+  maxStale: '1h', // ...but never serve a key more than 1 hour past cacheTtl
 });
 
 async function requireAuth(req, res, next) {
