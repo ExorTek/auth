@@ -12,6 +12,7 @@ import {
   makeAssertNonEmptyString,
   makeAssertPositiveInt,
   makeParseDuration,
+  makeAssertKnownOptions,
 } from '@exortek/shared/asserts';
 import { OpaqueError, ErrorCode } from '../errors.js';
 
@@ -24,6 +25,7 @@ import { OpaqueError, ErrorCode } from '../errors.js';
 const wrap = (message, extra) => new OpaqueError(ErrorCode.INVALID_ARGUMENT, message, extra);
 
 export const invalidArgument = makeInvalidArgument(wrap);
+export const assertKnownOptions = makeAssertKnownOptions(wrap);
 export const assertObject = makeAssertObject(wrap);
 export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 export const assertPositiveInt = makeAssertPositiveInt(wrap);

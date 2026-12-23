@@ -18,7 +18,7 @@ import { parseDuration } from '@exortek/shared/duration';
 import { createBoundedMap } from '@exortek/shared/bounded-map';
 import { createSweeper } from '@exortek/shared/sweeper';
 import { isInteger } from '@exortek/shared/predicates';
-import { invalidArgument } from '../internal/guards.js';
+import { assertKnownOptions, invalidArgument } from '../internal/guards.js';
 
 /**
  * @typedef {object} MemoryStoreOptions
@@ -32,6 +32,7 @@ import { invalidArgument } from '../internal/guards.js';
  *   `_stop` clears the sweep timer; `stop` is the older name for the same function.
  */
 export function memoryStore(options = {}) {
+  assertKnownOptions(options, 'memoryStore.options', ['sweepMs', 'maxEntries']);
   const { sweepMs = 60000, maxEntries = 100_000 } = options;
   if (!isInteger(sweepMs) || sweepMs < 1000) {
     throw invalidArgument(`memoryStore.options.sweepMs must be an integer >= 1000; got ${String(sweepMs)}`);
