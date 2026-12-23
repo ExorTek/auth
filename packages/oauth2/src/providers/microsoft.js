@@ -1,7 +1,7 @@
 /**
  * Microsoft (Entra ID / Azure AD) — OpenID Connect provider.
  *
- * Pass a `tenant` (GUID or verified domain) to pin a single directory,
+ * Pass a `tenant` (the directory id, a GUID) to pin a single directory,
  * or leave the default `common` for the multi-tenant endpoint.
  *
  * @example
