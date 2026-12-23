@@ -84,15 +84,23 @@ export function resolveVerifyLimits(limits, path = 'verify.options.limits') {
   if (limits === null || typeof limits !== 'object' || Array.isArray(limits)) {
     throw invalidArgument(`${path} must be an object`);
   }
+  // Built key by key: an `undefined` value (a limit read from unset
+  // configuration) keeps the default instead of removing the ceiling.
+  /** @type {Required<VerifyLimits>} */
+  const out = { ...DEFAULT_VERIFY_LIMITS };
   for (const [key, value] of Object.entries(limits)) {
-    if (!(key in DEFAULT_VERIFY_LIMITS)) {
+    if (!Object.hasOwn(DEFAULT_VERIFY_LIMITS, key)) {
       throw invalidArgument(`${path}.${key} is not a known limit`);
     }
-    if (value !== undefined && !(Number.isSafeInteger(value) && value > 0)) {
+    if (value === undefined) {
+      continue;
+    }
+    if (!(Number.isSafeInteger(value) && value > 0)) {
       throw invalidArgument(`${path}.${key} must be a positive integer; got ${value}`);
     }
+    out[/** @type {keyof VerifyLimits} */ (key)] = value;
   }
-  return { ...DEFAULT_VERIFY_LIMITS, ...limits };
+  return Object.freeze(out);
 }
 
 // COST CHECKS
@@ -120,7 +128,9 @@ const MAX_SCRYPT_BLOCK_OR_LANES = 32;
  * @returns {CostViolation | null}
  */
 function over(cost, actual, max, limit) {
-  return actual > max ? { cost, actual, max, limit } : null;
+  // A ceiling that is not a finite number is a bug upstream: refuse rather
+  // than compare against it (`x > undefined` is always false).
+  return !Number.isFinite(max) || !(actual <= max) ? { cost, actual, max, limit } : null;
 }
 
 /**

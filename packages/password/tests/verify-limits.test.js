@@ -69,3 +69,41 @@ test('invalid limits are rejected with INVALID_ARGUMENT', async () => {
     );
   }
 });
+
+// A limit built from unset configuration (`{ bcryptRounds: config.max }`)
+// arrives as `undefined`; it must keep the default, not remove the ceiling.
+const OVER_BY_LIMIT = {
+  bcryptRounds: OVER.bcrypt,
+  pbkdf2Sha256Iterations: OVER.pbkdf2Sha256,
+  pbkdf2Sha512Iterations: OVER.pbkdf2Sha512,
+  scryptMemoryBytes: OVER.scryptMemory,
+  scryptParallelism: OVER.scryptLanes,
+  argon2MemoryKiB: OVER.argonMemory,
+  argon2Passes: OVER.argonPasses,
+  argon2Parallelism: OVER.argonLanes,
+};
+
+for (const [key, stored] of Object.entries(OVER_BY_LIMIT)) {
+  test(`an undefined limit keeps the default ceiling: ${key}`, async () => {
+    const t0 = performance.now();
+    assert.equal(await verify('pw', stored, { limits: { [key]: undefined } }), false);
+    assert.ok(performance.now() - t0 < 50, `took ${performance.now() - t0}ms`);
+  });
+}
+
+test('an undefined limit keeps the default ceiling on hash() too', async () => {
+  await assert.rejects(
+    pbkdf2.hash('pw', { iterations: 6_000_000, limits: { pbkdf2Sha256Iterations: undefined } }),
+    err => err instanceof PasswordError && err.code === ErrorCode.INVALID_ARGUMENT,
+  );
+});
+
+test('inherited Object properties are not limit names', async () => {
+  for (const key of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    await assert.rejects(
+      verify('pw', OVER.pbkdf2Sha256, { limits: JSON.parse(`{"${key}": 5}`) }),
+      err => err instanceof PasswordError && err.code === ErrorCode.INVALID_ARGUMENT,
+      key,
+    );
+  }
+});
