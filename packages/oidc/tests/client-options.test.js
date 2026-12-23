@@ -74,3 +74,12 @@ test("clientAuth: 'basic' sends the secret in the Authorization header", async (
 test('security is forwarded to the hub', async () => {
   assert.throws(() => createClient(base({ security: { unverifiedEmail: 'bogus' } })), /unverifiedEmail/);
 });
+
+test('refresh verifies a returned id_token and holds it to the given sub', async () => {
+  const client = createClient(base());
+  const mintFor = sub => signer.mint({ iss: as.issuer, sub, aud: CLIENT_ID }, { expiresIn: '5m' });
+  holder.idToken = await mintFor('user-2');
+  await assert.rejects(client.refresh('rt', { sub: 'user-1' }), { code: 'SUB_MISMATCH' });
+  holder.idToken = await mintFor('user-1');
+  assert.equal((await client.refresh('rt', { sub: 'user-1' })).access_token, 'at');
+});

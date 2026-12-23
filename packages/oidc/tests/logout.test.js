@@ -108,9 +108,20 @@ describe('client.endSessionUrl', () => {
     assert.equal(new URL(url).origin + new URL(url).pathname, 'https://auth.example.com/logout');
   });
 
-  it('requires an idTokenHint', async () => {
-    const client = createClient({ issuer: ISSUER, clientId: CLIENT_ID, redirectUri: POST_LOGOUT });
-    await assert.rejects(client.endSessionUrl({}), { code: ErrorCode.INVALID_ARGUMENT });
+  it('builds a URL without an idTokenHint, naming the client', async () => {
+    const client = createClient({
+      issuer: ISSUER,
+      clientId: CLIENT_ID,
+      redirectUri: POST_LOGOUT,
+      endSessionEndpoint: 'https://auth.example.com/logout',
+    });
+    for (const params of [undefined, {}, { postLogoutRedirectUri: POST_LOGOUT }]) {
+      const url = new URL(await client.endSessionUrl(params));
+      assert.equal(url.searchParams.has('id_token_hint'), false);
+      assert.equal(url.searchParams.get('client_id'), CLIENT_ID);
+    }
+    await assert.rejects(client.endSessionUrl({ idTokenHint: '' }), { code: ErrorCode.INVALID_ARGUMENT });
+    await assert.rejects(client.endSessionUrl(/** @type {any} */ ('x')), { code: ErrorCode.INVALID_ARGUMENT });
   });
 });
 

@@ -96,9 +96,13 @@ can't pass a stale or weaker login off as the one you asked for.
 ## `refresh` / `revoke`
 
 ```js
-const fresh = await client.refresh(refreshToken); // RFC 6749 §6
+const fresh = await client.refresh(refreshToken, { sub: user.sub }); // RFC 6749 §6
 await client.revoke(accessToken, 'access_token'); // RFC 7009
 ```
+
+An `id_token` in the refresh answer is verified as at login (signature, `iss`,
+`aud`, `exp` / `iat`, `at_hash`), without a nonce. With `sub`, one issued for
+another user is refused with `SUB_MISMATCH`.
 
 For logout, see [RP-Initiated Logout](/oidc/logout); for the Express /
 Fastify route wrappers, see [Framework adapters](/oidc/middleware).

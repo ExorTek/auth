@@ -226,12 +226,19 @@ export function createClient(config) {
      * issuer's `end_session_endpoint` is taken from `config.endSessionEndpoint`
      * when set, else resolved from the OP metadata.
      *
-     * @param {{ idTokenHint: string, postLogoutRedirectUri?: string, state?: string, logoutHint?: string, uiLocales?: string }} params
+     * `idTokenHint` is recommended, not required: an app whose session has
+     * outlived the id_token can still send the user to log out, and the OP
+     * then asks the user to confirm. `client_id` is always sent.
+     *
+     * @param {{ idTokenHint?: string, postLogoutRedirectUri?: string, state?: string, logoutHint?: string, uiLocales?: string }} [params]
      * @returns {Promise<string>}
      */
-    async endSessionUrl(params = /** @type {any} */ ({})) {
-      if (!isObject(params) || !isNonEmptyString(params.idTokenHint)) {
-        throw invalidArgument('endSessionUrl(params): `idTokenHint` must be a non-empty string.');
+    async endSessionUrl(params = {}) {
+      if (!isObject(params)) {
+        throw invalidArgument('endSessionUrl(params): `params` must be an object.');
+      }
+      if (params.idTokenHint !== undefined && !isNonEmptyString(params.idTokenHint)) {
+        throw invalidArgument('endSessionUrl(params): `idTokenHint` must be a non-empty string when given.');
       }
       let endpoint = config.endSessionEndpoint;
       if (!isNonEmptyString(endpoint)) {
@@ -248,12 +255,16 @@ export function createClient(config) {
     },
 
     /**
-     * Exchange a refresh token for fresh tokens (RFC 6749 §6).
+     * Exchange a refresh token for fresh tokens (RFC 6749 §6). An `id_token`
+     * in the answer is verified as at login, without a nonce; pass the `sub`
+     * of the original login to refuse one for another user (`SUB_MISMATCH`).
+     *
      * @param {string} refreshToken
+     * @param {{ sub?: string }} [options]
      * @returns {Promise<Record<string, unknown>>}
      */
-    refresh(refreshToken) {
-      return oauth.refresh('oidc', refreshToken);
+    refresh(refreshToken, options) {
+      return oauth.refresh('oidc', refreshToken, options);
     },
 
     /**
