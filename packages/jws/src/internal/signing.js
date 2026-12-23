@@ -1,6 +1,12 @@
-import { isArray, isBuffer, isObject, isString } from '@exortek/shared/predicates';
-import { assertNoReservedHeaders } from './crit.js';
+import { isArray, isBuffer, isString } from '@exortek/shared/predicates';
+import { makeMergeHeaderBag } from '@exortek/shared/header-bag';
 import { JwsError, ErrorCode } from './errors.js';
+
+/**
+ * `alg`, `crit` and `b64` have dedicated sign options; accepting them in
+ * the free-form `header` bag would let a caller bypass those checks.
+ */
+const mergeHeaderBag = makeMergeHeaderBag(JwsError, ErrorCode, ['alg', 'crit', 'b64']);
 
 /**
  * Build the protected header a signer starts from: `alg`, caller extras
@@ -13,14 +19,7 @@ import { JwsError, ErrorCode } from './errors.js';
  * @returns {Record<string, unknown>}
  */
 export function buildProtectedHeader(alg, options, fnName) {
-  /** @type {Record<string, unknown>} */
-  const header = { alg };
-  if (isObject(options.header)) {
-    assertNoReservedHeaders(options.header, fnName);
-    for (const [k, v] of Object.entries(options.header)) {
-      header[k] = v;
-    }
-  }
+  const header = mergeHeaderBag({ alg }, options.header, fnName);
   if (options.kid !== undefined) {
     if (!isString(options.kid)) {
       throw new JwsError(ErrorCode.INVALID_HEADER, `${fnName}: \`kid\` must be a string when set`);

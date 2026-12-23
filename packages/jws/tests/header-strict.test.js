@@ -67,3 +67,25 @@ test('crit: a listed name must be an own member of the header', async () => {
     isCode(ErrorCode.INVALID_HEADER),
   );
 });
+
+test('options.header: must be an object, own members only, typed members', async () => {
+  await assert.rejects(
+    () => sign({ a: 1 }, SECRET, { alg: 'HS256', header: 'str' }),
+    isCode(ErrorCode.INVALID_ARGUMENT),
+  );
+  await assert.rejects(
+    () => sign({ a: 1 }, SECRET, { alg: 'HS256', header: JSON.parse('{"__proto__":{"alg":"none"}}') }),
+    isCode(ErrorCode.INVALID_HEADER),
+  );
+  await assert.rejects(
+    () => sign({ a: 1 }, SECRET, { alg: 'HS256', header: { typ: 123 } }),
+    isCode(ErrorCode.INVALID_HEADER),
+  );
+  await assert.rejects(
+    () => sign({ a: 1 }, SECRET, { alg: 'HS256', header: { kid: null } }),
+    isCode(ErrorCode.INVALID_HEADER),
+  );
+  const token = await sign({ a: 1 }, SECRET, { alg: 'HS256', header: { typ: 'x+jwt', cty: 'json', x: 1 } });
+  const { header } = await verify(token, SECRET, { alg: ['HS256'] });
+  assert.deepEqual(header, { alg: 'HS256', typ: 'x+jwt', cty: 'json', x: 1 });
+});

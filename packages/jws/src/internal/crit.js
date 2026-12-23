@@ -46,21 +46,3 @@ export function resolveB64(header) {
   }
   return header.b64;
 }
-
-/**
- * `alg`, `crit` and `b64` have dedicated sign options; accepting them in
- * the free-form `header` bag would let a caller bypass those checks.
- *
- * @param {Record<string, unknown>} extra
- * @param {string} where
- */
-export function assertNoReservedHeaders(extra, where) {
-  for (const name of ['alg', 'crit', 'b64']) {
-    if (name in extra) {
-      throw new JwsError(
-        ErrorCode.INVALID_HEADER,
-        `${where}: "${name}" is set through its dedicated option, not options.header`,
-      );
-    }
-  }
-}

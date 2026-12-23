@@ -15,6 +15,7 @@
     "./duration": "./src/duration.js",
     "./hmac": "./src/hmac.js",
     "./jose-sig": "./src/jose-sig.js",
+    "./header-bag": "./src/header-bag.js",
     "./kdf-params": "./src/kdf-params.js",
     "./http": "./src/http.js",
     "./ip": "./src/ip.js",
