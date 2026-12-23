@@ -10,7 +10,7 @@ Every recoverable failure throws a `JweError` with a stable, machine-branchable
 never on the message.
 
 ```js
-import { JweError, ErrorCode } from '@exortek/jwe';
+import { jwe, JweError, ErrorCode } from '@exortek/jwe';
 
 try {
   await jwe.decrypt(token, key, { alg: ['dir'], enc: ['A256GCM'] });
