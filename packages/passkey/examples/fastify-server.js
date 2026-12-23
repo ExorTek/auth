@@ -13,12 +13,20 @@
 // `registration` / `authentication` calls straight into Fastify routes,
 // mirroring the Express demo next to it.
 //
-// Requires: `yarn workspace @exortek/passkey add fastify` in dev.
+// Requires: `yarn workspace @exortek/passkey add fastify` in dev, and `yarn build`
+// once so `@exortek/passkey` resolves to its dist.
 
 import Fastify from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { registration, authentication, PasskeyError } from '../src/index.js';
+import { memoryStore } from '@exortek/challenge/stores';
+import {
+  registration,
+  authentication,
+  serializeCredential,
+  deserializeCredential,
+  PasskeyError,
+} from '@exortek/passkey';
 
 const DEV_PAGE = readFileSync(new URL('./dev-page.html', import.meta.url));
 
@@ -26,26 +34,12 @@ const RP = { id: 'localhost', name: 'Passkey Demo' };
 const ORIGIN = 'http://localhost:3000';
 const CHALLENGE_SECRET = 'demo-secret-do-not-use-in-production-please';
 
-// Very small in-memory "IncrStore" so we can share it with @exortek/challenge.
-function memoryIncrStore() {
-  const map = new Map();
-  return {
-    async incr(key, ttlMs) {
-      const now = Date.now();
-      const entry = map.get(key);
-      if (!entry || entry.expiresAt <= now) {
-        const fresh = { count: 1, expiresAt: now + ttlMs };
-        map.set(key, fresh);
-        return { count: 1, expiresAt: fresh.expiresAt };
-      }
-      entry.count += 1;
-      return { count: entry.count, expiresAt: entry.expiresAt };
-    },
-  };
-}
-const challengeStore = memoryIncrStore();
+// Any @exortek/challenge store works: memoryStore() for one process,
+// redisStore(client) behind a load balancer.
+const challengeStore = memoryStore();
 
-// In-memory credential store keyed by credentialId (base64url).
+// In-memory credential table keyed by credential id (base64url). Each row is
+// the JSON-safe record from serializeCredential, as a database would keep it.
 const credentials = new Map();
 // Fake session store keyed by session id (returned as cookie).
 const sessions = new Map();
@@ -87,15 +81,7 @@ app.post('/passkey/register/finish', async (req, reply) => {
     challengeStore,
     expectedUserId: session.userId,
   });
-  credentials.set(result.credential.id, {
-    userId: session.userId,
-    publicKeyCose: result.credential.publicKeyCose,
-    algorithm: result.credential.algorithm,
-    counter: result.credential.counter,
-    transports: result.credential.transports,
-    aaguid: result.aaguid,
-    deviceType: result.deviceType,
-  });
+  credentials.set(result.credential.id, serializeCredential(result, { userId: session.userId }));
   delete session.challengeToken;
   return { ok: true, credentialId: result.credential.id, aaguid: result.aaguid };
 });
@@ -127,15 +113,14 @@ app.post('/passkey/login/finish', async (req, reply) => {
     expectedOrigin: ORIGIN,
     challengeSecret: CHALLENGE_SECRET,
     challengeStore,
-    credential: {
-      publicKeyCose: row.publicKeyCose,
-      algorithm: row.algorithm,
-      counter: row.counter,
-    },
+    // The stored row turned back into the `credential` argument: it carries
+    // the id the assertion must match, the owner and the key.
+    credential: deserializeCredential(row),
   });
   row.counter = result.newCounter;
+  row.backedUp = result.backedUp;
   delete session.challengeToken;
-  return { ok: true, verified: true };
+  return { ok: true, verified: true, userId: row.userId };
 });
 
 app.setErrorHandler((err, req, reply) => {
