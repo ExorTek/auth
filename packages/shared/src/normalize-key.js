@@ -105,7 +105,7 @@ const EDDSA_CURVES = Object.freeze(['Ed25519', 'Ed448']);
  * @param {Record<string, unknown>} jwk
  * @returns {string}
  */
-function jwkFingerprint(jwk) {
+export function jwkFingerprint(jwk) {
   return [jwk.kty, jwk.crv, jwk.k, jwk.n, jwk.e, jwk.x, jwk.y, jwk.d]
     .map(v => (typeof v === 'string' ? v : ''))
     .join('.');
