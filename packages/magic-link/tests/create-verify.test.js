@@ -537,13 +537,81 @@ test('maxPendingPerEmail revokes the oldest pending links beyond the cap', async
   }
 });
 
-test('without maxPendingPerEmail no pending link is revoked', async () => {
+test('by default at most 5 links per email stay pending', async () => {
+  const store = memoryStore();
+  try {
+    const links = [];
+    for (let i = 0; i < 300; i++) {
+      links.push(await mint(store, 'flood@example.com', { now: Date.now() + i }));
+    }
+    assert.equal((await listPendingForEmail('flood@example.com', { store })).length, 5);
+    assert.equal((await verifyMagicLink(links[0].token, { secret: SECRET, store })).reason, 'consumed');
+    assert.equal((await verifyMagicLink(links[299].token, { secret: SECRET, store })).valid, true);
+  } finally {
+    store._stop();
+  }
+});
+
+test('maxPendingPerEmail: Infinity keeps every pending link', async () => {
   const store = memoryStore();
   try {
     for (let i = 0; i < 8; i++) {
-      await mint(store, 'multi@example.com');
+      await mint(store, 'multi@example.com', { maxPendingPerEmail: Infinity });
     }
     assert.equal((await listPendingForEmail('multi@example.com', { store })).length, 8);
+  } finally {
+    store._stop();
+  }
+});
+
+test('a store without listByEmail gets no default pending cap', async () => {
+  const store = memoryStore();
+  try {
+    const bare = { put: store.put, getById: store.getById, consume: store.consume };
+    for (let i = 0; i < 8; i++) {
+      await mint(bare, 'multi@example.com');
+    }
+    assert.equal((await listPendingForEmail('multi@example.com', { store })).length, 8);
+  } finally {
+    store._stop();
+  }
+});
+
+test('filler addresses cannot reset a per-email counter that sits at its cap', async () => {
+  const store = memoryStore({ maxRateKeys: 500 });
+  try {
+    const maxPerEmail = { count: 3, window: '1h' };
+    let minted = 0;
+    for (let round = 0; round < 4; round++) {
+      for (let i = 0; i < 3; i++) {
+        await mint(store, 'target@example.com', { maxPerEmail }).then(
+          () => (minted += 1),
+          () => {},
+        );
+      }
+      for (let i = 0; i < 520; i++) {
+        await mint(store, `f${round}-${i}@example.com`, { maxPerEmail }).catch(() => {});
+      }
+    }
+    assert.equal(minted, 3);
+  } finally {
+    store._stop();
+  }
+});
+
+test('memoryStore caps rate counters at maxRecords by default', async () => {
+  const store = memoryStore({ maxRecords: 2 });
+  try {
+    const maxPerEmail = { count: 1, window: '1h' };
+    for (const e of ['a', 'b']) {
+      const { token } = await mint(store, `${e}@example.com`, { maxPerEmail });
+      await verifyMagicLink(token, { secret: SECRET, store }); // frees the record slot
+      await mint(store, `${e}@example.com`, { maxPerEmail }).catch(() => {}); // over its cap: protected
+    }
+    await assert.rejects(
+      mint(store, 'c@example.com', { maxPerEmail }),
+      err => err.code === ErrorCode.STORE_FULL && /memoryIncrStore/.test(err.message),
+    );
   } finally {
     store._stop();
   }
@@ -552,7 +620,7 @@ test('without maxPendingPerEmail no pending link is revoked', async () => {
 test('maxPendingPerEmail validates its value and needs listByEmail', async () => {
   const store = memoryStore();
   try {
-    for (const bad of [0, -1, 1.5, '2']) {
+    for (const bad of [0, -1, 1.5, '2', NaN, -Infinity]) {
       await assert.rejects(
         mint(store, 'a@example.com', { maxPendingPerEmail: bad }),
         err => err.code === 'INVALID_ARGUMENT',

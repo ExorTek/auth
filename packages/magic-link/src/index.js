@@ -107,11 +107,12 @@ const invalidPrefix = (/** @type {string} */ msg) => new MagicLinkError(ErrorCod
  *   Opt-in per-email rate limit. `store.incrRate` is required when
  *   this is set. When the count exceeds `count` inside the window,
  *   throws `MagicLinkError` with `code: RATE_LIMITED`.
- * @property {number} [maxPendingPerEmail]
- *   Opt-in cap on pending links per email. After minting, the oldest pending
- *   links beyond the cap are revoked, which also shortens the window in
- *   which an old email can be used. Off by default so no link is revoked
- *   unless you ask. Needs `store.listByEmail`.
+ * @property {number} [maxPendingPerEmail=5]
+ *   Cap on pending links per email. After minting, the oldest pending links
+ *   beyond the cap are revoked, so a flood of requests cannot pile up valid
+ *   links (and an old email stops working sooner). Defaults to 5 when the
+ *   store implements `listByEmail`; a store without it gets no cap unless
+ *   you set one, which then fails. `Infinity` turns the cap off.
  * @property {number} [now]                   Override `Date.now()` for testing.
  */
 
@@ -201,15 +202,7 @@ export async function createMagicLink(options) {
     throw invalidArgument('createMagicLink.options.metadata must be a plain object when provided');
   }
   const hashEmail = options.hashEmail !== false; // default true
-  const maxPending = options.maxPendingPerEmail;
-  if (!isUndefined(maxPending)) {
-    if (!isInteger(maxPending) || maxPending < 1) {
-      throw invalidArgument('createMagicLink.options.maxPendingPerEmail must be a positive integer');
-    }
-    if (!isFunction(options.store.listByEmail)) {
-      throw invalidArgument('createMagicLink.options.store must implement listByEmail when maxPendingPerEmail is set');
-    }
-  }
+  const maxPending = _maxPending(options.maxPendingPerEmail, options.store);
 
   if (options.maxPerEmail !== undefined) {
     await _applyRateLimit(options.maxPerEmail, email, options.store, 'createMagicLink.options.maxPerEmail');
@@ -246,7 +239,7 @@ export async function createMagicLink(options) {
   }
 
   await callStore('createMagicLink.store.put', () => options.store.put(record));
-  if (!isUndefined(maxPending)) {
+  if (maxPending !== Infinity) {
     // A failure here fails the mint: the token is never handed out, so the
     // record just stored is unreachable and expires on its own.
     await callStore('createMagicLink.store.trimPending', () => _trimPending(options.store, email, maxPending, now));
@@ -430,6 +423,32 @@ function _requireEmail(/** @type {unknown} */ v, /** @type {string} */ name) {
  */
 function normalizeEmail(email) {
   return email.trim().toLowerCase();
+}
+
+const DEFAULT_MAX_PENDING_PER_EMAIL = 5;
+
+/**
+ * The pending-link cap in force: the caller's, or the default when the store
+ * can list an email's links. `Infinity` means no cap.
+ *
+ * @param {unknown} value
+ * @param {MagicLinkStore} store
+ * @returns {number}
+ */
+function _maxPending(value, store) {
+  if (isUndefined(value)) {
+    return isFunction(store.listByEmail) ? DEFAULT_MAX_PENDING_PER_EMAIL : Infinity;
+  }
+  if (value === Infinity) {
+    return Infinity;
+  }
+  if (!isInteger(value) || value < 1) {
+    throw invalidArgument('createMagicLink.options.maxPendingPerEmail must be a positive integer or Infinity');
+  }
+  if (!isFunction(store.listByEmail)) {
+    throw invalidArgument('createMagicLink.options.store must implement listByEmail when maxPendingPerEmail is set');
+  }
+  return value;
 }
 
 // Revoke the oldest pending links for an email beyond `cap`.

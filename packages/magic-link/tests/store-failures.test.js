@@ -30,7 +30,11 @@ function isStoreError(err) {
 }
 
 test('every magic-link function reports a store outage in its own shape', async () => {
-  const { token } = await createMagicLink({ ...options, store: { ...store, put: async () => {} } });
+  const { token } = await createMagicLink({
+    ...options,
+    maxPendingPerEmail: Infinity,
+    store: { ...store, put: async () => {} },
+  });
 
   await assert.rejects(createMagicLink({ ...options, store }), isStoreError);
   await assert.rejects(createMagicLink({ ...options, store, maxPerEmail: { count: 3, window: '1m' } }), isStoreError);
