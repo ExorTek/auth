@@ -53,7 +53,7 @@ test('fastify plugin: decorates request + reply and populates session', async ()
   };
   await fastify.__invoke(request, reply);
   assert.equal(request.session?.userId, 'u1');
-  assert.equal(request.sessions, manager);
+  assert.equal(Object.getPrototypeOf(request.sessions), manager);
   assert.equal(typeof reply.setSessionCookie, 'function');
 
   reply.setSessionCookie('__Host-sid=fresh; Path=/; Secure');
@@ -111,6 +111,31 @@ test('fastify plugin: real app gets each Set-Cookie exactly once', async () => {
   });
   const res = await app.inject({ method: 'GET', url: '/' });
   assert.deepEqual(res.headers['set-cookie'], ['a=1', 'b=2', manager.deleteCookie()]);
+  await app.close();
+  manager.store._stop();
+});
+
+test('fastify plugin: request.session follows a login made through request.sessions', async () => {
+  const { manager, plugin } = sessionPlugin({ secret: SECRET, ttl: '7d', idleTtl: '30m' });
+  const app = Fastify();
+  await app.register(plugin);
+  app.post('/login', async (request, reply) => {
+    const before = request.session;
+    const { cookie, session } = await request.sessions.issue({ userId: 'u1' });
+    reply.setSessionCookie(cookie);
+    return { before, after: request.session?.id, issued: session.id };
+  });
+  app.post('/rotate', async request => {
+    const { session } = await request.sessions.rotate(request);
+    return { after: request.session.id, rotated: session.id };
+  });
+  const login = await app.inject({ method: 'POST', url: '/login' });
+  const body = login.json();
+  assert.equal(body.before, null);
+  assert.equal(body.after, body.issued);
+  const cookie = login.headers['set-cookie'].split(';')[0];
+  const rotated = (await app.inject({ method: 'POST', url: '/rotate', headers: { cookie } })).json();
+  assert.equal(rotated.after, rotated.rotated);
   await app.close();
   manager.store._stop();
 });

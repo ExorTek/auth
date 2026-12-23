@@ -1,7 +1,7 @@
 import { appendSetCookieFastify } from '@exortek/shared/http';
 import { definePlugin } from '@exortek/shared/fastify-adapter';
 
-import { bindCookieHelpers, resolveManager } from './core.js';
+import { bindCookieHelpers, bindRequestManager, resolveManager } from './core.js';
 
 /**
  * Fastify plugin factory. Registers a preHandler hook so that:
@@ -27,7 +27,7 @@ export function sessionPlugin(configOrManager) {
       fastify.decorateReply('clearSessionCookie', null);
 
       fastify.addHook('preHandler', async (/** @type {any} */ request, /** @type {any} */ reply) => {
-        request.sessions = sessions;
+        request.sessions = bindRequestManager(sessions, request);
         request.session = await sessions.verify(request);
         const helpers = bindCookieHelpers(
           {

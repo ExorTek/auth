@@ -1,4 +1,4 @@
-import { bindCookieHelpers, resolveManager } from './core.js';
+import { bindCookieHelpers, bindRequestManager, resolveManager } from './core.js';
 
 /**
  * Express middleware factory. Populates:
@@ -16,7 +16,7 @@ export function sessionMiddleware(configOrManager) {
 
   const middleware = async function (/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) {
     try {
-      req.sessions = sessions;
+      req.sessions = bindRequestManager(sessions, req);
       req.session = await sessions.verify(req);
       const helpers = bindCookieHelpers(
         {
