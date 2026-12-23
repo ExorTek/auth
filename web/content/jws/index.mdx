@@ -17,6 +17,14 @@ Compact and JSON serialisation, detached content, unencoded payload, HMAC
 / RSA / RSA-PSS / ECDSA / EdDSA — with five modern guarantees `jose`
 doesn't enforce out of the box.
 
+## Install
+
+```bash
+npm install @exortek/jws
+```
+
+Requires **Node.js 22.10 or newer**. No runtime dependencies.
+
 ## Why this exists
 
 `jose` is the reference JOSE library, and it is excellent. Its verify
@@ -114,9 +122,10 @@ grep-able, and doesn't rot when a message changes phrasing.
 **ML-DSA** (FIPS 204) and **ML-KEM** (FIPS 203) are on the roadmap. The
 gate is `node:crypto` native support:
 
-- OpenSSL added ML-DSA / ML-KEM in **3.5** (April 2025).
-- Node.js 22–24 ships OpenSSL 3.0–3.4 — no native PQ yet.
-- Node.js 25 / 26 (2026–2027) will expose them once the OpenSSL bump lands.
+- OpenSSL added ML-DSA / ML-KEM in **3.5** (April 2025). Which Node.js
+  release exposes them through `node:crypto` is what this waits for: they
+  land here once every Node.js line the package supports (22.10 and later)
+  has them.
 - `draft-ietf-jose-pqc` (JOSE registrations) is still a draft.
 
 When both boxes tick we add `alg: 'ML-DSA-{44,65,87}'` to this same

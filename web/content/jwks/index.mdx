@@ -67,7 +67,7 @@ const { payload } = await verify(token, resolver, { alg: ['ES256'] });
 
 | Export | What it provides |
 |---|---|
-| `@exortek/jwks` | Barrel — `jwks` namespace + named exports |
+| `@exortek/jwks` | Barrel — `jwks` namespace (`jwks.create` = `createLocalKeySet`, `jwks.remote` = `createRemoteJWKS`) + named exports |
 | `@exortek/jwks/local` | `createLocalKeySet` |
 | `@exortek/jwks/remote` | `createRemoteJWKS` |
 

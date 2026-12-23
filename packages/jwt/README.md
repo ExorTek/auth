@@ -271,7 +271,8 @@ binding, `extractBearer` helper, secret rotation manager, nested JWT
 ## Post-quantum
 
 ML-DSA (FIPS 204) / ML-KEM (FIPS 203) will land when `node:crypto`
-exposes them natively (Node 25/26 + `draft-ietf-jose-pqc` finalisation).
+exposes them on every supported Node.js line and `draft-ietf-jose-pqc`
+is final.
 Until then, `@noble/post-quantum` is the credible JS alternative you
 plug into your own code path.
 

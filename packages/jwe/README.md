@@ -51,7 +51,7 @@ included) is `INVALID_KEY`.
 npm install @exortek/jwe
 ```
 
-Node.js **22 or newer**.
+Requires **Node.js 22.10 or newer**.
 
 ## Quick start
 

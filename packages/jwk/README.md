@@ -9,7 +9,7 @@
 [![types](https://img.shields.io/badge/types-included-3178C6)](./dist/index.d.ts)
 [![license](https://img.shields.io/npm/l/@exortek/jwk.svg?color=blue)](https://github.com/ExorTek/auth/blob/master/LICENSE)
 
-Generate, import, export, thumbprint EC / RSA / OKP / oct keys. Modern helpers `jose` doesn't ship:
+Generate, import, export, thumbprint EC / RSA / OKP / oct keys, with helpers on top:
 `toPublic` (defensive private-member strip), `matches` (thumbprint-based semantic equality),
 `thumbprintURI` (RFC 9278), strict RFC 7517 §4.3 `use` / `key_ops` consistency, `requirePublic` /
 `requirePrivate` validation guards.
@@ -128,8 +128,7 @@ of NIST-selected lattice cryptography — a red line we're not crossing.
 The correct path is `node:crypto` native support:
 
 - **OpenSSL** added ML-DSA / ML-KEM in **3.5** (April 2025).
-- **Node.js 22 – 24** ship OpenSSL 3.0 – 3.4; no `generateKeyPair('ml-dsa-65')` yet.
-- **Node.js 25/26** (2026 – 2027) will expose these once the OpenSSL bump lands.
+- **Node.js** — they land here once `node:crypto` exposes them on every Node.js line this package supports (22.10 and later).
 - **IETF** — `draft-ietf-jose-pqc` (JWK / JWS registrations, provisional `kty: "AKP"`) is still a draft.
 
 When both boxes tick — Node native primitives *and* a stable JOSE

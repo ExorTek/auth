@@ -199,8 +199,7 @@ a JavaScript implementation of NIST-selected lattice cryptography — a red
 line. The path forward is `node:crypto` native support:
 
 - OpenSSL added ML-DSA / ML-KEM in **3.5** (April 2025).
-- Node.js 22–24 ships OpenSSL 3.0–3.4 — no native PQ yet.
-- Node.js 25 / 26 (2026–2027) will expose them once the OpenSSL bump lands.
+- They land here once `node:crypto` exposes them on every Node.js line this package supports (22.10 and later).
 - `draft-ietf-jose-pqc` (JOSE registrations) is still a draft.
 
 When both boxes tick we add `alg: 'ML-DSA-{44,65,87}'` to the same
@@ -215,7 +214,7 @@ credible JS alternative you can plug into your own code path.
 - **Algorithm confusion (CVE-2015-9235)** is caught at the key boundary
   with `INVALID_KEY` regardless of whether you pass a `KeyObject`, a JWK,
   or a `Buffer`.
-- **ECDSA signatures are RFC 7515 §3.4 raw R‖S** — Node produces ASN.1 DER,
+- **ECDSA signatures are RFC 7518 §3.4 raw R‖S** — Node produces ASN.1 DER,
   we convert both directions. P-256, P-384, P-521, and secp256k1 coordinates
   are padded per the spec.
 - **HMAC verification is timing-safe.** `crypto.timingSafeEqual` on
