@@ -139,3 +139,9 @@ test('fastify plugin: request.session follows a login made through request.sessi
   await app.close();
   manager.store._stop();
 });
+
+test('fastify plugin: declares the Fastify range it supports', () => {
+  const { manager, plugin } = sessionPlugin({ secret: SECRET, ttl: '7d', idleTtl: '30m' });
+  assert.equal(plugin[Symbol.for('plugin-meta')].fastify, '^4.28.0 || ^5.0.0');
+  manager.store._stop();
+});

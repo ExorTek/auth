@@ -24,25 +24,24 @@ import { definePlugin } from '@exortek/shared/fastify-adapter';
 
 import { normalizeOptions, requestContext, runApiKey } from './core.js';
 
-export const apiKeyPlugin = definePlugin(
-  async function apiKeyPluginFn(/** @type {any} */ app, /** @type {any} */ options) {
-    const config = normalizeOptions(options);
+export const apiKeyPlugin = definePlugin(async function apiKeyPluginFn(
+  /** @type {any} */ app,
+  /** @type {any} */ options,
+) {
+  const config = normalizeOptions(options);
 
-    app.decorateRequest(config.attach, null);
+  app.decorateRequest(config.attach, null);
 
-    app.addHook('preHandler', async (/** @type {any} */ req, /** @type {any} */ reply) => {
-      const result = await runApiKey(requestContext(req), config);
-      if (result.response) {
-        if (result.response.headers) {
-          reply.headers(result.response.headers);
-        }
-        reply.code(result.response.status).send(result.response.body);
-        return reply;
+  app.addHook('preHandler', async (/** @type {any} */ req, /** @type {any} */ reply) => {
+    const result = await runApiKey(requestContext(req), config);
+    if (result.response) {
+      if (result.response.headers) {
+        reply.headers(result.response.headers);
       }
-      req[config.attach] = result.verifyResult;
-      return undefined;
-    });
-  },
-  '@exortek/apikey',
-  { fastify: null },
-);
+      reply.code(result.response.status).send(result.response.body);
+      return reply;
+    }
+    req[config.attach] = result.verifyResult;
+    return undefined;
+  });
+}, '@exortek/apikey');
