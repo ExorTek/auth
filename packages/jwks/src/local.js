@@ -281,9 +281,19 @@ export async function createLocalKeySet(specs, options = {}) {
           .map(k => k.privateJwk.use)
           .find(isString) ?? 'sig';
 
+      // Two keys under one kid make every resolver refuse both.
+      const assertNewKid = (/** @type {unknown} */ candidate) => {
+        if (candidate !== undefined && keys.some(k => k.kid === candidate)) {
+          throw invalidArgument(`rotate: a key with kid=${JSON.stringify(candidate)} already exists in the set`);
+        }
+      };
+      assertNewKid(rotateOptions.kid);
+
       // Generate before retiring anything: the current key keeps signing while
       // the replacement is made, and stays active if generation fails.
       const { kid, publicJwk, privateJwk } = await generateForAlg(kty, alg, use, rotateOptions);
+      // A concurrent rotate() or addKey() may have taken the kid meanwhile.
+      assertNewKid(kid);
       const now = Date.now();
       for (const k of keys) {
         if (k.alg === alg && !k.retiredAt) {
