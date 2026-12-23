@@ -13,6 +13,7 @@ import { isObject } from '@exortek/shared/predicates';
 import { DEFAULT_MAX_TOKEN_SIZE, assertTokenSize } from '@exortek/shared/token-size';
 
 import { JwtError, ErrorCode } from './internal/errors.js';
+import { assertNonNegativeInt, toStringList } from './internal/guards.js';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { assertVerifySide as assertCritVerify } from './internal/crit.js';
 import { decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
@@ -76,7 +77,13 @@ export async function peek(token, keyish, options) {
  */
 async function _verifySignature(token, keyish, options) {
   const allowlist = requireAllowlist(options, 'verify', ' (e.g. { alg: ["ES256"] })');
-  assertTokenSize(token, options?.maxTokenSize ?? DEFAULT_MAX_TOKEN_SIZE, tokenTooLarge);
+  const maxTokenSize = options.maxTokenSize === undefined ? DEFAULT_MAX_TOKEN_SIZE : options.maxTokenSize;
+  assertNonNegativeInt(maxTokenSize, 'verify.options.maxTokenSize');
+  const knownCritical =
+    options.knownCriticalHeaders === undefined
+      ? undefined
+      : toStringList(options.knownCriticalHeaders, 'verify.options.knownCriticalHeaders');
+  assertTokenSize(token, maxTokenSize, tokenTooLarge);
 
   const { encHeader, encPayload, encSig } = splitCompact(token);
   const header = /** @type {Record<string, unknown>} */ (b64uDecodeJson(encHeader, 'header'));
@@ -85,7 +92,7 @@ async function _verifySignature(token, keyish, options) {
   const alg = /** @type {string} */ (header.alg);
   assertAlgAllowed(alg, allowlist);
 
-  assertCritVerify(header.crit, header, options.knownCriticalHeaders);
+  assertCritVerify(header.crit, header, knownCritical);
 
   const meta = lookupAlg(alg);
   const keyObj = await resolveKey(keyish, header, alg);

@@ -34,3 +34,35 @@ test('currentDate: a valid Date still drives the clock', async () => {
   const { payload } = await verify(token, SECRET, { alg: ['HS256'], currentDate: new Date((now - 200) * 1000) });
   assert.equal(payload.exp, now - 100);
 });
+
+// A string list option was iterated per character ('sub' required s, u, b)
+// and a string limit compared as NaN, which switched the cap off.
+test('requiredClaims / requiredScopes: must be arrays of strings', async () => {
+  const token = forge('{"sub":"u","scope":"read"}');
+  for (const value of ['sub', [1], ['sub', null], { 0: 'sub', length: 1 }]) {
+    await invalidArgument(token, { requiredClaims: value });
+    await invalidArgument(token, { requiredScopes: value });
+  }
+  const { payload } = await verify(token, SECRET, { alg: ['HS256'], requiredClaims: [], requiredScopes: ['read'] });
+  assert.equal(payload.sub, 'u');
+});
+
+test('knownCriticalHeaders: a string or a non-iterable is refused', async () => {
+  const token = forge('{"sub":"u"}');
+  for (const value of ['exp', 5, {}, [1]]) {
+    await invalidArgument(token, { knownCriticalHeaders: value });
+  }
+  const { payload } = await verify(token, SECRET, { alg: ['HS256'], knownCriticalHeaders: new Set(['x']) });
+  assert.equal(payload.sub, 'u');
+});
+
+test('maxTokenSize: must be a non-negative safe integer', async () => {
+  const token = forge('{"sub":"u"}');
+  for (const value of ['8kb', '8192', NaN, -1, 1.5, Infinity, null]) {
+    await invalidArgument(token, { maxTokenSize: value });
+  }
+  await assert.rejects(
+    () => verify(token, SECRET, { alg: ['HS256'], maxTokenSize: 0 }),
+    err => err instanceof JwtError && err.code === ErrorCode.TOKEN_TOO_LARGE,
+  );
+});

@@ -14,7 +14,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { isArray, isFiniteNumber, isFunction, isObject, isString } from '@exortek/shared/predicates';
 
 import { JwtError, ErrorCode } from './internal/errors.js';
-import { assertString, invalidArgument } from './internal/guards.js';
+import { assertString, assertStringList, invalidArgument } from './internal/guards.js';
 import { parseDurationSeconds } from './internal/duration.js';
 
 /**
@@ -46,6 +46,12 @@ export async function validateClaims(payload, header, options) {
   const opts = options || {};
   if (opts.currentDate !== undefined && !_isValidDate(opts.currentDate)) {
     throw invalidArgument('verify.options.currentDate must be a valid Date');
+  }
+  if (opts.requiredClaims !== undefined) {
+    assertStringList(opts.requiredClaims, 'verify.options.requiredClaims');
+  }
+  if (opts.requiredScopes !== undefined) {
+    assertStringList(opts.requiredScopes, 'verify.options.requiredScopes');
   }
   const now = _now(opts.currentDate);
   const tolerance = opts.clockTolerance !== undefined ? parseDurationSeconds(opts.clockTolerance) : 0;
@@ -186,7 +192,7 @@ export async function validateClaims(payload, header, options) {
     }
   }
 
-  if (opts.requiredClaims && opts.requiredClaims.length > 0) {
+  if (opts.requiredClaims !== undefined) {
     for (const name of opts.requiredClaims) {
       if (!Object.hasOwn(payload, name) || payload[name] === undefined) {
         throw new JwtError(
@@ -197,7 +203,7 @@ export async function validateClaims(payload, header, options) {
     }
   }
 
-  if (opts.requiredScopes && opts.requiredScopes.length > 0) {
+  if (opts.requiredScopes !== undefined) {
     const scopeSet = _extractScopes(payload);
     for (const required of opts.requiredScopes) {
       if (!scopeSet.has(required)) {
