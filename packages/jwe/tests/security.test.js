@@ -162,9 +162,26 @@ test('unknown critical header is rejected unless declared known', async () => {
 test('a JWE with zip is rejected instead of returning deflated bytes', async () => {
   const { randomBytes } = await import('node:crypto');
   const { encrypt, decrypt } = await import('../src/index.js');
+  const { contentEncrypt } = await import('../src/internal/content.js');
+  const { lookup } = await import('../src/internal/encryptions.js');
   const key = randomBytes(32);
-  const token = await encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', header: { zip: 'DEF' } });
-  await assert.rejects(decrypt(token, key, { alg: ['dir'], enc: ['A256GCM'] }), err => err.code === 'INVALID_HEADER');
+  // encrypt refuses to emit a zip it would not apply, so build the token by hand
+  await assert.rejects(
+    encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', header: { zip: 'DEF' } }),
+    err => err.code === 'INVALID_HEADER',
+  );
+  const encHeader = Buffer.from(JSON.stringify({ alg: 'dir', enc: 'A256GCM', zip: 'DEF' })).toString('base64url');
+  const { iv, ciphertext, tag } = contentEncrypt(
+    lookup('A256GCM'),
+    key,
+    Buffer.from('{"a":1}'),
+    Buffer.from(encHeader),
+  );
+  const token = [encHeader, '', iv, ciphertext, tag].map(p => (typeof p === 'string' ? p : p.toString('base64url')));
+  await assert.rejects(
+    decrypt(token.join('.'), key, { alg: ['dir'], enc: ['A256GCM'] }),
+    err => err.code === 'INVALID_HEADER',
+  );
 });
 
 test('a small bare-number expiresIn is refused as ambiguous', async () => {

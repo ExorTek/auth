@@ -6,6 +6,7 @@
 
 import { isObject, isBytes, isArray, isString, isNumber, isFunction } from '@exortek/shared/predicates';
 import * as sc from '@exortek/shared/crit';
+import { makeMergeHeaderBag, makeAssertHeaderString } from '@exortek/shared/header-bag';
 import { parseDuration, isAmbiguousBareMs } from '@exortek/shared/duration';
 import { JweError, ErrorCode } from './errors.js';
 import { invalidArgument, assertNonNegativeInt } from './guards.js';
@@ -278,3 +279,27 @@ export function assertHeaderKid(header) {
     throw new JweError(ErrorCode.INVALID_HEADER, '"kid" header parameter must be a string.');
   }
 }
+
+/**
+ * Names `options.header` may not carry: set by the library (`alg`, `enc`,
+ * the ECDH-ES `epk` / `apu` / `apv`) or not implemented (`zip`), so the
+ * bag cannot emit a header the sender never applied.
+ */
+const RESERVED_BAG_NAMES = ['alg', 'enc', 'zip', 'epk', 'apu', 'apv'];
+
+/**
+ * Merge `options.header` into a protected header: an object or nothing,
+ * own keys only, no `__proto__`, no reserved name, string `typ` / `kid` /
+ * `cty`. `crit` stays allowed here: it is how a sender marks an extension
+ * critical.
+ */
+export const mergeProtectedHeaderBag = makeMergeHeaderBag(JweError, ErrorCode, RESERVED_BAG_NAMES);
+
+/**
+ * Same merge for a JSON recipient's unprotected header, where `crit` is
+ * refused too: RFC 7516 §4.1.13 requires it to be integrity protected.
+ */
+export const mergeRecipientHeaderBag = makeMergeHeaderBag(JweError, ErrorCode, [...RESERVED_BAG_NAMES, 'crit']);
+
+/** Refuse a non-string top-level `kid` option. */
+export const assertHeaderStringOption = makeAssertHeaderString(JweError, ErrorCode);

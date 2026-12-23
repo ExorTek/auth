@@ -22,11 +22,14 @@ import {
   assertCritForEncrypt,
   assertHeaderKid,
   assertHeaderObject,
+  assertHeaderStringOption,
   assertKnownCriticalHeaders,
   checkCrit,
   decodePlaintext,
   encodePlaintext,
   enforceExpiry,
+  mergeProtectedHeaderBag,
+  mergeRecipientHeaderBag,
   readLimit,
   resolveClockTolerance,
 } from './internal/common.js';
@@ -49,7 +52,9 @@ import { JweError, ErrorCode } from './internal/errors.js';
  * @property {KeyInput} key
  * @property {string} alg  Key-management algorithm for this recipient.
  * @property {string} [kid]
- * @property {Record<string, unknown>} [header]  Extra per-recipient header params.
+ * @property {Record<string, unknown>} [header]  Extra per-recipient (unprotected) header params.
+ *   `alg`, `enc`, `zip`, `epk`, `apu`, `apv` and `crit` are refused (INVALID_HEADER); `typ`, `kid`
+ *   and `cty` must be strings.
  * @property {string | Buffer | Uint8Array} [apu]
  * @property {string | Buffer | Uint8Array} [apv]
  */
@@ -57,7 +62,9 @@ import { JweError, ErrorCode } from './internal/errors.js';
 /**
  * @typedef {Object} EncryptJsonOptions
  * @property {string} enc  Content-encryption algorithm (REQUIRED).
- * @property {Record<string, unknown>} [header]  Extra protected-header params.
+ * @property {Record<string, unknown>} [header]  Extra protected-header params. `alg`, `enc`, `zip`,
+ *   `epk`, `apu` and `apv` are refused (INVALID_HEADER); `typ`, `kid` and `cty` must be strings. Set
+ *   `crit` here.
  * @property {string | Buffer | Uint8Array} [aad]  Optional JWE AAD, bound into the tag.
  * @property {string | number} [expiresIn]
  */
@@ -105,7 +112,8 @@ export async function encryptJson(payload, recipients, options) {
   const enc = lookupEnc(options.enc);
   const plaintext = encodePlaintext(payload, options);
 
-  const protectedHeader = { ...(options.header ?? {}), enc: options.enc };
+  const protectedHeader = mergeProtectedHeaderBag({}, options.header, 'encryptJson');
+  protectedHeader.enc = options.enc;
   assertCritForEncrypt(protectedHeader);
   const encodedProtected = b64uEncodeJson(protectedHeader);
   const encodedAad = options.aad === undefined ? undefined : b64uEncode(optionalBytes(options.aad, 'aad'));
@@ -119,9 +127,11 @@ export async function encryptJson(payload, recipients, options) {
       throw new JweError(ErrorCode.INVALID_ARGUMENT, 'encryptJson: each recipient needs a string "alg".');
     }
     const alg = lookupAlg(recipient.alg);
+    assertHeaderStringOption('kid', recipient.kid, 'encryptJson');
+    const header = mergeRecipientHeaderBag({}, recipient.header, 'encryptJson');
+    header.alg = recipient.alg;
     const result = wrapCek(alg, enc, recipient.key, { apu: recipient.apu, apv: recipient.apv }, sharedCek);
     cek = result.cek;
-    const header = /** @type {Record<string, unknown>} */ ({ ...(recipient.header ?? {}), alg: recipient.alg });
     if (recipient.kid !== undefined) {
       header.kid = recipient.kid;
     }

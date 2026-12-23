@@ -246,3 +246,70 @@ test('a non-string kid is INVALID_HEADER and never reaches the resolver', async 
   }
   assert.equal(calls, 0);
 });
+
+// options.header: one merge with reserved names and typed members
+
+test('encrypt and encryptJson refuse reserved names in options.header', async () => {
+  const key = randomBytes(32);
+  for (const name of ['alg', 'enc', 'zip', 'epk', 'apu', 'apv']) {
+    await assert.rejects(
+      encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', header: { [name]: 'x' } }),
+      isCode(ErrorCode.INVALID_HEADER),
+      `encrypt ${name}`,
+    );
+    await assert.rejects(
+      encryptJson({ a: 1 }, [{ key, alg: 'A256KW' }], { enc: 'A256GCM', header: { [name]: 'x' } }),
+      isCode(ErrorCode.INVALID_HEADER),
+      `encryptJson ${name}`,
+    );
+    await assert.rejects(
+      encryptJson({ a: 1 }, [{ key, alg: 'A256KW', header: { [name]: 'x' } }], { enc: 'A256GCM' }),
+      isCode(ErrorCode.INVALID_HEADER),
+      `encryptJson recipient ${name}`,
+    );
+  }
+  // crit is protected-only: refused in a per-recipient header
+  await assert.rejects(
+    encryptJson({ a: 1 }, [{ key, alg: 'A256KW', header: { x: 1, crit: ['x'] } }], { enc: 'A256GCM' }),
+    isCode(ErrorCode.INVALID_HEADER),
+  );
+});
+
+test('options.header must be an object with typed members and no __proto__', async () => {
+  const key = randomBytes(32);
+  const enc = header => encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', header });
+  const encJson = header => encryptJson({ a: 1 }, [{ key, alg: 'A256KW' }], { enc: 'A256GCM', header });
+  const encRecipient = header => encryptJson({ a: 1 }, [{ key, alg: 'A256KW', header }], { enc: 'A256GCM' });
+  for (const fn of [enc, encJson, encRecipient]) {
+    await assert.rejects(fn('str'), isCode(ErrorCode.INVALID_ARGUMENT));
+    await assert.rejects(fn({ kid: 5 }), isCode(ErrorCode.INVALID_HEADER));
+    await assert.rejects(fn({ typ: 123 }), isCode(ErrorCode.INVALID_HEADER));
+    await assert.rejects(fn({ cty: {} }), isCode(ErrorCode.INVALID_HEADER));
+    await assert.rejects(fn(JSON.parse('{"__proto__":{"x":1}}')), isCode(ErrorCode.INVALID_HEADER));
+  }
+});
+
+test('a non-string kid option is refused on encrypt', async () => {
+  const key = randomBytes(32);
+  for (const kid of [5, {}, ['a'], null]) {
+    await assert.rejects(
+      encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', kid }),
+      isCode(ErrorCode.INVALID_HEADER),
+      JSON.stringify(kid),
+    );
+    await assert.rejects(
+      encryptJson({ a: 1 }, [{ key, alg: 'A256KW', kid }], { enc: 'A256GCM' }),
+      isCode(ErrorCode.INVALID_HEADER),
+      JSON.stringify(kid),
+    );
+  }
+});
+
+test('crit can still be set through options.header', async () => {
+  const key = randomBytes(32);
+  const opts = { alg: ['dir', 'A256KW'], enc: ['A256GCM'], knownCriticalHeaders: ['x'] };
+  const token = await encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', header: { x: 1, crit: ['x'] } });
+  assert.deepEqual((await decrypt(token, key, opts)).protectedHeader.crit, ['x']);
+  const jwe = await encryptJson({ a: 1 }, [{ key, alg: 'A256KW' }], { enc: 'A256GCM', header: { x: 1, crit: ['x'] } });
+  assert.deepEqual((await decryptJson(jwe, key, opts)).protectedHeader.crit, ['x']);
+});
