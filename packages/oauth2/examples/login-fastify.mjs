@@ -24,7 +24,7 @@ const app = Fastify();
 // nothing app-wide.
 await app.register(oauthLoginPlugin, {
   oauth,
-  cookie: { secret: process.env.SESSION_SECRET ?? 'dev-only-change-me' },
+  cookie: { secret: process.env.SESSION_SECRET ?? 'dev-only-secret-change-me-0123456789abcdef' },
   onSuccess: ({ reply, user }) => reply.send({ loggedInAs: user }),
   onError: ({ reply, error }) => reply.status(400).send({ error: error.code ?? 'login_failed' }),
 });

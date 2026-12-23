@@ -38,14 +38,26 @@ Payload decoding follows the compact-verify heuristic:
 ## `decodeProtectedHeader(token)`
 
 Reads only the header — handy when the very next step is picking a
-resolver keyed by `kid`:
+key by `kid`:
 
 ```js
 import { decodeProtectedHeader, verify } from '@exortek/jws'
 
-const { kid, alg } = decodeProtectedHeader(token)
+const { kid } = decodeProtectedHeader(token)
 const key = await store.get(kid)
-await verify(token, key, { alg: [alg] })
+await verify(token, key, { alg: ['ES256'] })
+```
+
+Read `kid` from the header, never `alg`. The header is not verified yet,
+so an allowlist built from it (`{ alg: [header.alg] }`) lets the token
+pick its own algorithm and turns off the check that `alg` exists for.
+The allowlist is configuration: list the algorithms your keys use.
+
+A resolver does the same without decoding first: `verify` calls it with
+the protected header after the `alg` allowlist has been checked.
+
+```js
+await verify(token, header => store.get(header.kid), { alg: ['ES256'] })
 ```
 
 ## Errors

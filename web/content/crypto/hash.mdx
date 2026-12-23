@@ -431,10 +431,25 @@ await db.mail.unsubscribe(userId);
 ```js
 const SECRETS = [process.env.COOKIE_SECRET_V2, process.env.COOKIE_SECRET_V1];
 
-// Verify
-const value = SECRETS.map(s => unsignValue(cookie, s)).find(v => v !== null);
+// Sign with the newest
+const cookie = signValue(sessionId, SECRETS[0]);
+
+// Verify: the first secret that accepts the cookie wins; null when none does
+function unsignWithAny(signed, secrets) {
+  for (const secret of secrets) {
+    const value = unsignValue(signed, secret);
+    if (value !== null) return value;
+  }
+  return null;
+}
+
+const value = unsignWithAny(req.cookies.sid, SECRETS);
 if (value === null) return res.status(401).end();
 ```
+
+`Array.prototype.find` returns `undefined`, not `null`, when nothing matches, so
+`SECRETS.map(…).find(v => v !== null)` followed by `=== null` never rejects a forged cookie.
+Keep the explicit loop above, or compare with `== null`.
 
 <Callout type="info">
   **Not encryption.** The value stays visible in the output — the signature only proves the client hasn't tampered with

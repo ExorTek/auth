@@ -22,7 +22,7 @@ import 'dotenv/config';
 
 import { generate } from '@exortek/jwk/generate';
 import { sign as signJwt } from '@exortek/jwt';
-import { createOAuth, defineProvider } from '@exortek/oauth2';
+import { createOAuth, defineProvider, mapStandardClaims } from '@exortek/oauth2';
 import { oauthLogin } from '@exortek/oauth2/express';
 
 const RP = 'http://localhost:5300';
@@ -68,6 +68,7 @@ createServer((req, res) => {
           aud: ctx.aud ?? CLIENT_ID,
           nonce: ctx.nonce ?? undefined,
           email: 'demo@example.com',
+          email_verified: true,
         },
         privateJwk,
         { alg: 'ES256', kid: 'demo', expiresIn: '5m' },
@@ -77,7 +78,8 @@ createServer((req, res) => {
     return;
   }
 
-  if (url.pathname === '/userinfo') return json(200, { sub: 'user-42', email: 'demo@example.com' });
+  if (url.pathname === '/userinfo')
+    return json(200, { sub: 'user-42', email: 'demo@example.com', email_verified: true });
   json(404, { error: 'not_found' });
 }).listen(5400, () => console.log(`stub IdP  → ${IDP}`));
 
@@ -93,7 +95,7 @@ const localProvider = () =>
     issuer: IDP,
     defaultScopes: ['openid', 'email'],
     jwksOptions: { allowInsecure: true }, // http jwks — demo only
-    mapUser: raw => ({ sub: raw.sub, email: raw.email }),
+    mapUser: mapStandardClaims, // sub, email, emailVerified, name, picture
   })({ clientId: CLIENT_ID, clientSecret: 'demo-secret' });
 
 const oauthWeb = createOAuth({ baseUrl: RP, callback: '/web/auth/{provider}/callback', providers: [localProvider()] });
@@ -106,7 +108,7 @@ app.use(express.json());
 const web = oauthLogin({
   oauth: oauthWeb,
   mode: 'web',
-  cookie: { secret: 'demo-only-secret' },
+  cookie: { secret: 'demo-only-secret-change-me-0123456789abcdef' },
   onSuccess: ({ res, user }) => res.send(page(`✅ Web mode — logged in as <b>${user.email}</b> (sub ${user.sub})`)),
   onError: ({ res, error }) => res.status(400).send(page(`❌ ${error.code ?? error.message}`)),
 });

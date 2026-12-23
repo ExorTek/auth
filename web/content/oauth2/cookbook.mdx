@@ -68,7 +68,12 @@ const server = createServer({
 mountOAuth2Server(app, server);
 ```
 
-## 4. Lock it down for a bank (FAPI 2.0 + DPoP nonce)
+## 4. Lock it down for a bank (FAPI 2.0 starting point + DPoP nonce)
+
+`security.fapi` requires PAR, DPoP and a `jti` on request objects. FAPI 2.0
+also needs confidential clients authenticating with `private_key_jwt` or mTLS
+and PS256 / ES256 / EdDSA only: register only such clients, with those
+algorithms.
 
 ```js
 createServer({
@@ -77,7 +82,7 @@ createServer({
   authenticateUser,
   clients,
   security: {
-    fapi: true,                 // PAR + PKCE + DPoP/mTLS + iss, together
+    fapi: true,                 // requires PAR and DPoP (PKCE and iss are always on)
     dpop: { nonce: true },      // add the server nonce challenge
   },
 });

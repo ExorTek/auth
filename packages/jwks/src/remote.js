@@ -2,7 +2,7 @@
  * Remote JWKS — fetch, cache, and resolve keys from a remote
  * `/.well-known/jwks.json` endpoint with automatic kid-miss refetch.
  *
- * Returns a resolver function compatible with `jwt.verify(token, resolver)`.
+ * Returns a resolver function for `jwt.verify(token, resolver, { alg: [...] })`.
  */
 
 import { importJWK } from '@exortek/jwk/import';

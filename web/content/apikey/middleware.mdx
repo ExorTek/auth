@@ -85,15 +85,21 @@ The `WWW-Authenticate` challenge is sent for the default `bearer` scheme only.
 
 ## Bring your own framework
 
-The framework-neutral core lives at `middleware/core.js`:
+The framework-neutral core of the adapters is not a public subpath. On
+another framework, call `verifyApiKey` and map its result to your response:
 
 ```js
-import { normalizeOptions, runApiKey } from '@exortek/apikey/middleware/express';
-// ...actually, in the shipped bundle only extract via node_modules import:
-// import { normalizeOptions, runApiKey } from '@exortek/apikey/dist/middleware/core.mjs';
-```
+import { verifyApiKey } from '@exortek/apikey';
 
-Feed it an `AdapterContext` (`getHeader(name)`, `method`, `ip`, `query`)
-and it returns either `{ verifyResult }` (attach to request, continue)
-or `{ response: { status, body } }` (send it). Any framework binding
-is a ~20-line adapter.
+// Returns the key's owner and scopes, or { status, body } to send.
+async function authenticateApiKey(authorization, { store, peppers, requiredScopes }) {
+  const match = /^Bearer (\S+)$/.exec(authorization ?? '');
+  if (!match) return { status: 401, body: { error: 'invalid_api_key', reason: 'missing' } };
+
+  const result = await verifyApiKey(match[1], { store, peppers, requiredScopes });
+  if (result.valid) return { userId: result.userId, scopes: result.scopes };
+  if (result.reason === 'missing_scope') return { status: 403, body: { error: 'insufficient_scope' } };
+  if (result.reason === 'store_unavailable') return { status: 503, body: { error: 'invalid_api_key', reason: result.reason } };
+  return { status: 401, body: { error: 'invalid_api_key' } };
+}
+```

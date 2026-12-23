@@ -1,7 +1,7 @@
 // @exortek/auth — umbrella. Re-exports every package as a namespace, and
 // forwards every subpath under a matching path (see package.json exports).
 // Namespace form:  import { jwt, otp } from '@exortek/auth'
-// Subpath form:    import { fastify } from '@exortek/auth/jwt/fastify'
+// Subpath form:    import { tokenPair } from '@exortek/auth/jwt/token-pair'
 
 export * as crypto from '@exortek/crypto';
 export * as jwk from '@exortek/jwk';

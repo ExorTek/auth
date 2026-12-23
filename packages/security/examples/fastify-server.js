@@ -15,7 +15,10 @@ import { securityPlugin } from '../src/middleware/fastify.js';
 
 const SECRET = 'x'.repeat(32);
 
-const app = Fastify({ trustProxy: true });
+// Behind a reverse proxy, trust exactly the hops you run: Fastify({ trustProxy: 1 }).
+// Never `true`: it trusts the client-written left-most X-Forwarded-For entry.
+// This demo faces clients directly, so it trusts no proxy.
+const app = Fastify();
 await app.register(fastifyCookie);
 await app.register(securityPlugin, {
   cors: { origin: ['https://app.example.com'] },

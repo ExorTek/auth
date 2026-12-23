@@ -8,11 +8,14 @@ export { hashBackupCode, hashBackupCodes, verifyHashedBackupCode, consumeBackupC
 
 /**
  * @typedef {object} BackupCodeStore
- * @property {(key: string, hash: string) => Promise<boolean>} remove
+ * @property {(key: string, hash: string) => Promise<boolean | number>} remove
  *   Atomically delete `hash` from the set stored under `key` and report
- *   whether it was there. Must be a single atomic operation, such as
- *   `DELETE … WHERE user_id = $1 AND hash = $2 RETURNING 1` or Redis
- *   `SREM`. A read followed by a write double-spends under concurrency.
+ *   whether it was there: `true` / `false`, or the number of deleted
+ *   entries (Redis `SREM` resolves `1` / `0`, a SQL `DELETE` reports a row
+ *   count). Any other reply throws `INVALID_ARGUMENT`. Must be a single
+ *   atomic operation, such as `DELETE … WHERE user_id = $1 AND hash = $2`
+ *   or Redis `SREM`. A read followed by a write double-spends under
+ *   concurrency.
  */
 
 const NSchema = number().refine(

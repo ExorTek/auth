@@ -29,7 +29,7 @@ const app = express();
 // two handlers onto your own routes — the passport-style factory.
 const login = oauthLogin({
   oauth,
-  cookie: { secret: process.env.SESSION_SECRET ?? 'dev-only-change-me' },
+  cookie: { secret: process.env.SESSION_SECRET ?? 'dev-only-secret-change-me-0123456789abcdef' },
   onSuccess: ({ res, user }) => {
     // Here you'd create YOUR session for `user`. For the demo, echo it.
     res.json({ loggedInAs: user });

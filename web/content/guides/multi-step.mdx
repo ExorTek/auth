@@ -20,8 +20,25 @@ that names exactly where the user is, and nothing more.
 
 ```js
 import { createChallenge } from '@exortek/challenge';
+import { memoryStore } from '@exortek/challenge/stores';
 
 const SECRET = process.env.CHALLENGE_SECRET; // ≥ 32 bytes
+// One process only: use redisStore(client) behind a load balancer.
+const challengeStore = memoryStore();
+
+// Single use: the MFA step spends the token, so a captured token cannot be
+// replayed and each token buys exactly one code attempt.
+const issueMfaChallenge = userId =>
+  createChallenge({
+    secret: SECRET,
+    store: challengeStore,
+    singleUse: true,
+    userId,
+    method: 'password',
+    step: 'pw_verified',
+    nextStep: 'mfa',
+    expiresIn: '5m',
+  });
 
 app.post('/login', async (req, res) => {
   const user = await verifyPassword(req.body); // see the password guide
@@ -29,16 +46,7 @@ app.post('/login', async (req, res) => {
 
   if (!user.mfaEnabled) return finishLogin(res, user); // no second factor
 
-  const token = await createChallenge({
-    secret: SECRET,
-    userId: user.id,
-    method: 'password',
-    step: 'pw_verified',
-    nextStep: 'mfa',
-    expiresIn: '5m',
-  });
-
-  res.json({ mfaRequired: true, challenge: token });
+  res.json({ mfaRequired: true, challenge: await issueMfaChallenge(user.id) });
 });
 ```
 
@@ -46,19 +54,41 @@ app.post('/login', async (req, res) => {
 
 ```js
 import { verifyChallenge } from '@exortek/challenge';
+import { memoryStore } from '@exortek/challenge/stores';
 import { verifyTotp } from '@exortek/otp';
+import { rateLimit } from '@exortek/security';
+
+const replayStore = memoryStore(); // remembers TOTP codes already used
+const attempts = rateLimit.fixed({ requests: 5, window: '15m', store: rateLimit.stores.memory() });
 
 app.post('/login/mfa', async (req, res) => {
   const result = await verifyChallenge(req.body.challenge, {
     secret: SECRET,
+    store: challengeStore,
+    consume: true, // a second use answers { valid: false, reason: 'replay' }
     expectedMethod: 'password',
     expectedStep: 'pw_verified',
   });
-  if (!result.valid) return res.status(401).json({ error: result.reason }); // expired / tampered / wrong step
+  if (!result.valid) return res.status(401).json({ error: result.reason }); // expired / tampered / replayed / wrong step
 
   const user = await db.users.find(result.payload.userId);
-  const ok = await verifyTotp(req.body.code, user.totpSecret, { window: 1 });
-  if (!ok) return res.status(401).json({ error: 'invalid code' });
+
+  // Each token buys one attempt, but the attacker has the password and can
+  // mint more: limit the attempts per user.
+  const gate = await attempts.check({ key: `mfa:${user.id}` });
+  if (!gate.allowed) {
+    res.setHeader('Retry-After', String(gate.retryAfter));
+    return res.status(429).json({ error: 'too many attempts' });
+  }
+
+  const ok = await verifyTotp(req.body.code, user.totpSecret, {
+    window: 1,
+    replay: { key: String(user.id), store: replayStore }, // a code works once
+  });
+  if (!ok) {
+    // The token is spent: hand out a fresh one so the user can retry.
+    return res.status(401).json({ error: 'invalid code', challenge: await issueMfaChallenge(user.id) });
+  }
 
   finishLogin(res, user); // only now is the user fully authenticated
 });
@@ -67,9 +97,8 @@ app.post('/login/mfa', async (req, res) => {
 </Steps>
 
 <Callout type="info">
-  Opt into single-use + IP binding on the challenge to stop a captured flow token
-  from being replayed or used from another host — see the
-  [package reference](/challenge).
+  `ipBinding: true` on the challenge also stops a captured flow token from being
+  used from another host — see the [package reference](/challenge).
 </Callout>
 
 ## Why a challenge token beats session state

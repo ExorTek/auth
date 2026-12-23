@@ -190,13 +190,22 @@ const server = createServer({
   issuer: 'https://as.example.com',
   clients,
   tokens: jwtIssuer({ signingKey, alg: 'ES256' }),
-  authenticateUser: req => resolveLoggedInUser(req), // may return { subject, authTime }
+  authenticateUser: req => resolveLoggedInUser(req), // may return { subject, consent: true, authTime }
   oidc: {
     idToken: { signingKey, alg: 'ES256', kid: 'oidc-1' }, // id_token is always a JWS
     // userinfoEndpoint, claimsSupported, subjectTypes → advertised in metadata
   },
+  jwksUri: 'https://as.example.com/.well-known/jwks.json', // required with oidc
 });
 ```
+
+An OpenID Provider must advertise `jwks_uri`, so `createServer` refuses
+`oidc.idToken` without `jwksUri`. The server does not serve that document
+itself: publish the public JWK of `signingKey` there, for example with
+[`createProvider({ jwks })`](/oidc/provider) from `@exortek/oidc/provider`,
+which mounts `/.well-known/jwks.json`. `authenticateUser` must also return
+`consent: true` (or the client must be marked `skipConsent: true`); a bare `{ subject }`
+answers `access_denied`.
 
 <Callout type="info">
   The `id_token` is always a JWS regardless of the access-token backend, so it
@@ -255,9 +264,10 @@ Content-Type: application/json
 ## Modern hardening
 
 <Callout type="info">
-  Every protection is a default, not a flag you remember to set. The FAPI
-  2.0 profile (`security: { fapi: true }`) tightens PAR + PKCE + DPoP/mTLS
-  + `iss` in one switch.
+  Every protection is a default, not a flag you remember to set.
+  `security: { fapi: true }` additionally requires PAR and DPoP, a starting
+  point for FAPI 2.0 (see [Extensions](/oauth2/extensions#fapi-20) for what
+  the profile still needs per client).
 </Callout>
 
 - **DPoP** (RFC 9449) — sender-constrained tokens via `cnf.jkt`,

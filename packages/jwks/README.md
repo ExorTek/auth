@@ -61,8 +61,9 @@ const resolver = createRemoteJWKS(
   'https://auth.example.com/.well-known/jwks.json',
 );
 
-// Pass as the key resolver — fetches and caches automatically
-const { payload } = await verify(token, resolver);
+// Pass as the key resolver — fetches and caches automatically.
+// The alg allowlist is required: list the algorithms the issuer signs with.
+const { payload } = await verify(token, resolver, { alg: ['ES256'] });
 ```
 
 ## API — Local key set
@@ -105,7 +106,7 @@ handler({
 
 #### `resolve(header)`
 
-Resolver function compatible with `jwt.verify(token, resolver)`. Looks up by `kid`, validates `alg` if provided.
+Resolver function for `jwt.verify(token, ks.resolve, { alg: [...] })`. Looks up by `kid`, validates `alg` if provided.
 
 ```js
 const key = await ks.resolve({ kid: 'sig-2024', alg: 'ES256' });
@@ -173,11 +174,11 @@ import { createRemoteJWKS } from '@exortek/jwks/remote';
 // Signing side
 const ks = await createLocalKeySet([{ alg: 'ES256' }]);
 const { kid, alg, privateJwk } = ks.getSigningKey();
-const token = await sign({ sub: 'usr_123' }, privateJwk, { kid, alg });
+const token = await sign({ sub: 'usr_123' }, privateJwk, { kid, alg, expiresIn: '15m' });
 
 // Verifying side
 const resolver = createRemoteJWKS('https://auth.example.com/.well-known/jwks.json');
-const { payload } = await verify(token, resolver);
+const { payload } = await verify(token, resolver, { alg: ['ES256'] });
 ```
 
 ## Errors

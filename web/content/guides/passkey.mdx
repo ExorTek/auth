@@ -26,9 +26,9 @@ then your server verifies the response (`finish`).
 
 ```js
 import { registration } from '@exortek/passkey';
-import { memoryIncrStore } from '@exortek/challenge/stores';
+import { memoryStore } from '@exortek/challenge/stores';
 
-const challengeStore = memoryIncrStore();
+const challengeStore = memoryStore(); // one process only; use redisStore(client) behind a load balancer
 const CHALLENGE_SECRET = process.env.PASSKEY_CHALLENGE_SECRET;
 const RP = { id: 'example.com', name: 'Example' };
 
@@ -40,44 +40,54 @@ app.post('/passkey/register/begin', async (req, res) => {
     challengeStore,
   });
 
-  // Send `options` to the browser; keep `challengeToken` for the finish step
-  // (a cookie or short-lived session field is fine — it's signed).
-  res.json({ options, challengeToken });
+  // Keep the challenge token on the server (session) for the finish step.
+  // It is signed, not encrypted: whoever holds it can read the user id inside.
+  req.session.passkey = { challengeToken };
+  res.json(options);
 });
 ```
 
 ### Browser — create the credential
 
+`options` is the JSON form of the creation options (binary fields as base64url
+strings). Turn it into the binary form the browser API takes, and post the
+result back as JSON — the server verifies the JSON (base64url) shape only.
+
 ```js
-// Client-side: hand `options` to the authenticator, post the result back.
-const credential = await navigator.credentials.create(options);
+// Client-side. PublicKeyCredential.parseCreationOptionsFromJSON / toJSON are
+// the WebAuthn Level 3 JSON helpers; on older browsers use
+// @simplewebauthn/browser: startRegistration({ optionsJSON: options }).
+const options = await (await fetch('/passkey/register/begin', { method: 'POST' })).json();
+const credential = await navigator.credentials.create({
+  publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options),
+});
 await fetch('/passkey/register/finish', {
   method: 'POST',
-  body: JSON.stringify({ response: credential, challengeToken }),
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(credential.toJSON()),
 });
 ```
 
 ### Finish — verify and store the credential
 
 ```js
+import { registration, serializeCredential } from '@exortek/passkey';
+
 app.post('/passkey/register/finish', async (req, res) => {
-  const { credential } = await registration.finish({
-    response: req.body.response,
-    challengeToken: req.body.challengeToken,
+  const result = await registration.finish({
+    response: req.body,
+    challengeToken: req.session.passkey.challengeToken,
     expectedRpId: RP.id,
     expectedOrigin: 'https://example.com',
     challengeSecret: CHALLENGE_SECRET,
     challengeStore,
+    expectedUserId: req.user.id, // the challenge must have been minted for this user
   });
 
-  // Persist what you need to authenticate later.
-  await db.credentials.create({
-    userId: req.user.id,
-    credentialId: credential.id, // base64url
-    publicKey: credential.publicKey,
-    counter: credential.counter,
-    transports: credential.transports,
-  });
+  // serializeCredential returns strings, numbers and booleans only: safe for
+  // any column or JSON field. Do not store `result.credential.publicKey`, a
+  // Node KeyObject that does not survive serialisation.
+  await db.credentials.create(serializeCredential(result, { userId: req.user.id }));
 
   res.json({ ok: true });
 });
@@ -95,42 +105,60 @@ app.post('/passkey/register/finish', async (req, res) => {
 import { authentication } from '@exortek/passkey';
 
 app.post('/passkey/login/begin', async (req, res) => {
-  // Optionally scope to a known user's credentials; omit for usernameless login.
-  const creds = await db.credentials.byEmail(req.body.email);
-
   const { options, challengeToken } = await authentication.begin({
     rpId: RP.id,
     challengeSecret: CHALLENGE_SECRET,
     challengeStore,
-    allowCredentials: creds.map(c => ({ id: c.credentialId, transports: c.transports })),
-    userVerification: 'preferred',
+    userVerification: 'required', // finish requires user verification by default
+    // Omit allowCredentials for usernameless login; to scope to one user:
+    // allowCredentials: rows.map(c => ({ id: c.id, transports: c.transports })),
   });
 
-  res.json({ options, challengeToken });
+  req.session.passkey = { challengeToken };
+  res.json(options);
+});
+```
+
+### Browser — get an assertion
+
+```js
+// Client-side. With @simplewebauthn/browser: startAuthentication({ optionsJSON: options }).
+const options = await (await fetch('/passkey/login/begin', { method: 'POST' })).json();
+const assertion = await navigator.credentials.get({
+  publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options),
+});
+await fetch('/passkey/login/finish', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(assertion.toJSON()),
 });
 ```
 
 ### Finish — verify the assertion
 
 ```js
+import { authentication, deserializeCredential } from '@exortek/passkey';
+
 app.post('/passkey/login/finish', async (req, res) => {
-  const stored = await db.credentials.byId(req.body.response.id);
-  if (!stored) return res.status(401).json({ error: 'unknown credential' });
+  const row = await db.credentials.byId(req.body.id);
+  if (!row) return res.status(401).json({ error: 'unknown credential' });
 
   const result = await authentication.finish({
-    response: req.body.response,
-    challengeToken: req.body.challengeToken,
+    response: req.body,
+    challengeToken: req.session.passkey.challengeToken,
     expectedRpId: RP.id,
     expectedOrigin: 'https://example.com',
     challengeSecret: CHALLENGE_SECRET,
     challengeStore,
-    credential: { id: stored.credentialId, publicKey: stored.publicKey, counter: stored.counter },
+    credential: deserializeCredential(row), // the stored row back in the shape finish takes
   });
 
   // Persist the new signature counter to detect cloned authenticators.
-  await db.credentials.update(stored.id, { counter: result.newCounter });
+  await db.credentials.update(row.id, { counter: result.newCounter });
 
-  await startSession(res, stored.userId); // e.g. @exortek/session
+  // Identify the user from the stored row, never from the assertion's
+  // client-supplied userHandle.
+  await startSession(res, row.userId); // e.g. @exortek/session
   res.json({ ok: true });
 });
 ```

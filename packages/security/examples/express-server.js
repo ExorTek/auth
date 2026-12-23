@@ -20,7 +20,10 @@ import { securityMiddleware } from '../src/middleware/express.js';
 const SECRET = 'x'.repeat(32); // demo only — read from env in prod
 
 const app = express();
-app.set('trust proxy', true);
+// Behind a reverse proxy, trust exactly the hops you run, e.g. one load balancer:
+//   app.set('trust proxy', 1);
+// Never `true`: it trusts the client-written left-most X-Forwarded-For entry.
+// This demo faces clients directly, so it trusts no proxy.
 app.use(express.json());
 app.use(cookieParser());
 
