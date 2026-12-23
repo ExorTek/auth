@@ -6,13 +6,15 @@
  * proven must answer uniformly, while later failures may name their reason.
  */
 import { decode as jwtDecode, verify as jwtVerify } from '@exortek/jwt';
-import { isNonEmptyString, isNumber } from '@exortek/shared/predicates';
+import { isArray, isNonEmptyString, isNumber } from '@exortek/shared/predicates';
 
 import { ServerError } from '../errors.js';
 import { clientJtiKey } from './replay.js';
 
 /** Longest remaining life accepted; the `jti` replay record lasts as long. */
 const MAX_CLIENT_JWT_LIFETIME_MS = 300_000; // 5 minutes
+/** Clock skew tolerated on `iat`. */
+const MAX_IAT_SKEW_SEC = 60;
 
 /**
  * Read the claims WITHOUT verifying the signature — only to find which client,
@@ -53,7 +55,10 @@ export async function verifyClientSignature(jwt, { config, alg, keys, onFailure 
 
 /**
  * Require `exp` and bound it (the JWT verifier enforces `exp` only when it is
- * present, and a far-future one would outlive the replay record), then return
+ * present, and a far-future one would outlive the replay record), require the
+ * issuer as the only audience (a JWT that also names another authorization
+ * server could be replayed here by it; RFC 7523bis, FAPI 2.0) and an `iat`
+ * that is not in the future, then return
  * the function that spends the `jti`. Client assertions and request objects
  * share one namespace and key: both are JWTs signed by the client, so one
  * `jti` is good for one of them, once, per client.
@@ -73,6 +78,13 @@ export function boundClientJwt(payload, { config, clientId, code, label, missing
   }
   if (payload.exp * 1000 - Date.now() > MAX_CLIENT_JWT_LIFETIME_MS) {
     throw new ServerError(code, `${label} lifetime exceeds the accepted maximum`);
+  }
+  const aud = payload.aud;
+  if (aud !== config.issuer && !(isArray(aud) && aud.length === 1 && aud[0] === config.issuer)) {
+    throw new ServerError(code, `${label} aud must be the issuer identifier alone`);
+  }
+  if (isNumber(payload.iat) && payload.iat > Date.now() / 1000 + MAX_IAT_SKEW_SEC) {
+    throw new ServerError(code, `${label} iat is in the future`);
   }
   const jti = payload.jti;
   if (missingJtiMessage !== undefined && !isNonEmptyString(jti)) {

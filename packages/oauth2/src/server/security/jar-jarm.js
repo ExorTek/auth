@@ -20,7 +20,7 @@ import { boundClientJwt, decodeClientJwt, verifyClientSignature } from './client
 
 // A JAR request object is short-lived; bound its accepted lifetime so a
 // captured one cannot be replayed indefinitely, and remember its `jti`
-// (required at PAR and under FAPI) for that window — through the server's replay guard,
+// for that window — through the server's replay guard,
 // shareable across nodes via `stores.replay` — so a single-use request
 // object cannot be replayed at all.
 
