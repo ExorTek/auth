@@ -138,3 +138,14 @@ test('a malformed JSON body throws the typed error', async () => {
     return true;
   });
 });
+
+test('an error message never carries the query of the request URL', async () => {
+  const answer = (status, body) => async () => new Response(body, { status });
+  for (const fetchImpl of [answer(500, '{"error":"boom"}'), answer(200, 'not json')]) {
+    await assert.rejects(getJson('https://idp.test/me?token=abc', {}, { fetchImpl }), err => {
+      assert.doesNotMatch(err.message, /abc/);
+      assert.match(err.message, /https:\/\/idp\.test\/me/);
+      return true;
+    });
+  }
+});
