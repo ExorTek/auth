@@ -8,19 +8,39 @@
  *
  * Built on the shared record store: keyed by `id` (the primary lookup path)
  * with a `userId` reverse index for `listByUser` / `revokeAllForUser`.
+ *
+ * Capacity: the store holds at most `maxKeys` records. A full store first
+ * reclaims expired keys; if every record is still live (revoked keys
+ * included, since verify reports them), a new key is refused with
+ * `STORE_FULL` instead of evicting someone's key.
  */
 
-import { isString } from '@exortek/shared/predicates';
+import { isNumber, isString } from '@exortek/shared/predicates';
 import { createMemoryRecordStore } from '@exortek/shared/record-store';
 
+import { assertPositiveInt } from '../internal/guards.js';
+
 /**
+ * @typedef {object} MemoryStoreOptions
+ * @property {number} [maxKeys=100000]  Cap on the records held; a new key beyond it is refused with `STORE_FULL`.
+ */
+
+/**
+ * @param {MemoryStoreOptions} [options]
  * @returns {import('../index.js').ApiKeyStore & { _size: () => number }}
  */
-export function memoryStore() {
+export function memoryStore(options = {}) {
+  const { maxKeys = 100_000 } = options;
+  assertPositiveInt(maxKeys, 'memoryStore.options.maxKeys');
   const store = createMemoryRecordStore({
     idField: 'id',
     indexField: 'userId',
     copyStrategy: 'deep',
+    capacity: {
+      max: maxKeys,
+      name: 'apikey memoryStore',
+      isReclaimable: (record, now) => isNumber(record.expiresAt) && record.expiresAt <= now,
+    },
   });
 
   function markRevoked(/** @type {any} */ record, /** @type {number} */ at, /** @type {string | undefined} */ reason) {

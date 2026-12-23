@@ -14,6 +14,7 @@ export const ErrorCode = Object.freeze({
   INVALID_PREFIX: 'INVALID_PREFIX',
   INVALID_PEPPER: 'INVALID_PEPPER',
   STORE_ERROR: 'STORE_ERROR',
+  STORE_FULL: 'STORE_FULL',
 });
 
 /**
@@ -27,6 +28,7 @@ export class ApiKeyError extends BaseError {
     [ErrorCode.INVALID_PREFIX]: 400,
     [ErrorCode.INVALID_PEPPER]: 400,
     [ErrorCode.STORE_ERROR]: 500,
+    [ErrorCode.STORE_FULL]: 503,
   };
   static defaultStatus = 500;
 }

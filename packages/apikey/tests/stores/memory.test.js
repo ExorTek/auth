@@ -158,3 +158,30 @@ test('update may set revokedAt on a key that is not revoked yet', async () => {
   assert.equal(updated.revokedAt, 123);
   assert.equal(updated.revokedReason, 'r');
 });
+
+test('a store full of live keys refuses the next one with STORE_FULL', async () => {
+  const store = memoryStore({ maxKeys: 2 });
+  await store.put(record('id1', 'u1'));
+  await store.put(record('id2', 'u1'));
+  await assert.rejects(store.put(record('id3', 'u1')), { code: 'STORE_FULL' });
+  assert.ok(await store.getById('id1'), 'no live key is evicted');
+  assert.equal(store._size(), 2);
+});
+
+test('expired keys are reclaimed to make room', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const store = memoryStore({ maxKeys: 2 });
+  await store.put({ ...record('id1', 'u1'), expiresAt: Date.now() + 1000 });
+  await store.put(record('id2', 'u1'));
+  t.mock.timers.tick(2000);
+  await store.put(record('id3', 'u1'));
+  assert.equal(await store.getById('id1'), null);
+  assert.ok(await store.getById('id3'));
+});
+
+test('maxKeys defaults to 100000 and must be a positive integer', () => {
+  memoryStore();
+  for (const maxKeys of [0, -1, 1.5, NaN, '10']) {
+    assert.throws(() => memoryStore({ maxKeys }), { code: 'INVALID_ARGUMENT' }, String(maxKeys));
+  }
+});

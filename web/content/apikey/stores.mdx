@@ -33,7 +33,7 @@ interface ApiKeyStore {
 
 ```js
 import { memoryStore } from '@exortek/apikey/stores';
-const store = memoryStore();
+const store = memoryStore({ maxKeys: 100_000 }); // the default
 ```
 
 In-process Map keyed by `id` with a reverse-index Map keyed by
@@ -41,6 +41,12 @@ In-process Map keyed by `id` with a reverse-index Map keyed by
 dev, single-node prod, and tests. Records are deep-copied on `put`,
 on `update` (the patch too) and on every read, so the caller never
 shares an array or object with the stored record.
+
+The store holds at most `maxKeys` records. When it is full, expired
+keys are reclaimed first; if every record is still live (revoked keys
+included), `createApiKey` is refused with `STORE_FULL` (503) rather than
+evicting someone's key. Once a key is revoked, `update` cannot clear or
+rewrite `revokedAt` / `revokedReason`, as with the Redis tombstone.
 
 ## `redisStore(client, options?)`
 
