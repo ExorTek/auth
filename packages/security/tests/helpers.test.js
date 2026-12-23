@@ -662,3 +662,11 @@ test('getClientIp: a trustProxy entry that is not an address or range throws', (
     );
   }
 });
+
+test('sanitizeFilename: removes bidi and zero-width characters, trims leading space, normalises', () => {
+  assert.equal(sanitizeFilename('weird\u202egnp.exe'), 'weirdgnp.exe');
+  assert.equal(sanitizeFilename(' leading.txt '), 'leading.txt');
+  assert.equal(sanitizeFilename('a\u200bb\u2066c\ufeff\u0085.txt'), 'abc.txt');
+  assert.equal(sanitizeFilename('cafe\u0301.txt'), 'caf\u00e9.txt');
+  assert.equal(sanitizeFilename('\u202e'), 'file');
+});
