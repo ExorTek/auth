@@ -139,3 +139,35 @@ test('sign: a payload JSON cannot serialise is INVALID_PAYLOAD', async () => {
     await assert.rejects(() => sign(payload, SECRET, { alg: 'HS256' }), isCode(ErrorCode.INVALID_PAYLOAD));
   }
 });
+
+test('verify options: limits must be positive integers and knownCriticalHeaders a list of names', async () => {
+  const token = forge({ alg: 'HS256' });
+  const jws = { payload: b64uJson({ a: 1 }), protected: b64uJson({ alg: 'HS256' }) };
+  jws.signature = createHmac('sha256', SECRET).update(`${jws.protected}.${jws.payload}`).digest('base64url');
+  for (const bad of ['8kb', '8192', Number.NaN, -1, 1.5, 0]) {
+    await assert.rejects(
+      () => verify(token, SECRET, { alg: ['HS256'], maxTokenSize: bad }),
+      isCode(ErrorCode.INVALID_ARGUMENT),
+      `maxTokenSize=${bad}`,
+    );
+    await assert.rejects(
+      () => verifyJson(jws, SECRET, { alg: ['HS256'], maxTokenSize: bad }),
+      isCode(ErrorCode.INVALID_ARGUMENT),
+    );
+    await assert.rejects(
+      () => verifyJson(jws, SECRET, { alg: ['HS256'], maxSignatures: bad }),
+      isCode(ErrorCode.INVALID_ARGUMENT),
+      `maxSignatures=${bad}`,
+    );
+  }
+  for (const bad of ['exp', 5, [1], { a: 1 }]) {
+    await assert.rejects(
+      () => verify(token, SECRET, { alg: ['HS256'], knownCriticalHeaders: bad }),
+      isCode(ErrorCode.INVALID_ARGUMENT),
+      `knownCriticalHeaders=${JSON.stringify(bad)}`,
+    );
+  }
+  const critToken = forge({ alg: 'HS256', crit: ['exp'], exp: 1 });
+  await verify(critToken, SECRET, { alg: ['HS256'], knownCriticalHeaders: new Set(['exp']) });
+  await verify(critToken, SECRET, { alg: ['HS256'], knownCriticalHeaders: ['exp'] });
+});

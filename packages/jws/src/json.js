@@ -13,13 +13,14 @@ import { isArray, isObject, isString } from '@exortek/shared/predicates';
 import { DEFAULT_MAX_JSON_SIZE, assertTokenSize } from '@exortek/shared/token-size';
 
 import { JwsError, ErrorCode } from './internal/errors.js';
-import { assertNonEmptyString } from './internal/guards.js';
+import { assertNonEmptyString, assertPositiveInt } from './internal/guards.js';
 import { lookup as lookupAlg } from './internal/algorithms.js';
 import { normalizeKey } from './internal/keys.js';
 import { assertSignSide as assertCritSign, assertVerifySide as assertCritVerify, resolveB64 } from './internal/crit.js';
 import { encode as b64uEncode, decode as b64uDecode, decodeJson as b64uDecodeJson } from './internal/base64url.js';
 import { buildProtectedHeader, payloadBytes, signWith } from './internal/signing.js';
 import { requireAllowlist, assertHeaderShape } from './internal/allowlist.js';
+import { readVerifyLimits } from './internal/options.js';
 import { resolveKey } from './internal/resolver.js';
 
 const DEFAULT_MAX_SIGNATURES = 8;
@@ -121,7 +122,7 @@ export async function verifyJson(jwsJson, keyish, options) {
   // signature verification, and the payload is decoded up front.
   assertTokenSize(
     JSON.stringify(jwsJson),
-    options?.maxTokenSize ?? DEFAULT_MAX_JSON_SIZE,
+    readVerifyLimits(options, 'verifyJson', DEFAULT_MAX_JSON_SIZE),
     (bytes, max) =>
       new JwsError(ErrorCode.TOKEN_TOO_LARGE, `verifyJson: JWS is ${bytes} bytes, exceeds maxTokenSize=${max}`),
   );
@@ -129,7 +130,8 @@ export async function verifyJson(jwsJson, keyish, options) {
   if (sigList.length === 0) {
     throw new JwsError(ErrorCode.INVALID_TOKEN, 'verifyJson: JWS carries no signatures');
   }
-  const maxSignatures = options?.maxSignatures ?? DEFAULT_MAX_SIGNATURES;
+  const maxSignatures = options.maxSignatures ?? DEFAULT_MAX_SIGNATURES;
+  assertPositiveInt(maxSignatures, 'verifyJson.options.maxSignatures');
   if (sigList.length > maxSignatures) {
     throw new JwsError(
       ErrorCode.INVALID_TOKEN,
