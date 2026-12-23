@@ -2,6 +2,7 @@ import {
   makeAssertNonEmptyString,
   makeAssertNonNegativeInt,
   makeAssertObject,
+  makeAssertPositiveInt,
   makeInvalidArgument,
 } from '@exortek/shared/asserts';
 import { parseDuration } from '@exortek/shared/duration';
@@ -19,6 +20,7 @@ export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 export const assertObject = makeAssertObject(wrap);
 export const invalidArgument = makeInvalidArgument(wrap);
 export const assertNonNegativeInt = makeAssertNonNegativeInt(wrap);
+export const assertPositiveInt = makeAssertPositiveInt(wrap);
 
 /**
  * Parse a duration option (`'10m'`, or a number of milliseconds) that must

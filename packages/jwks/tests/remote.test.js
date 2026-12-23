@@ -740,7 +740,7 @@ describe('createRemoteJWKS — numeric options are type-checked', () => {
   const BAD = ['1mb', '5000', NaN, -1, 1.5, Infinity, null, true];
 
   for (const name of ['maxResponseSize', 'timeout', 'cooldownMs', 'maxCacheKeys']) {
-    test(`${name} must be a non-negative safe integer`, () => {
+    test(`${name} must be a safe integer in range`, () => {
       for (const value of BAD) {
         assert.throws(
           () => createRemoteJWKS('https://example.com/jwks', { [name]: value }),
@@ -748,7 +748,11 @@ describe('createRemoteJWKS — numeric options are type-checked', () => {
           `${name}=${String(value)}`,
         );
       }
-      assert.equal(typeof createRemoteJWKS('https://example.com/jwks', { [name]: 0 }), 'function');
+      // 0 is a valid cooldown / cache size; a 0 ms timeout or a 0-byte cap
+      // could never fetch anything and is refused.
+      if (name === 'cooldownMs' || name === 'maxCacheKeys') {
+        assert.equal(typeof createRemoteJWKS('https://example.com/jwks', { [name]: 0 }), 'function');
+      }
     });
   }
 
@@ -925,4 +929,14 @@ describe('resolver — a key that validates but cannot be imported', () => {
     assert.ok(err instanceof JwksError, String(err));
     assert.equal(err.code, ErrorCode.KEY_NOT_FOUND);
   });
+});
+
+test('a zero or out-of-range timeout or maxResponseSize is INVALID_ARGUMENT at creation', () => {
+  for (const options of [{ timeout: 0 }, { timeout: 2 ** 31 }, { maxResponseSize: 0 }]) {
+    assert.throws(
+      () => createRemoteJWKS('https://example.com/jwks', options),
+      err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT,
+      JSON.stringify(options),
+    );
+  }
 });
