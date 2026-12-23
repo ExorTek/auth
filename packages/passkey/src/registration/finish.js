@@ -14,7 +14,7 @@
  */
 
 import { ALGORITHMS, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
-import { consumePasskeyChallenge } from '../internal/challenge.js';
+import { consumePasskeyChallenge, registrationStep } from '../internal/challenge.js';
 import {
   assertCeremonyConfig,
   assertCredentialEnvelope,
@@ -91,6 +91,11 @@ function assertRegistrationConfig(options) {
  * @param {string | Buffer} params.challengeSecret
  * @param {import('@exortek/challenge').IncrStore} params.challengeStore
  * @param {string} [params.expectedUserId]
+ * @param {boolean} [params.conditional=false]
+ *   Finish a conditional create started with `begin({ conditional: true })`:
+ *   UP may be 0 and `requireUserVerification` defaults to false. Only a
+ *   challenge issued as conditional is accepted, and such a challenge is
+ *   accepted only here.
  * @param {boolean} [params.requireUserVerification=true]
  * @param {boolean} [params.requireBackupEligible=false]
  * @param {boolean} [params.requireBackedUp=false]
@@ -193,7 +198,8 @@ export async function finish(params) {
     challengeSecret,
     challengeStore,
     expectedUserId,
-    requireUserVerification = true,
+    conditional = false,
+    requireUserVerification = conditional !== true,
     requireBackupEligible = false,
     requireBackedUp = false,
     allowCrossOriginCeremony = false,
@@ -219,7 +225,7 @@ export async function finish(params) {
   const attestationOptions = normaliseFormatConfig(attestationOptionsOption, 'attestationOptions');
 
   assertCredentialEnvelope(response, CALLER);
-  assertCeremonyConfig(params, CALLER, ['requireTrustAnchor', 'allowWeakCertAlgorithms']);
+  assertCeremonyConfig(params, CALLER, ['conditional', 'requireTrustAnchor', 'allowWeakCertAlgorithms']);
   assertRegistrationConfig({
     supportedAlgorithms,
     allowedAttestationFormats,
@@ -255,7 +261,7 @@ export async function finish(params) {
     challengeBase64UrlFromClient: clientData.challengeBase64Url,
     secret: challengeSecret,
     store: challengeStore,
-    step: 'register',
+    step: registrationStep(conditional),
     userId: expectedUserId,
     prefix: challengePrefix,
   });
@@ -276,7 +282,7 @@ export async function finish(params) {
   const rpId = verifyRpAndFlags(
     authData,
     expectedRpId,
-    { requireUserVerification, requireBackupEligible, requireBackedUp },
+    { requireUserPresence: !conditional, requireUserVerification, requireBackupEligible, requireBackedUp },
     CALLER,
   );
   const algorithm = assertSupportedAlgorithm(authData.attestedCredentialData, supportedAlgorithms);

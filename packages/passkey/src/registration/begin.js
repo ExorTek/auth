@@ -12,7 +12,7 @@
  */
 
 import * as base64url from '../internal/base64url.js';
-import { issuePasskeyChallenge } from '../internal/challenge.js';
+import { issuePasskeyChallenge, registrationStep } from '../internal/challenge.js';
 import { buildRegistrationExtensions } from '../webauthn/extensions.js';
 import { ALGORITHMS, DEFAULT_SUPPORTED_ALGORITHMS } from '../cose/key.js';
 import {
@@ -110,11 +110,18 @@ function checkExcludeCredentials(list) {
  * @param {Array<{ id: string | Uint8Array, type?: string, transports?: string[] }>} [params.excludeCredentials]
  * @param {object} [params.extensions]
  * @param {number[]} [params.supportedAlgorithms]
+ * @param {boolean} [params.conditional=false]
+ *   Conditional create (an automatic passkey upgrade after a password
+ *   login). The result carries `mediation: 'conditional'` to pass to the
+ *   browser beside the options, `navigator.credentials.create({ publicKey,
+ *   mediation })`, and the challenge is marked so that only
+ *   `registration.finish({ conditional: true })` accepts it.
  * @param {string | number} [params.challengeExpiresIn='5m']
  * @param {string} [params.challengePrefix]
  * @returns {Promise<{
  *   options: Record<string, unknown>,
  *   challengeToken: string,
+ *   mediation?: 'conditional',
  * }>}
  */
 export async function begin(params) {
@@ -132,6 +139,10 @@ export async function begin(params) {
     );
   }
   assertChallengeConfig(params, 'registration.begin');
+  if (params.conditional !== undefined && !isBoolean(params.conditional)) {
+    throw invalidArgument('registration.begin: conditional must be a boolean');
+  }
+  const conditional = params.conditional === true;
 
   const attestation = params.attestation ?? 'none';
   if (!ATTESTATION_VALUES.has(attestation)) {
@@ -160,7 +171,7 @@ export async function begin(params) {
   const { challengeToken, challengeBase64Url } = await issuePasskeyChallenge({
     secret: params.challengeSecret,
     store: params.challengeStore,
-    step: 'register',
+    step: registrationStep(conditional),
     userId: user.id,
     expiresIn: params.challengeExpiresIn ?? DEFAULT_CHALLENGE_TTL,
     prefix: params.challengePrefix,
@@ -191,5 +202,7 @@ export async function begin(params) {
     options.extensions = extensions;
   }
 
-  return { options, challengeToken };
+  return conditional
+    ? { options, challengeToken, mediation: /** @type {const} */ ('conditional') }
+    : { options, challengeToken };
 }

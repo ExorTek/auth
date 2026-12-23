@@ -51,6 +51,18 @@ async function asPasskeyError(call) {
 }
 
 /**
+ * The challenge step of a registration. A conditional create (no user
+ * gesture, UP may be 0) gets its own step, so a token issued for a regular
+ * registration cannot be finished as conditional, nor the other way round.
+ *
+ * @param {boolean} conditional
+ * @returns {'register' | 'register-conditional'}
+ */
+export function registrationStep(conditional) {
+  return conditional ? 'register-conditional' : 'register';
+}
+
+/**
  * Decode a challenge-lib token's payload without verifying the MAC.
  * We only use this at `begin` time — the token was just minted, so
  * we can trust ourselves. Verification happens at `finish` time via

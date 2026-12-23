@@ -28,8 +28,9 @@ registration.begin({
   extensions?: { credProps?, largeBlob?, prf?, hmacCreateSecret?, minPinLength?,
                  credentialProtectionPolicy?, appidExclude? },
   supportedAlgorithms?: number[],                    // default [-8, -7, -257]; also -9 (ESP256), -19 (Ed25519), -53 (Ed448)
+  conditional?: boolean,                             // conditional create; see below
   challengeExpiresIn?: string | number,              // default '5m'
-}): Promise<{ options: object, challengeToken: string }>
+}): Promise<{ options: object, challengeToken: string, mediation?: 'conditional' }>
 ```
 
 Store `challengeToken` on the server (session, encrypted cookie) so
@@ -50,7 +51,8 @@ registration.finish({
   expectedOrigin,              // string | string[] | RegExp (a RegExp must match the whole origin)
   challengeSecret, challengeStore,
   expectedUserId?,             // bind to the logged-in user
-  requireUserVerification?: boolean,   // default true
+  conditional?: boolean,               // finish a conditional create; see below
+  requireUserVerification?: boolean,   // default true (false with conditional)
   requireBackupEligible?: boolean,     // default false
   requireBackedUp?: boolean,           // default false
   allowCrossOriginCeremony?: boolean,  // default false; see below
@@ -71,6 +73,9 @@ registration.finish({
   userHandle?: string,  // base64url of the user.id begin() encoded — store it, pass it back as credential.userHandle
   aaguid: string, deviceType: 'singleDevice' | 'multiDevice',
   backedUp: boolean,
+  userPresent: boolean, userVerified: boolean,      // the UP / UV flags
+  authenticatorAttachment?: 'platform' | 'cross-platform', // as the client reported it
+  residentKey?: boolean,      // credProps.rk; undefined when the client does not know
   attestation: { format, trustPath, aaguidExtensionOk?, certChain? },
   extensionResults: { client, authenticator },
   clientData: { origin, crossOrigin, topOrigin? },
@@ -81,6 +86,31 @@ registration.finish({
 Persist `credential` (at minimum `id`, `publicKeyBase64Url`, `algorithm`,
 `counter`, `transports`). `publicKeyBase64Url` is a plain string, so it
 survives a JSON/JSONB column; the `Map` and `KeyObject` forms do not.
+
+## Conditional create
+
+A conditional create upgrades a user who just signed in with a password to a
+passkey without a dialog (Chrome, Safari 18+). The browser creates the
+credential without a user gesture, so the response may have UP = 0 (WebAuthn
+L3 §7.1).
+
+```js
+// server
+const { options, challengeToken, mediation } = await registration.begin({ ...params, conditional: true });
+// browser
+const credential = await navigator.credentials.create({
+  publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options),
+  mediation, // 'conditional'
+});
+// server
+const result = await registration.finish({ ...params, conditional: true });
+```
+
+`finish({ conditional: true })` accepts UP = 0 and defaults
+`requireUserVerification` to `false` (pass `true` to keep it). The challenge
+is marked at `begin`: a token issued for a regular registration fails with
+`CHALLENGE_INVALID` when finished as conditional, and the reverse too, so a
+client cannot opt out of user presence on a regular registration.
 
 ## Cross-origin ceremonies
 

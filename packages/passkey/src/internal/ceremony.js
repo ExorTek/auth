@@ -215,7 +215,7 @@ export function verifyClientData(params, caller) {
  *
  * @param {import('../webauthn/auth-data.js').ParsedAuthData} authData
  * @param {string | string[]} expectedRpId
- * @param {{ requireUserVerification: boolean, requireBackupEligible: boolean, requireBackedUp: boolean }} policy
+ * @param {{ requireUserPresence?: boolean, requireUserVerification: boolean, requireBackupEligible: boolean, requireBackedUp: boolean }} policy
  * @param {string} caller
  * @returns {string} the RP ID that matched
  */
