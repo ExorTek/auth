@@ -153,6 +153,8 @@ export function createRemoteJWKS(uri, options = {}) {
   let inflightFetch = null;
   /** @type {Error | null} outcome of the most recent fetch; null after a success */
   let lastFetchError = null;
+  /** a reload() failed: the cached set counts as stale until a fetch succeeds */
+  let reloadFailed = false;
 
   /**
    * Fetch the remote JWKS document. Concurrent callers coalesce onto a
@@ -215,6 +217,7 @@ export function createRemoteJWKS(uri, options = {}) {
       keyObjectCache.clear();
       cachedAt = Date.now();
       lastFetchError = null;
+      reloadFailed = false;
     }
 
     inflightFetch = doFetch()
@@ -232,7 +235,7 @@ export function createRemoteJWKS(uri, options = {}) {
 
   /** @returns {boolean} */
   function isCacheStale() {
-    return !jwksCache || !cacheEnabled || Date.now() - cachedAt > cacheTtl;
+    return !jwksCache || !cacheEnabled || reloadFailed || Date.now() - cachedAt > cacheTtl;
   }
 
   /** @returns {boolean} */
@@ -405,11 +408,25 @@ export function createRemoteJWKS(uri, options = {}) {
     );
   }
 
-  /** Force-clear the cache and re-fetch the remote JWKS endpoint. */
+  /**
+   * Re-fetch the remote JWKS endpoint now, ignoring `cacheTtl` and the
+   * cooldown. The working key set is replaced only when the fetch succeeds.
+   * When it fails the set counts as stale: it is served only under
+   * `staleWhileError` (within `maxStale`). A fetch already in flight is
+   * awaited first, then a new one starts.
+   *
+   * @returns {Promise<void>}
+   */
   resolver.reload = async function reload() {
-    keyObjectCache.clear();
-    jwksCache = null;
-    await fetchJWKS();
+    while (inflightFetch) {
+      await inflightFetch.catch(() => {});
+    }
+    try {
+      await fetchJWKS();
+    } catch (err) {
+      reloadFailed = true;
+      throw err;
+    }
   };
 
   /** @returns {string[]} The `kid` values currently held in cache. */

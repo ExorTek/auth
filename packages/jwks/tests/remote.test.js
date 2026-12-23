@@ -821,3 +821,65 @@ describe('createRemoteJWKS — allowHost is awaited and checked before every fet
     assert.equal(fn.mock.callCount(), 0);
   });
 });
+
+describe('resolver.reload — the working key set survives a failed reload', () => {
+  afterEach(() => mock.restoreAll());
+
+  const down = () => ({ ok: false, status: 503, headers: new Map(), text: async () => '' });
+
+  test('with staleWhileError the old keys keep resolving after reload() fails', async () => {
+    let healthy = true;
+    mockFetch(async () => (healthy ? okResponse(fakeJwksResponse()) : down()));
+    const resolver = createRemoteJWKS('https://example.com/jwks', { staleWhileError: true });
+    await resolver({ kid: 'k1', alg: 'ES256' });
+    healthy = false;
+    await assert.rejects(resolver.reload(), { code: ErrorCode.FETCH_FAILED });
+    assert.deepEqual(resolver.cachedKids(), ['k1']);
+    assert.equal((await resolver({ kid: 'k1', alg: 'ES256' })).type, 'public');
+  });
+
+  test('without staleWhileError a failed reload() is reported by the next resolve', async () => {
+    let healthy = true;
+    mockFetch(async () => (healthy ? okResponse(fakeJwksResponse()) : down()));
+    const resolver = createRemoteJWKS('https://example.com/jwks');
+    await resolver({ kid: 'k1', alg: 'ES256' });
+    healthy = false;
+    await assert.rejects(resolver.reload(), { code: ErrorCode.FETCH_FAILED });
+    await assert.rejects(resolver({ kid: 'k1', alg: 'ES256' }), { code: ErrorCode.FETCH_FAILED });
+  });
+
+  test('once the endpoint is back, the next resolve after the cooldown fetches again', async () => {
+    let healthy = true;
+    const fn = mockFetch(async () => (healthy ? okResponse(fakeJwksResponse()) : down()));
+    const resolver = createRemoteJWKS('https://example.com/jwks', { cooldownMs: 0 });
+    await resolver({ kid: 'k1', alg: 'ES256' });
+    healthy = false;
+    await assert.rejects(resolver.reload());
+    healthy = true;
+    assert.equal((await resolver({ kid: 'k1', alg: 'ES256' })).type, 'public');
+    assert.equal(fn.mock.callCount(), 3);
+  });
+
+  test('reload() during an in-flight fetch waits for it, then fetches again', async () => {
+    /** @type {(v: unknown) => void} */
+    let release = () => {};
+    let calls = 0;
+    mockFetch(async () => {
+      calls += 1;
+      if (calls === 1) {
+        await new Promise(r => {
+          release = r;
+        });
+      }
+      return okResponse(fakeJwksResponse());
+    });
+    const resolver = createRemoteJWKS('https://example.com/jwks');
+    const first = resolver({ kid: 'k1', alg: 'ES256' });
+    await new Promise(r => setImmediate(r));
+    const reloading = resolver.reload();
+    release(undefined);
+    await first;
+    await reloading;
+    assert.equal(calls, 2);
+  });
+});
