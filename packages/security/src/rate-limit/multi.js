@@ -1,4 +1,4 @@
-import { isArray } from '@exortek/shared/predicates';
+import { isArray, isFunction } from '@exortek/shared/predicates';
 
 import { invalidArgument } from '../internal/guards.js';
 import { assertLimiter } from './options.js';
@@ -25,6 +25,13 @@ export function multi(config) {
   const limiters = config.limiters;
 
   return {
+    // Reset or refund every layer that supports it.
+    async reset(input) {
+      await Promise.all(limiters.map(l => (isFunction(l.reset) ? l.reset(input) : undefined)));
+    },
+    async refund(input) {
+      await Promise.all(limiters.map(l => (isFunction(l.refund) ? l.refund(input) : undefined)));
+    },
     async check(input) {
       // The checks run concurrently and each records the hit in its own store,
       // so a request that one limiter denies (or a check that throws) still

@@ -1,3 +1,5 @@
+import { isFunction } from '@exortek/shared/predicates';
+
 import { invalidArgument } from '../internal/guards.js';
 import { parseDuration } from './duration.js';
 import { assertKey, assertLimiter, assertStore, namespacePrefix } from './options.js';
@@ -48,6 +50,20 @@ export function withBan(limiter, options) {
   const ns = namespacePrefix({ name: options.name ?? inherited }, 'withBan', '');
 
   return {
+    // Reset the wrapped limiter and forget the key's violations and ban.
+    async reset(input) {
+      assertKey(input, 'rateLimit.withBan.reset');
+      await Promise.all([
+        isFunction(limiter.reset) ? limiter.reset(input) : undefined,
+        store.delete?.(`bs:${ns}v:${input.key}`),
+        store.delete?.(`bs:${ns}b:${input.key}`),
+      ]);
+    },
+    async refund(input) {
+      if (isFunction(limiter.refund)) {
+        await limiter.refund(input);
+      }
+    },
     async check(input) {
       assertKey(input, 'rateLimit.withBan.check');
       const banKey = `bs:${ns}b:${input.key}`;

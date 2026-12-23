@@ -50,6 +50,16 @@ Every `check()` returns:
 
 Middleware translates this into `429` + `Retry-After` + standard `X-RateLimit-*` response headers.
 
+## `reset` and `refund`
+
+```ts
+limiter.reset({ key }): Promise<void>   // every algorithm, multi, withBan
+limiter.refund({ key }): Promise<void>  // fixed, sliding, and multi / withBan over them
+```
+
+`reset` forgets the key's hits, as after a correct password; on `withBan` it also clears the key's violations and ban.
+`refund` gives back the latest hit, for a request that should not have counted.
+
 ## `fixed`
 
 ```ts
@@ -148,9 +158,21 @@ A `sliding` limiter for password and one-time-code endpoints: 5 attempts per 15 
 by the account being tried as well as by client IP.
 
 ```js
-const limiter = rateLimit.presets.login({ store: rateLimit.stores.memory() });
-await limiter.check({ key: `${ip}:${email}` });
+const login = rateLimit.presets.login({ store: rateLimit.stores.memory() });
+
+const verdict = await login.check({ key: `acct:${email}` });
+if (!verdict.allowed) return res.status(429).set('Retry-After', String(verdict.retryAfter)).end();
+if (await passwordOk(email, password)) await login.reset({ key: `acct:${email}` });
 ```
+
+Every attempt counts, the successful ones too, so call `reset` after a correct password; otherwise a user who signs in
+five times in a quarter of an hour is locked out.
+
+<Callout type="warning">
+  A key per account lets anyone who knows the account name lock its owner out for the window. That is the price of
+  stopping a distributed guess at one account. Put a per-IP layer in front of it so one client cannot burn every
+  account's budget: `multi({ limiters: [byIp, byAccount] })`.
+</Callout>
 
 ## `multi`
 

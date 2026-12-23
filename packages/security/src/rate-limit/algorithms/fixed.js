@@ -1,5 +1,6 @@
 import { parseDuration } from '../duration.js';
 import { assertLimiterOptions, assertKey, namespacePrefix } from '../options.js';
+import { refundHit } from './counter.js';
 
 /**
  * Fixed-window rate limiter.
@@ -22,14 +23,26 @@ export function fixed(config) {
   // Reported on every result so header presets can state the quota.
   const quota = { limit, window: windowMs / 1000 };
 
+  const keyOf = (/** @type {string} */ key, /** @type {number} */ bucketId) => `f:${ns}${key}:${bucketId}`;
+
   return {
     namespace: ns,
+    // Forget the key's hits in the current window (a correct password, say).
+    async reset(input) {
+      assertKey(input, 'limiter.reset');
+      await store.delete(keyOf(input.key, Math.floor(Date.now() / windowMs)));
+    },
+    // Give back one hit, for a request that should not have counted.
+    async refund(input) {
+      assertKey(input, 'limiter.refund');
+      await refundHit(store, keyOf(input.key, Math.floor(Date.now() / windowMs)));
+    },
     async check(input) {
       assertKey(input);
       const { key } = input;
       const now = Date.now();
       const bucketId = Math.floor(now / windowMs);
-      const storeKey = `f:${ns}${key}:${bucketId}`;
+      const storeKey = keyOf(key, bucketId);
       const { count } = await store.incr(storeKey, windowMs, { limit });
       // The budget returns when the bucket id changes, not when the store
       // entry (first hit + windowMs) expires.

@@ -97,6 +97,12 @@ import { presets } from './presets.js';
  *
  * @typedef {object} Limiter
  * @property {(input: CheckInput) => Promise<LimiterResult>} check
+ * @property {(input: CheckInput) => Promise<void>} [reset]
+ *   Forget the key's hits, as after a correct password: every algorithm,
+ *   `multi()` (each layer) and `withBan()` (also its violations and ban).
+ * @property {(input: CheckInput) => Promise<void>} [refund]
+ *   Give back the key's latest hit (`fixed`, `sliding`, and `multi()` /
+ *   `withBan()` over them), for a request that should not have counted.
  * @property {string} [namespace]  Key prefix (`<name>:`) this limiter writes under; empty with `name: false`.
  */
 

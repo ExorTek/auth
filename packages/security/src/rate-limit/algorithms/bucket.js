@@ -69,6 +69,11 @@ export function createBucketLimiter({ kind, capacity, ratePerSec, store, ns }) {
 
   return {
     namespace: ns,
+    // Refill the key's bucket.
+    async reset(input) {
+      assertKey(input, 'limiter.reset');
+      await store.delete(`${prefix}:${ns}${input.key}`);
+    },
     async check(input) {
       assertKey(input);
       const { key } = input;

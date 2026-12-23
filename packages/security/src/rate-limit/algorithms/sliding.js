@@ -2,6 +2,7 @@ import { isFunction } from '@exortek/shared/predicates';
 
 import { parseDuration } from '../duration.js';
 import { assertLimiterOptions, assertKey, namespacePrefix } from '../options.js';
+import { refundHit } from './counter.js';
 
 /**
  * Interpolated sliding-window rate limiter.
@@ -27,8 +28,22 @@ export function sliding(config) {
   const ns = namespacePrefix(config, 'sliding', `${limit}-${windowMs}`);
   const quota = { limit, window: windowMs / 1000 };
 
+  const keyOf = (/** @type {string} */ key, /** @type {number} */ bucketId) => `s:${ns}${key}:${bucketId}`;
+
   return {
     namespace: ns,
+    // Forget the key's hits: the current window and the previous one, whose
+    // weighted share still counts.
+    async reset(input) {
+      assertKey(input, 'limiter.reset');
+      const bucketId = Math.floor(Date.now() / windowMs);
+      await Promise.all([store.delete(keyOf(input.key, bucketId)), store.delete(keyOf(input.key, bucketId - 1))]);
+    },
+    // Give back one hit, for a request that should not have counted.
+    async refund(input) {
+      assertKey(input, 'limiter.refund');
+      await refundHit(store, keyOf(input.key, Math.floor(Date.now() / windowMs)));
+    },
     async check(input) {
       assertKey(input);
       const { key } = input;
@@ -37,8 +52,8 @@ export function sliding(config) {
       const previousBucket = currentBucket - 1;
       const positionInWindow = (now % windowMs) / windowMs; // 0..1
 
-      const currentKey = `s:${ns}${key}:${currentBucket}`;
-      const previousKey = `s:${ns}${key}:${previousBucket}`;
+      const currentKey = keyOf(key, currentBucket);
+      const previousKey = keyOf(key, previousBucket);
 
       // Tentatively count the new request in the current bucket. If it
       // exceeds the interpolated limit, roll back so the counter doesn't
