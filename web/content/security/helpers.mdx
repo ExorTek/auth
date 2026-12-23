@@ -67,7 +67,9 @@ included, with IPv4-mapped IPv6 (`::ffff:10.0.0.1`) folded to IPv4. Only `X-Forw
 - `trustProxy: true` — trust every hop and return the **left-most** XFF entry. **Spoofable unless the first proxy
   strips inbound XFF headers** — prefer `trustProxy: string[]` or `proxyCount` in production.
 - `trustProxy: string[]` — skip addresses in the set, starting with the socket peer, and return the first untrusted
-  one (the furthest address when every hop is trusted).
+  one (the furthest address when every hop is trusted). Entries are IP addresses, CIDR ranges (`10.0.0.0/8`,
+  `fd00::/8`) or Express's names `loopback`, `linklocal` and `uniquelocal`, so the list you give Express's
+  `trust proxy` works here too. IPv6 is compared as an address, not as text; any other entry throws `INVALID_ARGUMENT`.
 - `proxyCount: N` — exactly Express's `trust proxy: N`: the N hops closest to Node, counting the socket peer as the
   first, are trusted and the next address out is the client. `0` returns the socket peer; a chain shorter than N
   returns its furthest address. Must be a non-negative integer. Wins over `trustProxy` when both are set.

@@ -635,3 +635,30 @@ test('sanitizeParams: a __proto__ key cannot rewrite the result prototype', () =
   assert.equal(Object.getPrototypeOf(out), Object.prototype);
   assert.deepEqual(Object.keys(out), ['a']);
 });
+
+test('getClientIp: trustProxy takes CIDR ranges, Express names and IPv6 in any spelling', () => {
+  const req = {
+    socket: { remoteAddress: '10.0.0.1' },
+    headers: { 'x-forwarded-for': '1.1.1.1, 198.51.100.7' },
+  };
+  assert.equal(getClientIp(req, { trustProxy: ['10.0.0.0/8'] }), '198.51.100.7');
+  assert.equal(getClientIp(req, { trustProxy: ['uniquelocal'] }), '198.51.100.7');
+  assert.equal(getClientIp(req, { trustProxy: ['10.0.0.0/8', '198.51.100.0/24'] }), '1.1.1.1');
+  const v6 = { socket: { remoteAddress: '2001:db8::1' }, headers: { 'x-forwarded-for': '203.0.113.9' } };
+  assert.equal(getClientIp(v6, { trustProxy: ['2001:DB8::1'] }), '203.0.113.9');
+  assert.equal(getClientIp(v6, { trustProxy: ['2001:db8::/32'] }), '203.0.113.9');
+  // A forwarded value that is not an address is never trusted.
+  const junk = { socket: { remoteAddress: '10.0.0.1' }, headers: { 'x-forwarded-for': 'unknown' } };
+  assert.equal(getClientIp(junk, { trustProxy: ['10.0.0.0/8'] }), 'unknown');
+});
+
+test('getClientIp: a trustProxy entry that is not an address or range throws', () => {
+  const req = { socket: { remoteAddress: '10.0.0.1' }, headers: {} };
+  for (const entry of ['nonsense', '10.0.0.0/33', '10.0.0.0/x', '::1/129', 42]) {
+    assert.throws(
+      () => getClientIp(req, { trustProxy: [entry] }),
+      err => err instanceof SecurityError && err.code === 'INVALID_ARGUMENT',
+      String(entry),
+    );
+  }
+});

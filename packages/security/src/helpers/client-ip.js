@@ -1,3 +1,5 @@
+import { BlockList, isIP } from 'node:net';
+
 import { unmapIpv4 } from '@exortek/shared/ip';
 import { isArray, isInteger, isString } from '@exortek/shared/predicates';
 
@@ -23,7 +25,12 @@ import { invalidArgument } from '../internal/guards.js';
  * | ------------------ | ------------------------------------------------------------------------------------------- |
  * | `false` (default)  | Ignore forwarding headers; return `socket.remoteAddress`. Only correct when Node is edge-facing. |
  * | `true`             | Trust every hop. Returns the left-most entry — **spoofable unless the first proxy strips inbound XFF**. |
- * | `string[]`         | Skip addresses in the set (starting with the socket peer); return the first untrusted one.  |
+ * | `string[]`         | Skip addresses in the list (starting with the socket peer); return the first untrusted one. |
+ *
+ * A `trustProxy` list holds IP addresses, CIDR ranges (`10.0.0.0/8`,
+ * `fd00::/8`) and the names Express accepts for its `trust proxy` setting:
+ * `loopback`, `linklocal`, `uniquelocal`. IPv6 is compared as an address,
+ * not as text. Any other entry throws `INVALID_ARGUMENT`.
  *
  * ### `proxyCount`
  *
@@ -79,9 +86,9 @@ export function getClientIp(req, options = {}) {
     return addrs[Math.min(index, addrs.length - 1)];
   }
   if (isArray(trustProxy)) {
-    const trusted = new Set(trustProxy.map(normalizeIp));
+    const trusted = trustedList(trustProxy);
     for (const addr of addrs) {
-      if (!trusted.has(addr)) {
+      if (!isTrusted(trusted, addr)) {
         return addr;
       }
     }
@@ -132,4 +139,84 @@ function normalizeIp(addr) {
     return undefined;
   }
   return unmapIpv4(addr);
+}
+
+// The ranges behind the names Express's `trust proxy` setting accepts.
+/** @type {Record<string, string[]>} */
+const NAMED_RANGES = {
+  loopback: ['127.0.0.0/8', '::1/128'],
+  linklocal: ['169.254.0.0/16', 'fe80::/10'],
+  uniquelocal: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'],
+};
+
+/** @param {number} family */
+const familyName = family => (family === 6 ? 'ipv6' : 'ipv4');
+
+// Built once per list. The list is keyed by identity and checked against
+// its contents, so a list changed after first use is rebuilt.
+/** @type {WeakMap<unknown[], { signature: string, list: BlockList }>} */
+const compiledLists = new WeakMap();
+
+/**
+ * @param {unknown[]} entries
+ * @returns {BlockList}
+ */
+function trustedList(entries) {
+  const signature = entries.join('\n');
+  const cached = compiledLists.get(entries);
+  if (cached && cached.signature === signature) {
+    return cached.list;
+  }
+  const list = new BlockList();
+  for (const entry of entries) {
+    addTrusted(list, entry);
+  }
+  compiledLists.set(entries, { signature, list });
+  return list;
+}
+
+/**
+ * @param {BlockList} list
+ * @param {unknown} entry
+ */
+function addTrusted(list, entry) {
+  const fail = () =>
+    invalidArgument(
+      `getClientIp.options.trustProxy entries must be an IP address, a CIDR range or loopback / linklocal / uniquelocal; got ${JSON.stringify(entry) ?? String(entry)}`,
+    );
+  if (!isString(entry)) {
+    throw fail();
+  }
+  const named = NAMED_RANGES[entry.toLowerCase()];
+  if (named) {
+    for (const range of named) {
+      addTrusted(list, range);
+    }
+    return;
+  }
+  const slash = entry.indexOf('/');
+  const addr = unmapIpv4(slash === -1 ? entry : entry.slice(0, slash));
+  const family = isIP(addr);
+  if (family === 0) {
+    throw fail();
+  }
+  if (slash === -1) {
+    list.addAddress(addr, familyName(family));
+    return;
+  }
+  const prefix = entry.slice(slash + 1);
+  const bits = Number(prefix);
+  if (!/^\d{1,3}$/.test(prefix) || bits > (family === 6 ? 128 : 32)) {
+    throw fail();
+  }
+  list.addSubnet(addr, bits, familyName(family));
+}
+
+/**
+ * @param {BlockList} list
+ * @param {string} addr
+ */
+function isTrusted(list, addr) {
+  const family = isIP(addr);
+  return family !== 0 && list.check(addr, familyName(family));
 }
