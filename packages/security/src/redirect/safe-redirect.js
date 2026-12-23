@@ -177,14 +177,16 @@ function checkTarget(input, policy) {
     if (!allowRelative) {
       return unsafe(defaultTo, 'relative-not-allowed');
     }
-    // Encoded `/` or `\` survive the browser but become separators once a
-    // proxy or a later `res.redirect(req.path)` decodes them.
-    if (/%(2f|5c)/i.test(input)) {
-      return unsafe(defaultTo, 'illegal-chars');
-    }
     // Resolve dot segments the way the browser will: `/..//evil.com`
     // collapses to the protocol-relative `//evil.com`.
     const resolved = new URL(input, 'http://x');
+    // Encoded `/` or `\` in the path survive the browser but become
+    // separators once a proxy or a later `res.redirect(req.path)` decodes
+    // them. In the query string or fragment they are ordinary data (a
+    // nested return URL, an OAuth `redirect_uri`), so only the path is checked.
+    if (/%(2f|5c)/i.test(resolved.pathname)) {
+      return unsafe(defaultTo, 'illegal-chars');
+    }
     if (resolved.pathname.startsWith('//')) {
       return unsafe(defaultTo, 'protocol-relative');
     }

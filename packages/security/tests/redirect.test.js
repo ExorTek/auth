@@ -209,6 +209,23 @@ test('safeRedirect: encoded slashes and backslashes in relative paths are reject
   }
 });
 
+test('safeRedirect: encoded slashes in the query string or fragment are accepted', () => {
+  for (const input of [
+    '/login?next=%2Fdashboard',
+    '/search?q=a%2Fb',
+    '/oauth/authorize?redirect_uri=https%3A%2F%2Fapp.example.com%2Fcb&state=1',
+    '/docs#section%2Fone',
+    '/x?path=C:%5Cdir',
+  ]) {
+    const r = safeRedirect(input);
+    assert.equal(r.safe, true, input);
+    assert.equal(r.url, input);
+  }
+  for (const input of ['/a%5c..%5cb', '/x/%2F/evil.com', '/a%2Fb?next=%2Fok']) {
+    assert.equal(safeRedirect(input).reason, 'illegal-chars', input);
+  }
+});
+
 test('safeRedirect: relative paths are returned normalised', () => {
   assert.equal(safeRedirect('/a/./b/../c?x=1#frag').url, '/a/c?x=1#frag');
   assert.equal(safeRedirect('/dashboard?tab=orders&page=2').url, '/dashboard?tab=orders&page=2');
