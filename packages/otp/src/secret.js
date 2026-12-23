@@ -68,12 +68,9 @@ export function generateSecret(options = {}) {
       // Google Authenticator + Authy + 1Password strip padding from the
       // enrollment string, so we default to the same.
       return base32.encode(buffer);
-    case 'base32padded': {
+    case 'base32padded':
       // RFC 4648 padding: pad to a multiple of 8 characters with '='.
-      const raw = base32.encode(buffer);
-      const pad = (8 - (raw.length % 8)) % 8;
-      return raw + '='.repeat(pad);
-    }
+      return base32.encode(buffer, { padding: true });
     case 'hex':
       return buffer.toString('hex');
     case 'raw':
