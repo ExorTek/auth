@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import {
   assertBytesOrString,
   assertEncoding,
+  invalidArgument,
   assertOptionalObject,
   assertPositiveInt,
   requireSalt,
@@ -11,7 +12,7 @@ import {
 import { toBuffer } from '../internal/bytes.js';
 import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
 import { encodeOutput } from '../internal/output.js';
-import { SHA2_DIGESTS, isSha2Digest } from '../internal/digests.js';
+import { SHA2_BYTES, SHA2_DIGESTS, isSha2Digest } from '../internal/digests.js';
 import { hashName } from '../internal/hash-name.js';
 
 const pbkdf2Async = promisify(crypto.pbkdf2);
@@ -29,6 +30,8 @@ export const SUPPORTED_PBKDF2_HASHES = SHA2_DIGESTS;
  *                                                                   210000 for sha512. Higher = slower + safer.
  * @property {number}                            [keyLength=32]      Output key length in bytes.
  *                                                                   `32` matches AES-256 / HMAC-SHA-256.
+ *                                                                   Capped at `255 × hashLength`
+ *                                                                   (8160 bytes for sha256).
  * @property {'sha256' | 'sha384' | 'sha512'}    [hash='sha512']     Underlying HMAC hash. SHA-512 is
  *                                                                   marginally faster on 64-bit CPUs
  *                                                                   for the same security level.
@@ -59,7 +62,8 @@ export const SUPPORTED_PBKDF2_HASHES = SHA2_DIGESTS;
  * @returns {Promise<string | Buffer>}   Encoded key (Buffer by default).
  * @throws {CryptoError}   With code:
  *   - `INVALID_ARGUMENT` if `password` / `salt` types are wrong,
- *     `iterations` / `keyLength` are not positive integers
+ *     `iterations` / `keyLength` are not positive integers, or `keyLength`
+ *     exceeds `255 × hashLength`
  *   - `UNSUPPORTED_ALGORITHM` if `hash` is not one of {@link SUPPORTED_PBKDF2_HASHES}
  *
  * @example
@@ -92,6 +96,15 @@ export async function pbkdf2(password, options) {
   assertPositiveInt(iterations, 'options.iterations');
   const keyLength = options.keyLength ?? 32;
   assertPositiveInt(keyLength, 'options.keyLength');
+  // Every hashLen-sized block of output costs another full run of the
+  // iterations, and Node throws a raw RangeError past 2^31 - 1. Use the HKDF
+  // bound (255 × hashLen): far above any key size, and a typed error beyond.
+  const maxLength = 255 * SHA2_BYTES[/** @type {keyof typeof SHA2_BYTES} */ (hash)];
+  if (keyLength > maxLength) {
+    throw invalidArgument(
+      `options.keyLength ${keyLength} exceeds the maximum of ${maxLength} bytes for PBKDF2-${hash} (255 × ${maxLength / 255}). Derive one key and expand it with hkdf for more key material.`,
+    );
+  }
 
   const encoding = options.encoding ?? 'buffer';
   assertEncoding(encoding, 'options.encoding');
