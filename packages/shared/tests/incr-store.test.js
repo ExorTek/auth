@@ -53,6 +53,17 @@ describe('createMemoryIncrStore', () => {
     assert.equal((await store.incr('quiet', 60_000, { limit: 5 })).count, 1); // was evicted
   });
 
+  test('eviction prefers a fresh counter over one close to its limit', async () => {
+    store = createMemoryIncrStore({ maxKeys: 3 });
+    for (let i = 0; i < 3; i++) {
+      await store.incr('target', 60_000, { limit: 3 }); // at the limit, still evictable
+    }
+    for (let i = 0; i < 50; i++) {
+      await store.incr(`filler-${i}`, 60_000, { limit: 3 });
+    }
+    assert.equal((await store.incr('target', 60_000, { limit: 3 })).count, 4, 'the counter at its limit survived');
+  });
+
   test('a full store of over-limit counters refuses only the new key', async () => {
     store = createMemoryIncrStore({ maxKeys: 1 });
     await store.incr('a', 60_000, { limit: 0 });

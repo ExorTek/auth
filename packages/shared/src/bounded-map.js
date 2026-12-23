@@ -3,7 +3,9 @@
  *
  * When a new key arrives and the map is full:
  *   1. expired entries are reclaimed first (at most once a second);
- *   2. if still full, the oldest entry that is NOT protected is evicted;
+ *   2. if still full, the oldest entry that is NOT protected is evicted —
+ *      or, when the map has a `score`, the lowest-scored of the oldest
+ *      {@link EVICTION_SCAN} unprotected entries (ties go to the oldest);
  *   3. if every entry is protected, only the new key is refused with a
  *      `StoreFullError`. The store itself keeps working for existing keys.
  *
@@ -20,6 +22,9 @@ import { isFunction, isInteger } from './predicates.js';
 import { defaultWrap } from './asserts.js';
 
 export const STORE_FULL = 'STORE_FULL';
+
+/** How many of the oldest unprotected entries a scored eviction compares. */
+export const EVICTION_SCAN = 32;
 
 /**
  * Raised for a new key when the store is full of protected entries.
@@ -44,6 +49,9 @@ export function isStoreFull(err) {
  * @property {number} [maxKeys=10000]  Hard cap on entries.
  * @property {(entry: V, now: number) => boolean} isExpired  True when the entry may be dropped for free.
  * @property {(entry: V, now: number) => boolean} [isProtected]  True when the entry must never be evicted. Default: all entries.
+ * @property {(entry: V) => number} [score]  Eviction weight: the lowest-scored of the oldest
+ *   unprotected entries goes first, so an entry worth more (a counter close to its limit)
+ *   outlives filler written after it. Without it the oldest unprotected entry goes.
  * @property {(key: string, entry: V) => void} [onRemove]  Called for every entry that leaves through `delete`,
  *   expiry, a sweep or eviction, so a caller can keep a secondary index. Not called by `clear` or an overwrite.
  * @property {string} [name='store']  Used in the error message.
@@ -58,7 +66,7 @@ export function createBoundedMap(options, wrap) {
   const fail = wrap ?? defaultWrap;
   const maxKeys = options.maxKeys ?? 10_000;
   const name = options.name ?? 'store';
-  const { isExpired, onRemove } = options;
+  const { isExpired, onRemove, score } = options;
   const isProtected = options.isProtected ?? (() => true);
 
   if (!isInteger(maxKeys) || maxKeys < 1) {
@@ -69,6 +77,9 @@ export function createBoundedMap(options, wrap) {
   }
   if (!isFunction(isProtected)) {
     throw fail(`${name}.isProtected must be a function`);
+  }
+  if (score !== undefined && !isFunction(score)) {
+    throw fail(`${name}.score must be a function`);
   }
 
   /** @type {Map<string, V>} */
@@ -95,13 +106,32 @@ export function createBoundedMap(options, wrap) {
 
   function evictOne() {
     const now = Date.now();
+    /** @type {[string, V] | undefined} */
+    let victim;
+    let victimScore = Infinity;
+    let scanned = 0;
     for (const [key, entry] of map) {
-      if (!isProtected(entry, now)) {
-        remove(key, entry);
-        return true;
+      if (isProtected(entry, now)) {
+        continue;
+      }
+      if (!score) {
+        victim = [key, entry];
+        break;
+      }
+      const value = score(entry);
+      if (victim === undefined || value < victimScore) {
+        victim = [key, entry];
+        victimScore = value;
+      }
+      if (++scanned >= EVICTION_SCAN) {
+        break;
       }
     }
-    return false;
+    if (victim === undefined) {
+      return false;
+    }
+    remove(victim[0], victim[1]);
+    return true;
   }
 
   function ensureRoom() {
