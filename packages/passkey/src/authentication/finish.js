@@ -16,7 +16,7 @@
 
 import { parseAuthData } from '../webauthn/auth-data.js';
 import { algorithmForId, verifyCoseSignature } from '../cose/key.js';
-import { consumePasskeyChallenge } from '../internal/challenge.js';
+import { consumePasskeyChallenge, precheckPasskeyChallenge } from '../internal/challenge.js';
 import { concat } from '../internal/bytes.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
 import {
@@ -24,6 +24,7 @@ import {
   assertCredentialEnvelope,
   ceremonyResult,
   decodeB64uField,
+  FIELD_LIMITS,
   sha256,
   verifyClientData,
   verifyRpAndFlags,
@@ -91,10 +92,17 @@ function assertCredentialOwner(stored, challengeUserId) {
 /** @param {Record<string, unknown>} fields  `response.response` */
 function decodeResponseFields(fields) {
   return {
-    clientDataJSON: decodeB64uField(fields.clientDataJSON, 'clientDataJSON', CALLER),
-    authDataBytes: decodeB64uField(fields.authenticatorData, 'authenticatorData', CALLER),
-    signature: decodeB64uField(fields.signature, 'signature', CALLER),
-    userHandle: fields.userHandle ? decodeB64uField(fields.userHandle, 'userHandle', CALLER) : null,
+    clientDataJSON: decodeB64uField(fields.clientDataJSON, 'clientDataJSON', CALLER, FIELD_LIMITS.clientDataJSON),
+    authDataBytes: decodeB64uField(
+      fields.authenticatorData,
+      'authenticatorData',
+      CALLER,
+      FIELD_LIMITS.authenticatorData,
+    ),
+    signature: decodeB64uField(fields.signature, 'signature', CALLER, FIELD_LIMITS.signature),
+    userHandle: fields.userHandle
+      ? decodeB64uField(fields.userHandle, 'userHandle', CALLER, FIELD_LIMITS.userHandle)
+      : null,
   };
 }
 
@@ -260,6 +268,18 @@ export async function finish(params) {
     CALLER,
   );
 
+  // The resolver is application code (usually a database lookup): call it
+  // only for a challenge token that is genuine, unexpired and for this
+  // ceremony. The token is consumed below, once the record is known.
+  if (resolveCredential !== undefined) {
+    await precheckPasskeyChallenge({
+      challengeToken,
+      secret: challengeSecret,
+      step: 'authenticate',
+      userId: expectedUserId,
+      prefix: challengePrefix,
+    });
+  }
   const stored =
     resolveCredential === undefined
       ? credential

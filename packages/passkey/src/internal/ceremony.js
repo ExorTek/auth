@@ -27,23 +27,49 @@ export function sha256(bytes) {
 }
 
 /**
+ * Largest decoded size of each response field. The HTTP body limit of the
+ * application is the only other bound, and these values are decoded, parsed
+ * and hashed before the signature fails. `userHandle` is at most 64 bytes
+ * (WebAuthn L3 §5.4.3); a credential id at most 1,023 (§5.8.3).
+ */
+export const FIELD_LIMITS = Object.freeze({
+  clientDataJSON: 4096,
+  authenticatorData: 66_000,
+  signature: 2048,
+  userHandle: 64,
+});
+
+/** A credential id: base64url of 1 to 1,023 bytes. */
+const CREDENTIAL_ID = /^[A-Za-z0-9_-]{1,1364}$/;
+
+/**
  * @param {unknown} value
  * @param {string} field  path under `response`
  * @param {string} caller
+ * @param {number} [maxBytes]  largest decoded size accepted
  * @returns {Uint8Array}
  */
-export function decodeB64uField(value, field, caller) {
+export function decodeB64uField(value, field, caller, maxBytes) {
   if (!isString(value) || value.length === 0) {
     throw invalidArgument(`${caller}: response.${field} must be a base64url string`);
   }
+  // Refuse on the encoded length first, so an oversized value is not decoded.
+  if (maxBytes !== undefined && value.length > Math.ceil((maxBytes * 4) / 3)) {
+    throw invalidArgument(`${caller}: response.${field} is over the ${maxBytes}-byte limit`);
+  }
+  let bytes;
   try {
-    return new Uint8Array(base64url.decode(value));
+    bytes = new Uint8Array(base64url.decode(value));
   } catch (err) {
     throw invalidArgument(
       `${caller}: response.${field} is not valid base64url (${/** @type {Error} */ (err).message})`,
       { cause: err },
     );
   }
+  if (maxBytes !== undefined && bytes.byteLength > maxBytes) {
+    throw invalidArgument(`${caller}: response.${field} is over the ${maxBytes}-byte limit`);
+  }
+  return bytes;
 }
 
 /**
@@ -62,8 +88,8 @@ export function assertCredentialEnvelope(response, caller) {
   // A non-string id would otherwise reach the result, the resolver or a
   // document-store filter as a client-chosen object.
   for (const field of ['id', 'rawId']) {
-    if (response[field] !== undefined && !(isString(response[field]) && response[field].length > 0)) {
-      throw invalidArgument(`${caller}: response.${field} must be a base64url string`);
+    if (response[field] !== undefined && !(isString(response[field]) && CREDENTIAL_ID.test(response[field]))) {
+      throw invalidArgument(`${caller}: response.${field} must be a base64url credential id of at most 1,023 bytes`);
     }
   }
   // `id` is the base64url of `rawId`; reject a client that disagrees with

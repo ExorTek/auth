@@ -117,6 +117,54 @@ export async function issuePasskeyChallenge(options) {
 }
 
 /**
+ * @param {string} reason  a `verifyChallenge` failure reason
+ * @returns {PasskeyError}
+ */
+function challengeFailure(reason) {
+  if (reason === 'expired') {
+    return new PasskeyError(ErrorCode.CHALLENGE_EXPIRED, `passkey: challenge expired`);
+  }
+  if (reason === 'replay') {
+    return new PasskeyError(ErrorCode.CHALLENGE_ALREADY_USED, `passkey: challenge already used`);
+  }
+  if (reason === 'store_unavailable' || reason === 'store_full') {
+    return new PasskeyError(ErrorCode.STORE_ERROR, `passkey: challenge store failed (${reason})`);
+  }
+  return new PasskeyError(ErrorCode.CHALLENGE_INVALID, `passkey: challenge verify failed (${reason})`);
+}
+
+/**
+ * Check a challenge token's MAC, expiry and bindings without consuming it,
+ * so work that should only run for a genuine ceremony can run before the
+ * single-use marker is spent. The token is still consumed afterwards.
+ *
+ * @param {object} options
+ * @param {string} options.challengeToken
+ * @param {string | Buffer} options.secret
+ * @param {string} options.step
+ * @param {string} [options.userId]
+ * @param {string} [options.prefix]
+ */
+export async function precheckPasskeyChallenge(options) {
+  const { challengeToken, secret, step, userId, prefix } = options;
+  assertOwnerId(userId, 'expectedUserId');
+  const result = await asPasskeyError(() =>
+    verifyChallenge(challengeToken, {
+      secret,
+      expectedMethod: 'passkey',
+      expectedStep: step,
+      expectedUserId: userId,
+      prefix,
+    }),
+  );
+  // Every check but the single-use marker passed: that one is left to
+  // consumePasskeyChallenge.
+  if (!result.valid && result.reason !== 'consume_required') {
+    throw challengeFailure(result.reason);
+  }
+}
+
+/**
  * Verify a challenge token and confirm it matches the challenge
  * carried in `clientDataJSON`.
  *
@@ -145,16 +193,7 @@ export async function consumePasskeyChallenge(options) {
     }),
   );
   if (!result.valid) {
-    if (result.reason === 'expired') {
-      throw new PasskeyError(ErrorCode.CHALLENGE_EXPIRED, `passkey: challenge expired`);
-    }
-    if (result.reason === 'replay') {
-      throw new PasskeyError(ErrorCode.CHALLENGE_ALREADY_USED, `passkey: challenge already used`);
-    }
-    if (result.reason === 'store_unavailable' || result.reason === 'store_full') {
-      throw new PasskeyError(ErrorCode.STORE_ERROR, `passkey: challenge store failed (${result.reason})`);
-    }
-    throw new PasskeyError(ErrorCode.CHALLENGE_INVALID, `passkey: challenge verify failed (${result.reason})`);
+    throw challengeFailure(result.reason);
   }
   if (result.payload.jti !== challengeBase64UrlFromClient) {
     throw new PasskeyError(

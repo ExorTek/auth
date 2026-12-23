@@ -6,7 +6,7 @@
 import { parseAuthData } from '../webauthn/auth-data.js';
 import { COSE_LABEL } from '../cose/key.js';
 import { PasskeyError, ErrorCode } from '../errors.js';
-import { decodeB64uField } from '../internal/ceremony.js';
+import { decodeB64uField, FIELD_LIMITS } from '../internal/ceremony.js';
 import { attestationInvalid, invalidArgument } from '../internal/guards.js';
 import * as base64url from '../internal/base64url.js';
 import { isString } from '@exortek/shared/predicates';
@@ -20,7 +20,7 @@ export const CALLER = 'registration.finish';
  * @param {number} maxAttestationObjectBytes
  */
 export function decodeResponseFields(fields, maxAttestationObjectBytes) {
-  const clientDataJSON = decodeB64uField(fields.clientDataJSON, 'clientDataJSON', CALLER);
+  const clientDataJSON = decodeB64uField(fields.clientDataJSON, 'clientDataJSON', CALLER, FIELD_LIMITS.clientDataJSON);
   const attestationObjectBytes = decodeB64uField(fields.attestationObject, 'attestationObject', CALLER);
   if (attestationObjectBytes.byteLength > maxAttestationObjectBytes) {
     throw attestationInvalid(
