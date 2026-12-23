@@ -62,7 +62,23 @@ a model with any `REVOKED` / `*_COMPROMISE` report is refused
 
 `verifyMdsBlob` runs the full chain verification via
 `x509/chain.verifyChain` — the GHSA-6hxq-p678-4hr2 self-signed-x5c
-guard applies. `buildAaguidIndex` skips entries without a
+guard applies.
+
+## Signer name
+
+The FIDO MDS3 root is a general-purpose public root, so a valid chain
+alone would accept a blob signed by any certificate under it, a TLS
+server certificate included. `verifyMdsBlob` therefore also requires the
+signing certificate to be issued to `mds.fidoalliance.org` (its subject
+`CN` or a SAN `dNSName`, compared ignoring case); anything else is
+`MDS_BLOB_INVALID`. For a private metadata service pass its host name,
+and pass `false` only if you have another way to tie the blob to its
+publisher:
+
+```js
+verifyMdsBlob(jws, { rootAnchors: [myMdsRootPem], signerName: 'mds.example.com' });
+verifyMdsBlob(jws, { rootAnchors: [testRootPem], signerName: false }); // skip the check
+``` `buildAaguidIndex` skips entries without a
 `metadataStatement`, so the returned map only carries entries with
 a usable description.
 

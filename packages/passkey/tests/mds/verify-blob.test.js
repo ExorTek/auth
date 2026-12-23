@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPrivateKey, createSign, sign, X509Certificate } from 'node:crypto';
 import * as base64url from '../../src/internal/base64url.js';
@@ -21,7 +21,7 @@ function mintMdsSigner() {
   const certPath = join(WORK, 'mds.pem');
   execSync(`${OPENSSL} genrsa -out ${keyPath} 2048`, { stdio: 'ignore' });
   execSync(
-    `${OPENSSL} req -x509 -new -key ${keyPath} -sha256 -days 3650 -out ${certPath} -subj "/CN=FIDO MDS Signer Test"`,
+    `${OPENSSL} req -x509 -new -key ${keyPath} -sha256 -days 3650 -out ${certPath} -subj "/CN=mds.fidoalliance.org"`,
     { stdio: 'ignore' },
   );
   const cert = new X509Certificate(readFileSync(certPath, 'utf8'));
@@ -34,7 +34,7 @@ function mintEcMdsSigner() {
   const certPath = join(WORK, 'mds-ec.pem');
   execSync(`${OPENSSL} ecparam -name prime256v1 -genkey -noout -out ${keyPath}`, { stdio: 'ignore' });
   execSync(
-    `${OPENSSL} req -x509 -new -key ${keyPath} -sha256 -days 3650 -out ${certPath} -subj "/CN=FIDO MDS EC Signer Test"`,
+    `${OPENSSL} req -x509 -new -key ${keyPath} -sha256 -days 3650 -out ${certPath} -subj "/CN=mds.fidoalliance.org"`,
     { stdio: 'ignore' },
   );
   const cert = new X509Certificate(readFileSync(certPath, 'utf8'));
@@ -327,5 +327,82 @@ describe('verifyMdsBlob — header.x5c element shapes', () => {
       err => err.code === ErrorCode.MDS_BLOB_INVALID && /header\.x5c\[0\] must be a base64 string/.test(err.message),
     );
     assert.ok(performance.now() - start < 20);
+  });
+});
+
+describe('verifyMdsBlob — signer name', { skip: !HAS_OPENSSL ? 'openssl not installed' : false }, () => {
+  const sh = cmd => execSync(cmd, { stdio: 'ignore' });
+  const caKey = join(WORK, 'name-ca.key');
+  const caPem = join(WORK, 'name-ca.pem');
+  writeFileSync(
+    join(WORK, 'name-ca.cnf'),
+    '[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=v3\n[dn]\nCN=MDS Test Root\n[v3]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\n',
+  );
+  sh(`${OPENSSL} ecparam -name prime256v1 -genkey -noout -out ${caKey}`);
+  sh(`${OPENSSL} req -x509 -new -key ${caKey} -sha256 -days 3650 -out ${caPem} -config ${join(WORK, 'name-ca.cnf')}`);
+  const root = readFileSync(caPem, 'utf8');
+
+  /** A P-256 leaf issued by the test root. */
+  function issueSigner(tag, cn, san) {
+    const key = join(WORK, `${tag}.key`);
+    const csr = join(WORK, `${tag}.csr`);
+    const pem = join(WORK, `${tag}.pem`);
+    const cnf = join(WORK, `${tag}.cnf`);
+    writeFileSync(
+      cnf,
+      ['[req]', 'prompt=no', 'distinguished_name=dn', '[dn]', `CN=${cn}`, '[v3]', 'basicConstraints=CA:FALSE']
+        .concat(san ? [`subjectAltName=${san}`] : [])
+        .join('\n'),
+    );
+    sh(`${OPENSSL} ecparam -name prime256v1 -genkey -noout -out ${key}`);
+    sh(`${OPENSSL} req -new -key ${key} -out ${csr} -config ${cnf}`);
+    sh(
+      `${OPENSSL} x509 -req -in ${csr} -CA ${caPem} -CAkey ${caKey} -CAcreateserial -days 3650 -sha256 -out ${pem} -extfile ${cnf} -extensions v3`,
+    );
+    const cert = new X509Certificate(readFileSync(pem, 'utf8'));
+    return { der: cert.raw, keyPem: readFileSync(key, 'utf8') };
+  }
+  const payload = { no: 3, nextUpdate: '2126-01-01', entries: [] };
+  const invalid = err => err instanceof PasskeyError && err.code === ErrorCode.MDS_BLOB_INVALID;
+
+  test('a blob signed by another certificate under the same root is refused', () => {
+    const { jws } = signEs256Blob(issueSigner('unrelated', 'www.unrelated-customer.test'), payload, 'ieee-p1363');
+    assert.throws(
+      () => verifyMdsBlob(jws, { rootAnchors: [root] }),
+      err => invalid(err) && /mds\.fidoalliance\.org/.test(err.message),
+    );
+    assert.equal(verifyMdsBlob(jws, { rootAnchors: [root], signerName: false }).payload.no, 3);
+  });
+
+  test('the default name matches the subject CN or a SAN dNSName', () => {
+    const byCn = signEs256Blob(issueSigner('by-cn', 'mds.fidoalliance.org'), payload, 'ieee-p1363');
+    assert.equal(verifyMdsBlob(byCn.jws, { rootAnchors: [root] }).payload.no, 3);
+    const bySan = signEs256Blob(
+      issueSigner('by-san', 'FIDO Metadata', 'DNS:other.example, DNS:mds.fidoalliance.org'),
+      payload,
+      'ieee-p1363',
+    );
+    assert.equal(verifyMdsBlob(bySan.jws, { rootAnchors: [root] }).payload.no, 3);
+  });
+
+  test('a string signerName names a private MDS', () => {
+    const { jws } = signEs256Blob(issueSigner('private', 'mds.example.test'), payload, 'ieee-p1363');
+    assert.equal(verifyMdsBlob(jws, { rootAnchors: [root], signerName: 'mds.example.test' }).payload.no, 3);
+    assert.throws(() => verifyMdsBlob(jws, { rootAnchors: [root] }), invalid);
+  });
+
+  test('a name only inside another attribute does not match', () => {
+    const { jws } = signEs256Blob(issueSigner('substring', 'mds.fidoalliance.org.evil.test'), payload, 'ieee-p1363');
+    assert.throws(() => verifyMdsBlob(jws, { rootAnchors: [root] }), invalid);
+  });
+
+  test('signerName must be a non-empty string or false', () => {
+    const { jws } = signEs256Blob(issueSigner('arg', 'mds.fidoalliance.org'), payload, 'ieee-p1363');
+    for (const signerName of [true, '', 42]) {
+      assert.throws(
+        () => verifyMdsBlob(jws, { rootAnchors: [root], signerName }),
+        err => err instanceof PasskeyError && err.code === ErrorCode.INVALID_ARGUMENT,
+      );
+    }
   });
 });
