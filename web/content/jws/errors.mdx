@@ -45,8 +45,8 @@ try {
 | -------------------------- | ------------------------------------------------------------------------------------ | :--------------: |
 | `INVALID_ARGUMENT`         | Bad input shape unrelated to a token (missing options, malformed signer spec, …).    | 400              |
 | `INVALID_TOKEN`            | Malformed compact serialisation (wrong dot count, non-base64url part, JSON shape).   | 401              |
-| `INVALID_HEADER`           | Protected header not a JSON object, `alg` not a string, `crit` malformed.            | 401              |
-| `INVALID_PAYLOAD`          | Payload segment cannot be decoded, or `b64: false` payload contains `.`.             | 401              |
+| `INVALID_HEADER`           | Protected header not a JSON object, `alg` not a string, `crit` or `b64` malformed; on sign, a reserved name in `options.header`. | 401              |
+| `INVALID_PAYLOAD`          | Payload segment cannot be decoded, or a compact `b64: false` payload is not printable ASCII without `.`. | 401              |
 | `INVALID_SIGNATURE`        | Signature does not match, or (JSON verify) every signature failed.                    | 401              |
 | `INVALID_KEY`              | Key type incompatible with the token's alg (alg confusion), or short HMAC secret.    | 401              |
 | `UNSUPPORTED_ALGORITHM`    | `alg` outside our algorithm matrix.                                                   | 400              |

@@ -132,10 +132,12 @@ const token = await sign('opaque protocol frame', secret, {
 ```
 
 <Callout type="warning">
-  Payload contents cannot include `.` in `b64: false` compact form — the
-  segment separator is otherwise ambiguous. Both string and byte payloads
-  are guarded; a `.` raises `INVALID_PAYLOAD`. (The detached tab shows the
-  b64:false + detached combination where the guard does not apply.)
+  A compact `b64: false` payload may only contain printable ASCII other
+  than `.` (bytes `0x20`–`0x2D` and `0x2F`–`0x7E`, RFC 7797 §5.2): a `.`
+  would be read as a segment separator. Anything else — `.`, non-ASCII
+  text, tabs, newlines — raises `INVALID_PAYLOAD`, for string and byte
+  payloads alike. Use `signDetached` for arbitrary bytes (the detached tab
+  shows the b64:false + detached combination, where this rule does not apply).
 </Callout>
 
 </Tabs.Tab>
@@ -149,5 +151,5 @@ const token = await sign('opaque protocol frame', secret, {
 | `ALGORITHM_NONE_FORBIDDEN` | `alg: 'none'` — refused unconditionally.                                     |
 | `UNSUPPORTED_ALGORITHM`    | `alg` outside the algorithm matrix above.                                    |
 | `INVALID_KEY`              | Key/alg mismatch, short HMAC secret, public key supplied for signing, or a key node:crypto cannot sign with for the alg (an `rsa-pss` key under `RS256`; the original error is `cause`). |
-| `INVALID_PAYLOAD`          | `signDetached` given non-bytes, `b64: false` payload contains `.`, or a payload JSON cannot serialise (a `BigInt`, a cycle, a function). |
-| `INVALID_HEADER`           | `crit` is malformed (empty, listing itself, references a missing member).    |
+| `INVALID_PAYLOAD`          | `signDetached` given non-bytes, a compact `b64: false` payload outside printable ASCII or containing `.`, or a payload JSON cannot serialise (a `BigInt`, a cycle, a function). |
+| `INVALID_HEADER`           | `crit` is malformed (empty, listing itself, references a missing member); `options.header` sets `alg`, `crit`, `b64` or `__proto__` (use the dedicated options); `kid`, `typ` or `cty` is not a string. |

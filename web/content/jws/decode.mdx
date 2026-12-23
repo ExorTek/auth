@@ -31,7 +31,8 @@ const { header, payload, signature } = decode(token)
 Payload decoding follows the compact-verify heuristic:
 
 - If the header's `b64` is `false` (RFC 7797), the payload segment is
-  returned as-is (string).
+  returned as-is (string). `b64: false` without `b64` in `crit`, or a
+  non-boolean `b64`, raises `INVALID_HEADER`.
 - Otherwise the base64url segment is decoded and parsed as JSON.
 - If JSON parse fails, the raw bytes are returned as a `Buffer`.
 
@@ -57,7 +58,13 @@ A resolver does the same without decoding first: `verify` calls it with
 the protected header after the `alg` allowlist has been checked.
 
 ```js
-await verify(token, header => store.get(header.kid), { alg: ['ES256'] })
+import { verify, JwsError, ErrorCode } from '@exortek/jws'
+
+await verify(token, async header => {
+  const key = await store.get(header.kid)
+  if (!key) throw new JwsError(ErrorCode.KEY_NOT_FOUND, `no key for ${header.kid}`)
+  return key
+}, { alg: ['ES256'] })
 ```
 
 ## Errors
@@ -65,5 +72,5 @@ await verify(token, header => store.get(header.kid), { alg: ['ES256'] })
 | Code            | When                                              |
 | --------------- | ------------------------------------------------- |
 | `INVALID_TOKEN` | Malformed compact serialisation.                  |
-| `INVALID_HEADER`| Header segment doesn't decode to a JSON object.   |
+| `INVALID_HEADER`| Header segment doesn't decode to a JSON object, or carries `b64: false` without `b64` in `crit` (or a non-boolean `b64`). |
 | `INVALID_PAYLOAD`| Payload segment doesn't decode to a JSON value AND cannot fall back to raw bytes (rare). |

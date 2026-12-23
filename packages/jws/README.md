@@ -77,11 +77,17 @@ const jwks = [
 await verify(token, jwks, { alg: ['ES256'] })
 ```
 
-Async key resolver — kid-driven store lookup:
+Async key resolver — kid-driven store lookup. Throw `KEY_NOT_FOUND` on a miss (a returned `undefined` is `INVALID_KEY`):
 
 ```js
-await verify(token, async header => store.get(header.kid), { alg: ['ES256'] })
+await verify(token, async header => {
+  const key = await store.get(header.kid)
+  if (!key) throw new JwsError(ErrorCode.KEY_NOT_FOUND, `no key for ${header.kid}`)
+  return key
+}, { alg: ['ES256'] })
 ```
+
+`KeyObject`s carry no `kid`, so a key array takes them as `{ kid, key }` entries: `verify(token, [{ kid: 'k1', key: publicKey }], { alg: ['ES256'] })`.
 
 Detached content (RFC 7515 §F):
 
