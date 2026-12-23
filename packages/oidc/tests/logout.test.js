@@ -281,3 +281,38 @@ describe('provider.endSessionHandler — id_token_hint verification', () => {
     assert.equal(noHint.status, 400);
   });
 });
+
+describe('provider.endSessionHandler — only an id_token is a hint', () => {
+  it('an access token, a JARM response or a sub-less JWT signed with the OP key is not a hint', async () => {
+    const signer = await makeSigner();
+    const seen = [];
+    const provider = createProvider({
+      issuer: ISSUER,
+      signing: { key: signer.privateJwk, alg: signer.alg, kid: signer.kid },
+      jwks: [signer.publicJwk],
+      endpoints: { authorization: '/authorize', token: '/token' },
+      logout: { onLogout: ctx => seen.push(ctx), postLogoutRedirectUris: { [CLIENT_ID]: [POST_LOGOUT] } },
+    });
+    const handler = provider.endSessionHandler();
+    const hints = [
+      await signer.mint(
+        { iss: ISSUER, sub: 'alice', aud: 'https://api.example.com', client_id: CLIENT_ID },
+        { typ: 'at+jwt' },
+      ),
+      await signer.mint({ iss: ISSUER, sub: 'alice', aud: CLIENT_ID, scope: 'openid' }),
+      await signer.mint({ iss: ISSUER, aud: CLIENT_ID, code: 'abc', state: 'xyz' }),
+      await signer.mint({ iss: ISSUER, sub: 'alice', aud: CLIENT_ID }, { typ: 'dpop+jwt' }),
+    ];
+    for (const hint of hints) {
+      const res = await handler({ query: { id_token_hint: hint, post_logout_redirect_uri: POST_LOGOUT } });
+      assert.equal(res.status, 400, 'no per-client redirect without a genuine hint');
+    }
+    assert.equal(seen.length, 0);
+    const idToken = await signer.mint({ iss: ISSUER, sub: 'alice', aud: CLIENT_ID });
+    assert.equal(
+      (await handler({ query: { id_token_hint: idToken, post_logout_redirect_uri: POST_LOGOUT } })).status,
+      302,
+    );
+    assert.equal(seen.length, 1);
+  });
+});
