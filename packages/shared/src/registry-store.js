@@ -591,7 +591,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
         matchesFilter(values[i], filter),
       );
       if (doomed.length > 0) {
-        count += Number(await client.del(doomed));
+        count += await helpers.del(doomed);
       }
     }
     return count;
@@ -614,7 +614,7 @@ export function createRedisRegistryStore({ StoreError, storeErrorCode, defaultKe
       // another family); the stored value stays the source of truth.
       const doomed = chunk.filter((_k, j) => matchesFilter(values[j], filter));
       if (doomed.length > 0) {
-        count += Number(await client.del(doomed));
+        count += await helpers.del(doomed);
       }
       if (!onlyFamily) {
         const gone = chunk.filter((_k, j) => values[j] == null || doomed.includes(chunk[j]));

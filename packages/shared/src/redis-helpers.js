@@ -69,6 +69,29 @@ export function detectDialect(client) {
 }
 
 /**
+ * Whether `client` talks to a Redis Cluster: an ioredis `Cluster` or a
+ * node-redis `createCluster` client.
+ *
+ * A cluster refuses a command whose keys hash to different slots
+ * (`CROSSSLOT`), and SCAN on it sees one node only. The stores keep their
+ * key layout, so on a cluster the helpers read and delete key by key and
+ * scan every master.
+ *
+ * @param {any} client
+ * @returns {boolean}
+ */
+export function isClusterClient(client) {
+  if (!client || typeof client !== 'object') {
+    return false;
+  }
+  return (
+    client.isCluster === true ||
+    (isFunction(client.nodes) && isString(client.status)) ||
+    (Array.isArray(client.masters) && isFunction(client.nodeClient))
+  );
+}
+
+/**
  * Run a Lua script, passing its keys and arguments the way `client`
  * expects.
  *
@@ -147,7 +170,9 @@ return 1
  *   Builds the caller's typed error when the client is of neither driver.
  * @returns {{
  *   dialect: 'ioredis' | 'node-redis',
+ *   cluster: boolean,
  *   mget: (keys: string[]) => Promise<(string|null)[]>,
+ *   del: (keys: string[]) => Promise<number>,
  *   sadd: (key: string, member: string) => Promise<any>,
  *   srem: (key: string, member: string) => Promise<any>,
  *   expireAtLeast: (key: string, ttlMs: number) => Promise<void>,
@@ -169,12 +194,31 @@ export function createRedisHelpers(client, dialect = detectDialect(client), wrap
   // ioredis puts its `keyPrefix` option in front of every key argument, but
   // not in front of a SCAN pattern, and SCAN returns the keys with it on.
   const clientPrefix = dialect === 'ioredis' && isString(client.options?.keyPrefix) ? client.options.keyPrefix : '';
+  const cluster = isClusterClient(client);
+
+  // The clients bound to each master of a cluster, or the client itself.
+  async function scanTargets() {
+    if (!cluster) {
+      return [client];
+    }
+    if (dialect === 'ioredis') {
+      return client.nodes('master');
+    }
+    return Promise.all(client.masters.map((/** @type {any} */ master) => client.nodeClient(master)));
+  }
+
   return {
     dialect,
+    cluster,
 
     async mget(keys) {
       if (keys.length === 0) {
         return [];
+      }
+      // The keys read together (a record and its tombstone, the members of
+      // an index) live in different slots.
+      if (cluster) {
+        return Promise.all(keys.map((/** @type {string} */ k) => client.get(k)));
       }
       if (isFunction(client.mget)) {
         return client.mget(...keys);
@@ -183,6 +227,18 @@ export function createRedisHelpers(client, dialect = detectDialect(client), wrap
         return client.mGet(keys);
       }
       return Promise.all(keys.map((/** @type {string} */ k) => client.get(k)));
+    },
+
+    // Delete `keys`; resolves how many existed.
+    async del(keys) {
+      if (keys.length === 0) {
+        return 0;
+      }
+      if (cluster) {
+        const counts = await Promise.all(keys.map((/** @type {string} */ k) => client.del(k)));
+        return counts.reduce((/** @type {number} */ sum, /** @type {any} */ n) => sum + Number(n), 0);
+      }
+      return Number(await client.del(keys));
     },
 
     async sadd(key, member) {
@@ -307,22 +363,25 @@ export function createRedisHelpers(client, dialect = detectDialect(client), wrap
     },
 
     // Every key that starts with `prefix`, one SCAN page at a time, named as
-    // the client's other commands take them.
+    // the client's other commands take them. On a cluster every master is
+    // scanned in turn.
     async *scanPrefix(prefix, count = 100) {
       const pattern = `${globEscape(clientPrefix + prefix)}*`;
-      // Redis cursors are protocol strings. node-redis typed them as numbers
-      // through v5 but requires a string from v6 on, so seed a string for
-      // both dialects.
-      let cursor = '0';
-      do {
-        const reply =
-          dialect === 'ioredis'
-            ? await client.scan(cursor, 'MATCH', pattern, 'COUNT', count)
-            : await client.scan(cursor, { MATCH: pattern, COUNT: count });
-        const [next, keys] = dialect === 'ioredis' ? reply : [reply.cursor, reply.keys];
-        cursor = String(next);
-        yield keys.map((/** @type {string} */ key) => key.slice(clientPrefix.length));
-      } while (cursor !== '0');
+      for (const node of await scanTargets()) {
+        // Redis cursors are protocol strings. node-redis typed them as
+        // numbers through v5 but requires a string from v6 on, so seed a
+        // string for both dialects.
+        let cursor = '0';
+        do {
+          const reply =
+            dialect === 'ioredis'
+              ? await node.scan(cursor, 'MATCH', pattern, 'COUNT', count)
+              : await node.scan(cursor, { MATCH: pattern, COUNT: count });
+          const [next, keys] = dialect === 'ioredis' ? reply : [reply.cursor, reply.keys];
+          cursor = String(next);
+          yield keys.map((/** @type {string} */ key) => key.slice(clientPrefix.length));
+        } while (cursor !== '0');
+      }
     },
 
     parseRecord(raw) {
