@@ -37,7 +37,7 @@ const app = Fastify();
 const web = oauthLogin({
   oauth: oauthWeb,
   mode: 'web',
-  cookie: { secret: 'dev-only-change-me' },
+  cookie: { secret: 'dev-only-secret-change-me-0123456789abcdef' },
   onSuccess: ({ reply, user }) =>
     reply
       .type('text/html')

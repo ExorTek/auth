@@ -49,7 +49,7 @@ const oauth = createOAuth({
 const app = express();
 const login = oauthLogin({
   oauth,
-  cookie: { secret: 'dev-only-change-me' },
+  cookie: { secret: 'dev-only-secret-change-me-0123456789abcdef' },
   onSuccess: ({ res, user }) =>
     res.type('html').send(`✅ logged in as ${user.email ?? user.sub}<pre>${JSON.stringify(user, null, 2)}</pre>`),
   onError: ({ res, error }) => res.status(400).send(`❌ ${error.code ?? error.message}`),

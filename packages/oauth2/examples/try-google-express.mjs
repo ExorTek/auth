@@ -41,7 +41,7 @@ app.use(express.json());
 const web = oauthLogin({
   oauth: oauthWeb,
   mode: 'web',
-  cookie: { secret: 'dev-only-change-me' },
+  cookie: { secret: 'dev-only-secret-change-me-0123456789abcdef' },
   onSuccess: ({ res, user }) =>
     res.send(
       page(`✅ <b>Web mode</b> — logged in as ${user.email ?? user.sub}<pre>${esc(user)}</pre><a href="/">← back</a>`),

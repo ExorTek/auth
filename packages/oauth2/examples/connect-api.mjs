@@ -46,7 +46,7 @@ const app = express();
 
 const connect = oauthLogin({
   oauth,
-  cookie: { secret: process.env.SESSION_SECRET ?? 'dev-only-change-me' },
+  cookie: { secret: process.env.SESSION_SECRET ?? 'dev-only-secret-change-me-0123456789abcdef' },
   onSuccess: async ({ req, res, user, tokens }) => {
     const provider = req.params.provider;
     let items = [];

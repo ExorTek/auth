@@ -31,7 +31,11 @@ const oauth = createOAuth({
 const app = express();
 app.use(express.json());
 
-const login = oauthLogin({ oauth, mode: 'api', secret: process.env.SESSION_SECRET ?? 'dev-only-change-me' });
+const login = oauthLogin({
+  oauth,
+  mode: 'api',
+  secret: process.env.SESSION_SECRET ?? 'dev-only-secret-change-me-0123456789abcdef',
+});
 
 app.post('/auth/:provider', login.start); // → { authorizeUrl, session }
 app.post('/auth/:provider/callback', login.callback); // body { session, ...query } → { user }
