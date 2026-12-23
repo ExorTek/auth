@@ -225,7 +225,7 @@ Consider the trust boundary: mobile users on cellular networks change IPs freque
 `@exortek/challenge/stores` ships two thin implementations:
 
 - **`memoryStore(options?)`** — in-process Map (`maxKeys`, default 10,000) with a background TTL sweep (`sweepMs`, default 60,000). It never evicts a live marker, because that would reopen the token's replay window. Once `maxKeys` markers are live, a new one is refused and `verifyChallenge` returns `reason: 'store_full'`; markers already stored keep working. Size `maxKeys` for peak ceremonies per second × token TTL, rate-limit the endpoints that mint and consume tokens (for example with `@exortek/security`), and use Redis in production. Not cluster-safe: multi-worker deploys will double-consume. Fine for dev, single-node deploys, sticky sessions behind an LB, tests.
-- **`redisStore(client, options?)`** — one Lua round-trip per verify (`INCR` + conditional `PEXPIRE`). Takes an `ioredis` or `node-redis@4+` client. `options.keyPrefix` defaults to `'chall:'`.
+- **`redisStore(client, options?)`** — one Lua round-trip per verify (`INCR` + conditional `PEXPIRE`). Takes an `ioredis` (5, 6) or `node-redis` (4.6, 5, 6) client on Redis 6.2 or later. `options.keyPrefix` defaults to `'chall:'`.
 - **`customStore(impl)`** — wrap your own `incr(key, ttlMs)` implementation. Validates it's a function at construction time and wraps a sync return value in a Promise.
 
 Both expose `incr(key, ttlMs)` and nothing else — the surface is intentionally tiny.

@@ -62,7 +62,7 @@ const store = redisStore(client, { keyPrefix: 'chall:' });
   the client asks for a fresh challenge. `node-redis` does not resend.
 </Callout>
 
-Takes an `ioredis` or `node-redis@4+` client: the two drivers whose `eval`
+Takes an `ioredis` (5, 6) or `node-redis` (4.6, 5, 6) client on Redis 6.2 or later: the two drivers whose `eval`
 calling convention the store speaks.
 
 ## Bring your own

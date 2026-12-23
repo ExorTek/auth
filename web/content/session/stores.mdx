@@ -56,7 +56,8 @@ const store = redisStore(client, {
 const sessions = createSessionManager({ ..., store });
 ```
 
-Works out of the box with `ioredis` and `node-redis@4+`. The store
+Works out of the box with `ioredis` (5, 6) and `node-redis` (4.6, 5, 6)
+on Redis 6.2 or later. The store
 auto-detects camelCase vs snake_case methods; you don't need to
 adapt your client.
 

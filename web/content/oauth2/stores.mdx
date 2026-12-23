@@ -66,7 +66,7 @@ createServer({
 token family only on the node that handled the revocation. `attempts` makes the user_code
 attempt limit and the per-client PAR cap count across nodes.
 
-Takes an `ioredis` or `node-redis@4+` client; any other client is refused
+Takes an `ioredis` (5, 6) or `node-redis` (4.6, 5, 6) client on Redis 6.2 or later; any other client is refused
 at construction. Pass `{ keyPrefix }` to namespace the keys.
 
 ## Bring your own

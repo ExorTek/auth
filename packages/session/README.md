@@ -292,7 +292,7 @@ const store = redisStore(client, {
 const sessions = createSessionManager({ ..., store });
 ```
 
-Works with `ioredis` **or** `node-redis@4+`. `publishRevocations: true` emits every revoke to
+Works with `ioredis` (5, 6) **or** `node-redis` (4.6, 5, 6) on Redis 6.2 or later. `publishRevocations: true` emits every revoke to
 `<keyPrefix>events` via `PUBLISH` — subscribe with a second connection to invalidate per-request caches on other
 workers.
 

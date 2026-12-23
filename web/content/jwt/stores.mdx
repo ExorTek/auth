@@ -76,7 +76,8 @@ const store = createStore('redis', {
 ```
 
 The client is auto-detected — `ioredis` uses positional `EX` args,
-`redis@4` uses an options object. Both work without config.
+`node-redis` (4.6, 5, 6) uses an options object. Both work without config.
+Needs Redis 6.2 or later.
 
 <Callout type="info">
   Redis TTL is native (`SET … PX ttl`), so no interval GC is needed. A
