@@ -52,6 +52,7 @@ shape did not change. Most changes are in the middleware responses and in how st
 | Memory store size | Unbounded | At most `maxKeys` records (default `100000`). Expired keys are reclaimed first, then a new key is refused with the new code `STORE_FULL` (503) | Size `maxKeys`, or use the Redis store. Handle `STORE_FULL` |
 | Memory store `update` of a revoked key | A patch could clear or change `revokedAt` and `revokedReason` | Both fields in the patch are ignored once the key is revoked, as in the Redis store | Mint a new key instead of un-revoking one |
 | Duration options beyond the `Date` range | `'99999999999999999999y'` or a string of 400 digits gave an expiry of `Infinity` or a meaningless timestamp | More than 8.64e15 ms throws `INVALID_ARGUMENT` | Nothing for real durations |
+| Unknown store options | `memoryStore` / `redisStore` ignored an option they do not take: `redisStore(client, { prefix: 'app1:' })` kept the default `'apikey:'` key prefix | Throws `INVALID_ARGUMENT` naming the key and the valid ones (`redisStore`: `keyPrefix`; `memoryStore`: `maxKeys`). A non-object `options` throws too | Rename the option (`prefix` → `keyPrefix`). If you had been passing `prefix`, your keys are under `'apikey:'`: migrate them or keep `keyPrefix: 'apikey:'` |
 
 ## Code changes
 

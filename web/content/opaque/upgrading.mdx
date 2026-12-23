@@ -53,6 +53,7 @@ still accepted.
 | Custom store method that throws synchronously | The call threw before it returned a Promise | The call returns a rejected Promise | Nothing, if you `await` the call. |
 | `memoryStore({ sweepMs })` below 1000 | Accepted | `OpaqueError` `INVALID_ARGUMENT` | Pass 1000 or more, or leave the default. |
 | Duration options beyond the `Date` range | `'99999999999999999999y'` or a string of 400 digits gave an expiry of `Infinity` or a meaningless timestamp | More than 8.64e15 ms throws `OpaqueError` `INVALID_ARGUMENT` | Nothing for real durations. |
+| Unknown store options | `memoryStore` / `redisStore` ignored an option they do not take: `redisStore(client, { prefix: 'app1:' })` kept the default `'opaque:'` key prefix | Throws `INVALID_ARGUMENT` naming the key and the valid ones (`redisStore`: `keyPrefix`; `memoryStore`: `maxEntries`, `sweepMs`). A non-object `options` throws too | Rename the option (`prefix` → `keyPrefix`). If you had been passing `prefix`, your keys are under `'opaque:'`: migrate them or keep `keyPrefix: 'opaque:'` |
 
 Also new and not breaking: `verify` accepts a `now` clock override for tests, and the
 memory store exposes `_stop()` next to `stop()`.

@@ -60,6 +60,7 @@ Links issued by 4.0.0 do not verify on 3.0.0.
 | Memory store `sweepMs` below 1000 | Accepted | `INVALID_ARGUMENT` | Pass 1000 or more, or leave the default (`60000`) |
 | Rate counter TTL and Redis reply | A TTL that was not a positive finite number kept a memory entry forever. A malformed Redis reply was read as a count | A TTL that is `NaN`, `undefined`, a string or `0`, and a Redis reply other than `[count >= 1, ttl]`, are `STORE_ERROR` | Nothing for the built-in stores |
 | Duration options beyond the `Date` range | `'99999999999999999999y'` or a string of 400 digits gave an expiry of `Infinity` or a meaningless timestamp | More than 8.64e15 ms throws `INVALID_ARGUMENT` | Nothing for real durations |
+| Unknown store options | `memoryStore` / `redisStore` ignored an option they do not take: `redisStore(client, { prefix: 'app1:' })` kept the default `'mlink:'` key prefix | Throws `INVALID_ARGUMENT` naming the key and the valid ones (`redisStore`: `keyPrefix`; `memoryStore`: `maxRecords`, `maxRateKeys`, `sweepMs`). A non-object `options` throws too | Rename the option (`prefix` → `keyPrefix`). If you had been passing `prefix`, your keys are under `'mlink:'`: migrate them or keep `keyPrefix: 'mlink:'` |
 
 ## Code changes
 
