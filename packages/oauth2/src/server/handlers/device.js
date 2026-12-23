@@ -123,28 +123,31 @@ export function createDeviceApproval(config) {
     }
   };
 
+  /**
+   * @param {string} userCode
+   * @param {{ key?: string }} [options]  caller identity for the attempt limit
+   * @returns {Promise<import('../stores.js').DeviceRecord | undefined>}
+   */
+  const getByUserCode = async (userCode, options) => {
+    await assertNotLocked(options);
+    const normalized = normalizeUserCode(userCode);
+    const record = normalized === undefined ? undefined : await config.stores.device.getByUserCode(normalized);
+    if (!record) {
+      await recordFailure(options);
+    }
+    return record;
+  };
+
+  // Plain closures, so `const { approve } = server.device` works too.
   return {
-    /**
-     * @param {string} userCode
-     * @param {{ key?: string }} [options]  caller identity for the attempt limit
-     * @returns {Promise<import('../stores.js').DeviceRecord | undefined>}
-     */
-    async getByUserCode(userCode, options) {
-      await assertNotLocked(options);
-      const normalized = normalizeUserCode(userCode);
-      const record = normalized === undefined ? undefined : await config.stores.device.getByUserCode(normalized);
-      if (!record) {
-        await recordFailure(options);
-      }
-      return record;
-    },
+    getByUserCode,
     /**
      * @param {string} userCode
      * @param {{ subject: string }} approval
      * @param {{ key?: string }} [options]
      */
     async approve(userCode, approval, options) {
-      const record = await this.getByUserCode(userCode, options);
+      const record = await getByUserCode(userCode, options);
       if (!record || record.status !== 'pending') {
         throw invalidArgument('no pending device request for this user_code');
       }
@@ -158,7 +161,7 @@ export function createDeviceApproval(config) {
      * @param {{ key?: string }} [options]
      */
     async deny(userCode, options) {
-      const record = await this.getByUserCode(userCode, options);
+      const record = await getByUserCode(userCode, options);
       if (record && record.status === 'pending') {
         await config.stores.device.update(record.deviceCode, { status: 'denied' });
       }

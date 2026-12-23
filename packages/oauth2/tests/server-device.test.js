@@ -171,3 +171,14 @@ test('device: the device authorization endpoint answers only when the device gra
     true,
   );
 });
+
+test('device: approve and deny work when taken off the approval object', async () => {
+  const { server, start, poll } = deviceServer();
+  const { approve, deny } = server.device;
+  const first = await start({ scope: 'read' });
+  await approve(first.user_code, { subject: 'user-1' }, { key: 'ip-1' });
+  assert.ok(body(await poll(first.device_code)).access_token);
+  const second = await start({ scope: 'read' });
+  await deny(second.user_code, { key: 'ip-1' });
+  assert.equal(body(await poll(second.device_code)).error, 'access_denied');
+});
