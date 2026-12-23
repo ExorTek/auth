@@ -10,6 +10,7 @@
 import { createPublicKey, createPrivateKey, KeyObject } from 'node:crypto';
 import { isObject, isBytes, isString } from '@exortek/shared/predicates';
 import { createImportCache, jwkFingerprint, weakRsaModulus } from '@exortek/shared/normalize-key';
+import { EC_COORD_BYTES, OKP_KEY_BYTES } from '@exortek/shared/curves';
 import { JweError, ErrorCode } from './errors.js';
 import { decode as b64uDecode } from './base64url.js';
 
@@ -63,6 +64,22 @@ export function normalizeSymmetric(key, expectedBytes, label) {
 }
 
 /**
+ * Refuse an EC or OKP private JWK whose `d` does not decode to the curve's
+ * full length (RFC 7518 §6.2.2.1, RFC 8037 §2). OpenSSL 3.0 (Node 22)
+ * imports a short `d` such as `AAAA` without complaint; newer builds refuse
+ * it, so without this check the result depends on the Node version.
+ *
+ * @param {import('node:crypto').JsonWebKey} jwk
+ */
+function assertPrivateScalarLength(jwk) {
+  const table = jwk.kty === 'EC' ? EC_COORD_BYTES : jwk.kty === 'OKP' ? OKP_KEY_BYTES : undefined;
+  const size = table && isString(jwk.crv) ? table[/** @type {keyof typeof table} */ (jwk.crv)] : undefined;
+  if (size !== undefined && Buffer.from(/** @type {string} */ (jwk.d), 'base64url').length !== size) {
+    throw new JweError(ErrorCode.INVALID_KEY, `private JWK "d" must decode to ${size} bytes for ${jwk.crv}.`);
+  }
+}
+
+/**
  * Normalise caller-supplied key material to a public `KeyObject` (used
  * when encrypting). A private key / JWK is accepted and reduced to its
  * public half.
@@ -84,6 +101,9 @@ export function normalizePublicKey(key) {
     if (isObject(key)) {
       const jwk = /** @type {import('node:crypto').JsonWebKey} */ (key);
       // A JWK carrying `d` is private; reduce it to the public key.
+      if (isString(jwk.d)) {
+        assertPrivateScalarLength(jwk);
+      }
       return imports.object(jwk, `pub:${jwkFingerprint(/** @type {Record<string, unknown>} */ (key))}`, () =>
         isString(jwk.d)
           ? createPublicKey(createPrivateKey({ key: jwk, format: 'jwk' }))
@@ -133,6 +153,7 @@ export function normalizePrivateKey(key) {
       if (!isString(jwk.d)) {
         throw new JweError(ErrorCode.INVALID_KEY, 'decryption needs a private JWK (missing "d").');
       }
+      assertPrivateScalarLength(jwk);
       return imports.object(jwk, `priv:${jwkFingerprint(/** @type {Record<string, unknown>} */ (key))}`, () =>
         createPrivateKey({ key: jwk, format: 'jwk' }),
       );

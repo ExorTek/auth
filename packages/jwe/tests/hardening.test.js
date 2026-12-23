@@ -395,3 +395,15 @@ test('a JWK or PEM key is imported once and re-imported after a mutation', async
   broken.d = other.d;
   assert.equal(normalizePrivateKey(broken).export({ format: 'jwk' }).d, other.d);
 });
+
+test('an EC or OKP private JWK with a short "d" is INVALID_KEY on every Node version', async () => {
+  const { normalizePublicKey, normalizePrivateKey } = await import('../src/internal/keys.js');
+  const ec = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' });
+  const okp = generateKeyPairSync('x25519').privateKey.export({ format: 'jwk' });
+  for (const jwk of [ec, okp]) {
+    const short = { ...jwk, d: 'AAAA' };
+    assert.throws(() => normalizePrivateKey(short), isCode(ErrorCode.INVALID_KEY));
+    assert.throws(() => normalizePublicKey(short), isCode(ErrorCode.INVALID_KEY));
+    assert.equal(normalizePrivateKey(jwk).type, 'private');
+  }
+});
