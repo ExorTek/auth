@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 
 import { forEachRedisDriver } from '../test-helpers/redis-drivers.js';
 import { createRedisRecordStore } from '../src/record-store.js';
+import { createRedisHelpers } from '../src/redis-helpers.js';
 
 forEachRedisDriver('record store over redis', ({ test, client, ns, raw }) => {
   // The two shapes that collided: a session store and an API-key store.
@@ -93,5 +94,33 @@ forEachRedisDriver('record store over redis', ({ test, client, ns, raw }) => {
       keyPrefix: ns('upd-none'),
     });
     assert.equal(await store.update('nope', { n: 1 }), null);
+  });
+
+  // `SET … KEEPTTL` on a key that is gone creates it with no expiry: a
+  // record that expired between the read and the write came back forever.
+  test('setKeepTTL never recreates a missing key', async () => {
+    const helpers = createRedisHelpers(client());
+    const key = `${ns('keepttl')}k`;
+    assert.equal(await helpers.setKeepTTL(key, 'v'), false);
+    assert.equal(Number(await raw.exists(key)), 0);
+    await raw.setWithTTL(key, 'a', 60_000);
+    assert.equal(await helpers.setKeepTTL(key, 'b'), true);
+    assert.equal(await raw.get(key), 'b');
+    assert.ok(Number(await raw.pttl(key)) > 0);
+  });
+
+  test('an update of a record that expired after the read returns null and writes nothing', async () => {
+    const prefix = ns('upd-gone');
+    const store = createRedisRecordStore(client(), {
+      kind: 't',
+      idField: 'id',
+      indexField: 'owner',
+      keyPrefix: prefix,
+      ttl: true,
+    });
+    // The caller read the record; its key expires before the write.
+    const current = { id: 'a', owner: 'u', n: 1 };
+    assert.equal(await store.update('a', { n: 2 }, undefined, current), null);
+    assert.equal(Number(await raw.exists(`${prefix}a`)), 0);
   });
 });

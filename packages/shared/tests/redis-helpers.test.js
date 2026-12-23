@@ -54,14 +54,19 @@ test('claimOnce still reports the win when a lost reply makes the client resend 
   }
 });
 
-test('setKeepTTL dispatches KEEPTTL per dialect', async () => {
+test('setKeepTTL dispatches KEEPTTL XX per dialect', async () => {
   const io = recorder({ status: 'ready' });
-  await createRedisHelpers(io.client).setKeepTTL('k', 'v');
-  assert.deepEqual(io.calls[0], ['KEEPTTL']);
+  assert.equal(await createRedisHelpers(io.client).setKeepTTL('k', 'v'), true);
+  assert.deepEqual(io.calls[0], ['KEEPTTL', 'XX']);
 
   const nr = recorder({ isOpen: true });
-  await createRedisHelpers(nr.client).setKeepTTL('k', 'v');
-  assert.deepEqual(nr.calls[0], [{ KEEPTTL: true }]);
+  assert.equal(await createRedisHelpers(nr.client).setKeepTTL('k', 'v'), true);
+  assert.deepEqual(nr.calls[0], [{ KEEPTTL: true, XX: true }]);
+});
+
+test('setKeepTTL reports a key that was gone', async () => {
+  const client = { status: 'ready', set: async () => null };
+  assert.equal(await createRedisHelpers(client).setKeepTTL('k', 'v'), false);
 });
 
 // A client that reads its SET options under other names (`@upstash/redis`

@@ -151,7 +151,7 @@ return 1
  *   scard: (key: string) => Promise<number | null>,
  *   setWithTTL: (key: string, value: string, ttlMs: number) => Promise<void>,
  *   setPlain: (key: string, value: string) => Promise<void>,
- *   setKeepTTL: (key: string, value: string) => Promise<void>,
+ *   setKeepTTL: (key: string, value: string) => Promise<boolean>,
  *   setIfAbsent: (key: string, value: string, ttlMs: number) => Promise<boolean>,
  *   claimOnce: (key: string, ttlMs: number) => Promise<boolean>,
  *   parseRecord: (raw: string|object|null) => Record<string, any>|null,
@@ -257,13 +257,16 @@ export function createRedisHelpers(client, dialect = detectDialect(client), wrap
 
     // Overwrite a value but keep whatever expiry the key already has
     // (Redis ≥ 6.0 `SET … KEEPTTL`). A plain SET clears the TTL, so an
-    // update to an expiring record would otherwise make it immortal.
+    // update to an expiring record would otherwise make it immortal. `XX`
+    // writes only over a key that still exists: a key that expired after
+    // the caller read it would otherwise come back with no expiry at all.
+    // Resolves false when the key was gone and nothing was written.
     async setKeepTTL(key, value) {
-      if (dialect === 'ioredis') {
-        await client.set(key, value, 'KEEPTTL');
-      } else {
-        await client.set(key, value, { KEEPTTL: true });
-      }
+      const reply =
+        dialect === 'ioredis'
+          ? await client.set(key, value, 'KEEPTTL', 'XX')
+          : await client.set(key, value, { KEEPTTL: true, XX: true });
+      return reply === 'OK';
     },
 
     // Atomic claim: `SET key value PX ttl NX`. Resolves true when this call

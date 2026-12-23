@@ -500,17 +500,19 @@ export function createRedisRecordStore(client, config) {
   }
 
   // An update with no explicit TTL keeps the key's remaining expiry
-  // instead of clearing it.
+  // instead of clearing it. False when the record is gone (it expired or was
+  // deleted after it was read); nothing is written then.
   /**
    * @param {StoredRecord} record
    * @param {number} [ttlMs]
+   * @returns {Promise<boolean>}
    */
   async function rewriteRecord(record, ttlMs) {
     if (ttl && ttlMs === undefined) {
-      await helpers.setKeepTTL(rk(record[idField]), JSON.stringify(record));
-      return;
+      return helpers.setKeepTTL(rk(record[idField]), JSON.stringify(record));
     }
     await writeRecord(record, ttlMs);
+    return true;
   }
 
   /**
@@ -653,7 +655,9 @@ export function createRedisRecordStore(client, config) {
         }
         next = { ...existing, ...patch };
         ttlMs = isFunction(ttl_) ? ttl_(next) : ttl_;
-        await rewriteRecord(next, ttlMs);
+        if (!(await rewriteRecord(next, ttlMs))) {
+          return null;
+        }
       } else {
         // Read, merge, and write back only if nobody wrote in between; else
         // read again. Two updates that cross (a scope change and a rehash)

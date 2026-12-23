@@ -257,7 +257,9 @@ export function createRedisDeviceStore(client, options = {}) {
       const record = /** @type {import('../stores.js').DeviceRecord | undefined} */ (
         helpers.parseRecord(await get(dk(deviceCode))) ?? undefined
       );
-      if (!record) {
+      // The key TTL is the expiry, but a key can outlive it (written back by
+      // an update that raced the expiry); the record's own deadline decides.
+      if (!record || (typeof record.expiresAt === 'number' && record.expiresAt <= Date.now())) {
         return undefined;
       }
       // `lastPolledAt` lives on its own key so a poll never rewrites the
@@ -293,6 +295,7 @@ export function createRedisDeviceStore(client, options = {}) {
       }
       const { lastPolledAt: _drop, ...stored } = existing;
       const value = JSON.stringify({ ...stored, ...rest });
+      // `XX`: a code that expired after the read stays gone.
       await guard('device: SET KEEPTTL', () => helpers.setKeepTTL(dk(deviceCode), value));
       if (rest.status === 'redeemed' || rest.status === 'denied') {
         await del(uk(existing.userCode));
