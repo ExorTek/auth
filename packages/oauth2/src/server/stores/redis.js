@@ -1,7 +1,7 @@
 /**
  * Redis-backed authorization-server stores — the production backing for
- * the four store contracts `createServer` consumes, cluster-safe behind
- * the identical shape as the in-memory defaults. Inject them per store:
+ * every store contract `createServer` consumes, cluster-safe behind the
+ * identical shape as the in-memory defaults. Inject them per store:
  *
  *   createServer({
  *     stores: {
@@ -11,17 +11,19 @@
  *       device:   createRedisDeviceStore(client),
  *       revocation: createRedisRevocationStore(client),
  *       attempts: createRedisAttemptStore(client),
+ *       replay:   createRedisReplayStore(client),
  *     },
  *   });
  *
  * `revocation` is required as soon as `authCode` or `refresh` is shared:
  * otherwise a revoked access token or token family is only refused by the
  * node that handled the revocation. `attempts` makes the user_code attempt
- * limit and the per-client PAR cap count across nodes.
+ * limit and the per-client PAR cap count across nodes, and `replay` the
+ * DPoP proof, client assertion and request object jti checks.
  *
  * State lives in Redis, so a code issued on one node redeems on any other
  * and the in-memory single-process caveat is gone. Takes an `ioredis` or
- * `node-redis@4+` client; any other client is refused.
+ * `node-redis` 4.6+ client; any other client is refused.
  *
  * The short-lived single-use records (auth code / PAR / device) ride
  * Redis key TTLs, so eviction is the server's job, not ours. The refresh

@@ -67,6 +67,12 @@ token's `aud` is scoped to them.
 GET /authorize?…&resource=https://api.example.com
 ```
 
+The server accepts only the resources it lists, so the request above needs
+`resources: ['https://api.example.com']` on `createServer`; any other
+`resource` is `invalid_target`. See
+[resource indicators](/oauth2/server#resource-indicators-rfc-8707) for the
+per-client lists.
+
 ## RAR — Rich Authorization Requests (RFC 9396)
 
 Fine-grained `authorization_details` (e.g. a payment of a specific
@@ -90,8 +96,12 @@ parameters are integrity-protected. **JARM** — the authorization
 cannot be tampered with in the redirect.
 
 ```js
-createServer({ /* … */, jarm: { alg: 'ES256' } }); // advertise + sign JARM responses
+createServer({ /* … */, jarm: { signingKey, alg: 'ES256' } }); // advertise + sign JARM responses
 ```
+
+`jarm.signingKey` is the private key that signs the responses, and it is
+required: a `jarm` object without it throws `INVALID_ARGUMENT` at
+`createServer`.
 
 <Callout type="info">
   With `jarm` configured, the metadata advertises
@@ -152,8 +162,21 @@ security: { requireSignedRequestObject: true } // every client
 For input-constrained devices (TVs, CLIs). The device polls while the
 user approves on a second screen.
 
+The grant is off by default: add it to `grants`, and to the `grantTypes` of
+each client that uses it. `/device_authorization` is mounted and advertised
+only then.
+
 ```js
-createServer({ /* … */, device: { verificationUri: 'https://example.com/activate' } });
+const DEVICE_CODE = 'urn:ietf:params:oauth:grant-type:device_code';
+
+const server = createServer({
+  /* … */
+  grants: ['authorization_code', 'refresh_token', DEVICE_CODE],
+  clients: [
+    { clientId: 'tv', tokenEndpointAuthMethod: 'none', redirectUris: ['https://tv.example.com/cb'], grantTypes: [DEVICE_CODE, 'refresh_token'] },
+  ],
+  device: { verificationUri: 'https://example.com/activate' },
+});
 
 // Your verification page drives the approval API:
 await server.device.approve(userCode, { subject: 'user-1' }, { key: req.ip });
@@ -199,7 +222,14 @@ that:
 - `resource` / `audience` must be on the allowlist:
 
 ```js
-createServer({ /* … */ tokenExchange: { audiences: ['https://api.example.com'] } });
+const TOKEN_EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
+
+createServer({
+  /* … */
+  grants: ['authorization_code', 'refresh_token', TOKEN_EXCHANGE], // off by default
+  // and TOKEN_EXCHANGE in the grantTypes of each client that exchanges
+  tokenExchange: { audiences: ['https://api.example.com'] },
+});
 ```
 
 The issued token's `act` names the exchanging client, with any prior actor
