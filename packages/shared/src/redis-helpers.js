@@ -96,6 +96,10 @@ export function evalScript(client, script, keys, args, dialect = detectDialect(c
 const UNKNOWN_CLIENT =
   'the Redis client is neither ioredis nor node-redis — pass an ioredis (Redis or Cluster) or node-redis (createClient or createCluster) instance';
 
+// A command a store needs and the client lacks: failing is safer than a
+// silent no-op, which would leave an index unwritten or read it as empty.
+const missing = (/** @type {string} */ command) => new TypeError(`the Redis client has no ${command}()`);
+
 const GETDEL_SCRIPT = `
 local v = redis.call('GET', KEYS[1])
 if v then redis.call('DEL', KEYS[1]) end
@@ -180,7 +184,7 @@ export function createRedisHelpers(client, dialect = detectDialect(client), wrap
       if (isFunction(client.sAdd)) {
         return client.sAdd(key, member);
       }
-      return null;
+      throw missing('sadd');
     },
 
     async srem(key, member) {
@@ -190,7 +194,7 @@ export function createRedisHelpers(client, dialect = detectDialect(client), wrap
       if (isFunction(client.sRem)) {
         return client.sRem(key, member);
       }
-      return null;
+      throw missing('srem');
     },
 
     // Give `key` a lifetime of at least `ttlMs`, never shortening one it
@@ -204,11 +208,12 @@ export function createRedisHelpers(client, dialect = detectDialect(client), wrap
       }
       const pttl = isFunction(client.pttl) ? client.pttl.bind(client) : client.pTTL?.bind(client);
       const pexpire = isFunction(client.pexpire) ? client.pexpire.bind(client) : client.pExpire?.bind(client);
-      if (pttl && pexpire) {
-        const current = await pttl(key);
-        if (current < px) {
-          await pexpire(key, px);
-        }
+      if (!pttl || !pexpire) {
+        throw missing('eval() or pttl() and pexpire');
+      }
+      const current = await pttl(key);
+      if (current < px) {
+        await pexpire(key, px);
       }
     },
 
@@ -230,7 +235,7 @@ export function createRedisHelpers(client, dialect = detectDialect(client), wrap
       if (isFunction(client.sMembers)) {
         return client.sMembers(key);
       }
-      return [];
+      throw missing('smembers');
     },
 
     async setWithTTL(key, value, ttlMs) {

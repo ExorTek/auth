@@ -13,7 +13,7 @@
 
 import { StoreFullError, STORE_FULL } from './bounded-map.js';
 import { isFunction, isString, isUndefined } from './predicates.js';
-import { assertRedisClient } from './redis-guard.js';
+import { assertRedisClient, assertRedisCommands } from './redis-guard.js';
 import { createRedisHelpers, evalScript } from './redis-helpers.js';
 import { runStoreOp, StoreError, STORE_ERROR } from './store-error.js';
 import { defaultWrap } from './asserts.js';
@@ -320,6 +320,34 @@ export function createRedisRecordStore(client, config) {
     throw wrap('record-store: config.touch.field must be a non-empty string');
   }
   const touchPrefix = touch?.prefix ?? 'lu:';
+  // The owner index is a set. A client without set commands would leave
+  // every record unindexed, and "list / revoke all of an owner" would
+  // silently find nothing.
+  assertRedisCommands(
+    client,
+    [
+      ['sadd', 'sAdd'],
+      ['srem', 'sRem'],
+      ['smembers', 'sMembers'],
+    ],
+    wrap,
+  );
+  // A TTL store expires its index sets with a script, or PTTL + PEXPIRE.
+  // With `bestEffortIndexTtl` an index without expiry is accepted.
+  if (ttl && !bestEffortIndexTtl && !isFunction(client.eval)) {
+    try {
+      assertRedisCommands(
+        client,
+        [
+          ['pttl', 'pTTL'],
+          ['pexpire', 'pExpire'],
+        ],
+        wrap,
+      );
+    } catch {
+      throw wrap("record-store: client is missing 'eval()', or 'pttl()' and 'pexpire()' to expire the owner index");
+    }
+  }
 
   // Every command goes through these, so no driver error leaves the store raw.
   /**

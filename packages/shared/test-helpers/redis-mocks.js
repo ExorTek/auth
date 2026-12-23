@@ -31,6 +31,15 @@ export function createIoredisStringClient() {
       return ['0', []];
     },
     async eval() {},
+    async sadd() {
+      return 1;
+    },
+    async srem() {
+      return 1;
+    },
+    async smembers() {
+      return [];
+    },
   };
   Object.defineProperty(client.constructor, 'name', { value: 'Redis' });
   return { client, setCalls };
@@ -61,6 +70,15 @@ export function createNodeRedisStringClient() {
       return { cursor: 0, keys: [] };
     }
     async eval() {}
+    async sAdd() {
+      return 1;
+    }
+    async sRem() {
+      return 1;
+    }
+    async sMembers() {
+      return [];
+    }
   }
   return { client: new NodeRedisClient(), setCalls };
 }

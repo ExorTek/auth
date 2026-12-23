@@ -31,3 +31,22 @@ export function assertRedisClient(client, methods, wrap) {
     }
   }
 }
+
+/**
+ * Like {@link assertRedisClient} for commands the two drivers spell
+ * differently: each entry lists the accepted names of one command
+ * (`['sadd', 'sAdd']`), and the client must have at least one of them.
+ *
+ * @param {unknown} client  Already checked by {@link assertRedisClient}.
+ * @param {readonly (readonly string[])[]} commands
+ * @param {import('./asserts.js').WrapFn} wrap
+ * @returns {void}
+ */
+export function assertRedisCommands(client, commands, wrap) {
+  const c = /** @type {Record<string, unknown>} */ (client);
+  for (const names of commands) {
+    if (!names.some(name => typeof c[name] === 'function')) {
+      throw wrap(`client is missing '${names[0]}()' — is this an ioredis or node-redis client?`);
+    }
+  }
+}

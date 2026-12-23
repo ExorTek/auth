@@ -12,9 +12,20 @@ import {
   createRedisRevocationStore,
 } from '../../src/server/index.js';
 
-/** The shared fake plus GETDEL. */
+/** The shared fake plus GETDEL, PTTL and PEXPIRE. */
 function fakeClient() {
   const client = createFakeRedis();
+  client.pttl = async key => {
+    if (!client.kv.has(key) && !client.sets.has(key)) {
+      return -2;
+    }
+    const at = client.expiry.get(key);
+    return at === undefined ? -1 : at - Date.now();
+  };
+  client.pexpire = async (key, ms) => {
+    client.expiry.set(key, Date.now() + Number(ms));
+    return 1;
+  };
   // Synchronous body: atomic, like the real command.
   client.getdel = async key => {
     const live = !(client.expiry.get(key) <= Date.now());

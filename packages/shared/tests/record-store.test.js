@@ -368,11 +368,12 @@ describe('createRedisRecordStore', () => {
   });
 
   test('update without ttlMs keeps the key expiry on a TTL store (both dialects)', async () => {
+    const expiry = { pttl: async () => -1, pexpire: async () => 1 };
     for (const [extra, expected] of [
       [{ status: 'ready' }, ['KEEPTTL']],
       [{}, [{ KEEPTTL: true }]],
     ]) {
-      const client = createFakeRedisClient(extra);
+      const client = createFakeRedisClient({ ...expiry, ...extra });
       const store = createRedisRecordStore(client, { kind: 't', idField: 'id', indexField: 'userId', ttl: true });
       await store.put({ id: 'k1', userId: 'u1' }, 60_000);
       await store.update('k1', { used: true });
@@ -414,6 +415,12 @@ describe('createRedisRecordStore — session needs', () => {
       },
       async sMembers(k) {
         return [...(sets.get(k) ?? [])];
+      },
+      async pTTL() {
+        return -1;
+      },
+      async pExpire() {
+        return 1;
       },
     };
   }
