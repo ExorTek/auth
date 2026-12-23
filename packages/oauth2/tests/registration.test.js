@@ -233,3 +233,32 @@ test('the initial access token header follows the shared Bearer grammar', async 
   assert.equal((await register(`Bearer  ${IAT}`)).status, 201);
   assert.equal((await register(`Bearer ${IAT} trailing`)).status, 401);
 });
+
+test('a class-based registry with private fields registers and serves the new client', async () => {
+  class Registry {
+    #rows = new Map();
+    async getClient(id) {
+      return this.#rows.get(id);
+    }
+    async register(cfg) {
+      const stored = { ...cfg, clientId: `c-${this.#rows.size + 1}` };
+      this.#rows.set(stored.clientId, stored);
+      return stored;
+    }
+  }
+  const asKp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const server = createServer({
+    issuer: ISSUER,
+    clients: new Registry(),
+    tokens: jwtIssuer({ signingKey: asKp.privateKey, verificationKey: asKp.publicKey, alg: 'ES256' }),
+    authenticateUser: () => ({ subject: 'user-1', consent: true }),
+    registration: { open: true },
+  });
+  const res = await server.register(jsonPost(metadata));
+  assert.equal(res.status, 201);
+  const { code } = await getAuthorizationCode(server, {
+    clientId: body(res).client_id,
+    redirectUri: metadata.redirect_uris[0],
+  });
+  assert.ok(code);
+});

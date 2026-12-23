@@ -287,19 +287,24 @@ export function resolveRegistry(clientsOrRegistry) {
  * @returns {ClientRegistry}
  */
 function validatingRegistry(inner) {
-  return Object.create(inner, {
-    getClient: {
-      value: async (/** @type {string} */ clientId) => {
-        const record = await inner.getClient(clientId);
-        if (!isObject(record)) {
-          return undefined;
-        }
-        try {
-          return defineClient(record);
-        } catch (cause) {
-          throw new ServerError(ProtocolError.INVALID_CLIENT, 'the client record is invalid', { cause });
-        }
-      },
+  /** @type {ClientRegistry} */
+  const registry = {
+    async getClient(clientId) {
+      const record = await inner.getClient(clientId);
+      if (!isObject(record)) {
+        return undefined;
+      }
+      try {
+        return defineClient(record);
+      } catch (cause) {
+        throw new ServerError(ProtocolError.INVALID_CLIENT, 'the client record is invalid', { cause });
+      }
     },
-  });
+  };
+  // Called on the registry itself, so a class with private fields (or one
+  // that assigns `this.x`) works as written.
+  if (typeof inner.register === 'function') {
+    registry.register = config => /** @type {Required<ClientRegistry>} */ (inner).register(config);
+  }
+  return registry;
 }
