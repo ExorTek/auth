@@ -386,8 +386,13 @@ const server = createServer({
   tokens: jwtIssuer({ signingKey, alg: 'ES256' }),
   authenticateUser: req => resolveLoggedInUser(req), // may return { subject, consent, authTime }
   oidc: { idToken: { signingKey, alg: 'ES256' } }, // → OpenID Provider
+  jwksUri: 'https://as.example.com/.well-known/jwks.json', // required with oidc: where you publish the id_token keys
 });
 ```
+
+An OpenID Provider must advertise `jwks_uri`, so `createServer` refuses `oidc.idToken` without `jwksUri`. The server
+does not serve that document itself: publish the public JWK of `signingKey` there, for example with
+`createProvider({ jwks })` from `@exortek/oidc/provider`, which mounts `/.well-known/jwks.json`.
 
 ### Dynamic client registration (RFC 7591, opt-in)
 
