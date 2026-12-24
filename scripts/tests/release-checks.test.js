@@ -65,3 +65,14 @@ test('unpublished names the packages the registry does not have, after retrying'
   assert.deepEqual(await unpublished(packages, isOnRegistry, { attempts: 3, delayMs: 0 }), ['c@2.0.0']);
   assert.deepEqual(calls, ['a@1.0.0', 'b@1.0.0', 'c@2.0.0', 'b@1.0.0', 'c@2.0.0', 'c@2.0.0']);
 });
+
+test('unpublished doubles the delay between retries, capped at 60 s', async () => {
+  const waits = [];
+  const missing = await unpublished([{ name: 'a', version: '1.0.0' }], async () => false, {
+    attempts: 10,
+    delayMs: 10_000,
+    wait: async ms => waits.push(ms),
+  });
+  assert.deepEqual(missing, ['a@1.0.0']);
+  assert.deepEqual(waits, [10_000, 20_000, 40_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000]);
+});
