@@ -66,7 +66,8 @@ import { JweError, ErrorCode } from './internal/errors.js';
  *   `epk`, `apu` and `apv` are refused (INVALID_HEADER); `typ`, `kid` and `cty` must be strings. Set
  *   `crit` here.
  * @property {string | Buffer | Uint8Array} [aad]  Optional JWE AAD, bound into the tag.
- * @property {string | number} [expiresIn]
+ * @property {string | number} [expiresIn]  When the payload is a JSON object, stamp an `exp` claim
+ *   this far in the future (duration string like `'1h'`, or milliseconds).
  */
 
 /**
