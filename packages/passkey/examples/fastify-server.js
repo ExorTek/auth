@@ -19,6 +19,7 @@
 import Fastify from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { memoryStore } from '@exortek/challenge/stores';
 import {
   registration,
@@ -130,9 +131,12 @@ app.setErrorHandler((err, req, reply) => {
   reply.code(500).send({ error: 'INTERNAL', message: err.message });
 });
 
-const port = Number(process.env.PORT ?? 3000);
-await app.listen({ port, host: '127.0.0.1' });
-// Print the localhost URL (NOT 127.0.0.1): the RP ID is "localhost" and
-// WebAuthn rejects the IP form with "This is an invalid domain".
+export { app };
 
-console.log(`passkey demo on http://localhost:${port}`);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT ?? 3000);
+  await app.listen({ port, host: '127.0.0.1' });
+  // Print the localhost URL (NOT 127.0.0.1): the RP ID is "localhost" and
+  // WebAuthn rejects the IP form with "This is an invalid domain".
+  console.log(`passkey demo on http://localhost:${port}`);
+}

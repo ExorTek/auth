@@ -14,6 +14,7 @@
 import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { memoryStore } from '@exortek/challenge/stores';
 import {
   registration,
@@ -141,7 +142,11 @@ app.use((err, req, res, next) => {
   throw err;
 });
 
-const port = Number(process.env.PORT ?? 3000);
-// Print the localhost URL (NOT 127.0.0.1): the RP ID is "localhost" and
-// WebAuthn rejects the IP form with "This is an invalid domain".
-app.listen(port, () => console.log(`passkey demo on http://localhost:${port}`));
+export { app };
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT ?? 3000);
+  // Print the localhost URL (NOT 127.0.0.1): the RP ID is "localhost" and
+  // WebAuthn rejects the IP form with "This is an invalid domain".
+  app.listen(port, () => console.log(`passkey demo on http://localhost:${port}`));
+}
