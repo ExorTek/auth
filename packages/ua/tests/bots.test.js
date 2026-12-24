@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { parse } from '../src/index.js';
 import {
   detectBot,
   isBot,
@@ -216,5 +217,103 @@ describe('newly added bots', () => {
     const bot = detectBot('Blueno/1.0');
     assert.equal(bot.type, 'fetcher');
     assert.equal(bot.category, BOT_CATEGORY.MONITORING);
+  });
+});
+
+describe('Google ad crawlers, Slack fetchers, and Lighthouse', () => {
+  it('detects AdsBot-Google desktop crawler', () => {
+    const bot = detectBot('AdsBot-Google (+http://www.google.com/adsbot.html)');
+    assert.ok(bot);
+    assert.equal(bot.name, 'AdsBot-Google');
+    assert.equal(bot.type, 'crawler');
+    assert.equal(bot.category, BOT_CATEGORY.ADVERTISING);
+    assert.equal(bot.confidence, 'medium');
+  });
+
+  it('detects AdsBot-Google-Mobile Android crawler', () => {
+    const bot = detectBot(
+      'Mozilla/5.0 (Linux; Android 5.0; SM-G920A) AppleWebKit (KHTML, like Gecko) Chrome Mobile Safari (compatible; AdsBot-Google-Mobile; +http://www.google.com/mobile/adsbot.html)',
+    );
+    assert.ok(bot);
+    assert.equal(bot.name, 'AdsBot-Google-Mobile');
+    assert.equal(bot.type, 'crawler');
+    assert.equal(bot.category, BOT_CATEGORY.ADVERTISING);
+    assert.equal(bot.confidence, 'medium');
+  });
+
+  it('detects AdsBot-Google-Mobile iPhone crawler', () => {
+    const bot = detectBot(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 14_7_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.1.2 Mobile/15E148 Safari/604.1 (compatible; AdsBot-Google-Mobile; +http://www.google.com/mobile/adsbot.html)',
+    );
+    assert.ok(bot);
+    assert.equal(bot.name, 'AdsBot-Google-Mobile');
+    assert.equal(bot.type, 'crawler');
+    assert.equal(bot.category, BOT_CATEGORY.ADVERTISING);
+    assert.equal(bot.confidence, 'medium');
+  });
+
+  it('detects Mediapartners-Google crawler', () => {
+    const bot = detectBot('Mediapartners-Google');
+    assert.ok(bot);
+    assert.equal(bot.name, 'Mediapartners-Google');
+    assert.equal(bot.type, 'crawler');
+    assert.equal(bot.category, BOT_CATEGORY.ADVERTISING);
+    assert.equal(bot.confidence, 'medium');
+  });
+
+  it('detects Slackbot as social preview fetcher', () => {
+    const ua = 'Slackbot 1.0 (+https://api.slack.com/robots)';
+    const bot = detectBot(ua);
+    assert.ok(bot);
+    assert.equal(bot.name, 'Slackbot');
+    assert.equal(bot.version, '1.0');
+    assert.equal(bot.type, 'fetcher');
+    assert.equal(bot.category, BOT_CATEGORY.SOCIAL_PREVIEW);
+    assert.equal(bot.confidence, 'high');
+    assert.ok(isSocialPreview(ua));
+  });
+
+  it('detects Slackbot-LinkExpanding as social preview fetcher', () => {
+    const ua = 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)';
+    const bot = detectBot(ua);
+    assert.ok(bot);
+    assert.equal(bot.name, 'Slackbot-LinkExpanding');
+    assert.equal(bot.version, '1.0');
+    assert.equal(bot.type, 'fetcher');
+    assert.equal(bot.category, BOT_CATEGORY.SOCIAL_PREVIEW);
+    assert.equal(bot.confidence, 'high');
+    assert.ok(isSocialPreview(ua));
+  });
+
+  it('detects Slack-ImgProxy as social preview fetcher', () => {
+    const ua = 'Slack-ImgProxy (+https://api.slack.com/robots)';
+    const bot = detectBot(ua);
+    assert.ok(bot);
+    assert.equal(bot.name, 'Slack-ImgProxy');
+    assert.equal(bot.version, undefined);
+    assert.equal(bot.type, 'fetcher');
+    assert.equal(bot.category, BOT_CATEGORY.SOCIAL_PREVIEW);
+    assert.equal(bot.confidence, 'medium');
+    assert.ok(isSocialPreview(ua));
+  });
+
+  it('detects Chrome-Lighthouse mobile and desktop without changing parse() browser output', () => {
+    const mobileUA =
+      'Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36 Chrome-Lighthouse';
+    const desktopUA =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36 Chrome-Lighthouse';
+
+    for (const [ua, expectedBrowser] of [
+      [mobileUA, 'Mobile Chrome'],
+      [desktopUA, 'Chrome'],
+    ]) {
+      const bot = detectBot(ua);
+      assert.ok(bot);
+      assert.equal(bot.name, 'Chrome-Lighthouse');
+      assert.equal(bot.type, 'fetcher');
+      assert.equal(bot.category, BOT_CATEGORY.PERFORMANCE);
+      assert.equal(bot.confidence, 'medium');
+      assert.equal(parse(ua).browser.name, expectedBrowser);
+    }
   });
 });

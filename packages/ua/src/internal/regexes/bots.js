@@ -9,7 +9,7 @@ export const crawlerRules = [
   // Search engine crawlers
   [
     /(googlebot|google-inspectiontool|storebot-google)(?:-image|-video|-news)?\/?([\w.]*)/i,
-    /(adsbot|apis|mediapartners)-google(?:-mobile)?/i,
+    /((?:adsbot|apis|mediapartners)-google(?:-mobile)?)(?:\/([\w.]+))?/i,
   ],
   CRAWLER_PROPS,
 
@@ -164,7 +164,7 @@ export const crawlerRules = [
   [/(gtmetrix|webpagetest|google page speed insights|pagespeed)\/([\w.]*)/i],
   FETCHER_PROPS,
 
-  [/\b(pingdom)/i],
+  [/\b(pingdom|chrome-lighthouse)\b/i],
   [NAME, [TYPE, FETCHER]],
 
   // Link validators
@@ -188,9 +188,10 @@ export const crawlerRules = [
 
 export const fetcherRules = [
   // Social preview fetchers
-  [
-    /(twitterbot|redditbot|pinterestbot|linkedinbot|discordbot|telegrambot|whatsapp|slackbot(?:-imgproxy|-linkexpanding)?)\/([\w.]+)/i,
-  ],
+  [/(twitterbot|redditbot|pinterestbot|linkedinbot|discordbot|telegrambot|whatsapp)\/([\w.]+)/i],
+  FETCHER_PROPS,
+
+  [/(slackbot(?:-linkexpanding|-imgproxy)?|slack-imgproxy)(?:[ /](\d[\w.]*))?/i],
   FETCHER_PROPS,
 
   [/(bluesky) cardyb\/([\w.]+)/i],

@@ -152,6 +152,7 @@ export const botTaxonomy = Object.freeze(
     slackbot: BOT_CATEGORY.SOCIAL_PREVIEW,
     'slackbot-imgproxy': BOT_CATEGORY.SOCIAL_PREVIEW,
     'slackbot-linkexpanding': BOT_CATEGORY.SOCIAL_PREVIEW,
+    'slack-imgproxy': BOT_CATEGORY.SOCIAL_PREVIEW,
     facebookexternalhit: BOT_CATEGORY.SOCIAL_PREVIEW,
     facebookcatalog: BOT_CATEGORY.SOCIAL_PREVIEW,
     'meta-externalfetcher': BOT_CATEGORY.SOCIAL_PREVIEW,
@@ -255,6 +256,7 @@ export const botTaxonomy = Object.freeze(
     'google page speed insights': BOT_CATEGORY.PERFORMANCE,
     pagespeed: BOT_CATEGORY.PERFORMANCE,
     pingdom: BOT_CATEGORY.PERFORMANCE,
+    'chrome-lighthouse': BOT_CATEGORY.PERFORMANCE,
 
     // Link validators
     'w3c-checklink': BOT_CATEGORY.LINK_VALIDATOR,
