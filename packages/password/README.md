@@ -236,7 +236,7 @@ policy(input, {
   rejectCommon?:    true,               // 'common-password' violation
   requireClasses?:  Array<'lower' | 'upper' | 'digit' | 'symbol'>,
   denyList?:        string[],           // e.g. company / product names, 3+ characters each
-  userInfo?:        string[],           // e.g. email, username, 3+ characters each
+  userInfo?:        string[],           // e.g. email, username (< 3 characters skipped)
   requireMinScore?: 0 | 1 | 2 | 3 | 4,
 }): { valid: boolean, violations: string[], strength?: StrengthResult }
 ```
@@ -246,9 +246,10 @@ Structured validation with a machine-readable violation list. `assertPolicy` is 
 By default a password from the bundled common-password list (also through l33t spellings and with a trailing year,
 digits or symbols) or one made almost entirely of repeated, sequential or keyboard-walk characters fails with
 `common-password` — the blocklist check NIST SP 800-63B asks for. `rejectCommon: false` turns it off. `userInfo` is also
-matched through l33t spellings; `null` / `undefined` entries are skipped. Input longer than `maxLength` stops at
-`too-long` without being scanned. Rules are validated first: a value of the wrong type, out of range, an unknown class
-or a `denyList` / `userInfo` entry under 3 characters throws `INVALID_ARGUMENT` instead of turning the rule off.
+matched through l33t spellings; `null` / `undefined` entries and strings shorter than 3 characters are skipped. Input
+longer than `maxLength` stops at `too-long` without being scanned. Rules are validated first: a value of the wrong type,
+out of range, an unknown class or a `denyList` entry under 3 characters throws `INVALID_ARGUMENT` instead of turning the
+rule off.
 
 ### `password.createPepper({ secret, hash?, encoding? })`
 

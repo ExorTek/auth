@@ -53,9 +53,9 @@ import { MAX_PASSWORD_BYTES } from './internal/normalize.js';
  * @property {string[]} [userInfo]
  *   Substrings — typically email, username, first name — that must not
  *   appear in the password, also through l33t spellings (`4l1c3`).
- *   Case-insensitive. Each entry must be a string of at least 3
- *   characters; `null` / `undefined` entries (a profile field that is not
- *   set) are skipped.
+ *   Case-insensitive. `null` / `undefined` entries (a profile field that is
+ *   not set) and strings shorter than 3 characters are skipped; other
+ *   non-string entries throw `INVALID_ARGUMENT`.
  * @property {0 | 1 | 2 | 3 | 4} [requireMinScore]
  *   If set, the password must score at least this on the coarse
  *   strength meter (0-4). Absent → skip the entropy calc.
@@ -178,14 +178,16 @@ function intRule(value, name, min, max = Number.MAX_SAFE_INTEGER) {
 }
 
 /**
- * Lower-cased needles of at least 3 characters.
+ * Lower-cased needles of at least 3 characters. When `lenient` is true
+ * (`userInfo`), `null` / `undefined` entries and strings shorter than 3
+ * characters are skipped — matching `strength()`.
  *
  * @param {unknown} list
  * @param {string} name
- * @param {boolean} skipNullish
+ * @param {boolean} lenient
  * @returns {string[]}
  */
-function needleRule(list, name, skipNullish) {
+function needleRule(list, name, lenient) {
   if (isUndefined(list)) {
     return [];
   }
@@ -195,10 +197,20 @@ function needleRule(list, name, skipNullish) {
   /** @type {string[]} */
   const out = [];
   for (const entry of list) {
-    if (skipNullish && isNullish(entry)) {
+    if (lenient && isNullish(entry)) {
       continue;
     }
-    if (!isString(entry) || entry.length < MIN_NEEDLE_LENGTH) {
+    if (!isString(entry)) {
+      throw invalidArgument(
+        lenient
+          ? `policy.rules.${name} entries must be strings; got ${JSON.stringify(entry)}`
+          : `policy.rules.${name} entries must be strings of at least ${MIN_NEEDLE_LENGTH} characters; got ${JSON.stringify(entry)}`,
+      );
+    }
+    if (entry.length < MIN_NEEDLE_LENGTH) {
+      if (lenient) {
+        continue;
+      }
       throw invalidArgument(
         `policy.rules.${name} entries must be strings of at least ${MIN_NEEDLE_LENGTH} characters; got ${JSON.stringify(entry)}`,
       );
