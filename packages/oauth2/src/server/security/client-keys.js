@@ -153,11 +153,12 @@ export function jwksHostGate(options) {
 export function isPublicHost(hostname) {
   // One trailing dot names the same host (`localhost.`); a zone id
   // (`fe80::1%eth0`) never changes which network it is.
-  const host = hostname
+  const trimmed = hostname
     .replace(/^\[|\]$/g, '')
     .toLowerCase()
-    .replace(/\.$/, '')
-    .replace(/%.*$/, '');
+    .replace(/\.$/, '');
+  const zoneIdx = trimmed.indexOf('%');
+  const host = zoneIdx === -1 ? trimmed : trimmed.slice(0, zoneIdx);
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
     return false;
   }
@@ -235,10 +236,11 @@ function isPublicIPv6(b) {
  */
 function ipv6Bytes(host) {
   let text = host;
-  const tail = text.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  const lastColon = text.lastIndexOf(':');
+  const tail = text.slice(lastColon + 1).match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
   if (tail) {
     const hex = (/** @type {string} */ n) => Number(n).toString(16).padStart(2, '0');
-    text = `${text.slice(0, tail.index)}${hex(tail[1])}${hex(tail[2])}:${hex(tail[3])}${hex(tail[4])}`;
+    text = `${text.slice(0, lastColon + 1)}${hex(tail[1])}${hex(tail[2])}:${hex(tail[3])}${hex(tail[4])}`;
   }
   const [head, rest] = text.split('::');
   const left = head === '' ? [] : head.split(':');

@@ -1,6 +1,9 @@
+import regexp from 'eslint-plugin-regexp';
+
 export default [
   {
     files: ['packages/*/src/**/*.js'],
+    plugins: { regexp },
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
@@ -24,6 +27,11 @@ export default [
       // shared's test helpers pull in node:test and optional Redis drivers;
       // a src import would inline them into a published bundle.
       'no-restricted-imports': ['error', { patterns: ['@exortek/shared/test-helpers/*'] }],
+      'regexp/no-super-linear-backtracking': 'error',
+      'regexp/no-super-linear-move': 'error',
+      'regexp/no-misleading-capturing-group': 'error',
+      'regexp/no-useless-quantifier': 'error',
+      'regexp/optimal-quantifier-concatenation': 'error',
     },
   },
   {

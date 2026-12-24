@@ -84,7 +84,15 @@ export function serverRoutes(server, openidConfiguration) {
  * @returns {string}
  */
 export function issuerPath(issuer) {
-  return typeof issuer === 'string' && issuer.length > 0 ? pathOf(issuer).replace(/\/+$/, '') : '';
+  if (typeof issuer !== 'string' || issuer.length === 0) {
+    return '';
+  }
+  const path = pathOf(issuer);
+  let end = path.length;
+  while (end > 0 && path.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === path.length ? path : path.slice(0, end);
 }
 
 /**
