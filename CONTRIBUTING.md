@@ -149,7 +149,8 @@ Releases are driven by [Changesets](https://github.com/changesets/changesets):
    perspective.
 2. Merge the PR. The changeset stays as a file under `.changeset/`.
 3. A maintainer runs `yarn changeset:ver` on a branch — this consumes the changesets, bumps `package.json` versions,
-   writes `CHANGELOG.md` per package and regenerates the `SECURITY.md` table — and merges it as a
+   writes `CHANGELOG.md` per package, folds a bump into any release that never reached npm
+   (`scripts/fold-unpublished.mjs`) and regenerates the `SECURITY.md` table — and merges it as a
    `chore: version packages` PR.
 4. A maintainer runs the **Release** workflow (`.github/workflows/release.yml`) on `master`. It builds, runs
    `yarn verify` and publishes to npm through Trusted Publishing with provenance. A run on any other branch does not
