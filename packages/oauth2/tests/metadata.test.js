@@ -73,6 +73,15 @@ test('authorization_details_types_supported follows the configured allowlist', (
 
 test('metadataDocument() returns the same document as metadata()', () => {
   const { server } = buildServer();
+  const first = server.metadataDocument();
+  const second = server.metadataDocument();
+  assert.notEqual(first, second);
+  assert.deepEqual(first, second);
+  assert.deepEqual(first, body(server.metadata()));
+  // Each caller gets its own copy: changing one does not reach the next.
+  first.issuer = 'https://mutated.example.com';
+  first.grant_types_supported.push('implicit');
+  assert.deepEqual(server.metadataDocument(), second);
   assert.deepEqual(server.metadataDocument(), body(server.metadata()));
 });
 

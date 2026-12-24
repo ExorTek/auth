@@ -196,6 +196,8 @@ function assembleServer(config, sweepers) {
   };
 
   const metadata = createMetadataHandler(resolved);
+  /** @type {Record<string, unknown> | undefined} */
+  let cachedMetadataDocument;
   return {
     /** RFC 8414 authorization-server metadata document. */
     metadata,
@@ -219,7 +221,12 @@ function assembleServer(config, sweepers) {
     },
 
     /** The metadata document as a plain object (the body of {@link metadata}), for layers that extend it. */
-    metadataDocument: () => structuredClone(buildMetadata(resolved)),
+    metadataDocument() {
+      // Built once (config is fixed after createServer); each caller gets its
+      // own copy, since an extending layer (oidc) may modify it.
+      cachedMetadataDocument ??= buildMetadata(resolved);
+      return structuredClone(cachedMetadataDocument);
+    },
 
     /** Authorization endpoint (RFC 6749 §4.1.1) — code grant, PKCE-required. */
     authorize: guard('authorize', createAuthorizeHandler(resolved)),
