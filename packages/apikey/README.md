@@ -90,7 +90,7 @@ createApiKey({
   store:        ApiKeyStore,
   prefix:       string,              // Stripe-style — see /^[a-z][a-z0-9]{0,15}(_[a-z0-9]{1,15}){0,3}$/
   userId:       string,
-  scopes:       string[],            // 1-64 scopes, each /^[A-Za-z0-9_.*:-]{1,128}$/
+  scopes:       string[],            // 1-64 scopes, each /^[A-Za-z0-9_.*:/-]{1,128}$/
 
   name?:        string,              // Human label — 'Production Backend'
   environment?: string,              // 'live' / 'test' / caller-defined
@@ -102,7 +102,7 @@ createApiKey({
 }): Promise<{ key: string, id: string, record: ApiKeyRecord }>
 ```
 
-An empty `scopes` array, a malformed scope (empty, spaces, `/`, control characters, over 128 characters) or more than 64 scopes throws `INVALID_ARGUMENT`.
+An empty `scopes` array, a malformed scope (empty, spaces, control characters, over 128 characters) or more than 64 scopes throws `INVALID_ARGUMENT`.
 
 The wire `key` is returned once. Show it to the end user immediately (a dashboard modal, an email attachment) and never persist the raw value — only `record.hash` is safe to keep.
 

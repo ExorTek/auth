@@ -6,8 +6,8 @@ sidebarTitle: Scopes
 # Scopes
 
 Every key has a `scopes: string[]` at mint time: 1 to 64 scopes, each
-1-128 characters of letters, digits and `_ . * : -`
-(`/^[A-Za-z0-9_.*:-]{1,128}$/`). `createApiKey` refuses anything else
+1-128 characters of letters, digits and `_ . * : / -`
+(`/^[A-Za-z0-9_.*:/-]{1,128}$/`). `createApiKey` refuses anything else
 with `INVALID_ARGUMENT`. `verifyApiKey`'s
 `requiredScopes` option (or middleware config) checks the incoming
 key's granted scopes against a set of required scopes with wildcard
@@ -17,7 +17,7 @@ support.
 
 - **Exact match** — `'read:users'` covers `'read:users'`.
 - **Super wildcard** — `'*'` in the granted list covers every required scope.
-- **Namespace wildcard** — `'read:*'` covers `'read:users'`, `'read:posts'`, `'read:orgs'`; does NOT cover `'write:users'`. The wildcard is only valid as a suffix on a `namespace:` prefix.
+- **Namespace wildcard** — `'read:*'` covers `'read:users'`, `'read:posts'`, `'read:orgs'`; does NOT cover `'write:users'`. The wildcard is only valid as a suffix on a `namespace:` prefix. `/` is not a namespace separator: `'repo/*'` is no wildcard, so path-style scopes such as `'repo/read'` match only exactly or through `'*'`.
 - Wildcards apply only on the **granted** side. `required` values are always concrete — an endpoint declares exactly which scope it needs.
 
 ## Helpers

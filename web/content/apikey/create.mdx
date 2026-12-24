@@ -14,7 +14,7 @@ createApiKey({
   store:        ApiKeyStore,
   prefix:       string,              // 'sk_live' / 'pk_test' / 'svc_prod_v2'
   userId:       string,
-  scopes:       string[],            // 1-64 scopes, each /^[A-Za-z0-9_.*:-]{1,128}$/
+  scopes:       string[],            // 1-64 scopes, each /^[A-Za-z0-9_.*:/-]{1,128}$/
 
   name?:        string,
   environment?: string,              // 'live' / 'test' / caller-defined
@@ -85,7 +85,7 @@ Throws [`ApiKeyError`](/apikey/errors):
 
 - `INVALID_PREFIX` — prefix doesn't match the Stripe-style grammar.
 - `INVALID_PEPPER` — pepper is missing / `<16` bytes / wrong type.
-- `INVALID_ARGUMENT` — `userId` missing, `scopes` missing or empty, a scope outside `/^[A-Za-z0-9_.*:-]{1,128}$/` or more than 64 scopes, `metadata` not a plain object, `expiresIn` non-positive.
+- `INVALID_ARGUMENT` — `userId` missing, `scopes` missing or empty, a scope outside `/^[A-Za-z0-9_.*:/-]{1,128}$/` or more than 64 scopes, `metadata` not a plain object, `expiresIn` non-positive.
 - `STORE_ERROR` — `store.put` threw (unusual — usually a DB outage).
 
 <Callout type="warn">
