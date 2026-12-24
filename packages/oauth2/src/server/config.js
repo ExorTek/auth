@@ -94,6 +94,7 @@ const DEFAULT_CLIENT_SWEEP_INTERVAL_MS = 60_000;
  * @property {number} [registrationClientTtlMs]
  * @property {boolean} registrationEnabled
  * @property {ReturnType<typeof jwksHostGate>} allowJwksHost  the `jwks_uri` host gate in force
+ * @property {boolean} resolveJwksHost
  * @property {ReturnType<typeof createClientKeyResolver>} clientKeys
  */
 
@@ -196,6 +197,7 @@ export function resolveServerConfig(config, sweepers) {
     ['security.par.required', security.par?.required],
     ['security.dpop.required', security.dpop?.required],
     ['security.dpop.nonce', security.dpop?.nonce],
+    ['security.resolveJwksHost', security.resolveJwksHost],
   ])) {
     if (value !== undefined && !isBoolean(value)) {
       throw invalidArgument(`${name} must be a boolean`);
@@ -322,7 +324,8 @@ export function resolveServerConfig(config, sweepers) {
     registrationEnabled,
     // Per-server client JWKS resolver cache (private_key_jwt, JAR).
     allowJwksHost,
-    clientKeys: createClientKeyResolver({ allowJwksHost }),
+    resolveJwksHost: security.resolveJwksHost === true,
+    clientKeys: createClientKeyResolver({ allowJwksHost, resolveJwksHost: security.resolveJwksHost === true }),
   };
 
   return resolved;

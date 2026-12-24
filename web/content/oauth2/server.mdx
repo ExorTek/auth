@@ -209,7 +209,7 @@ switch it off: it is neither advertised nor mounted (`authorization` and
 | `endpoints`                 | `${issuer}/authorize`, `/token`, …       | override the endpoint URLs; `''` switches an optional endpoint off |
 | `jwksUri`                   | —                                        | advertised as `jwks_uri`; required with `oidc` |
 | `stores`                    | in memory                                | see [stores](/oauth2/stores) |
-| `security`                  | —                                        | `authorizationCodeTtl` (`'1m'`), `refreshTokenTtl` (`'30d'`), `dpop`, `par`, `fapi`, `requireSignedRequestObject`, `allowUntypedRequestObject`, `rateLimit`, `replay`, `allowJwksHost` |
+| `security`                  | —                                        | `authorizationCodeTtl` (`'1m'`), `refreshTokenTtl` (`'30d'`), `dpop`, `par`, `fapi`, `requireSignedRequestObject`, `allowUntypedRequestObject`, `rateLimit`, `replay`, `allowJwksHost`, `resolveJwksHost` |
 | `oidc`                      | —                                        | makes the server an OpenID Provider |
 | `registration`              | —                                        | enables `/register` (RFC 7591) |
 | `tokenExchange`             | —                                        | `{ audiences }` a token may be exchanged for |
@@ -317,8 +317,13 @@ scope; on a server without a `scopes` list a requested `scope` is refused and
 refused (RFC 7591 §2). A `jwks_uri` must be https and pass the host gate when
 the client registers: with registration enabled and no
 `security.allowJwksHost`, loopback, private, link-local, metadata and
-single-label hosts are refused. The gate reads the URL, not DNS, so set
-`allowJwksHost` to the hosts you trust whenever registration is open.
+single-label hosts are refused. By default the gate only inspects the URL
+string, not DNS: set `security.resolveJwksHost: true` to resolve every
+address for the `jwks_uri` host before each fetch, refuse if any returned
+address is private, loopback, or link-local, and pin the HTTPS connection
+to a checked address (keeping TLS SNI and hostname verification on the
+original hostname). Whenever registration is open, still set
+`security.allowJwksHost` to an explicit allowlist of hosts you trust.
 Anything else is `400 invalid_client_metadata`.
 
 `createClientRegistry` keeps registered clients in memory, at most
