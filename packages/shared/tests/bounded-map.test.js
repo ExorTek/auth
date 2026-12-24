@@ -206,4 +206,34 @@ describe('createBoundedMap', () => {
       assert.ok(m.get('x'));
     });
   });
+
+  test('sweep is incremental, eventually removes all expired entries, and get never returns an expired entry', () => {
+    const total = 600;
+    let checks = 0;
+    const m = createBoundedMap({
+      maxKeys: total,
+      isExpired: (entry, now) => {
+        checks += 1;
+        return entry.expiresAt <= now;
+      },
+    });
+    const expiredAt = Date.now() - 1;
+    for (let i = 0; i < total; i += 1) {
+      m.set(`k${i}`, { expiresAt: expiredAt });
+    }
+
+    // One sweep examines only a bounded batch, leaving later entries for subsequent sweeps.
+    m.sweep();
+    assert.ok(checks > 0 && checks < total, `expected bounded sweep, examined ${checks} of ${total}`);
+    assert.ok(m.size > 0 && m.size < total, `expected partial reclamation, size is ${m.size}`);
+
+    // An un-swept expired entry at the tail is still never returned by get().
+    assert.equal(m.get(`k${total - 1}`), undefined);
+
+    // Repeated sweeps resume from the cursor and drain every remaining expired entry.
+    for (let i = 0; i < 10 && m.size > 0; i += 1) {
+      m.sweep();
+    }
+    assert.equal(m.size, 0);
+  });
 });

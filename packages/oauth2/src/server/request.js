@@ -56,13 +56,24 @@ export function normalizeRequest(raw) {
   const query = raw.query !== undefined ? flattenParams(raw.query) : searchParamsToObject(queryParamsOf(raw.url));
   const form = parseBody(raw.body, headers['content-type']);
 
+  let certResolved = false;
+  /** @type {object | undefined} */
+  let cachedCert;
+
   return {
     method,
     headers,
     query,
     form,
     bodyMissing: isNullish(raw.body),
-    clientCertificate: isObject(raw.clientCertificate) ? raw.clientCertificate : undefined,
+    get clientCertificate() {
+      if (!certResolved) {
+        certResolved = true;
+        const cert = raw.clientCertificate;
+        cachedCert = isObject(cert) ? cert : undefined;
+      }
+      return cachedCert;
+    },
     clientCertificateAuthorized: raw.clientCertificateAuthorized === true,
     header(name) {
       return headers[String(name).toLowerCase()];
