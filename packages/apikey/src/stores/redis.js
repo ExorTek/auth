@@ -38,7 +38,7 @@ const storeError = (message, extra) => new ApiKeyError(ErrorCode.STORE_ERROR, me
  */
 
 /**
- * @param {any} client
+ * @param {import('@exortek/shared/types').RedisLike} client
  * @param {RedisStoreOptions} [options]
  * @returns {import('../index.js').ApiKeyStore}
  */

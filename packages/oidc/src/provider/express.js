@@ -60,14 +60,15 @@ export function oidcProviderHandlers(provider) {
  * form of {@link oidcProviderHandlers}. Discovery is served from the
  * well-known path; the rest at the path portion of their advertised URLs.
  *
- * @param {any} app
+ * @param {import('@exortek/shared/types').ExpressAppLike} app
  * @param {ReturnType<import('./index.js').createProvider>} provider
  * @param {{ basePath?: string }} [options]
  */
 export function mountOidcProvider(app, provider, options = {}) {
   const base = options.basePath ?? '';
   const routes = providerRoutes(provider);
+  const router = /** @type {Record<string, Function>} */ (/** @type {unknown} */ (app));
   for (const { method, path, handler } of Object.values(routes)) {
-    app[method.toLowerCase()](`${base}${pathOf(path)}`, expressHandler(handler));
+    router[method.toLowerCase()](`${base}${pathOf(path)}`, expressHandler(handler));
   }
 }

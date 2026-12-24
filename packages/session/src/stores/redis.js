@@ -64,7 +64,7 @@ const remainingMs = (/** @type {Record<string, any>} */ record) => Math.max(1, r
  * lost to a lost-update race. (Session IDs are base64url, so they can
  * never collide with the `rev:` / `u:` sub-prefixes.)
  *
- * @param {any} client
+ * @param {import('@exortek/shared/types').RedisLike} client
  * @param {RedisStoreOptions} [options]
  * @returns {SessionStore & { channel: string }}
  */

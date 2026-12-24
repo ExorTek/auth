@@ -23,7 +23,7 @@ const CUSTOM_STORE_REQUIRED = ['add', 'has', 'get', 'delete', 'deleteAll'];
  * @property {{ strategy?: 'interval' | 'lazy' | 'lru', interval?: string | number, maxSize?: number }} [gc]
  *
  * @typedef {Object} RedisConfig
- * @property {unknown} client            ioredis or `redis@4` client
+ * @property {import('@exortek/shared/types').RedisLike} client            ioredis or `redis@4` client
  * @property {string} [keyPrefix]
  * @property {'ioredis' | 'node-redis'} [dialect]
  * @property {boolean} [scanLegacyFamilies]

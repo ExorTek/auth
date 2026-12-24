@@ -124,7 +124,7 @@ async function remainingTtlMs(/** @type {any} */ client, /** @type {string} */ k
 }
 
 /**
- * @param {any} client
+ * @param {import('@exortek/shared/types').RedisLike} client
  * @param {{ keyPrefix?: string }} [options]
  * @returns {import('../stores.js').AuthCodeStore}
  */
@@ -133,7 +133,7 @@ export function createRedisAuthCodeStore(client, options = {}) {
 }
 
 /**
- * @param {any} client
+ * @param {import('@exortek/shared/types').RedisLike} client
  * @param {{ keyPrefix?: string }} [options]
  * @returns {import('../stores.js').ParStore}
  */
@@ -152,7 +152,7 @@ export function createRedisParStore(client, options = {}) {
  * that a concurrent rotation writes after the members were listed, or the
  * first token of a family burned before it was minted, is covered too.
  *
- * @param {any} client
+ * @param {import('@exortek/shared/types').RedisLike} client
  * @param {{ keyPrefix?: string }} [options]
  * @returns {import('../stores.js').RefreshStore}
  */
@@ -232,7 +232,7 @@ export function createRedisRefreshStore(client, options = {}) {
  * Device flow (RFC 8628): the `device_code` record plus a `user_code` →
  * `device_code` reverse pointer, each on its own Redis TTL.
  *
- * @param {any} client
+ * @param {import('@exortek/shared/types').RedisLike} client
  * @param {{ keyPrefix?: string }} [options]
  * @returns {import('../stores.js').DeviceStore}
  */
@@ -334,7 +334,7 @@ export function createRedisDeviceStore(client, options = {}) {
  * Access-token deny-list (`stores.revocation`): a revoked `jti` or token
  * family, held until the longest access token it could cover has expired.
  *
- * @param {any} client
+ * @param {import('@exortek/shared/types').RedisLike} client
  * @param {{ keyPrefix?: string }} [options]
  * @returns {import('../stores.js').RevocationStore}
  */
@@ -357,7 +357,7 @@ export function createRedisRevocationStore(client, options = {}) {
  * and pushed requests per client, counted across nodes. Each key is an INCR
  * whose window starts at the first hit.
  *
- * @param {any} client
+ * @param {import('@exortek/shared/types').RedisLike} client
  * @param {{ keyPrefix?: string }} [options]
  * @returns {import('../stores.js').AttemptStore}
  */
@@ -381,7 +381,7 @@ export function createRedisAttemptStore(client, options = {}) {
  * and request objects replayed against a different node are caught. Each id
  * is an INCR with a TTL; the first sighting counts 1.
  *
- * @param {any} client
+ * @param {import('@exortek/shared/types').RedisLike} client
  * @param {{ keyPrefix?: string }} [options]
  * @returns {import('../security/replay.js').ReplayStore}
  */
