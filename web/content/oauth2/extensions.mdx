@@ -233,7 +233,10 @@ createServer({
 ```
 
 The issued token's `act` names the exchanging client, with any prior actor
-chain nested beneath it (RFC 8693 §4.1).
+chain nested beneath it (RFC 8693 §4.1). It keeps the subject token's family
+(`fid`), or carries the subject token's `jti` as `pjti` when it has none, so
+revoking the family or parent token deactivates derived tokens at `/introspect`
+and further exchanges.
 
 ## FAPI 2.0
 

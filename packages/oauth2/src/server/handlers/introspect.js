@@ -99,7 +99,7 @@ async function introspectAccess(config, token, client) {
   if (!ownsToken(config, client, claims.client_id)) {
     return undefined;
   }
-  // Revoked individually (/revoke) or through its token family.
+  // Revoked individually (/revoke), through its parent token, or through its token family.
   if (await isAccessRevoked(config, claims)) {
     return undefined;
   }
