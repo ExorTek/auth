@@ -3,7 +3,7 @@
  * by default; a registered client is immediately usable for a code flow.
  */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import { generateKeyPairSync } from 'node:crypto';
 
 import { createServer, jwtIssuer, createClientRegistry } from '../src/server/index.js';
@@ -354,4 +354,238 @@ test('the in-memory registry refuses registrations past maxDynamicClients with 5
     () => createClientRegistry([], { maxDynamicClients: 0 }),
     err => err.code === 'INVALID_ARGUMENT',
   );
+});
+
+test('registration.clientTtl sets client_secret_expires_at and refuses dynamic clients after expiry', async () => {
+  const start = 1_700_000_000_000;
+  mock.timers.enable({ apis: ['Date'], now: start });
+  const asKp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const server = createServer({
+    issuer: ISSUER,
+    clients: createClientRegistry([
+      {
+        clientId: 'static-app',
+        clientSecret: 'static-secret-strong',
+        tokenEndpointAuthMethod: 'client_secret_post',
+        redirectUris: ['https://static.example.com/cb'],
+        grantTypes: ['authorization_code', 'client_credentials'],
+        scope: ['read'],
+      },
+    ]),
+    tokens: jwtIssuer({ signingKey: asKp.privateKey, verificationKey: asKp.publicKey, alg: 'ES256' }),
+    authenticateUser: () => ({ subject: 'user-1', consent: true }),
+    scopes: ['read', 'write'],
+    registration: {
+      initialAccessToken: IAT,
+      allowedGrants: ['authorization_code', 'client_credentials'],
+      clientTtl: '1h',
+    },
+  });
+  try {
+    const auth = { authorization: `Bearer ${IAT}` };
+    const reg = body(
+      await server.register(
+        jsonPost(
+          {
+            redirect_uris: ['https://dyn.example.com/cb'],
+            token_endpoint_auth_method: 'client_secret_post',
+            grant_types: ['authorization_code', 'client_credentials'],
+            scope: 'read',
+          },
+          auth,
+        ),
+      ),
+    );
+    assert.equal(reg.client_id_issued_at, start / 1000);
+    assert.equal(reg.client_secret_expires_at, start / 1000 + 3600);
+
+    // Public dynamic clients carry no client_secret_expires_at (RFC 7591 §3.2.1),
+    // but still expire on the same TTL.
+    const pub = body(
+      await server.register(
+        jsonPost({ redirect_uris: ['https://pub.example.com/cb'], token_endpoint_auth_method: 'none' }, auth),
+      ),
+    );
+    assert.equal(pub.client_secret, undefined);
+    assert.equal(pub.client_secret_expires_at, undefined);
+
+    // Halfway through the TTL, both dynamic clients still work.
+    mock.timers.tick(30 * 60 * 1000);
+    const tokBefore = await server.token(
+      post({ grant_type: 'client_credentials', client_id: reg.client_id, client_secret: reg.client_secret }),
+    );
+    assert.equal(tokBefore.status, 200);
+    const pubBefore = await getAuthorizationCode(server, {
+      clientId: pub.client_id,
+      redirectUri: 'https://pub.example.com/cb',
+    });
+    assert.ok(pubBefore.code);
+
+    // At expiry, both dynamic clients are unknown (invalid_client on /token) and evicted.
+    mock.timers.tick(30 * 60 * 1000);
+    const tokAfter = await server.token(
+      post({ grant_type: 'client_credentials', client_id: reg.client_id, client_secret: reg.client_secret }),
+    );
+    assert.equal(tokAfter.status, 401);
+    assert.equal(body(tokAfter).error, 'invalid_client');
+    assert.equal(await server._config.registry.getClient(reg.client_id), undefined);
+
+    const pubAfter = await getAuthorizationCode(server, {
+      clientId: pub.client_id,
+      redirectUri: 'https://pub.example.com/cb',
+    });
+    assert.equal(pubAfter.res.status, 400);
+    assert.equal(pubAfter.code, undefined);
+    assert.equal(await server._config.registry.getClient(pub.client_id), undefined);
+
+    // Statically configured clients are never affected.
+    const staticTok = await server.token(
+      post({ grant_type: 'client_credentials', client_id: 'static-app', client_secret: 'static-secret-strong' }),
+    );
+    assert.equal(staticTok.status, 200);
+  } finally {
+    await server.close();
+    mock.timers.reset();
+  }
+});
+
+test('registration.clientTtl accepts numeric milliseconds and reclaims expired slots on register and sweep', async () => {
+  const start = 1_700_000_000_000;
+  mock.timers.enable({ apis: ['Date', 'setInterval'], now: start });
+  const asKp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const registry = createClientRegistry([], { maxDynamicClients: 2 });
+  const sweepSpy = mock.method(registry, 'sweep');
+  const server = createServer({
+    issuer: ISSUER,
+    clients: registry,
+    tokens: jwtIssuer({ signingKey: asKp.privateKey, alg: 'ES256' }),
+    authenticateUser: () => ({ subject: 'u', consent: true }),
+    scopes: ['read'],
+    registration: { open: true, clientTtl: 60_000 },
+  });
+  try {
+    const first = body(await server.register(jsonPost({ redirect_uris: ['https://c/cb'] })));
+    const second = body(await server.register(jsonPost({ redirect_uris: ['https://c/cb'] })));
+    assert.equal(first.client_secret_expires_at, start / 1000 + 60);
+    assert.equal(second.client_secret_expires_at, start / 1000 + 60);
+
+    // Full while live.
+    const full = await server.register(jsonPost({ redirect_uris: ['https://c/cb'] }));
+    assert.equal(full.status, 503);
+    assert.equal(body(full).error, 'temporarily_unavailable');
+
+    // Once expired, the background sweep fires and new registrations reclaim expired capacity.
+    mock.timers.tick(60_000);
+    assert.ok(sweepSpy.mock.callCount() >= 1);
+    const third = await server.register(jsonPost({ redirect_uris: ['https://c/cb'] }));
+    assert.equal(third.status, 201);
+    assert.equal(registry.getClient(first.client_id), undefined);
+    assert.equal(registry.getClient(second.client_id), undefined);
+
+    // A later sweep evicts expired dynamic clients without a lookup.
+    const fourth = await server.register(jsonPost({ redirect_uris: ['https://c/cb'] }));
+    assert.equal(fourth.status, 201);
+    const beforeSweep = sweepSpy.mock.callCount();
+    mock.timers.tick(60_000);
+    assert.ok(sweepSpy.mock.callCount() > beforeSweep);
+    assert.equal(registry.getClient(body(third).client_id), undefined);
+    assert.equal(registry.getClient(body(fourth).client_id), undefined);
+  } finally {
+    await server.close();
+    mock.timers.reset();
+  }
+});
+
+test('without registration.clientTtl, client_secret_expires_at stays 0 and the client never expires', async () => {
+  const start = 1_700_000_000_000;
+  mock.timers.enable({ apis: ['Date'], now: start });
+  const { server } = buildRegistrationServer({
+    initialAccessToken: IAT,
+    allowedGrants: ['authorization_code', 'client_credentials'],
+  });
+  try {
+    const reg = body(
+      await server.register(
+        jsonPost(
+          {
+            redirect_uris: ['https://c.example.com/cb'],
+            token_endpoint_auth_method: 'client_secret_post',
+            grant_types: ['client_credentials'],
+            scope: 'read',
+          },
+          { authorization: `Bearer ${IAT}` },
+        ),
+      ),
+    );
+    assert.equal(reg.client_secret_expires_at, 0);
+
+    // Advance by one year; the client still authenticates.
+    mock.timers.tick(365 * 24 * 60 * 60 * 1000);
+    const tok = await server.token(
+      post({ grant_type: 'client_credentials', client_id: reg.client_id, client_secret: reg.client_secret }),
+    );
+    assert.equal(tok.status, 200);
+  } finally {
+    await server.close();
+    mock.timers.reset();
+  }
+});
+
+test('invalid registration.clientTtl values throw OAuth2Error INVALID_ARGUMENT', () => {
+  for (const clientTtl of ['soon', '', 0, -1, '-5m', Number.NaN, Number.POSITIVE_INFINITY, null, true, {}]) {
+    assert.throws(
+      () => buildRegistrationServer({ open: true, clientTtl }),
+      err => err instanceof OAuth2Error && err.code === ErrorCode.INVALID_ARGUMENT,
+      `expected INVALID_ARGUMENT for ${String(clientTtl)}`,
+    );
+  }
+});
+
+test('a custom registry storing expiresAt refuses the dynamic client after expiry', async () => {
+  const start = 1_700_000_000_000;
+  mock.timers.enable({ apis: ['Date'], now: start });
+  const rows = new Map();
+  const asKp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const server = createServer({
+    issuer: ISSUER,
+    clients: {
+      async getClient(id) {
+        return rows.get(id);
+      },
+      async register(cfg) {
+        rows.set(cfg.clientId, cfg);
+        return cfg;
+      },
+    },
+    tokens: jwtIssuer({ signingKey: asKp.privateKey, alg: 'ES256' }),
+    authenticateUser: () => ({ subject: 'u', consent: true }),
+    scopes: ['read'],
+    registration: {
+      open: true,
+      allowedGrants: ['client_credentials'],
+      clientTtl: '5m',
+    },
+  });
+  try {
+    const reg = body(
+      await server.register(
+        jsonPost({
+          redirect_uris: ['https://c.example.com/cb'],
+          token_endpoint_auth_method: 'client_secret_post',
+          grant_types: ['client_credentials'],
+        }),
+      ),
+    );
+    assert.equal(reg.client_secret_expires_at, start / 1000 + 300);
+
+    mock.timers.tick(5 * 60 * 1000);
+    const tok = await server.token(
+      post({ grant_type: 'client_credentials', client_id: reg.client_id, client_secret: reg.client_secret }),
+    );
+    assert.equal(tok.status, 401);
+    assert.equal(body(tok).error, 'invalid_client');
+  } finally {
+    await server.close();
+    mock.timers.reset();
+  }
 });

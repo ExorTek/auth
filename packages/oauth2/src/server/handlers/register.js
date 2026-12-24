@@ -66,7 +66,8 @@ export function createRegisterHandler(config) {
         throw new ServerError(ProtocolError.INVALID_CLIENT_METADATA, `client metadata is required${noBodyHint(req)}`);
       }
 
-      const clientConfig = buildClientConfig(meta, reg, config);
+      const issuedAtMs = Date.now();
+      const clientConfig = buildClientConfig(meta, reg, config, issuedAtMs);
       let client;
       try {
         client = await config.registry.register(clientConfig);
@@ -84,7 +85,7 @@ export function createRegisterHandler(config) {
         });
       }
 
-      return json(201, buildResponse(client, clientConfig));
+      return json(201, buildResponse(client, clientConfig, issuedAtMs));
     },
     { authenticate: false },
   );
@@ -142,9 +143,10 @@ async function authorizeRegistration(req, reg) {
  * @param {Record<string, any>} meta
  * @param {Record<string, any>} reg
  * @param {import('../config.js').ResolvedServerConfig} config
+ * @param {number} issuedAtMs
  * @returns {import('../clients.js').ClientConfig}
  */
-function buildClientConfig(meta, reg, config) {
+function buildClientConfig(meta, reg, config, issuedAtMs) {
   const defaults = isObject(reg.defaults) ? reg.defaults : {};
   const redirectUris = meta.redirect_uris ?? defaults.redirectUris;
 
@@ -255,19 +257,23 @@ function buildClientConfig(meta, reg, config) {
   if (isNonEmptyString(meta.client_name)) {
     cfg.clientName = meta.client_name;
   }
+  if (config.registrationClientTtlMs !== undefined) {
+    cfg.expiresAt = issuedAtMs + config.registrationClientTtlMs;
+  }
   return cfg;
 }
 
 /**
  * @param {import('../clients.js').Client} client
  * @param {import('../clients.js').ClientConfig} cfg
+ * @param {number} issuedAtMs
  * @returns {Record<string, unknown>}
  */
-function buildResponse(client, cfg) {
+function buildResponse(client, cfg, issuedAtMs) {
   /** @type {Record<string, unknown>} */
   const out = {
     client_id: client.clientId,
-    client_id_issued_at: Math.floor(Date.now() / 1000),
+    client_id_issued_at: Math.floor(issuedAtMs / 1000),
     redirect_uris: client.redirectUris,
     grant_types: client.grantTypes,
     response_types: client.responseTypes,
@@ -276,7 +282,8 @@ function buildResponse(client, cfg) {
   if (isNonEmptyString(cfg.clientSecret)) {
     out.client_secret = cfg.clientSecret;
     // RFC 7591 §3.2.1: 0 means the secret does not expire.
-    out.client_secret_expires_at = 0;
+    const expiresAt = client.expiresAt ?? cfg.expiresAt;
+    out.client_secret_expires_at = expiresAt !== undefined ? Math.floor(expiresAt / 1000) : 0;
   }
   if (isArray(client.scope) && client.scope.length > 0) {
     out.scope = client.scope.join(' ');

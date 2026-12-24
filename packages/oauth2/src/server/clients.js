@@ -11,7 +11,7 @@
  * time — a malformed client is a setup error (`OAuth2Error`
  * `INVALID_ARGUMENT`), never a per-request wire error.
  */
-import { isArray, isBoolean, isNonEmptyString, isObject } from '@exortek/shared/predicates';
+import { isArray, isBoolean, isFunction, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 
 import { requireIntegerAtLeast, requireNonEmptyString, invalidArgument } from '../internal/guards.js';
 import { ProtocolError, ServerError } from './errors.js';
@@ -55,6 +55,7 @@ export const AUTH_METHODS = Object.freeze([
  * @property {string} [tlsClientAuthSubjectDn]              expected cert subject DN for `tls_client_auth` (RFC 8705 §2.1)
  * @property {string} [clientName]                          human-readable name, echoed by dynamic registration
  * @property {string} [certificateThumbprint]              base64url `x5t#S256` for `self_signed_tls_client_auth` (RFC 8705 §2.2)
+ * @property {number} [expiresAt]                          epoch ms after which a dynamically registered client is treated as unknown and evicted
  */
 
 /**
@@ -116,6 +117,12 @@ export function defineClient(config) {
   }
   if (config.resources !== undefined) {
     assertResourceList(config.resources, `client ${config.clientId}: resources`);
+  }
+  if (
+    config.expiresAt !== undefined &&
+    !(isNumber(config.expiresAt) && Number.isFinite(config.expiresAt) && config.expiresAt > 0)
+  ) {
+    throw invalidArgument(`client ${config.clientId}: expiresAt must be a positive epoch timestamp in ms`);
   }
 
   const authMethod =
@@ -216,7 +223,18 @@ function assertRedirectUri(uri, clientId) {
  * @property {(clientId: string) => (Client | undefined) | Promise<Client | undefined>} getClient
  * @property {(config: ClientConfig) => Client | Promise<Client>} [register]
  *   persist a dynamically registered client (RFC 7591) and return the stored record
+ * @property {() => void} [sweep]
+ *   evict expired dynamically registered clients
  */
+
+/**
+ * @param {Client} client
+ * @param {number} now
+ * @returns {boolean}
+ */
+function isExpiredClient(client, now) {
+  return client.expiresAt !== undefined && client.expiresAt <= now;
+}
 
 /**
  * Build an in-memory registry from a static client list. Clients added by
@@ -238,19 +256,40 @@ export function createClientRegistry(clients, options = {}) {
     'createClientRegistry.options.maxDynamicClients',
     1,
   );
-  let dynamicClients = 0;
   /** @type {Map<string, Client>} */
-  const byId = new Map();
+  const staticById = new Map();
+  /** @type {Map<string, Client>} */
+  const dynamicById = new Map();
   for (const client of clients) {
     const defined = defineClient(client);
-    if (byId.has(defined.clientId)) {
+    if (staticById.has(defined.clientId)) {
       throw invalidArgument(`duplicate clientId ${JSON.stringify(defined.clientId)}`);
     }
-    byId.set(defined.clientId, defined);
+    staticById.set(defined.clientId, defined);
   }
+  const sweep = () => {
+    const now = Date.now();
+    for (const [id, client] of dynamicById) {
+      if (isExpiredClient(client, now)) {
+        dynamicById.delete(id);
+      }
+    }
+  };
   return {
     getClient(clientId) {
-      return byId.get(clientId);
+      const staticClient = staticById.get(clientId);
+      if (staticClient !== undefined) {
+        return staticClient;
+      }
+      const dynamicClient = dynamicById.get(clientId);
+      if (dynamicClient === undefined) {
+        return undefined;
+      }
+      if (isExpiredClient(dynamicClient, Date.now())) {
+        dynamicById.delete(clientId);
+        return undefined;
+      }
+      return dynamicClient;
     },
     /**
      * Persist a newly-registered client (RFC 7591 dynamic registration).
@@ -262,18 +301,28 @@ export function createClientRegistry(clients, options = {}) {
      * @returns {Client}
      */
     register(config) {
-      // Registered clients live in memory for the life of the process.
-      if (dynamicClients >= maxDynamicClients) {
-        throw new ServerError(ProtocolError.TEMPORARILY_UNAVAILABLE, 'the client registry is full', { status: 503 });
+      if (dynamicById.size >= maxDynamicClients) {
+        sweep();
+        if (dynamicById.size >= maxDynamicClients) {
+          throw new ServerError(ProtocolError.TEMPORARILY_UNAVAILABLE, 'the client registry is full', { status: 503 });
+        }
       }
       const defined = defineClient(config);
-      if (byId.has(defined.clientId)) {
+      if (staticById.has(defined.clientId)) {
         throw invalidArgument(`duplicate clientId ${JSON.stringify(defined.clientId)}`);
       }
-      byId.set(defined.clientId, defined);
-      dynamicClients += 1;
+      const existing = dynamicById.get(defined.clientId);
+      if (existing !== undefined) {
+        if (isExpiredClient(existing, Date.now())) {
+          dynamicById.delete(defined.clientId);
+        } else {
+          throw invalidArgument(`duplicate clientId ${JSON.stringify(defined.clientId)}`);
+        }
+      }
+      dynamicById.set(defined.clientId, defined);
       return defined;
     },
+    sweep,
   };
 }
 
@@ -312,17 +361,25 @@ function validatingRegistry(inner) {
       if (!isObject(record)) {
         return undefined;
       }
+      let defined;
       try {
-        return defineClient(record);
+        defined = defineClient(record);
       } catch (cause) {
         throw new ServerError(ProtocolError.INVALID_CLIENT, 'the client record is invalid', { cause });
       }
+      if (isExpiredClient(defined, Date.now())) {
+        return undefined;
+      }
+      return defined;
     },
   };
   // Called on the registry itself, so a class with private fields (or one
   // that assigns `this.x`) works as written.
   if (typeof inner.register === 'function') {
     registry.register = config => /** @type {Required<ClientRegistry>} */ (inner).register(config);
+  }
+  if (isFunction(inner.sweep)) {
+    registry.sweep = () => /** @type {Required<ClientRegistry>} */ (inner).sweep();
   }
   return registry;
 }
