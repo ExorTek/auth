@@ -30,6 +30,7 @@ function extractHint(/** @type {RegExp} */ regex) {
   // (`?`, `*`, `{0,n}`). They are blanked before literals are collected.
   let clean = src
     .replace(/\\./g, '\x00')
+    // eslint-disable-next-line regexp/no-super-linear-move -- src is from a compiled RegExp, so every unescaped [ has a closing ]
     .replace(/\[[^\]]*\]/g, '\x00')
     .replace(/\(\?(?::|=|<=|<\w+>)/g, '(');
   for (let prev = ''; prev !== clean;) {

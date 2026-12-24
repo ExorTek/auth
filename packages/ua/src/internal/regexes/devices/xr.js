@@ -20,7 +20,7 @@ export const xrRules = [
   [/(pico) ([\w ]+) os\d/i],
   [VENDOR, MODEL, [TYPE, XR]],
 
-  [/(quest( \d| pro)?s?).+vr/i],
+  [/(quest( \d| pro)?s?)\b.+vr/i],
   [MODEL, [VENDOR, FACEBOOK], [TYPE, XR]],
 
   [/apple vision pro/i],

@@ -93,7 +93,7 @@ export const browserRules = [
   [NAME, VERSION, [TYPE, INAPP]],
 
   [
-    /\b(discord|figma|mattermost|notion|postman|rambox|rocket\.chat|slack|teams)\/([\w.]+).+(?:electron\/|; ios)/i,
+    /\b(discord|figma|mattermost|notion|postman|rambox|rocket\.chat|slack|teams)\/([\w.]+)[^\w.\n].*(?:electron\/|; ios)/i,
     /(flipboard)\/([\w.]+)/i,
   ],
   [NAME, VERSION, [TYPE, INAPP]],
@@ -107,7 +107,7 @@ export const browserRules = [
   [/ultralite app_version\/([\w.]+)/i],
   [VERSION, [NAME, 'TikTok Lite'], [TYPE, INAPP]],
 
-  [/\) code\/([\d.]+).+electron\//i],
+  [/\) code\/([\d.]+)[^\d.\n].*electron\//i],
   [VERSION, [NAME, 'VS Code'], [TYPE, INAPP]],
 
   [/jp\.co\.yahoo\.(?:android\.yjtop|ipn\.appli)\/([\d.]+)/i],
@@ -251,7 +251,7 @@ export const browserRules = [
     /(gstreamer) souphttpsrc.+libsoup\/([\w.-]+)/i,
     /(htc streaming player) [\w_]+ \/ ([\d.]+)/i,
     /(lavf)([\d.]+)/i,
-    /(mplayer)(?: |\/)(?:(?:sherpya-)?svn)(?:-| )(r\d+(?:-\d+[\w.-]+))/i,
+    /(mplayer)(?: |\/)(?:(?:sherpya-)?svn)(?:-| )(r\d+(?:-\d[\w.-]+))/i,
     / (songbird)\/([\w.-]+)/i,
     /(winamp)(?:3 version|mpeg| ) ([\w.-]+)/i,
     /(vlc)(?:\/| media player - version )([\w.-]+)/i,
@@ -295,7 +295,7 @@ export const browserRules = [
   [/(cobalt)\/([\w.]+)/i],
   [NAME, VERSION],
 
-  [/(mozilla)\/([\w.]+(?= .+rv:.+gecko\/\d+)|[0-4][\w.]+(?!.+compatible))/i],
+  [/(mozilla)\/([\w.]+(?= .+rv:.+gecko\/\d+)|[0-4][\w.]+(?![\w.])(?!.+compatible))/i],
   [NAME, VERSION],
 
   [
