@@ -460,3 +460,24 @@ test('the user field is read defensively and never overrides the id_token', asyn
     assert.equal((await login(value)).name, undefined, `ignored: ${String(value).slice(0, 40)}`);
   }
 });
+
+test('apple retries the client secret after a signing failure instead of caching the rejection', async () => {
+  const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey;
+  const realType = key.type;
+  // `type` is read once when the preset validates the key, then once per signing attempt;
+  // the first signing attempt fails, the next one works.
+  let reads = 0;
+  Object.defineProperty(key, 'type', {
+    get() {
+      reads += 1;
+      if (reads === 2) {
+        throw new Error('key source unavailable');
+      }
+      return realType;
+    },
+  });
+  const provider = apple({ clientId: 'com.example.web', teamId: 'T', keyId: 'K', privateKey: key });
+  await assert.rejects(() => provider.clientSecretProvider(), /key source unavailable/);
+  const secret = await provider.clientSecretProvider();
+  assert.equal(JSON.parse(Buffer.from(secret.split('.')[0], 'base64url')).kid, 'K');
+});

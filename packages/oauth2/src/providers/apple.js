@@ -112,7 +112,7 @@ function createClientSecret({ teamId, keyId, key, clientId }) {
     const now = Date.now();
     if (cached === null || now >= renewAt) {
       renewAt = now + (SECRET_TTL_SEC - SECRET_REFRESH_SKEW_SEC) * 1000;
-      cached = /** @type {Promise<string>} */ (
+      const minted = /** @type {Promise<string>} */ (
         jwtSign({}, key, {
           alg: 'ES256',
           kid: keyId,
@@ -122,6 +122,13 @@ function createClientSecret({ teamId, keyId, key, clientId }) {
           expiresIn: SECRET_TTL_SEC,
         })
       );
+      cached = minted;
+      // A failed signing must not stay cached: drop it so the next call retries.
+      minted.catch(() => {
+        if (cached === minted) {
+          cached = null;
+        }
+      });
     }
     return cached;
   };
