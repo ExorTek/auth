@@ -73,7 +73,7 @@ A claim option is authoritative: when both the option and the payload carry the 
 | ---------------- | ----------------- | ------------------------------------------------------ |
 | `clockTolerance` | string \| number  | Slack for `exp` / `nbf` / `iat` (default `0`, never negative). Pass a unit (`'30s'`): a bare number is milliseconds and 1 to 999 is refused. |
 | `ignoreExp`      | boolean           | Skip `exp` check.                                      |
-| `requireExp`     | boolean           | Reject a token that carries no `exp` (default `true`; `false` accepts one). |
+| `requireExp`     | boolean           | Reject a claims object that carries no `exp` (default `true`; `false` accepts one). By default this applies only to claims objects; pass `requireExp: true` explicitly to reject string, byte, or array payloads. |
 | `maxAge`         | string \| number  | Require `iat`, no older than this. Same units as `clockTolerance`. |
 | `ignoreNbf`      | boolean           | Skip `nbf` check.                                      |
 | `issuer`         | string            | Required `iss` — else `INVALID_ISSUER`.               |
@@ -89,8 +89,9 @@ Claim checks on the way back:
 - A claims token without `exp` is refused (`CLAIM_MISMATCH`) unless `requireExp: false`.
 - A present `iat` later than now + `clockTolerance` is refused (`CLAIM_MISMATCH`).
 - A time claim that is not a real date (`2027-02-31`, `24:00`) is `INVALID_TOKEN`.
-- `requireExp: true`, `maxAge`, `issuer`, `subject` or `audience` on a string, byte or array
-  payload is `CLAIM_MISMATCH` — there are no claims to check.
+- The default `requireExp` check applies only to JSON claims objects: when `requireExp` is omitted, a string, byte, or
+  JSON array payload is accepted without `exp`. Pass `requireExp: true` explicitly — or set `maxAge`, `issuer`,
+  `subject`, or `audience` — to reject non-object payloads with `CLAIM_MISMATCH`.
 
 A wrong key or any tampering fails with `DECRYPTION_FAILED` (the MAC is
 compared in constant time).

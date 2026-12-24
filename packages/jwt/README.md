@@ -126,7 +126,8 @@ must hold strings, `knownCriticalHeaders` may not be a string, and
 
 **`options.header` on sign** may not carry `alg`, `crit` or `b64` (set `crit`
 with the `crit` option); `typ`, `kid` and `cty` must be strings. The top-level
-`typ` / `kid` options win over the bag.
+`typ` / `kid` options win over the bag. A JWT is always signed with a `typ`
+header (`'JWT'` by default); to sign a JWS without `typ`, use `@exortek/jws`.
 
 `peek` for audit paths that need identity even from expired tokens:
 
