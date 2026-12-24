@@ -190,6 +190,90 @@ test('express adapter passes socket.authorized through', async () => {
   assert.deepEqual(statuses, [401, 200]);
 });
 
+test('adapters read the peer certificate lazily and prefer getPeerX509Certificate()', async () => {
+  const { createHash } = await import('node:crypto');
+  const { encode: b64url } = await import('@exortek/shared/base64url');
+  const der = Buffer.from('self-signed-mtls-der');
+  const thumb = b64url(createHash('sha256').update(der).digest());
+  const { server } = buildServer({
+    clients: [
+      {
+        clientId: 'secret-client',
+        clientSecret: 's3cret-value-strong',
+        tokenEndpointAuthMethod: 'client_secret_post',
+        redirectUris: ['https://app.example.com/cb'],
+        grantTypes: ['client_credentials'],
+        scope: ['read'],
+      },
+      {
+        clientId: 'self-mtls',
+        tokenEndpointAuthMethod: 'self_signed_tls_client_auth',
+        certificateThumbprint: thumb,
+        redirectUris: ['https://app.example.com/cb'],
+        grantTypes: ['client_credentials'],
+        scope: ['read'],
+      },
+    ],
+    grants: ['client_credentials'],
+    scopes: ['read'],
+  });
+  const { expressHandler } = await import('../src/server/middleware/express.js');
+  const handle = expressHandler(server.token);
+
+  let x509Calls = 0;
+  let legacyCalls = 0;
+  const socket = {
+    authorized: true,
+    getPeerX509Certificate() {
+      x509Calls += 1;
+      return { raw: der };
+    },
+    getPeerCertificate() {
+      legacyCalls += 1;
+      return { raw: der, subject: { CN: 'self-mtls' } };
+    },
+  };
+  const run = async formBody => {
+    let status = 0;
+    const req = {
+      method: 'POST',
+      url: '/token',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: formBody,
+      query: {},
+      socket,
+    };
+    const res = {
+      status(code) {
+        status = code;
+        return this;
+      },
+      setHeader() {},
+      send() {},
+    };
+    await handle(req, res);
+    return status;
+  };
+
+  // Non-mTLS request must not touch either peer-certificate API on the socket.
+  assert.equal(
+    await run({
+      grant_type: 'client_credentials',
+      client_id: 'secret-client',
+      client_secret: 's3cret-value-strong',
+      scope: 'read',
+    }),
+    200,
+  );
+  assert.equal(x509Calls, 0);
+  assert.equal(legacyCalls, 0);
+
+  // Self-signed mTLS reads the DER via getPeerX509Certificate() once and skips getPeerCertificate().
+  assert.equal(await run({ grant_type: 'client_credentials', client_id: 'self-mtls', scope: 'read' }), 200);
+  assert.equal(x509Calls, 1);
+  assert.equal(legacyCalls, 0);
+});
+
 // REFRESH ROTATION
 
 async function issueRefresh(server) {

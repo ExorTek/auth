@@ -19,7 +19,7 @@ import { toRawRequest } from '@exortek/shared/express-adapter';
 import { sendExpressResponse } from '@exortek/shared/http';
 
 import { errorResponse } from '../response.js';
-import { peerCertificateOf } from './peer-certificate.js';
+import { attachPeerCertificate } from './peer-certificate.js';
 import { markOpenidConfigurationMounted, serverRoutes } from './routes.js';
 
 export { endpointPaths } from './routes.js';
@@ -37,7 +37,7 @@ export function expressHandler(handler) {
     // a stack trace in development).
     let out;
     try {
-      out = await handler({ ...toRawRequest(req), ...peerCertificateOf(req.socket ?? req.connection) });
+      out = await handler(attachPeerCertificate(toRawRequest(req), req.socket ?? req.connection));
     } catch (err) {
       out = errorResponse(err);
     }

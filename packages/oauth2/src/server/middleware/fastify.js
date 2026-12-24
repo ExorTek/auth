@@ -17,7 +17,7 @@ import { sendFastifyResponse } from '@exortek/shared/http';
 import { isFunction, isObject } from '@exortek/shared/predicates';
 
 import { errorResponse } from '../response.js';
-import { peerCertificateOf } from './peer-certificate.js';
+import { attachPeerCertificate } from './peer-certificate.js';
 import { markOpenidConfigurationMounted, serverRoutes } from './routes.js';
 
 /**
@@ -112,7 +112,7 @@ function adapt(handler) {
     // rather than surfaced to Fastify's default error serializer.
     let out;
     try {
-      out = await handler({ ...toRawRequest(request), ...peerCertificateOf(request.socket ?? request.raw?.socket) });
+      out = await handler(attachPeerCertificate(toRawRequest(request), request.socket ?? request.raw?.socket));
     } catch (err) {
       out = errorResponse(err);
     }
