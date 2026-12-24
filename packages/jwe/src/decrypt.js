@@ -43,7 +43,7 @@ import { JweError, ErrorCode } from './internal/errors.js';
  *   algorithms (REQUIRED, non-empty).
  * @property {number} [maxTokenSize=8192]  Reject larger tokens with
  *   {@link ErrorCode.TOKEN_TOO_LARGE} before doing any crypto.
- * @property {string[]} [knownCriticalHeaders]  `crit` params this caller understands.
+ * @property {Iterable<string>} [knownCriticalHeaders]  Extra `crit` names this caller is prepared to process.
  * @property {number | string} [clockTolerance=0]  Leeway when enforcing `exp` and `nbf`: seconds, or a duration string like `"30s"`.
  */
 
@@ -76,7 +76,7 @@ export async function decrypt(token, key, options) {
   assertObject(options, 'decrypt.options');
   resolveClockTolerance(options);
   const maxTokenSize = readLimit(options, 'maxTokenSize', DEFAULT_MAX_TOKEN_SIZE, 'decrypt');
-  assertKnownCriticalHeaders(options.knownCriticalHeaders, 'decrypt');
+  const knownCritical = assertKnownCriticalHeaders(options.knownCriticalHeaders, 'decrypt');
   const algAllowlist = requireAllowlist(options.alg, ErrorCode.MISSING_ALG_ALLOWLIST, 'alg', 'decrypt');
   const encAllowlist = requireAllowlist(options.enc, ErrorCode.MISSING_ENC_ALLOWLIST, 'enc', 'decrypt');
 
@@ -91,7 +91,7 @@ export async function decrypt(token, key, options) {
   assertHeaderKid(header);
 
   assertAllowed(header, algAllowlist, encAllowlist, 'token');
-  checkCrit(header, options);
+  checkCrit(header, knownCritical);
 
   const alg = lookupAlg(/** @type {string} */ (header.alg));
   const enc = lookupEnc(/** @type {string} */ (header.enc));

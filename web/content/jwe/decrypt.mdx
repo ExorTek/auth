@@ -37,7 +37,7 @@ the shape matches a `jws` / `jwt` verify result.
 | `alg` | `string[]` | **required, non-empty** — else `MISSING_ALG_ALLOWLIST` |
 | `enc` | `string[]` | **required, non-empty** — else `MISSING_ENC_ALLOWLIST` |
 | `maxTokenSize` | `number` | default `8192`; larger tokens raise `TOKEN_TOO_LARGE` before any crypto. Must be a non-negative integer, else `INVALID_ARGUMENT` |
-| `knownCriticalHeaders` | `string[]` | `crit` params you understand (an array or `Set`; a string is `INVALID_ARGUMENT`) |
+| `knownCriticalHeaders` | `Iterable<string>` | Extra `crit` names this caller is prepared to process (array, `Set`, or other iterable of strings; a string is `INVALID_ARGUMENT`). Unknown `crit` names are refused by default (`CRIT_UNSUPPORTED`) |
 | `clockTolerance` | `number \| string` | leeway when enforcing `exp` and `nbf`: seconds, or a duration like `"30s"`; invalid values raise `INVALID_ARGUMENT` |
 
 <Callout type="warning">

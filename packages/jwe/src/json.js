@@ -19,6 +19,7 @@ import { optionalBytes } from './internal/bytes.js';
 import { resolveKey } from './internal/resolver.js';
 import { contentEncrypt, contentDecrypt } from './internal/content.js';
 import {
+  applyCritOption,
   assertCritForEncrypt,
   assertHeaderKid,
   assertHeaderObject,
@@ -63,8 +64,10 @@ import { JweError, ErrorCode } from './internal/errors.js';
  * @typedef {Object} EncryptJsonOptions
  * @property {string} enc  Content-encryption algorithm (REQUIRED).
  * @property {Record<string, unknown>} [header]  Extra protected-header params. `alg`, `enc`, `zip`,
- *   `epk`, `apu` and `apv` are refused (INVALID_HEADER); `typ`, `kid` and `cty` must be strings. Set
- *   `crit` here.
+ *   `epk`, `apu` and `apv` are refused (INVALID_HEADER); `typ`, `kid` and `cty` must be strings. `crit`
+ *   may be set here or through `crit`, not both.
+ * @property {string[]} [crit]  Critical header names (RFC 7516 §4.1.13); each must be a member of the
+ *   protected header. Same option as `@exortek/jwt` and `@exortek/jws` `sign`.
  * @property {string | Buffer | Uint8Array} [aad]  Optional JWE AAD, bound into the tag.
  * @property {string | number} [expiresIn]  When the payload is a JSON object, stamp an `exp` claim
  *   this far in the future (duration string like `'1h'`, or milliseconds).
@@ -115,6 +118,7 @@ export async function encryptJson(payload, recipients, options) {
 
   const protectedHeader = mergeProtectedHeaderBag({}, options.header, 'encryptJson');
   protectedHeader.enc = options.enc;
+  applyCritOption(protectedHeader, options.crit, 'encryptJson');
   assertCritForEncrypt(protectedHeader);
   const encodedProtected = b64uEncodeJson(protectedHeader);
   const encodedAad = options.aad === undefined ? undefined : b64uEncode(optionalBytes(options.aad, 'aad'));
@@ -226,7 +230,7 @@ export async function decryptJson(jwe, key, options) {
   resolveClockTolerance(options);
   const maxTokenSize = readLimit(options, 'maxTokenSize', DEFAULT_MAX_JSON_SIZE, 'decryptJson');
   const maxRecipients = readLimit(options, 'maxRecipients', DEFAULT_MAX_RECIPIENTS, 'decryptJson');
-  assertKnownCriticalHeaders(options.knownCriticalHeaders, 'decryptJson');
+  const knownCritical = assertKnownCriticalHeaders(options.knownCriticalHeaders, 'decryptJson');
   const algAllowlist = requireAllowlist(options.alg, ErrorCode.MISSING_ALG_ALLOWLIST, 'alg', 'decryptJson');
   const encAllowlist = requireAllowlist(options.enc, ErrorCode.MISSING_ENC_ALLOWLIST, 'enc', 'decryptJson');
   if (!isObject(jwe) || !isString(jwe.protected)) {
@@ -318,7 +322,7 @@ export async function decryptJson(jwe, key, options) {
     }
     try {
       assertAllowed(header, algAllowlist, encAllowlist, 'recipient');
-      checkCrit(header, options);
+      checkCrit(header, knownCritical);
       const alg = lookupAlg(/** @type {string} */ (header.alg));
       const enc = lookupEnc(/** @type {string} */ (header.enc));
       const encryptedKey = recipient.encrypted_key ? b64uDecode(recipient.encrypted_key) : Buffer.alloc(0);

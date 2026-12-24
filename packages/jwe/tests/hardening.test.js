@@ -91,6 +91,29 @@ test('bare ECDH-ES refuses a non-empty Encrypted Key segment', async () => {
 
 // crit
 
+test('crit: options.crit on encrypt / encryptJson writes the protected header like header.crit', async () => {
+  const key = randomBytes(32);
+  const token = await encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', header: { x: 1 }, crit: ['x'] });
+  const header = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString());
+  assert.deepEqual(header.crit, ['x']);
+  await assert.rejects(decrypt(token, key, { alg: ['dir'], enc: ['A256GCM'] }), { code: ErrorCode.CRIT_UNSUPPORTED });
+  const ok = await decrypt(token, key, { alg: ['dir'], enc: ['A256GCM'], knownCriticalHeaders: ['x'], raw: true });
+  assert.ok(ok);
+
+  const json = await encryptJson({ a: 1 }, [{ key, alg: 'dir' }], { enc: 'A256GCM', header: { x: 1 }, crit: ['x'] });
+  assert.deepEqual(JSON.parse(Buffer.from(json.protected, 'base64url').toString()).crit, ['x']);
+});
+
+test('crit: options.crit together with header.crit is refused', async () => {
+  const key = randomBytes(32);
+  await assert.rejects(encrypt('p', key, { alg: 'dir', enc: 'A256GCM', header: { x: 1, crit: ['x'] }, crit: ['x'] }), {
+    code: ErrorCode.INVALID_ARGUMENT,
+  });
+  await assert.rejects(encrypt('p', key, { alg: 'dir', enc: 'A256GCM', crit: ['missing'] }), {
+    code: ErrorCode.INVALID_HEADER,
+  });
+});
+
 test('crit: empty, duplicate and spec-defined names are refused on decrypt', async () => {
   const key = randomBytes(32);
   const opts = { alg: ['dir'], enc: ['A256GCM'] };
@@ -117,9 +140,54 @@ test('crit: encrypt refuses the same shapes', async () => {
 
 test('crit: a known extension still round-trips', async () => {
   const key = randomBytes(32);
+  const opts = { alg: ['dir'], enc: ['A256GCM'] };
   const token = await encrypt({ a: 1 }, key, { alg: 'dir', enc: 'A256GCM', header: { x: 1, crit: ['x'] } });
-  const out = await decrypt(token, key, { alg: ['dir'], enc: ['A256GCM'], knownCriticalHeaders: ['x'] });
+  await assert.rejects(() => decrypt(token, key, opts), isCode(ErrorCode.CRIT_UNSUPPORTED));
+  await assert.rejects(
+    () => decrypt(token, key, { ...opts, knownCriticalHeaders: ['y'] }),
+    isCode(ErrorCode.CRIT_UNSUPPORTED),
+  );
+  const out = await decrypt(token, key, { ...opts, knownCriticalHeaders: ['x'] });
   assert.deepEqual(out.payload, { a: 1 });
+  const fromGen = await decrypt(token, key, {
+    ...opts,
+    knownCriticalHeaders: (function* () {
+      yield 'x';
+    })(),
+  });
+  assert.deepEqual(fromGen.payload, { a: 1 });
+
+  // RFC 7516 §4.1.13 / RFC 7515 §4.1.11: a listed name absent from the header is still INVALID_HEADER
+  const missingMember = forgeDir({ alg: 'dir', enc: 'A256GCM', crit: ['x'] }, key);
+  await assert.rejects(
+    () => decrypt(missingMember, key, { ...opts, knownCriticalHeaders: ['x'] }),
+    isCode(ErrorCode.INVALID_HEADER),
+  );
+});
+
+test('crit: decryptJson refuses unknown crit by default and accepts knownCriticalHeaders iterables', async () => {
+  const jwe = await encryptJson(
+    { a: 1 },
+    [
+      { key: rsa.publicKey, alg: 'RSA-OAEP-256' },
+      { key: ec.publicKey, alg: 'ECDH-ES+A256KW' },
+    ],
+    { enc: 'A256GCM', header: { x: 1, crit: ['x'] } },
+  );
+  const opts = { alg: ['RSA-OAEP-256', 'ECDH-ES+A256KW'], enc: ['A256GCM'] };
+  await assert.rejects(() => decryptJson(jwe, ec.privateKey, opts), isCode(ErrorCode.CRIT_UNSUPPORTED));
+  for (const knownCriticalHeaders of ['x', 5, [1], {}]) {
+    await assert.rejects(
+      () => decryptJson(jwe, ec.privateKey, { ...opts, knownCriticalHeaders }),
+      isCode(ErrorCode.INVALID_ARGUMENT),
+      JSON.stringify(knownCriticalHeaders),
+    );
+  }
+  const fromArray = await decryptJson(jwe, ec.privateKey, { ...opts, knownCriticalHeaders: ['x'] });
+  assert.deepEqual(fromArray.payload, { a: 1 });
+  // Single-use iterable stays valid across recipient attempts (second recipient matches here).
+  const fromIter = await decryptJson(jwe, ec.privateKey, { ...opts, knownCriticalHeaders: new Set(['x']).values() });
+  assert.deepEqual(fromIter.payload, { a: 1 });
 });
 
 // decryptJson recipient shape
