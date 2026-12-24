@@ -301,6 +301,7 @@ const server = createServer({
     // defaults: { grantTypes, scope, … },
     // allowedGrants: ['authorization_code', 'refresh_token'],  // what a registrant may ask for
     // allowedAuthMethods: [...],    // default: every non-mTLS method
+    // clientTtl: '30d',             // optional lifetime for dynamically registered clients (unset = no expiry)
   },
 });
 ```
@@ -325,6 +326,14 @@ Anything else is `400 invalid_client_metadata`.
 `503 temporarily_unavailable`. A missing or wrong initial access token is
 `401 invalid_client` with a `WWW-Authenticate: Bearer` challenge.
 `client_name` is stored as sent: escape it wherever you render it.
+
+Set `registration.clientTtl` (a duration string such as `'30d'` or
+milliseconds; unset by default) to expire dynamically registered clients.
+When set, the registration response returns `client_secret_expires_at` as
+issue time plus TTL in Unix seconds (RFC 7591 §3.2.1; `0` when unset), and
+expired dynamic clients are treated as unknown (`invalid_client`) and
+evicted on lookup, in the background sweep, and when `maxDynamicClients` is
+reached. Statically configured clients are never affected.
 
 A registrant may also send `require_signed_request_object: true` (RFC 9101
 §10.5). It can turn the requirement on for its client, not off.

@@ -86,6 +86,7 @@ export {
  * @property {Partial<import('./clients.js').ClientConfig>} [defaults]  defaults layered under each registration
  * @property {string[]} [allowedGrants]           grant types a registrant may request (default `['authorization_code','refresh_token']`)
  * @property {string[]} [allowedAuthMethods]      token-endpoint auth methods a registrant may request (default: every non-mTLS method)
+ * @property {string|number} [clientTtl]          lifetime of a dynamically registered client (duration string or ms); omit for no expiry
  *
  * @typedef {Object} OidcConfig
  * @property {import('./issuers/id-token.js').IdTokenSignerConfig | import('./issuers/id-token.js').IdTokenSigner} idToken   id_token JWS signer: `{ signingKey, alg }`, or a ready `{ alg, sign }` signer such as `createIdTokenSigner()` or an `@exortek/oidc` provider's `idTokenSigner`

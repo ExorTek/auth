@@ -4,8 +4,14 @@
  */
 import { parseDuration } from '@exortek/shared/duration';
 import { isArray, isBoolean, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
+import { createSweeper } from '@exortek/shared/sweeper';
 
-import { requireIntegerAtLeast, requireNonEmptyString, invalidArgument } from '../internal/guards.js';
+import {
+  requireIntegerAtLeast,
+  requireNonEmptyString,
+  invalidArgument,
+  parseDuration as parseGuardedDuration,
+} from '../internal/guards.js';
 import { isLoopbackHost } from '../internal/redirect-uri.js';
 import { resolveRegistry, AUTH_METHODS } from './clients.js';
 import { assertResourceList } from './security/resource.js';
@@ -36,6 +42,7 @@ const DEFAULT_PAR_TTL = '90s';
 const DEFAULT_PAR_MAX_REQUEST_BYTES = 16 * 1024;
 const DEFAULT_PAR_MAX_PER_CLIENT = 100;
 const DEFAULT_REFRESH_TTL = '30d';
+const DEFAULT_CLIENT_SWEEP_INTERVAL_MS = 60_000;
 
 /**
  * @typedef {import('./index.js').ServerConfig} ServerConfig
@@ -84,6 +91,7 @@ const DEFAULT_REFRESH_TTL = '30d';
  * @property {{ max: number, windowMs: number }} [deviceAttemptLimit]
  * @property {string} [deviceVerificationUri]
  * @property {import('./index.js').RegistrationConfig} [registration]
+ * @property {number} [registrationClientTtlMs]
  * @property {boolean} registrationEnabled
  * @property {ReturnType<typeof jwksHostGate>} allowJwksHost  the `jwks_uri` host gate in force
  * @property {ReturnType<typeof createClientKeyResolver>} clientKeys
@@ -229,10 +237,22 @@ export function resolveServerConfig(config, sweepers) {
   }
 
   const registrationEnabled = isObject(config.registration) && isFunction(registry.register);
+  const registrationClientTtlMs =
+    isObject(config.registration) && config.registration.clientTtl !== undefined
+      ? parseGuardedDuration(config.registration.clientTtl, 'registration.clientTtl')
+      : undefined;
   // Open registration lets anyone name a client's scope ceiling; without a
   // server list to check it against, a registrant would name its own.
   if (registrationEnabled && config.registration?.open === true && !isArray(config.scopes)) {
     throw invalidArgument('registration.open requires a scopes list to check registered scopes against');
+  }
+  if (registrationEnabled && registrationClientTtlMs !== undefined && isFunction(registry.sweep)) {
+    const clientSweeper = createSweeper(
+      () => /** @type {() => void} */ (registry.sweep)(),
+      DEFAULT_CLIENT_SWEEP_INTERVAL_MS,
+    );
+    clientSweeper.start();
+    sweepers.push(clientSweeper);
   }
   const allowJwksHost = jwksHostGate({ allowJwksHost: security.allowJwksHost, registrationEnabled });
 
@@ -298,6 +318,7 @@ export function resolveServerConfig(config, sweepers) {
     // Dynamic client registration (RFC 7591) is opt-in; enabled when a
     // `registration` config is present AND the registry can persist.
     registration: isObject(config.registration) ? config.registration : undefined,
+    registrationClientTtlMs,
     registrationEnabled,
     // Per-server client JWKS resolver cache (private_key_jwt, JAR).
     allowJwksHost,

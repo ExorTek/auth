@@ -24,6 +24,11 @@ const BAD = [
   ['jwks', { keys: 'x' }],
   ['jwks', { keys: [1] }],
   ['jwksUri', 42],
+  ['expiresAt', 'soon'],
+  ['expiresAt', 0],
+  ['expiresAt', -1],
+  ['expiresAt', Number.NaN],
+  ['expiresAt', Number.POSITIVE_INFINITY],
 ];
 
 for (const [field, value] of BAD) {

@@ -3,7 +3,7 @@
  * so a caller passing a bad option gets a stable, branchable failure instead of
  * a downstream `TypeError` from deep inside the crypto layer.
  */
-import { makeAssertNonEmptyString, makeInvalidArgument } from '@exortek/shared/asserts';
+import { makeAssertNonEmptyString, makeInvalidArgument, makeParseDuration } from '@exortek/shared/asserts';
 import { isInteger, isNullish } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from './errors.js';
@@ -12,6 +12,7 @@ import { ErrorCode, OAuth2Error } from './errors.js';
 const wrap = (message, extra) => new OAuth2Error(ErrorCode.INVALID_ARGUMENT, message, extra);
 
 export const invalidArgument = makeInvalidArgument(wrap);
+export const parseDuration = makeParseDuration(wrap);
 const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 
 /**
