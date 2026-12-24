@@ -44,6 +44,7 @@ A URI with credentials (`https://user:pass@…`) throws `INVALID_ARGUMENT`: send
 | `onInvalidKey` | `(header, error) => void` | — | Called on kid-not-found, alg mismatch, or a key that cannot be imported; an error it throws is ignored |
 | `maxResponseSize` | `number` | `1048576` | Max bytes accepted from the endpoint |
 | `allowHost` | `(hostname, url) => boolean \| Promise<boolean>` | — | Awaited before every fetch; only `true` lets the request through |
+| `fetch` | `typeof fetch` | `globalThis.fetch` | Custom `fetch` implementation used instead of global `fetch` |
 
 `maxResponseSize`, `timeout`, `cooldownMs` and `maxCacheKeys` must be non-negative integers, and
 `cacheTtl` and `maxStale` non-negative durations. Anything else (`'1mb'`, `NaN`, `-1`) throws

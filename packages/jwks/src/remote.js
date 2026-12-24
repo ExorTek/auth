@@ -12,6 +12,7 @@ import { isString, isFunction, isObject } from '@exortek/shared/predicates';
 import { JwksError, ErrorCode } from './errors.js';
 import { isVerificationKey } from './internal/key-use.js';
 import {
+  assertFunction,
   assertNonEmptyString,
   assertNonNegativeInt,
   assertPositiveInt,
@@ -37,6 +38,7 @@ const MAX_TIMER_MS = 2_147_483_647;
  * @property {(header: { kid?: string, alg?: string }, error: Error) => void} [onInvalidKey] called when a key cannot be resolved (kid not found, alg mismatch, or a key that cannot be imported); an error it throws is ignored
  * @property {number}         [maxResponseSize=1048576] max bytes accepted from the JWKS endpoint (default 1 MB)
  * @property {(hostname: string, url: URL) => boolean | Promise<boolean>} [allowHost] gate on the destination host, awaited before every fetch; only `true` lets the request through. A host name check cannot see what the name resolves to at connect time: put an address check in a custom agent or egress proxy
+ * @property {typeof fetch}   [fetch]                custom fetch implementation (defaults to global `fetch`)
  */
 
 /**
@@ -87,6 +89,7 @@ export function createRemoteJWKS(uri, options = {}) {
     onInvalidKey,
     maxResponseSize = 1_048_576,
     allowHost,
+    fetch: customFetch,
   } = options;
 
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
@@ -98,6 +101,9 @@ export function createRemoteJWKS(uri, options = {}) {
 
   if (onInvalidKey !== undefined && !isFunction(onInvalidKey)) {
     throw invalidArgument('createRemoteJWKS.options.onInvalidKey must be a function');
+  }
+  if (customFetch !== undefined) {
+    assertFunction(customFetch, 'createRemoteJWKS.options.fetch');
   }
 
   // Where the URI is chosen by someone other than the operator — a client
@@ -220,7 +226,13 @@ export function createRemoteJWKS(uri, options = {}) {
       } = await fetchJsonCapped(
         uri,
         { headers: { accept: 'application/json', ...extraHeaders } },
-        { timeoutMs: timeout, maxBytes: maxResponseSize, signal: externalSignal, fail: fetchFailure },
+        {
+          timeoutMs: timeout,
+          maxBytes: maxResponseSize,
+          signal: externalSignal,
+          fetchImpl: customFetch,
+          fail: fetchFailure,
+        },
       );
 
       if (!res.ok) {

@@ -940,3 +940,37 @@ test('a zero or out-of-range timeout or maxResponseSize is INVALID_ARGUMENT at c
     );
   }
 });
+
+describe('createRemoteJWKS — custom fetch option', () => {
+  afterEach(() => mock.restoreAll());
+
+  test('uses the provided fetch instead of global fetch', async () => {
+    const globalSpy = mockFetch(async () => {
+      throw new Error('global fetch must not be called when options.fetch is provided');
+    });
+    const customCalls = [];
+    const customFetch = async (url, init) => {
+      customCalls.push({ url, init });
+      return okResponse(fakeJwksResponse());
+    };
+
+    const resolver = createRemoteJWKS('https://example.com/jwks', { fetch: customFetch });
+    const key = await resolver({ kid: 'k1', alg: 'ES256' });
+
+    assert.equal(key.type, 'public');
+    assert.equal(globalSpy.mock.callCount(), 0);
+    assert.equal(customCalls.length, 1);
+    assert.equal(customCalls[0].url, 'https://example.com/jwks');
+    assert.equal(customCalls[0].init.redirect, 'manual');
+  });
+
+  test('rejects non-function fetch option with INVALID_ARGUMENT', () => {
+    for (const bad of ['fetch', 123, null, {}, true]) {
+      assert.throws(
+        () => createRemoteJWKS('https://example.com/jwks', { fetch: bad }),
+        err => err instanceof JwksError && err.code === ErrorCode.INVALID_ARGUMENT,
+        String(bad),
+      );
+    }
+  });
+});
