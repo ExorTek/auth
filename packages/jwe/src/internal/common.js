@@ -174,9 +174,9 @@ export function enforceExpiry(payload, options) {
  * present in the header.
  *
  * @param {Record<string, unknown>} header
- * @param {{ knownCriticalHeaders?: string[] }} options
+ * @param {Iterable<string>} [knownCriticalHeaders]
  */
-export function checkCrit(header, options) {
+export function checkCrit(header, knownCriticalHeaders) {
   // `zip` (RFC 7516 §4.1.3) is not implemented. Decrypting anyway would hand
   // back the still-deflated bytes as if they were the plaintext.
   if (header.zip !== undefined) {
@@ -188,7 +188,7 @@ export function checkCrit(header, options) {
   }
   assertNoSpecDefinedCrit(crit);
   try {
-    sc.assertVerifySide(crit, header, [], options.knownCriticalHeaders);
+    sc.assertVerifySide(crit, header, [], knownCriticalHeaders);
   } catch (err) {
     const unknownCrit = isObject(err) && 'critName' in err;
     throw new JweError(
@@ -213,6 +213,25 @@ function assertNoSpecDefinedCrit(crit) {
       throw new JweError(ErrorCode.INVALID_HEADER, `"crit" must not list the spec-defined parameter "${name}".`);
     }
   }
+}
+
+/**
+ * Apply the dedicated `options.crit` (as `@exortek/jwt` and `@exortek/jws`
+ * take it) to the protected header. Naming `crit` both here and in
+ * `options.header` is ambiguous and refused.
+ *
+ * @param {Record<string, unknown>} header
+ * @param {unknown} crit
+ * @param {string} fnName
+ */
+export function applyCritOption(header, crit, fnName) {
+  if (crit === undefined) {
+    return;
+  }
+  if (header.crit !== undefined) {
+    throw invalidArgument(`${fnName}: pass crit either as options.crit or in options.header, not both.`);
+  }
+  header.crit = isArray(crit) ? [...crit] : crit;
 }
 
 /**
@@ -267,20 +286,28 @@ export function readLimit(options, name, fallback, fnName) {
 }
 
 /**
- * `knownCriticalHeaders` must be an iterable of strings. A string is
- * refused: iterating it would opt in to each of its characters.
+ * Validate and materialise `knownCriticalHeaders` once: must be an iterable
+ * of strings, never a string itself (iterating it would opt in to each of
+ * its characters). Returning an array keeps single-use iterables (generators,
+ * `Set#values()`) working across checks and recipients.
  *
  * @param {unknown} value
  * @param {string} fnName
+ * @returns {string[] | undefined}
  */
 export function assertKnownCriticalHeaders(value, fnName) {
   if (value === undefined) {
-    return;
+    return undefined;
   }
   const iterable = isArray(value) || (isObject(value) && isFunction(/** @type {any} */ (value)[Symbol.iterator]));
-  if (!iterable || ![.../** @type {Iterable<unknown>} */ (value)].every(isString)) {
-    throw invalidArgument(`${fnName}.options.knownCriticalHeaders must be an array of strings.`);
+  if (!iterable) {
+    throw invalidArgument(`${fnName}.options.knownCriticalHeaders must be an iterable of strings.`);
   }
+  const list = [.../** @type {Iterable<unknown>} */ (value)];
+  if (!list.every(isString)) {
+    throw invalidArgument(`${fnName}.options.knownCriticalHeaders must be an iterable of strings.`);
+  }
+  return /** @type {string[]} */ (list);
 }
 
 /**
