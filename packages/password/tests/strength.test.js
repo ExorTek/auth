@@ -47,9 +47,11 @@ test('userInfo substring flagged', () => {
   assert.ok(r.weaknesses.includes('contains-user-info'));
 });
 
-test('userInfo substring < 3 chars ignored', () => {
-  const r = strength('ab!Correct1', { userInfo: ['a', 'ab'] });
+test('userInfo substring < 3 chars ignored while longer entries are still checked', () => {
+  const r = strength('ab!Correct1', { userInfo: ['', 'a', 'ab'] });
   assert.ok(!r.weaknesses.includes('contains-user-info'));
+  const mixed = strength('xx-alice-morning-9', { userInfo: ['', 'a', 'ab', 'alice'] });
+  assert.ok(mixed.weaknesses.includes('contains-user-info'));
 });
 
 test('entropyBits is a number', () => {

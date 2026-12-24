@@ -75,10 +75,11 @@ being skipped:
   integers; `rejectCommon` a boolean.
 - `requireClasses` must be an array of `'lower'`, `'upper'`, `'digit'`,
   `'symbol'`.
-- `denyList` and `userInfo` must be arrays of strings of at least 3
-  characters. `null` / `undefined` `userInfo` entries — a profile field
-  that is not set — are skipped; filter out shorter values (a two-letter
-  first name) before you pass them.
+- `denyList` must be an array of strings of at least 3 characters.
+- `userInfo` must be an array of strings; `null` / `undefined` entries
+  (a profile field that is not set) and strings shorter than 3 characters
+  (such as a two-letter first name or initials) are skipped, matching
+  `strength()`.
 
 ## `assertPolicy(input, rules?)`
 

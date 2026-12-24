@@ -163,7 +163,7 @@ test('policy: mistyped rules throw INVALID_ARGUMENT instead of being ignored', (
     { denyList: ['ac'] },
     { denyList: [42] },
     { userInfo: 'bob@example.com' },
-    { userInfo: ['bo'] },
+    { userInfo: [42] },
     { rejectCommon: 'yes' },
     'strict',
   ]) {
@@ -173,6 +173,14 @@ test('policy: mistyped rules throw INVALID_ARGUMENT instead of being ignored', (
 
 test('policy: missing userInfo fields (null / undefined) are skipped', () => {
   assert.equal(policy('violet-anchor-quartz-9', { userInfo: ['alice@example.com', undefined, null] }).valid, true);
+});
+
+test('policy: short userInfo entries (< 3 chars) are skipped while longer ones are still checked', () => {
+  assert.equal(policy('ab-morning-1234', { userInfo: ['', 'a', 'ab'] }).valid, true);
+  assert.equal(policy('xx-ab-morning-9', { userInfo: ['ab', 'alice'] }).valid, true);
+  const matched = policy('xx-alice-morning-9', { userInfo: ['', 'a', 'ab', 'alice'] });
+  assert.equal(matched.valid, false);
+  assert.ok(matched.violations.includes('contains-user-info'));
 });
 
 test('policy: userInfo is matched through l33t spellings', () => {
