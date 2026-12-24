@@ -94,6 +94,7 @@ Every preset takes the same shape:
 | `id`           | register the same provider twice under a distinct id         |
 | `tenant`       | Microsoft / Azure only: the directory (tenant) id as a GUID, or `common` (default) / `organizations` / `consumers`; a domain is refused |
 | `allowedTenants` | Microsoft / Azure only: the tenant GUIDs accepted when `tenant` is a multi-tenant keyword |
+| `userAgent`    | GitHub / Reddit only: the `User-Agent` sent to the provider's API, default `exortek-oauth2`; name your app |
 | `issuer`       | Okta only, required: your authorization-server URL, e.g. `https://your-org.okta.com/oauth2/default` |
 
 ```js

@@ -4,7 +4,7 @@
  * a downstream `TypeError` from deep inside the crypto layer.
  */
 import { makeAssertNonEmptyString, makeInvalidArgument } from '@exortek/shared/asserts';
-import { isInteger } from '@exortek/shared/predicates';
+import { isInteger, isNullish } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from './errors.js';
 
@@ -24,6 +24,18 @@ const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 export function requireNonEmptyString(value, label) {
   assertNonEmptyString(value, label);
   return /** @type {string} */ (value);
+}
+
+/**
+ * An optional non-empty string option: `undefined` / `null` give `undefined`
+ * (the caller's default applies), anything else must be a non-empty string.
+ *
+ * @param {unknown} value
+ * @param {string} label  identifier used in the error message
+ * @returns {string | undefined}
+ */
+export function optionalNonEmptyString(value, label) {
+  return isNullish(value) ? undefined : requireNonEmptyString(value, label);
 }
 
 /**
