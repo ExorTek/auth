@@ -10,7 +10,7 @@ const isInvalidArgument = err =>
 const create = scopes => createApiKey({ prefix: 'sk_live', userId: 'u1', scopes, store: memoryStore() });
 
 test('a malformed scope is refused at create', async () => {
-  for (const bad of ['', ' ', 'read write', 'x'.repeat(129), 'read\n', 'ünicode', 'a/b', 'a,b']) {
+  for (const bad of ['', ' ', 'read write', 'read\twrite', 'x'.repeat(129), 'read\n', 'read\x00', 'ünicode', 'a,b']) {
     await assert.rejects(create([bad]), isInvalidArgument, JSON.stringify(bad));
   }
 });
@@ -23,7 +23,16 @@ test('more than 64 scopes is refused at create', async () => {
 });
 
 test('well-formed scopes, wildcards included, are accepted', async () => {
-  const scopes = ['read', 'write:posts', 'read:*', '*', 'org.team_a-1', 'x'.repeat(128)];
+  const scopes = [
+    'read',
+    'write:posts',
+    'read:*',
+    '*',
+    'org.team_a-1',
+    'repo/read',
+    'https://api.example.com/read',
+    'x'.repeat(128),
+  ];
   const { record } = await create(scopes);
   assert.deepEqual(record.scopes, scopes);
 });
