@@ -296,3 +296,29 @@ describe('botGuard — verify (forward-confirmed reverse DNS)', () => {
     await app.close();
   });
 });
+
+describe('botGuard — verify Google ad crawlers by their full names', () => {
+  const ADSBOT = 'AdsBot-Google (+http://www.google.com/adsbot.html)';
+  const ADS_HOST = 'google-proxy-66-249-81-1.google.com';
+  const keepAlive = setInterval(() => {}, 1000);
+  after(() => clearInterval(keepAlive));
+
+  it('checks AdsBot-Google against google.com', async () => {
+    const seen = [];
+    const resolver = fakeResolver({ ptr: { '66.249.81.1': [ADS_HOST] }, a: { [ADS_HOST]: ['66.249.81.1'] } });
+    const guard = botGuard({ verify: { resolver }, onAllowed: bot => seen.push([bot.name, bot.verification]) });
+    assert.equal(await request(guard, '66.249.81.1', ADSBOT), 200);
+    assert.deepEqual(seen, [['AdsBot-Google', 'verified']]);
+  });
+
+  it('does not accept a googlebot.com host for AdsBot-Google', async () => {
+    const seen = [];
+    const guard = botGuard({
+      verify: { resolver: google() },
+      onAllowed: bot => seen.push(bot.verification),
+      onBlocked: bot => seen.push(bot.verification),
+    });
+    await request(guard, '66.249.66.1', ADSBOT);
+    assert.deepEqual(seen, ['spoofed']);
+  });
+});
