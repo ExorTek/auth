@@ -26,6 +26,9 @@ export const STORE_FULL = 'STORE_FULL';
 /** How many of the oldest unprotected entries a scored eviction compares. */
 const EVICTION_SCAN = 32;
 
+/** Maximum number of entries examined per incremental {@link sweep} call. */
+const SWEEP_BATCH = 256;
+
 /**
  * Raised for a new key when the store is full of protected entries.
  * Branch on `err.code === 'STORE_FULL'`, not `instanceof`: this module is
@@ -90,7 +93,9 @@ export function createBoundedMap(options, wrap) {
 
   /** @type {Map<string, V>} */
   const map = new Map();
-  let lastFullSweep = 0;
+  let lastSweep = 0;
+  /** @type {MapIterator<[string, V]> | null} */
+  let sweepCursor = null;
   // Set when a scan found every entry protected, so a flood of new keys
   // against a full store is refused without rescanning each time. Cleared
   // by anything that can make an entry evictable: a set, a removal or a
@@ -109,8 +114,26 @@ export function createBoundedMap(options, wrap) {
 
   function sweep() {
     nothingEvictable = false;
+    if (map.size === 0) {
+      sweepCursor = null;
+      return;
+    }
     const now = Date.now();
-    for (const [key, entry] of map) {
+    let examined = 0;
+    while (examined < SWEEP_BATCH) {
+      if (sweepCursor === null) {
+        sweepCursor = map.entries();
+      }
+      const next = sweepCursor.next();
+      if (next.done) {
+        sweepCursor = null;
+        if (examined === 0 && map.size > 0) {
+          continue;
+        }
+        break;
+      }
+      examined += 1;
+      const [key, entry] = next.value;
       if (isExpired(entry, now)) {
         remove(key, entry);
       }
@@ -156,8 +179,8 @@ export function createBoundedMap(options, wrap) {
       return;
     }
     const now = Date.now();
-    if (now - lastFullSweep >= 1000) {
-      lastFullSweep = now;
+    if (now - lastSweep >= 1000) {
+      lastSweep = now;
       sweep();
     }
     if (map.size >= maxKeys && !evictOne()) {
@@ -215,6 +238,7 @@ export function createBoundedMap(options, wrap) {
     sweep,
     clear: () => {
       nothingEvictable = false;
+      sweepCursor = null;
       map.clear();
     },
     get size() {
