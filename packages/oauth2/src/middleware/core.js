@@ -29,6 +29,8 @@ import { isFunction, isInteger, isNonEmptyString, isNumber, isObject, isString }
 
 import { ErrorCode, OAuth2Error } from '../internal/errors.js';
 import { invalidArgument } from '../internal/guards.js';
+import { deserializeSession } from '../internal/session.js';
+import { isStoreShaped } from '../internal/store-shape.js';
 
 // The flow session is sealed with `dir` + A256GCM under a key derived
 // from the caller's secret — a full JWE (RFC 7516), symmetric.
@@ -41,6 +43,9 @@ const DEFAULT_COOKIE_NAME = 'oauth_flow';
 const HOST_PREFIX = '__Host-';
 const BINDING_COOKIE_NAME = 'oauth_bind';
 const BINDING_BYTES = 32;
+const STATE_PREFIX_LENGTH = 16;
+const STATE_PREFIX_RE = /^[A-Za-z0-9_-]+$/;
+const REPLAYED_FLOW = Symbol('oauth2.replayedFlow');
 
 /** @typedef {ReturnType<typeof normalizeLoginConfig>} ResolvedLoginConfig */
 // For a hub that does not say how long it accepts a session: createOAuth's default.
@@ -60,12 +65,17 @@ const DEFAULT_MAX_AGE_SEC = 600; // 10 minutes
  * @typedef {LoginResult & LoginRequestContext} LoginSuccessContext
  * @typedef {LoginRequestContext & { error: unknown }} LoginErrorContext
  *
+ * @typedef {Object} UsedStatesStore  optional replay-guard store for redeemed callback `state` values
+ * @property {(key: string, value: string, ttlMs: number) => unknown} set   record `key` for `ttlMs` milliseconds
+ * @property {(key: string) => (string | boolean | null | undefined) | Promise<string | boolean | null | undefined>} get
+ *
  * @typedef {Object} LoginConfig
  * @property {ReturnType<import('../oauth.js').createOAuth>} oauth
  * @property {LoginMode} [mode='web']
  * @property {string} [loginPath='/auth/:provider']              start route (router `:provider` syntax)
  * @property {string} [callbackPath='/auth/:provider/callback']  MUST match the `callback` template given to createOAuth
- * @property {{ name?: string, secret?: string, path?: string, secure?: boolean, sameSite?: 'lax'|'strict'|'none', maxAge?: number }} [cookie]
+ * @property {{ name?: string, secret?: string, path?: string, secure?: boolean, sameSite?: 'lax'|'strict'|'none', maxAge?: number, perFlow?: boolean }} [cookie]
+ * @property {UsedStatesStore} [usedStates]            optional store of already-seen `state` values to reject replayed callbacks
  * @property {string} [secret]                         key to protect the client-held session (api mode)
  * @property {'sign' | 'jwe'} [seal='sign']            'sign' = HMAC (tamper-evident); 'jwe' = encrypt (also confidential)
  * @property {string[]} [scope]
@@ -114,7 +124,21 @@ export function normalizeLoginConfig(config) {
     }
   }
 
+  if (config.usedStates !== undefined) {
+    if (!isStoreShaped(config.usedStates, ['set', 'get'])) {
+      throw invalidArgument('usedStates must expose set / get');
+    }
+    if (config.usedStates instanceof Map) {
+      throw invalidArgument(
+        'a Map cannot be the usedStates store: it never expires its entries; pass a store whose set(key, value, ttlMs) ' +
+          'drops the entry after ttlMs (Redis SET … PX, or a TTL cache)',
+      );
+    }
+  }
+
   const cookieMode = mode === 'web' && isNonEmptyString(secret);
+  const perFlow = cookieMode && cookie.perFlow === true;
+  const maxAuthAgeMs = sessionMaxAgeMs(config.oauth);
   const cookiePath = isNonEmptyString(cookie.path) ? cookie.path : '/';
   const cookieSecure = cookie.secure ?? true;
   // The provider sends the browser back with a cross-site redirect (or POST),
@@ -159,9 +183,13 @@ export function normalizeLoginConfig(config) {
     signed: isNonEmptyString(secret),
     seal,
     cookieName,
+    perFlow,
+    usedStates: config.usedStates,
+    maxAuthAgeMs,
     // The cookie a failed callback must still expire — a flow session left
-    // in the browser stays replayable until it ages out.
-    failureClearCookie: cookieMode ? cookieName : bindBrowser ? bindingCookieName : null,
+    // in the browser stays replayable until it ages out. In `perFlow` mode
+    // the name depends on the callback's `state`, so `callback()` resolves it.
+    failureClearCookie: cookieMode ? (perFlow ? null : cookieName) : bindBrowser ? bindingCookieName : null,
     secret,
     cookieOptions: {
       path: cookiePath,
@@ -169,7 +197,7 @@ export function normalizeLoginConfig(config) {
       sameSite: cookie.sameSite ?? 'lax',
       secure: cookieSecure,
       // The cookie must not expire before the session inside it does.
-      maxAge: isInteger(cookie.maxAge) ? cookie.maxAge : sessionMaxAgeSec(config.oauth),
+      maxAge: isInteger(cookie.maxAge) ? cookie.maxAge : Math.ceil(maxAuthAgeMs / 1000),
     },
     scope: config.scope,
     onSuccess: config.onSuccess,
@@ -179,8 +207,53 @@ export function normalizeLoginConfig(config) {
 }
 
 /** @param {{ maxAuthAgeMs?: number }} oauth @returns {number} */
-function sessionMaxAgeSec(oauth) {
-  return isNumber(oauth.maxAuthAgeMs) ? Math.ceil(oauth.maxAuthAgeMs / 1000) : DEFAULT_MAX_AGE_SEC;
+function sessionMaxAgeMs(oauth) {
+  return isNumber(oauth.maxAuthAgeMs) ? oauth.maxAuthAgeMs : DEFAULT_MAX_AGE_SEC * 1000;
+}
+
+/**
+ * Derive `<baseName>.<prefix>` for `cookie.perFlow`, where `prefix` is the
+ * first 16 characters of `state`. Rejects missing or cookie-unsafe prefixes
+ * so untrusted callback query parameters never reach `Set-Cookie`.
+ *
+ * @param {string} baseName
+ * @param {unknown} state
+ * @returns {string | null}
+ */
+function flowCookieName(baseName, state) {
+  if (!isNonEmptyString(state)) {
+    return null;
+  }
+  const prefix = state.slice(0, STATE_PREFIX_LENGTH);
+  if (!STATE_PREFIX_RE.test(prefix)) {
+    return null;
+  }
+  return `${baseName}.${prefix}`;
+}
+
+/**
+ * Extract the flow `state` from `authorize()`'s output: the `state` query
+ * parameter on the authorization URL, falling back to the serialized flow
+ * session when a stub hub omits it from the URL.
+ *
+ * @param {string} url
+ * @param {string} session
+ * @returns {string | undefined}
+ */
+function extractFlowState(url, session) {
+  try {
+    const fromUrl = new URL(url).searchParams.get('state');
+    if (isNonEmptyString(fromUrl)) {
+      return fromUrl;
+    }
+  } catch {
+    // fall through to serialized session
+  }
+  try {
+    return deserializeSession(session).state;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -211,7 +284,15 @@ export async function startLogin(config, provider, options = {}) {
 
   let setCookie = null;
   if (config.cookieMode) {
-    setCookie = { name: config.cookieName, value: carried, options: cookieOptions };
+    let name = config.cookieName;
+    if (config.perFlow) {
+      const perFlowName = flowCookieName(config.cookieName, extractFlowState(url, session));
+      if (!perFlowName) {
+        throw new OAuth2Error(ErrorCode.MISSING_STATE, 'flow session carries no usable state for per-flow cookie');
+      }
+      name = perFlowName;
+    }
+    setCookie = { name, value: carried, options: cookieOptions };
   } else if (binding) {
     setCookie = { name: config.bindingCookieName, value: binding, options: cookieOptions };
   }
@@ -247,6 +328,26 @@ export async function completeLogin(config, provider, query, carrier = {}) {
     throw new OAuth2Error(ErrorCode.MISSING_STATE, 'no flow session supplied on the callback');
   }
 
+  const state = isNonEmptyString(query?.state) ? query.state : undefined;
+  let recordedState = false;
+  if (config.usedStates && state) {
+    const replayCheck = checkSessionForReplay(session, provider, state, config.maxAuthAgeMs);
+    if (replayCheck.check) {
+      const seen = await config.usedStates.get(state);
+      if (seen !== undefined && seen !== null && seen !== false) {
+        const err = new OAuth2Error(ErrorCode.STATE_MISMATCH, 'flow state has already been used (replayed callback)');
+        // Only mark the cookie as belonging to this replayed flow when a
+        // verified session cookie matched this state (never clear another
+        // in-progress flow's cookie).
+        throw session ? markReplayed(err) : err;
+      }
+      if (replayCheck.recordBeforeCallback) {
+        await config.usedStates.set(state, '1', config.maxAuthAgeMs);
+        recordedState = true;
+      }
+    }
+  }
+
   /** @type {{ session?: string, sessionBinding?: string }} */
   const options = session ? { session } : {};
   if (config.bindBrowser && isNonEmptyString(carrier.bindingValue)) {
@@ -254,13 +355,66 @@ export async function completeLogin(config, provider, query, carrier = {}) {
   }
   const result = await config.oauth.callback(provider, query, options);
 
+  if (config.usedStates && state && !recordedState) {
+    await config.usedStates.set(state, '1', config.maxAuthAgeMs);
+  }
+
   let clearCookie = null;
   if (config.cookieMode) {
-    clearCookie = config.cookieName;
+    clearCookie = config.perFlow ? flowCookieName(config.cookieName, state) : config.cookieName;
   } else if (config.bindBrowser) {
     clearCookie = config.bindingCookieName;
   }
   return { result: { ...result, provider }, clearCookie };
+}
+
+/**
+ * Decide whether `completeLogin` should consult and mark `usedStates` before
+ * calling `oauth.callback`.
+ *
+ * When a verified `session` deserialises as a `FlowSession`, only check and
+ * record when it belongs to this `provider` and `state` so a foreign callback
+ * cannot burn or confuse another flow's cookie; skip pre-recording an expired
+ * session so `SESSION_EXPIRED` wins. In store mode (`session === undefined`),
+ * wait until `oauth.callback` succeeds before writing so an unbound request
+ * cannot burn a stored flow.
+ *
+ * @param {string | undefined} session
+ * @param {string} provider
+ * @param {string} state
+ * @param {number} maxAuthAgeMs
+ * @returns {{ check: boolean, recordBeforeCallback: boolean }}
+ */
+function checkSessionForReplay(session, provider, state, maxAuthAgeMs) {
+  if (!session) {
+    return { check: true, recordBeforeCallback: false };
+  }
+  try {
+    const parsed = deserializeSession(session);
+    if (parsed.provider !== provider || !timingSafeEqualString(state, parsed.state)) {
+      return { check: false, recordBeforeCallback: false };
+    }
+    const fresh = isNumber(parsed.createdAt) && Date.now() - parsed.createdAt <= maxAuthAgeMs;
+    return { check: true, recordBeforeCallback: fresh };
+  } catch {
+    // An unreadable session fails the callback anyway; recording its state
+    // would let anyone holding a victim's `state` burn that flow.
+    return { check: true, recordBeforeCallback: false };
+  }
+}
+
+/**
+ * @param {OAuth2Error} error
+ * @returns {OAuth2Error}
+ */
+function markReplayed(error) {
+  /** @type {any} */ (error)[REPLAYED_FLOW] = true;
+  return error;
+}
+
+/** @param {unknown} error @returns {boolean} */
+function isReplayedFlow(error) {
+  return isObject(error) && /** @type {any} */ (error)[REPLAYED_FLOW] === true;
 }
 
 // FORM_POST CALLBACK (Sign in with Apple)
@@ -604,6 +758,8 @@ export function createLoginFlow(config) {
   async function callback({ provider, method, query, body, cookieHeader, form, contentType }) {
     /** @type {unknown} */
     let state;
+    /** @type {string | null} */
+    let failureCookie = cfg.failureClearCookie;
     try {
       let done;
       if (api) {
@@ -614,8 +770,12 @@ export function createLoginFlow(config) {
         const cookies = parseCookies(cookieHeader);
         const fields = method === 'POST' ? await readFormBody(form) : query;
         state = /** @type {Record<string, unknown>} */ (fields)?.state;
+        const cookieName = cfg.perFlow ? flowCookieName(cfg.cookieName, state) : cfg.cookieName;
+        if (cfg.perFlow) {
+          failureCookie = cookieName && cookies[cookieName] !== undefined ? cookieName : null;
+        }
         done = await completeLogin(cfg, provider, /** @type {Record<string, unknown>} */ (fields), {
-          cookieValue: cookies[cfg.cookieName],
+          cookieValue: cookieName ? cookies[cookieName] : undefined,
           bindingValue: cookies[cfg.bindingCookieName],
           method,
         });
@@ -633,8 +793,8 @@ export function createLoginFlow(config) {
         headers: LOGIN_HEADERS,
       };
     } catch (error) {
-      const keep = notThisFlow(error) || !isNonEmptyString(state);
-      const setCookies = cfg.failureClearCookie && !keep ? [expire(cfg.failureClearCookie, provider)] : [];
+      const keep = (notThisFlow(error) && !isReplayedFlow(error)) || !isNonEmptyString(state);
+      const setCookies = failureCookie && !keep ? [expire(failureCookie, provider)] : [];
       return { type: 'error', error, setCookies, headers: LOGIN_HEADERS };
     }
   }

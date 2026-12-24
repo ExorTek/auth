@@ -139,13 +139,40 @@ app.post('/auth/:provider/callback', login.callback); // body: { session, ...que
 | `mode`         | `'web'`                     | `'web'` (cookie / store) or `'api'` (client-held)        |
 | `loginPath`    | `/auth/:provider`           | default start route (used by `mountOAuthLogin`)          |
 | `callbackPath` | `/auth/:provider/callback`  | must sit at the `callback` template of `createOAuth`     |
-| `cookie`       | —                           | `{ secret, name, path, secure, sameSite, maxAge }` (web). `maxAge` defaults to the hub's `security.maxAuthAge` (10 minutes) |
+| `cookie`       | —                           | `{ secret, name, path, secure, sameSite, maxAge, perFlow }` (web). `maxAge` defaults to the hub's `security.maxAuthAge` (10 minutes). `perFlow: true` names each flow's cookie `<name>.<state-prefix>` so concurrent logins in multiple tabs do not overwrite each other |
+| `usedStates`   | —                           | optional TTL store (`{ set(key, value, ttlMs), get(key) }`) that records redeemed callback `state` values for `security.maxAuthAge` and rejects replays with `STATE_MISMATCH` (even if the cookie clear was lost) |
 | `secret`       | —                           | protects the client-held session; **required** in `api` mode, ≥ 32 bytes (as is `cookie.secret`) |
 | `seal`         | `'sign'`                    | `'sign'` (HMAC) or `'jwe'` (also encrypts the session)   |
 | `scope`        | the provider's scopes       | scopes every login asks for, in place of the provider's `scope` or default scopes |
 | `onSuccess`    | web: **required** · api: JSON | `({ req, res, user, tokens })` — Fastify: `{ request, reply, … }`. The default api body is `{ user, warnings, provider }`, without the tokens and without `user.raw` |
 | `attach`       | `'oauth'`                   | Express web mode only: without `onSuccess`, set `req[attach]` to the result and call `next()`; web mode needs `onSuccess` or an explicit `attach` |
 | `onError`      | web: Express `next(err)`, Fastify JSON · api: JSON | `({ req, res, error })`. The JSON is `{ error, error_description }` with the error's status; server-side failures say only `server_error` |
+
+## Concurrent logins and cookie replay protection
+
+By default, cookie mode keeps the flow session in one cookie (`__Host-oauth_flow`),
+so starting a second login in another tab overwrites the first. Turn on
+`cookie.perFlow: true` to scope each flow to `<name>.<first-16-chars-of-state>`:
+the callback reads the cookie matching the incoming `state` prefix and clears
+that cookie on both success and failure, leaving other tabs untouched.
+
+Because a flow cookie lives on the browser until cleared, a lost callback
+response would otherwise leave it replayable for `security.maxAuthAge`. Pass an
+expiring `usedStates` store (`{ set(key, value, ttlMs), get(key) }`, e.g. backed
+by Redis `SET ... PX`) to record each redeemed `state` and reject replays with
+`STATE_MISMATCH`:
+
+```js
+const login = oauthLogin({
+  oauth,
+  cookie: { secret: process.env.SESSION_SECRET, perFlow: true },
+  usedStates: {
+    set: (key, value, ttlMs) => redis.set(`oauth:used:${key}`, value, 'PX', ttlMs),
+    get: key => redis.get(`oauth:used:${key}`),
+  },
+  onSuccess: ({ res }) => res.redirect('/'),
+});
+```
 
 Every response of the login routes carries `Cache-Control: no-store` and
 `Referrer-Policy: no-referrer`: the start answer holds the flow session, the
