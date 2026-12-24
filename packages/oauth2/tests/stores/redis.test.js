@@ -64,6 +64,22 @@ test('redis revocation store: revoke then isRevoked, unknown key is not revoked'
   assert.equal(await store.isRevoked('jti:b'), false);
 });
 
+test('redis revocation store: isAnyRevoked checks every key in one MGET', async () => {
+  const client = fakeClient();
+  const store = createRedisRevocationStore(client);
+  await store.revoke('fid:f1', 60_000);
+  let gets = 0;
+  let mgets = 0;
+  const { get, mget } = client;
+  client.get = async (...args) => (gets++, get.apply(client, args));
+  client.mget = async (...args) => (mgets++, mget.apply(client, args));
+  assert.equal(await store.isAnyRevoked(['jti:a', 'fid:f1', 'jti:p']), true);
+  assert.equal(await store.isAnyRevoked(['jti:a', 'jti:p']), false);
+  assert.equal(await store.isAnyRevoked([]), false);
+  assert.equal(mgets, 2);
+  assert.equal(gets, 0);
+});
+
 test('redis PAR store: pushed params round-trip once', async () => {
   const store = createRedisParStore(fakeClient());
   await store.save('urn:req:1', { client_id: 'app' }, 90_000);

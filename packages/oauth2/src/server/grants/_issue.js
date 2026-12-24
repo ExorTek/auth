@@ -6,7 +6,7 @@
  * code grant starts a new family; the refresh grant rotates within the
  * existing one.
  */
-import { isArray, isNonEmptyString } from '@exortek/shared/predicates';
+import { isArray, isFunction, isNonEmptyString } from '@exortek/shared/predicates';
 
 import { randomToken } from '../../internal/state.js';
 
@@ -138,14 +138,30 @@ export async function isFamilyRevoked(config, familyId) {
  * @returns {Promise<boolean>}
  */
 export async function isAccessRevoked(config, claims) {
+  /** @type {string[]} */
+  const keys = [];
+  if (isNonEmptyString(claims.jti)) {
+    keys.push(`jti:${claims.jti}`);
+  }
+  if (isNonEmptyString(claims[FAMILY_CLAIM])) {
+    keys.push(`fid:${claims[FAMILY_CLAIM]}`);
+  }
+  if (isNonEmptyString(claims[PARENT_CLAIM])) {
+    keys.push(`jti:${claims[PARENT_CLAIM]}`);
+  }
+  if (keys.length === 0) {
+    return false;
+  }
   const { revocation } = config.stores;
-  if (isNonEmptyString(claims.jti) && (await revocation.isRevoked(`jti:${claims.jti}`))) {
-    return true;
+  if (isFunction(revocation.isAnyRevoked)) {
+    return (await revocation.isAnyRevoked(keys)) === true;
   }
-  if (isNonEmptyString(claims[FAMILY_CLAIM]) && (await revocation.isRevoked(`fid:${claims[FAMILY_CLAIM]}`))) {
-    return true;
+  for (const key of keys) {
+    if ((await revocation.isRevoked(key)) === true) {
+      return true;
+    }
   }
-  return isNonEmptyString(claims[PARENT_CLAIM]) && (await revocation.isRevoked(`jti:${claims[PARENT_CLAIM]}`));
+  return false;
 }
 
 /**

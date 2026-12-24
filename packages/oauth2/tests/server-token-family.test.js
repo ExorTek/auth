@@ -161,6 +161,48 @@ test('token exchange (client_credentials): revoking the subject token deactivate
   assert.equal(body(again).error, 'invalid_grant');
 });
 
+test('a custom revocation store without isAnyRevoked still deactivates a derived token', async () => {
+  const denied = new Map();
+  let calls = 0;
+  const revocation = {
+    revoke: (key, ttlMs) => void denied.set(key, Date.now() + ttlMs),
+    isRevoked: key => (calls++, (denied.get(key) ?? 0) > Date.now()),
+  };
+  const { server } = buildServer({
+    clients: [
+      {
+        clientId: 'app',
+        clientSecret: 's3cret-value-strong',
+        tokenEndpointAuthMethod: 'client_secret_post',
+        redirectUris: ['https://app.example.com/cb'],
+        grantTypes: ['client_credentials', EXCHANGE],
+        scope: ['read'],
+      },
+    ],
+    grants: ['client_credentials', EXCHANGE],
+    tokenExchange: { audiences: ['https://rs.example.com'] },
+    resources: ['https://rs.example.com'],
+    stores: { revocation },
+  });
+
+  const subject = body(await server.token(post({ ...APP, grant_type: 'client_credentials', scope: 'read' })));
+  const derived = body(
+    await server.token(
+      post({
+        ...APP,
+        grant_type: EXCHANGE,
+        subject_token: subject.access_token,
+        subject_token_type: ACCESS_TOKEN_TYPE,
+        resource: 'https://rs.example.com',
+      }),
+    ),
+  );
+  assert.equal((await introspect(server, derived.access_token)).active, true);
+  assert.equal((await server.revoke(post({ ...APP, token: subject.access_token }))).status, 200);
+  assert.equal((await introspect(server, derived.access_token)).active, false);
+  assert.ok(calls > 0);
+});
+
 test('token exchange (chain without fid): carries nearest revocable ancestor (one level)', async () => {
   const { server, asKp } = buildServer({
     clients: [

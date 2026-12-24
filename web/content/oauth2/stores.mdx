@@ -88,7 +88,7 @@ request. The contracts:
 | `refresh`  | `save(record)` · `get(token)` · `rotate(old, next)` · `revokeFamily(familyId, ttlMs?)` |
 | `par`      | `save(uri, params, ttl)` · `consume(uri)` · `peek?`      |
 | `device`   | `save(record, ttl)` · `getByDeviceCode` · `getByUserCode` · `update` · `redeem?` · `delete?` |
-| `revocation` | `revoke(key, ttl)` · `isRevoked(key)` (optional; access-token and token-family deny-list) |
+| `revocation` | `revoke(key, ttl)` · `isRevoked(key)` · `isAnyRevoked?` (optional; access-token and token-family deny-list) |
 | `attempts` | `incr(key, windowMs)` · `peek(key)` (optional; device `user_code` failures, PAR pushes per client) |
 | `replay`   | `incr(key, ttl)` → `{ count }` (optional; shares jti replay checks) |
 
@@ -98,7 +98,10 @@ must not extend a device record's lifetime; the optional `redeem(deviceCode)`
 flips `approved` → `redeemed` atomically, and the optional
 `delete(deviceCode)` removes a spent record and its `user_code` index. The
 optional `par.peek(uri)` reads a pushed request without consuming it, so its
-`client_id` is checked before the `request_uri` is spent. The built-in memory and Redis
+`client_id` is checked before the `request_uri` is spent. The optional
+`revocation.isAnyRevoked(keys)` checks several deny-list keys (`jti`, `fid`,
+`pjti`) in one batch (the Redis store uses `MGET`); stores without it fall back
+to sequential `isRevoked` calls. The built-in memory and Redis
 stores do all of this; `createRedisReplayStore(redis)` is the Redis
 `replay` store and `createRedisRevocationStore(redis)` the Redis `revocation`
 store.

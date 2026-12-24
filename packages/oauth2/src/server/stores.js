@@ -197,6 +197,9 @@ export function createAttemptStore(options) {
  * @property {(key: string, ttlMs: number) => void | Promise<void>} revoke
  *   Deny-list `key` (`jti:<id>` or `fid:<familyId>`) for `ttlMs`.
  * @property {(key: string) => boolean | Promise<boolean>} isRevoked
+ * @property {(keys: readonly string[]) => boolean | Promise<boolean>} [isAnyRevoked]
+ *   Batch check: whether any of `keys` is deny-listed. Optional: when absent,
+ *   callers fall back to sequential `isRevoked` calls.
  */
 
 /** @param {{ maxKeys?: number, sweepers?: Sweeper[] }} [options]  cap on live entries, default 100000 @returns {RevocationStore} */
@@ -208,6 +211,9 @@ export function createRevocationStore(options) {
     },
     isRevoked(key) {
       return map.get(key) === true;
+    },
+    isAnyRevoked(keys) {
+      return keys.some(key => map.get(key) === true);
     },
   };
 }
