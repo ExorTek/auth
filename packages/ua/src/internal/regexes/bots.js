@@ -92,7 +92,7 @@ export const crawlerRules = [
   [/(dataforseobot|brightedge crawler|audisto crawler|siteimprovebot|oncrawl|coveobot|diffbot|turnitinbot)\/([\w.]*)/i],
   CRAWLER_PROPS,
 
-  [/(algolia crawler(?:[\w ]*)?)\/([\w.]+)/i],
+  [/(algolia crawler[\w ]*)\/([\w.]+)/i],
   CRAWLER_PROPS,
 
   [/(blexbot|aihitbot|zumbot)\/([\w.]+)/i],
@@ -124,7 +124,7 @@ export const crawlerRules = [
 
   [/(yandexbot\/[\w.]+; mirrordetector)/i],
   [
-    [NAME, /\/.+;/gi, ''],
+    [NAME, /\/[\w.]+;/gi, ''],
     [TYPE, CRAWLER],
   ],
 

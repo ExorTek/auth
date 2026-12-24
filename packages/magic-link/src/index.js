@@ -37,7 +37,7 @@ import {
 export { MagicLinkError, ErrorCode } from './errors.js';
 export { DEFAULT_PREFIX, hashEmailValue } from './token.js';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/;
 // Characters no address handed to a mailer or a store key should carry: C0 and
 // C1 controls (header and log injection), angle brackets and quotes (a display
 // name or a quoted local part smuggled into the address field).

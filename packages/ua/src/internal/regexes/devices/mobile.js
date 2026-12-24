@@ -79,7 +79,7 @@ export const mobileRules = [
   [
     /\b; (\w+) build\/hm\1/i,
     /\b(hm[-_ ]?note?[_ ]?(?:\d\w)?) bui/i,
-    /oid[^)]+; (redmi[\-_ ]?(?:note|k)?[\w_ ]+|m?[12]\d[01]\d\w{3,6}|poco[\w ]+|(shark )?\w{3}-[ah]0|qin ?[1-3](s\+|ultra| pro)?)( bui|; wv|\))/i,
+    /oid[^)]+; (redmi[\-_ ]?[\w_ ]+|m?[12]\d[01]\d\w{3,6}|poco[\w ]+|(shark )?\w{3}-[ah]0|qin ?[1-3](s\+|ultra| pro)?)( bui|; wv|\))/i,
     /\b(mi[-_ ]?(?:a\d|one|one[_ ]plus|note|max|cc)?[_ ]?(?:\d{0,2}\w?)[_ ]?(?:plus|se|lite|pro)?( 5g|lte)?)(?: bui|\))/i,
     /; ([\w ]+) miui\/v?\d/i,
   ],
@@ -157,7 +157,7 @@ export const mobileRules = [
 
   [
     /(lm(?:-?f100[nv]?|-[\w.]+)(?= bui|\))|nexus [45])/i,
-    /\blg[-e;/ ]+(?!.*(?:browser|netcast|android tv|watch|webos))(\w+)/i,
+    /\blg(?!.*(?:browser|netcast|android tv|watch|webos))[-e;/ ]+(\w+)/i,
     /\blg-?([\d\w]+) bui/i,
   ],
   [MODEL, [VENDOR, LG], [TYPE, MOBILE]],

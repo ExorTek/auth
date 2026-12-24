@@ -8,6 +8,18 @@ import { pathOf } from '@exortek/shared/http';
 import { isNonEmptyString } from '@exortek/shared/predicates';
 
 /**
+ * @param {string} path
+ * @returns {string}
+ */
+function stripTrailingSlashes(path) {
+  let end = path.length;
+  while (end > 0 && path.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === path.length ? path : path.slice(0, end);
+}
+
+/**
  * @param {ReturnType<import('./index.js').createProvider>} provider
  * @returns {Record<string, { method: string, path: string, handler: (raw: object) => object | Promise<object> }>}
  */
@@ -21,7 +33,7 @@ export function providerRoutes(provider) {
   if (!provider._discoveryServedByServer()) {
     routes.discovery = {
       method: 'GET',
-      path: `${pathOf(meta.issuer).replace(/\/+$/, '')}/.well-known/openid-configuration`,
+      path: `${stripTrailingSlashes(pathOf(meta.issuer))}/.well-known/openid-configuration`,
       handler: provider.discoveryHandler(),
     };
   }

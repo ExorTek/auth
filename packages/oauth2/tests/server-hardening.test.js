@@ -700,9 +700,36 @@ test('jwks_uri host gate: hex-form mapped addresses, trailing dots, NAT64 and 6t
     'keys.example.com.',
     '8.8.8.8',
     '[2606:4700::1111]',
+    '[::ffff:8.8.8.8]',
+    '[64:ff9b::8.8.4.4]',
+    '[2606:4700::1111%eth0]',
   ]) {
     assert.equal(isPublicHost(host), true, host);
   }
+  assert.equal(isPublicHost('[::ffff:127.0.0.1]'), false);
+  assert.equal(isPublicHost('[64:ff9b::10.0.0.1]'), false);
+  assert.equal(isPublicHost('[fe80::1%eth0]'), false);
+
+  for (const adversarial of [`${'%'.repeat(50_000)}\n`, `${'1'.repeat(50_000)}x`]) {
+    const start = performance.now();
+    assert.equal(isPublicHost(adversarial), false);
+    assert.ok(performance.now() - start < 50, 'isPublicHost must finish in < 50 ms on adversarial input');
+  }
+});
+
+test('issuerPath strips trailing slashes and handles long slash runs in linear time', async () => {
+  const { issuerPath } = await import('../src/server/middleware/routes.js');
+  assert.equal(issuerPath(''), '');
+  assert.equal(issuerPath(null), '');
+  assert.equal(issuerPath('https://as.example.com'), '');
+  assert.equal(issuerPath('https://as.example.com/'), '');
+  assert.equal(issuerPath('https://as.example.com/t1/'), '/t1');
+  assert.equal(issuerPath('https://as.example.com/t1///'), '/t1');
+
+  const slashes = '/'.repeat(50_000);
+  const start = performance.now();
+  assert.equal(issuerPath(`https://as.example.com${slashes}a`), `${slashes}a`);
+  assert.ok(performance.now() - start < 50, 'issuerPath must finish in < 50 ms on adversarial input');
 });
 
 // SINGLE-USE ARTIFACTS

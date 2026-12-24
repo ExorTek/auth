@@ -557,6 +557,15 @@ describe('provider discovery path', () => {
     assert.equal(root.discovery.path, '/.well-known/openid-configuration');
     const tenant = providerRoutes(await providerFor({ issuer: 'https://auth.example.com/t1/' }));
     assert.equal(tenant.discovery.path, '/t1/.well-known/openid-configuration');
+    const multiSlash = providerRoutes(await providerFor({ issuer: 'https://auth.example.com/t1///' }));
+    assert.equal(multiSlash.discovery.path, '/t1/.well-known/openid-configuration');
+
+    const slashes = '/'.repeat(50_000);
+    const provider = await providerFor({ issuer: `https://auth.example.com${slashes}a` });
+    const start = performance.now();
+    const routes = providerRoutes(provider);
+    assert.ok(performance.now() - start < 50, 'providerRoutes must finish in < 50 ms on adversarial issuer');
+    assert.equal(routes.discovery.path, `${slashes}a/.well-known/openid-configuration`);
   });
 });
 

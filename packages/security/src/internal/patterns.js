@@ -44,6 +44,7 @@ export function statelessPattern(pattern, where) {
   }
   // Drop escapes and character classes, then look for a bare `.` in front of
   // a host-name character (`.*` and `.+` are intentional wildcards).
+  // eslint-disable-next-line regexp/no-super-linear-move -- source is from a compiled RegExp, so every unescaped [ has a closing ]
   if (/\.(?=[a-z0-9-])/i.test(source.replace(/\\./g, '').replace(/\[[^\]]*\]/g, ''))) {
     process.emitWarning(
       `${where} pattern ${pattern} contains an unescaped "." in a host name, which matches any character — write \\.`,

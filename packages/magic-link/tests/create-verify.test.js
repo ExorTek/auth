@@ -741,3 +741,43 @@ test('a getAndConsume reply of the wrong shape is a STORE_ERROR', async () => {
     store._stop();
   }
 });
+
+test('email validation pins dot edge cases and rejects long adversarial input fast', async () => {
+  const store = memoryStore();
+  try {
+    for (const email of ['user@example.com', 'a@b.c', 'a@sub.domain.co.uk', 'a@a..b']) {
+      const { token } = await createMagicLink({
+        secret: SECRET,
+        email,
+        baseUrl: BASE_URL,
+        expiresIn: '15m',
+        store,
+      });
+      assert.ok(token);
+    }
+    for (const bad of [
+      'no-at.com',
+      'a@nodot',
+      'a@.leadingdot',
+      'a@trailing.',
+      '@example.com',
+      'a@b .com',
+      'a@@b.com',
+    ]) {
+      await assert.rejects(
+        createMagicLink({ secret: SECRET, email: bad, baseUrl: BASE_URL, expiresIn: '15m', store }),
+        err => err instanceof MagicLinkError && err.code === ErrorCode.INVALID_ARGUMENT,
+        bad,
+      );
+    }
+    const adversarial = `a@${'.'.repeat(50_000)} `;
+    const start = performance.now();
+    await assert.rejects(
+      createMagicLink({ secret: SECRET, email: adversarial, baseUrl: BASE_URL, expiresIn: '15m', store }),
+      err => err instanceof MagicLinkError && err.code === ErrorCode.INVALID_ARGUMENT,
+    );
+    assert.ok(performance.now() - start < 50, 'adversarial email must reject in < 50 ms');
+  } finally {
+    store._stop();
+  }
+});
