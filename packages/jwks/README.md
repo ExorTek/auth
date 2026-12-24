@@ -149,7 +149,7 @@ Options:
 
 The returned resolver has `async (header) => KeyObject` signature plus:
 
-- **`reload()`** — refetch now. The key set in use is replaced only when the fetch succeeds; when it fails, the old set counts as stale (served only under `staleWhileError`) until a fetch succeeds. A fetch already in flight is awaited first.
+- **`reload()`** — refetch now, ignoring `cacheTtl` and `cooldownMs`. The key set in use is replaced only when the fetch succeeds; after a failed `reload()`, the cached set counts as stale and resolves fail closed with `FETCH_FAILED` (even for a `kid` already in the cache) until a fetch succeeds, unless `staleWhileError: true` (with `maxStale`) is set. A fetch already in flight is awaited first.
 - **`cachedKids()`** — kid values currently in cache.
 
 #### Key selection

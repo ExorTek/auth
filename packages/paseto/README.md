@@ -96,7 +96,7 @@ const data = decrypt(token, key, {
 
 > **Durations.** `expiresIn`, `notBefore` and `clockTolerance` take a unit (`'1h'`, `'30s'`). A bare number is milliseconds here (seconds in `@exortek/jwt`), so a bare number from 1 to 999 is refused with `INVALID_ARGUMENT`. Token-pair options are always seconds. `expiresIn` must be positive and `clockTolerance` must not be negative; `payload.exp` together with `expiresIn` is refused.
 
-> **Claim defaults.** `decrypt` / `verify` refuse a claims token without `exp` (`CLAIM_MISMATCH`); pass `requireExp: false` to accept one. A present `iat` later than now + `clockTolerance` is refused (`CLAIM_MISMATCH`), and a date that does not exist (`2027-02-31`, `24:00`) is `INVALID_TOKEN`. `requireExp: true` or `maxAge` on a token whose payload is a string, bytes or an array is `CLAIM_MISMATCH`.
+> **Claim defaults.** `decrypt` / `verify` refuse a claims object without `exp` (`CLAIM_MISMATCH`); pass `requireExp: false` to accept one. That default applies only to JSON claims objects: when `requireExp` is omitted, a string, byte, or array payload is accepted without `exp`; passing `requireExp: true` explicitly (or `maxAge`, `issuer`, `subject`, `audience`) rejects non-object payloads with `CLAIM_MISMATCH`. A present `iat` later than now + `clockTolerance` is refused (`CLAIM_MISMATCH`), and a date that does not exist (`2027-02-31`, `24:00`) is `INVALID_TOKEN`.
 
 ### `v4.public` — asymmetric (signed)
 

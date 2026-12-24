@@ -48,7 +48,11 @@ are refused with `INVALID_KEY`.
 [`encrypt`](/paseto/local#encrypt); `verify` takes the same validation
 options as [`decrypt`](/paseto/local#decrypt) (`clockTolerance`,
 `issuer` / `subject` / `audience`, `ignoreExp` / `ignoreNbf`,
-`requireExp` (default `true`), `maxAge`, `maxTokenSize`, `complete`, `raw`).
+`requireExp` (default `true` for claims objects), `maxAge`, `maxTokenSize`, `complete`, `raw`).
+
+The default `requireExp` check applies only to JSON claims objects: when `requireExp` is omitted, a string, byte, or
+array payload is accepted without `exp`. Pass `requireExp: true` explicitly (or another claim option) to reject
+non-object payloads with `CLAIM_MISMATCH`.
 
 A tampered token or wrong key fails with `INVALID_SIGNATURE`.
 

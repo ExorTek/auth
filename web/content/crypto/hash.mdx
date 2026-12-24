@@ -234,10 +234,19 @@ fastify.post(
 `expected` can be a Buffer or a string. Strings are decoded per `options.encoding` (default `hex`). Match the format
 your webhook provider uses — Stripe is hex, GitHub is hex, Slack is hex, Shopify is base64.
 
-A string `expected` must be the canonical spelling: lower-case hex, unpadded base64url, or base64 padded to a multiple
-of 4. Anything else returns `false`, so one MAC has one accepted string. If a provider sends upper-case hex or
-unpadded base64, decode it yourself and pass the bytes:
-`verifyHmac(body, encode.hex.decode(sig, { loose: true }), secret)`.
+A string `expected` must match the exact canonical encoding for `options.encoding`: lowercase hex, standard base64
+padded with `=` to a multiple of 4, or unpadded base64url. A webhook provider that sends uppercase hex or a different
+base64 form (such as unpadded base64 or whitespace) gets `false` rather than a match. To handle such a provider, decode
+the signature to a `Buffer` yourself and pass that `Buffer` as `expected` — `verifyHmac` compares raw byte buffers
+directly:
+
+```js
+import { encode, verifyHmac } from '@exortek/crypto';
+
+// Uppercase hex or unpadded base64 from a third-party webhook:
+const okHex = verifyHmac(body, encode.hex.decode(sig, { loose: true }), secret);
+const okB64 = verifyHmac(body, encode.base64.decode(sig, { loose: true }), secret);
+```
 
 <Callout type="warning">
   **Always sign the *raw* body, not the parsed JSON.** JSON round-trip (`JSON.parse(...)` then `JSON.stringify(...)`)
@@ -353,6 +362,11 @@ const key = await pbkdf2('secret', {
 });
 ```
 
+Derivation cost scales with `keyLength`: PBKDF2 runs one full chain of `iterations` per digest-length block (32 bytes
+for `sha256`, 48 for `sha384`, 64 for `sha512`), so requesting more than one block multiplies the CPU work. Keep
+`keyLength` at the exact size you need (e.g. 32 or 64 bytes) and never take it from user input. If you need multiple
+keys or more bytes, derive a single key and expand it with [`hkdf`](#hkdf).
+
 <Callout type="warning">
   **`iterations`, `keyLength`, `hash` are part of the recipe.** To recover the same key later you need the exact same
   values — treat all four (including salt) as part of the ciphertext framing. That is why
@@ -401,6 +415,10 @@ const key = await scrypt('user passphrase', {
 `N` must be a power of two. The defaults (`N=32768, r=8, p=1`) are one step above the scrypt paper's interactive-login
 tuning (`N=2^14`). OWASP's password-storage figure is `N=2^17` with `r=8, p=1`; raise `N` when the derivation is rare
 and the secret long-lived.
+
+Derivation work and output buffer allocation also grow with `keyLength`, which accepts any positive integer. Keep
+`keyLength` at the exact size you need (e.g. 32 or 64 bytes) and never take it from user input; derive one key and
+expand it with [`hkdf`](#hkdf) when you need more material.
 
 **Errors:**
 

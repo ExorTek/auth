@@ -51,6 +51,11 @@ The top-level `typ` and `kid` options win over `header.typ` and `header.kid`.
 When you pass both with different values, the token carries the top-level
 value. Before 3.0.0, `header` won.
 
+Every JWT minted by `sign` always carries a `typ` header (`'JWT'` by default,
+or the string passed in `typ` / `header.typ`). Omitting `typ` or passing
+`undefined` keeps `'JWT'`, and a non-string `typ` throws `INVALID_HEADER`. If
+you need to sign a JWS without a `typ` header, use [`@exortek/jws`](/jws/sign).
+
 ## `jwtId`
 
 <Callout type="info">

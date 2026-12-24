@@ -84,11 +84,12 @@ const { payload } = await verify(token, resolver, { alg: ['ES256'] });
 
 ### `resolver.reload()`
 
-Re-fetch now, ignoring `cacheTtl` and the cooldown. Useful when you know the provider rotated keys.
-The key set in use is replaced only when the fetch succeeds. When it fails, `reload()` rejects and
-the old set counts as stale: it keeps resolving under `staleWhileError` (within `maxStale`),
-otherwise resolves fail until a fetch succeeds. A fetch already in flight is awaited, then a new
-one starts.
+Re-fetch now, ignoring `cacheTtl` and the cooldown. Useful when you know the provider rotated keys;
+a fetch already in flight is awaited first, then a new one starts. The cached key set is replaced
+only when the fetch succeeds. After a failed `reload()`, the cached set counts as stale and
+resolves fail closed with `FETCH_FAILED` — even for a `kid` that is still in the cache — until a
+later fetch succeeds. To keep serving the cached set during an outage, enable `staleWhileError: true`
+along with `maxStale`.
 
 ### `resolver.cachedKids()`
 
