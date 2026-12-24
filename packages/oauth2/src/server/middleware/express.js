@@ -77,7 +77,7 @@ export function oauth2Handlers(server) {
  * consistent with the advertised metadata and the DPoP `htu`). The
  * discovery document is served from both well-known paths.
  *
- * @param {any} app                              an Express application / router
+ * @param {import('@exortek/shared/types').ExpressAppLike} app                              an Express application / router
  * @param {ReturnType<import('../index.js').createServer>} server
  * @param {{ basePath?: string, openidConfiguration?: boolean }} [options]
  *   `openidConfiguration` forces (true) or suppresses (false) the

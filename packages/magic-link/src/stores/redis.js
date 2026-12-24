@@ -148,7 +148,7 @@ return 0
  */
 
 /**
- * @param {any} client
+ * @param {import('@exortek/shared/types').RedisLike} client
  * @param {RedisStoreOptions} [options]
  * @returns {import('../index.js').MagicLinkStore}
  */

@@ -132,7 +132,7 @@ function settled(handler) {
 /**
  * Register the login + callback routes on an Express app / router.
  *
- * @param {any} app
+ * @param {import('@exortek/shared/types').ExpressAppLike} app
  * @param {OidcLoginConfig & { loginPath?: string, callbackPath?: string }} config
  */
 export function mountOidcLogin(app, config) {

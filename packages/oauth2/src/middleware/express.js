@@ -82,7 +82,7 @@ export function oauthLogin(config) {
  * Register the login + callback routes on an Express app / router — the
  * one-call form of {@link oauthLogin}.
  *
- * @param {any} app
+ * @param {import('@exortek/shared/types').ExpressAppLike} app
  * @param {import('./core.js').LoginConfig} config
  */
 export function mountOAuthLogin(app, config) {

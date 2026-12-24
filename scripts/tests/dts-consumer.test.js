@@ -131,12 +131,90 @@ export type JoseTypes = [KeySpec, LocalKeySet, LocalKeySetOptions, KeyEntry, Rot
 export {};
 `;
 
+const integrations = `
+import { Redis, Cluster } from 'ioredis';
+import { createClient, createCluster } from 'redis';
+import { redisStore as sessionStore } from '@exortek/session/stores/redis';
+import { redisStore as apikeyStore } from '@exortek/apikey/stores';
+import { redisStore as opaqueStore } from '@exortek/opaque/stores';
+import { redisStore as challengeStore } from '@exortek/challenge/stores';
+import { redisStore as magicLinkStore } from '@exortek/magic-link/stores';
+import { createRedisAuthCodeStore, createRedisRefreshStore, createRedisReplayStore } from '@exortek/oauth2/server';
+import { mountOAuth2Server } from '@exortek/oauth2/server/express';
+import { mountOAuthLogin } from '@exortek/oauth2/express';
+import { mountOidcProvider } from '@exortek/oidc/provider/express';
+import { mountOidcLogin } from '@exortek/oidc/client/express';
+import { createRedisStore as jwtRedis } from '@exortek/jwt/stores';
+import { createRedisStore as pasetoRedis } from '@exortek/paseto/stores';
+import Fastify from 'fastify';
+
+declare const ioredis: Redis;
+declare const ioredisCluster: Cluster;
+declare const nodeRedis: ReturnType<typeof createClient>;
+declare const nodeRedisCluster: ReturnType<typeof createCluster>;
+
+for (const client of [ioredis, ioredisCluster, nodeRedis, nodeRedisCluster]) {
+  sessionStore(client);
+  apikeyStore(client);
+  opaqueStore(client);
+  challengeStore(client);
+  magicLinkStore(client);
+  createRedisAuthCodeStore(client);
+  createRedisRefreshStore(client);
+  createRedisReplayStore(client);
+  jwtRedis({ client });
+  pasetoRedis({ client });
+}
+
+// @ts-expect-error a number is not a Redis client
+sessionStore(42);
+// @ts-expect-error a plain object has no get / set / del
+apikeyStore({});
+// @ts-expect-error a string is not a Redis client
+createRedisAuthCodeStore('redis://localhost');
+// @ts-expect-error a plain object is not a Redis client
+jwtRedis({ client: {} });
+
+// Express ships no bundled types here; this mirrors its application surface,
+// including the overload that makes \`get\` double as the settings getter.
+interface ExpressApp {
+  get(setting: string): unknown;
+  get(path: string, ...handlers: Function[]): this;
+  post(path: string, ...handlers: Function[]): this;
+  use(...handlers: Function[]): this;
+  listen(port: number): unknown;
+}
+declare const express: ExpressApp;
+declare const server: Parameters<typeof mountOAuth2Server>[1];
+declare const provider: Parameters<typeof mountOidcProvider>[1];
+declare const loginConfig: Parameters<typeof mountOAuthLogin>[1];
+declare const oidcConfig: Parameters<typeof mountOidcLogin>[1];
+mountOAuth2Server(express, server);
+mountOidcProvider(express, provider);
+mountOAuthLogin(express, loginConfig);
+mountOidcLogin(express, oidcConfig);
+// @ts-expect-error a number is not an Express application
+mountOAuth2Server(42, server);
+// @ts-expect-error a plain object has no get / post
+mountOidcProvider({}, provider);
+// @ts-expect-error a string is not an Express application
+mountOAuthLogin('app', loginConfig);
+// @ts-expect-error null is not an Express application
+mountOidcLogin(null, oidcConfig);
+
+// Fastify's own instance is not an Express app, but it does expose get / post;
+// the real instance type must at least compile where it is declared.
+const fastify = Fastify();
+fastify.get('/', async () => 'ok');
+export {};
+`;
+
 // `types: []` is TypeScript 6's default: a project does not list `@types/node`
 // just because it is installed, so the declarations must pull it in themselves.
 test('the declarations of every subpath compile for an ESM consumer (nodenext)', () => {
   const diagnostics = compile('esm-nodenext', {
     type: 'module',
-    files: { 'all.mts': esmImports + used, 'shapes.mts': shapes },
+    files: { 'all.mts': esmImports + used, 'shapes.mts': shapes, 'integrations.mts': integrations },
     compilerOptions: { module: 'NodeNext', types: [] },
   });
   assert.deepEqual(diagnostics, []);

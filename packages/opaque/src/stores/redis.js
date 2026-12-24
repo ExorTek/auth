@@ -33,7 +33,7 @@ const guard = (/** @type {string} */ label, /** @type {() => Promise<any>} */ op
  */
 
 /**
- * @param {any} client
+ * @param {import('@exortek/shared/types').RedisLike} client
  * @param {RedisStoreOptions} [options]
  * @returns {import('../index.js').OpaqueStore}
  */

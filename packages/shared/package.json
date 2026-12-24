@@ -42,6 +42,7 @@
     "./incr-store": "./src/incr-store.js",
     "./incr-count": "./src/incr-count.js",
     "./bounded-map": "./src/bounded-map.js",
+    "./types": "./src/types.js",
     "./store-error": "./src/store-error.js",
     "./sweeper": "./src/sweeper.js",
     "./redis-helpers": "./src/redis-helpers.js",

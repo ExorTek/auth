@@ -16,7 +16,7 @@ import { JwtError, ErrorCode } from './errors.js';
  * @typedef {import('./memory-store.js').Store} Store
  *
  * @typedef {Object} RedisConfig
- * @property {any} client        ioredis or redis@4 client
+ * @property {import('@exortek/shared/types').RedisLike} client        ioredis or redis@4 client
  * @property {string} [keyPrefix]
  * @property {'ioredis' | 'node-redis'} [dialect]
  *   Override auto-detection for wrapped/proxied clients whose

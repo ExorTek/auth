@@ -27,7 +27,7 @@ const storeError = (message, extra) => new ChallengeError(ErrorCode.STORE_ERROR,
  */
 
 /**
- * @param {any} client
+ * @param {import('@exortek/shared/types').RedisLike} client
  * @param {RedisStoreOptions} [options]
  * @returns {import('./index.js').IncrStore}
  */
