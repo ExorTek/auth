@@ -153,17 +153,17 @@ export function jwtIssuer(config) {
         return { active: false };
       }
       try {
-        const { header, payload } = await verify(token, verificationKey, {
+        // RFC 9068 §4: only an `at+jwt` typed token is an access token
+        // (`@exortek/jwt` normalises media types, accepting both `at+jwt` and
+        // `application/at+jwt` case-insensitively). Refusing any other `typ`
+        // stops an id_token / JARM response / client assertion signed with
+        // the same key from introspecting as an active access token
+        // (token-exchange reuses this path).
+        const { payload } = await verify(token, verificationKey, {
           alg: [alg],
           issuer: ctx.issuer,
+          typ: ACCESS_TOKEN_TYP,
         });
-        // RFC 9068 §4: only an `at+jwt` typed token is an access token.
-        // Refusing any other `typ` stops an id_token / JARM response /
-        // client assertion signed with the same key from introspecting as
-        // an active access token (token-exchange reuses this path).
-        if (header.typ !== ACCESS_TOKEN_TYP) {
-          return { active: false };
-        }
         return { active: true, claims: payload };
       } catch (err) {
         if (err instanceof JwtError) {
