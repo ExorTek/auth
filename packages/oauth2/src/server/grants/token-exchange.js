@@ -19,7 +19,7 @@ import { isArray, isNonEmptyString, isObject } from '@exortek/shared/predicates'
 import { ProtocolError, ServerError } from '../errors.js';
 import { packResources, requestedResources } from '../security/resource.js';
 import { assertWithinCeiling, narrowScope, parseScope, scopeCeiling } from '../security/scope.js';
-import { FAMILY_CLAIM, buildAccessResponse, isAccessRevoked, withFamilyClaim } from './_issue.js';
+import { buildAccessResponse, isAccessRevoked, withAncestorClaim } from './_issue.js';
 
 const ACCESS_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token';
 
@@ -88,8 +88,9 @@ export async function tokenExchangeGrant(req, ctx) {
     confirmation: ctx.confirmation,
     // RFC 8693 §4.1: the current actor is the top-level `act`; any prior
     // actor chain from the subject token nests beneath it. The token stays in
-    // the subject token's family, so burning that family reaches it too.
-    extra: withFamilyClaim(isNonEmptyString(claims[FAMILY_CLAIM]) ? claims[FAMILY_CLAIM] : undefined, {
+    // the subject token's family (`fid`), or carries its parent's `jti` as
+    // `pjti` when it has none, so revoking that ancestor reaches it too.
+    extra: withAncestorClaim(claims, {
       act: isObject(claims.act) ? { sub: client.clientId, act: claims.act } : { sub: client.clientId },
     }),
   });

@@ -57,6 +57,13 @@ export async function buildAccessResponse(config, grant) {
 export const FAMILY_CLAIM = 'fid';
 
 /**
+ * Access-token claim carrying the parent token's `jti` when a token is
+ * minted by token exchange from a subject token that has no `fid`, so
+ * revoking the parent also deactivates the derived token.
+ */
+export const PARENT_CLAIM = 'pjti';
+
+/**
  * Extra access-token claims for a token that belongs to a family.
  *
  * @param {string | undefined} familyId
@@ -68,6 +75,30 @@ export function withFamilyClaim(familyId, extra) {
     return extra;
   }
   return { ...extra, [FAMILY_CLAIM]: familyId };
+}
+
+/**
+ * Extra access-token claims linking an exchanged token to the nearest
+ * revocable ancestor of its subject token: its family (`fid`) if it belongs
+ * to one, otherwise its `jti` (falling back to its own `pjti`) as `pjti`.
+ *
+ * @param {Record<string, any>} claims
+ * @param {Record<string, unknown>} [extra]
+ * @returns {Record<string, unknown> | undefined}
+ */
+export function withAncestorClaim(claims, extra) {
+  if (isNonEmptyString(claims[FAMILY_CLAIM])) {
+    return withFamilyClaim(claims[FAMILY_CLAIM], extra);
+  }
+  const parent = isNonEmptyString(claims.jti)
+    ? claims.jti
+    : isNonEmptyString(claims[PARENT_CLAIM])
+      ? claims[PARENT_CLAIM]
+      : undefined;
+  if (!isNonEmptyString(parent)) {
+    return extra;
+  }
+  return { ...extra, [PARENT_CLAIM]: parent };
 }
 
 /**
@@ -99,7 +130,8 @@ export async function isFamilyRevoked(config, familyId) {
 }
 
 /**
- * Whether an access token's `jti` or family has been revoked.
+ * Whether an access token's `jti`, parent `jti` (`pjti`), or family (`fid`)
+ * has been revoked.
  *
  * @param {import('../config.js').ResolvedServerConfig} config
  * @param {Record<string, any>} claims
@@ -110,7 +142,10 @@ export async function isAccessRevoked(config, claims) {
   if (isNonEmptyString(claims.jti) && (await revocation.isRevoked(`jti:${claims.jti}`))) {
     return true;
   }
-  return isNonEmptyString(claims[FAMILY_CLAIM]) && (await revocation.isRevoked(`fid:${claims[FAMILY_CLAIM]}`));
+  if (isNonEmptyString(claims[FAMILY_CLAIM]) && (await revocation.isRevoked(`fid:${claims[FAMILY_CLAIM]}`))) {
+    return true;
+  }
+  return isNonEmptyString(claims[PARENT_CLAIM]) && (await revocation.isRevoked(`jti:${claims[PARENT_CLAIM]}`));
 }
 
 /**
