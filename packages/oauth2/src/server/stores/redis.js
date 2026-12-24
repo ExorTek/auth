@@ -349,6 +349,15 @@ export function createRedisRevocationStore(client, options = {}) {
     async isRevoked(key) {
       return (await guard('revocation.isRevoked: GET', () => client.get(prefix + key))) !== null;
     },
+    // One round trip for every key an access token can be revoked through
+    // (its jti, its family, its parent); MGET, or parallel GETs on a cluster.
+    async isAnyRevoked(keys) {
+      if (keys.length === 0) {
+        return false;
+      }
+      const values = await guard('revocation.isAnyRevoked: MGET', () => helpers.mget(keys.map(key => prefix + key)));
+      return values.some(value => value !== null && value !== undefined);
+    },
   };
 }
 
