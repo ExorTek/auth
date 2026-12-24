@@ -102,6 +102,14 @@ The store is any object with `set(state, value, ttlMs)`, `get(state)` and
 `ttlMs` itself, because every anonymous request to the login route writes
 one: Redis `SET key value PX ttlMs` does, a `Map` does not and is refused.
 
+Implement the optional `consume(state)` as well: an atomic read-and-delete that
+returns the value, or `null` / `undefined` when there is none (Redis `GETDEL`).
+When the store has it, `callback` redeems the session with it, so two concurrent
+callbacks with the same `state` cannot both succeed and one authorization code
+or PKCE verifier is never used twice. Without `consume` the session is read with
+`get` and removed with `delete`, and a race between the two can redeem it twice.
+Custom stores should implement `consume`.
+
 ## Providers
 
 Every preset pre-wires the endpoints, default scopes, and userinfo

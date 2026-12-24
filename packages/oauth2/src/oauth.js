@@ -8,7 +8,7 @@
  * `createOAuth`.
  */
 import { parseDuration } from '@exortek/shared/duration';
-import { isArray, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
+import { isArray, isFunction, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from './internal/errors.js';
 import { isStoreShaped } from './internal/store-shape.js';
@@ -46,6 +46,11 @@ const DEFAULT_MAX_AUTH_AGE = '10m';
  *   milliseconds (Redis: `SET key value PX ttlMs`); may return a promise
  * @property {(key: string) => (string | null | undefined) | Promise<string | null | undefined>} get
  * @property {(key: string) => unknown} delete
+ * @property {(key: string) => (string | null | undefined) | Promise<string | null | undefined>} [consume]
+ *   optional atomic read-and-delete (Redis `GETDEL`): returns the value and removes it in one step, or
+ *   null / undefined when there is none. When present, `callback` redeems the session with it, so two
+ *   concurrent callbacks with the same `state` cannot both succeed; without it `get` + `delete` is used
+ *   and a race can redeem one flow twice
  *
  * @typedef {import('./providers/_base.js').ResolvedProvider} ResolvedProvider
  */
@@ -297,7 +302,15 @@ export function createOAuth(config) {
       // browser is refused before it can consume the flow it names.
       assertSessionBinding(session, options.sessionBinding);
       // Single-use: consume the stored session so a replayed callback fails.
-      await store.delete(key);
+      if (isFunction(store.consume)) {
+        // Atomic redeem: of two concurrent callbacks only one gets the value.
+        const claimed = await store.consume(key);
+        if (!isNonEmptyString(claimed)) {
+          throw new OAuth2Error(ErrorCode.STATE_MISMATCH, 'no stored session for this `state` (expired or replayed)');
+        }
+      } else {
+        await store.delete(key);
+      }
       return assertFresh(session);
     }
     throw new OAuth2Error(ErrorCode.MISSING_STATE, 'no session provided and no store configured');
