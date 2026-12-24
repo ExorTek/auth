@@ -387,11 +387,14 @@ default; tune them to your traffic.
   `approve` and `deny` require `{ key }` (the caller's IP or session) and throw
   `INVALID_ARGUMENT` without one. `attemptLimit: false` turns it off.
 - **`introspection: { allowPublicClients, allowCrossClient }`** — introspection
-  is for authenticated clients, each reading its own tokens. Both switches are
-  off by default; `allowCrossClient` lets any authenticated client read every
-  client's tokens, refresh tokens included. `/revoke` accepts public clients,
-  which must be able to revoke their own tokens; the metadata lists `none` for
-  it then.
+  is for authenticated clients, each reading its own tokens by default
+  (per-client `introspection: 'own'`). Resource servers opt in per client with
+  `introspection: 'audience'` (access tokens whose `aud` names `clientId`) or
+  `'any'` (any access token); refresh tokens of other clients stay refused.
+  `allowCrossClient` is **deprecated** in favour of the per-client option; when
+  enabled it still lets any authenticated client read every client's tokens,
+  refresh tokens included. `/revoke` accepts public clients, which must be able
+  to revoke their own tokens; the metadata lists `none` for it then.
 - **`security.replay: { maxPerClient = 10000, maxEntries = 100000 }`** caps the
   in-memory DPoP proof and client-assertion ids, per client and in all.
 - **Memory stores** hold at most `maxKeys` records (100 000 by default),

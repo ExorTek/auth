@@ -75,7 +75,7 @@ export {
  * @property {{ audiences?: string[] }} [tokenExchange]  RFC 8693: the `resource` / `audience` values a token may be exchanged for (default: none)
  * @property {{ signingKey?: unknown, alg?: string }} [jarm]  JARM (signed authorization responses); `signingKey` is required
  * @property {{ ttl?: string|number, interval?: number, verificationUri?: string, attemptLimit?: false | { max?: number, window?: string|number } }} [device]  RFC 8628 device grant settings
- * @property {{ allowPublicClients?: boolean, allowCrossClient?: boolean }} [introspection]
+ * @property {IntrospectionConfig} [introspection]
  * @property {string[] | '*'} [authorizationDetailsTypes]  accepted RFC 9396 `authorization_details` types
  * @property {(err: unknown, info: { endpoint: string }) => void} [onError]  observe every failed request, once: `err` is the `ServerError` behind the response (`err.detail`, when set, holds the precise reason) or the unexpected error that becomes `server_error`. `endpoint` is one of authorize, token, revoke, introspect, par, deviceAuthorization, register. It cannot change the response; its return value and errors are ignored. Error messages may contain driver text
  *
@@ -144,6 +144,12 @@ export {
 
  *
  * @typedef {import('./config.js').ResolvedServerConfig} ResolvedServerConfig
+ */
+
+/**
+ * @typedef {Object} IntrospectionConfig
+ * @property {boolean} [allowPublicClients=false]  allow public clients (`tokenEndpointAuthMethod: 'none'`) to call `/introspect`
+ * @property {boolean} [allowCrossClient=false]    `@deprecated` Use per-client `introspection: 'audience' | 'any'` on `ClientConfig` instead. Overrides per-client policies and lets any authenticated client introspect every client's tokens, refresh tokens included.
  */
 
 /**
