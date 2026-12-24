@@ -20,6 +20,9 @@ export const twitch = defineProvider({
   kind: 'oidc',
   authorizationEndpoint: 'https://id.twitch.tv/oauth2/authorize',
   tokenEndpoint: 'https://id.twitch.tv/oauth2/token',
+  // Takes `client_id` + `token` in the form body.
+  // https://dev.twitch.tv/docs/authentication/revoke-tokens/
+  revocationEndpoint: 'https://id.twitch.tv/oauth2/revoke',
   userinfoEndpoint: 'https://id.twitch.tv/oauth2/userinfo',
   jwksUri: 'https://id.twitch.tv/oauth2/keys',
   issuer: 'https://id.twitch.tv/oauth2',

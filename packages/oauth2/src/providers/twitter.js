@@ -19,6 +19,9 @@ export const twitter = defineProvider({
   // 302s there, but bind to the canonical host). Token + API are api.x.com.
   authorizationEndpoint: 'https://x.com/i/oauth2/authorize',
   tokenEndpoint: 'https://api.x.com/2/oauth2/token',
+  // Confidential clients authenticate with HTTP Basic (`clientAuth` below).
+  // https://docs.x.com/resources/fundamentals/authentication/oauth-2-0/user-access-token (Step 6: POST oauth2/revoke)
+  revocationEndpoint: 'https://api.x.com/2/oauth2/revoke',
   userinfoEndpoint: 'https://api.x.com/2/users/me?user.fields=profile_image_url,name,username',
   clientAuth: 'basic',
   defaultScopes: ['users.read', 'tweet.read', 'offline.access'],
