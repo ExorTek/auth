@@ -19,6 +19,7 @@ import { toRawRequest } from '@exortek/shared/express-adapter';
 import { sendExpressResponse } from '@exortek/shared/http';
 
 import { errorResponse } from '../response.js';
+import { frameworkErrorResponse, notFoundResponse } from './error-handlers.js';
 import { attachPeerCertificate } from './peer-certificate.js';
 import { markOpenidConfigurationMounted, serverRoutes } from './routes.js';
 
@@ -91,4 +92,35 @@ export function mountOAuth2Server(app, server, options = {}) {
     app[method === 'GET' ? 'get' : 'post'](`${base}${path}`, h[handler]);
   }
   markOpenidConfigurationMounted(server, options.openidConfiguration);
+}
+
+/**
+ * Express middleware that answers unmatched routes with RFC 6749 JSON
+ * (`404 { error: 'not_found', error_description }`) instead of Express's
+ * default HTML page. Mount after your routes.
+ *
+ * @returns {(req: any, res: any) => void}
+ */
+export function oauth2NotFoundHandler() {
+  return function oauth2ExpressNotFoundHandler(_req, res) {
+    sendExpressResponse(res, notFoundResponse());
+  };
+}
+
+/**
+ * Express error-handling middleware that turns framework-level errors
+ * (malformed JSON / query 400, body too large 413, unsupported media type
+ * 415, unexpected 500) into RFC 6749 `{ error, error_description }` JSON.
+ * Mount last, after your routes and {@link oauth2NotFoundHandler}.
+ *
+ * @returns {(err: unknown, req: any, res: any, next: any) => void}
+ */
+export function oauth2ErrorHandler() {
+  return function oauth2ExpressErrorHandler(err, _req, res, next) {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    sendExpressResponse(res, frameworkErrorResponse(err));
+  };
 }

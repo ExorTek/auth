@@ -169,6 +169,38 @@ is built from:
   keyed by endpoint name (`{ authorization: '/authorize', token: '/token', … }`).
   An endpoint switched off with `''` is left out.
 
+### Framework-level 404 and error handlers (opt-in)
+
+Requests that fail before reaching an OAuth handler — an unknown route (`404`),
+a malformed JSON body (`400`), a payload over the body parser's limit (`413`),
+or an unsupported `Content-Type` (`415`) — receive Express's HTML or Fastify's
+default `{ statusCode, error, message }` JSON instead of an RFC 6749
+`{ error, error_description }` body. Both adapters export opt-in handlers so
+every response on an AS host uses the same OAuth JSON shape (`not_found` for
+`404`, `invalid_request` for `400` / `413` / `415`, `server_error` for `500`,
+with `Cache-Control: no-store`):
+
+```js
+// Express — mount after your routes (not-found first, error handler last)
+import { mountOAuth2Server, oauth2NotFoundHandler, oauth2ErrorHandler } from '@exortek/oauth2/server/express';
+
+mountOAuth2Server(app, server);
+app.use(oauth2NotFoundHandler());
+app.use(oauth2ErrorHandler());
+```
+
+```js
+// Fastify — install before awaiting oauth2ServerPlugin so child scopes inherit it
+import { oauth2ServerPlugin, setOAuth2ErrorHandlers } from '@exortek/oauth2/server/fastify';
+
+setOAuth2ErrorHandlers(app);
+await app.register(oauth2ServerPlugin, { server });
+```
+
+`@exortek/oauth2/server/fastify` also exports `oauth2ErrorHandler()` and
+`oauth2NotFoundHandler()` individually if you only want one of the two. Nothing
+changes unless you mount them.
+
 ## Endpoints
 
 Mounted at the path portion of each configured endpoint (RFC 8414
