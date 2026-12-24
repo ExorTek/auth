@@ -717,6 +717,305 @@ test('jwks_uri host gate: hex-form mapped addresses, trailing dots, NAT64 and 6t
   }
 });
 
+test('security.resolveJwksHost: refuses names resolving to private, loopback or mixed addresses; default allows them', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { Readable } = await import('node:stream');
+  const { createClientKeyResolver, _setJwksLookupForTests, _setJwksRequestForTests } =
+    await import('../src/server/security/client-keys.js');
+  const { ServerError, ProtocolError } = await import('../src/server/errors.js');
+  const { assertionClient } = await import('./helpers/server.js');
+  const pk = await assertionClient('pk');
+
+  const cases = [
+    ['loopback IPv4', 'localtest.me', [{ address: '127.0.0.1', family: 4 }]],
+    ['private 10.x', 'ten.example.com', [{ address: '10.0.0.1', family: 4 }]],
+    ['loopback IPv6', 'v6loop.example.com', [{ address: '::1', family: 6 }]],
+    ['IPv4-mapped loopback', 'mapped.example.com', [{ address: '::ffff:127.0.0.1', family: 6 }]],
+    [
+      'mixed public + private IPv4',
+      'mixed4.example.com',
+      [
+        { address: '93.184.216.34', family: 4 },
+        { address: '10.1.2.3', family: 4 },
+      ],
+    ],
+    [
+      'mixed public IPv4 + loopback IPv6',
+      'mixed6.example.com',
+      [
+        { address: '93.184.216.34', family: 4 },
+        { address: '::1', family: 6 },
+      ],
+    ],
+  ];
+
+  let requestCount = 0;
+  _setJwksRequestForTests((_url, _opts, cb) => {
+    requestCount += 1;
+    const req = new EventEmitter();
+    req.end = () => {
+      const res = Readable.from([Buffer.from(JSON.stringify({ keys: [pk.jwk] }))], { objectMode: false });
+      res.statusCode = 200;
+      res.headers = { 'content-type': 'application/json' };
+      cb(res);
+    };
+    return req;
+  });
+
+  try {
+    for (const [label, host, records] of cases) {
+      const lookupCalls = [];
+      _setJwksLookupForTests(async (hostname, opts) => {
+        lookupCalls.push({ hostname, opts });
+        return records;
+      });
+      const jwksUri = `https://${host}/jwks.json`;
+
+      // Direct resolver error matches private IP literal refusal (ServerError invalid_client).
+      const resolveDirect = createClientKeyResolver({ resolveJwksHost: true });
+      const keyFn = await resolveDirect({ clientId: 'pk', jwksUri });
+      await assert.rejects(
+        () => keyFn({ kid: pk.jwk.kid, alg: 'ES256' }),
+        err => err instanceof ServerError && err.code === ProtocolError.INVALID_CLIENT,
+        `${label}: resolver must reject with ServerError(INVALID_CLIENT)`,
+      );
+      assert.equal(requestCount, 0, `${label}: refused resolution must not connect`);
+      assert.deepEqual(lookupCalls, [{ hostname: host, opts: { all: true, verbatim: true } }]);
+
+      // Full server with security.resolveJwksHost: true refuses the token request.
+      const { server } = buildServer({
+        clients: [
+          {
+            clientId: 'pk',
+            tokenEndpointAuthMethod: 'private_key_jwt',
+            jwksUri,
+            redirectUris: ['https://x.example.com/cb'],
+            grantTypes: ['client_credentials'],
+            scope: ['read'],
+          },
+        ],
+        grants: ['client_credentials'],
+        security: { resolveJwksHost: true },
+      });
+      const refused = await server.token(
+        post({
+          grant_type: 'client_credentials',
+          client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+          client_assertion: await pk.assertion(`refuse-${host}`),
+        }),
+      );
+      assert.equal(refused.status, 401, label);
+      assert.equal(body(refused).error, 'invalid_client', label);
+      assert.equal(requestCount, 0, `${label}: server must not connect when refused`);
+
+      // Without resolveJwksHost (default false), today's behaviour holds: public-looking name passes.
+      const { server: defaultServer } = buildServer({
+        clients: [
+          {
+            clientId: 'pk',
+            tokenEndpointAuthMethod: 'private_key_jwt',
+            jwksUri,
+            redirectUris: ['https://x.example.com/cb'],
+            grantTypes: ['client_credentials'],
+            scope: ['read'],
+          },
+        ],
+        grants: ['client_credentials'],
+      });
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = async () =>
+        new Response(JSON.stringify({ keys: [pk.jwk] }), { headers: { 'content-type': 'application/json' } });
+      try {
+        const ok = await defaultServer.token(
+          post({
+            grant_type: 'client_credentials',
+            client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+            client_assertion: await pk.assertion(`default-${host}`),
+          }),
+        );
+        assert.equal(ok.status, 200, `${label}: default behaviour must still accept ${host}`);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    }
+  } finally {
+    _setJwksLookupForTests(undefined);
+    _setJwksRequestForTests(undefined);
+  }
+});
+
+test('security.resolveJwksHost: public resolution passes and pins connect address with original TLS servername', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { Readable } = await import('node:stream');
+  const { _setJwksLookupForTests, _setJwksRequestForTests } = await import('../src/server/security/client-keys.js');
+  const { assertionClient } = await import('./helpers/server.js');
+  const pk = await assertionClient('pk');
+
+  let dnsCalls = 0;
+  let rebindToPrivate = false;
+  _setJwksLookupForTests(async (hostname, opts) => {
+    dnsCalls += 1;
+    assert.equal(hostname, 'keys.example.com');
+    assert.deepEqual(opts, { all: true, verbatim: true });
+    if (rebindToPrivate) {
+      return [{ address: '127.0.0.1', family: 4 }];
+    }
+    return [
+      { address: '93.184.216.34', family: 4 },
+      { address: '2606:2800:220:1:248:1893:25c8:1946', family: 6 },
+    ];
+  });
+
+  const captured = [];
+  _setJwksRequestForTests((url, opts, cb) => {
+    // Flip DNS to a private address before connect runs — pinned lookup must ignore it.
+    rebindToPrivate = true;
+    captured.push({ url, opts });
+    const req = new EventEmitter();
+    req.end = () => {
+      const res = Readable.from([Buffer.from(JSON.stringify({ keys: [pk.jwk] }))], { objectMode: false });
+      res.statusCode = 200;
+      res.headers = { 'content-type': 'application/json' };
+      cb(res);
+    };
+    return req;
+  });
+
+  try {
+    const { server } = buildServer({
+      clients: [
+        {
+          clientId: 'pk',
+          tokenEndpointAuthMethod: 'private_key_jwt',
+          jwksUri: 'https://keys.example.com/jwks.json',
+          redirectUris: ['https://x.example.com/cb'],
+          grantTypes: ['client_credentials'],
+          scope: ['read'],
+        },
+      ],
+      grants: ['client_credentials'],
+      security: { resolveJwksHost: true },
+    });
+
+    for (const jti of ['pin-1', 'pin-2']) {
+      const res = await server.token(
+        post({
+          grant_type: 'client_credentials',
+          client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+          client_assertion: await pk.assertion(jti),
+        }),
+      );
+      assert.equal(res.status, 200);
+    }
+
+    // Resolver caches the fetched JWKS across requests.
+    assert.equal(dnsCalls, 1);
+    assert.equal(captured.length, 1);
+    const { url, opts } = captured[0];
+    assert.equal(url.href, 'https://keys.example.com/jwks.json');
+    assert.equal(opts.servername, 'keys.example.com');
+    assert.equal(opts.agent, false);
+
+    // Custom lookup hands back the pinned checked address for both single and { all: true } calls
+    // without triggering a second DNS resolution.
+    let single;
+    opts.lookup('keys.example.com', {}, (err, address, family) => {
+      assert.equal(err, null);
+      single = { address, family };
+    });
+    assert.deepEqual(single, { address: '93.184.216.34', family: 4 });
+
+    let all;
+    opts.lookup('keys.example.com', { all: true }, (err, addresses) => {
+      assert.equal(err, null);
+      all = addresses;
+    });
+    assert.deepEqual(all, [{ address: '93.184.216.34', family: 4 }]);
+    assert.equal(dnsCalls, 1);
+  } finally {
+    _setJwksLookupForTests(undefined);
+    _setJwksRequestForTests(undefined);
+  }
+});
+
+test('security.resolveJwksHost: combines with allowJwksHost (hostname gate runs before DNS; private IP still refused)', async () => {
+  const { _setJwksLookupForTests, _setJwksRequestForTests } = await import('../src/server/security/client-keys.js');
+  const { assertionClient } = await import('./helpers/server.js');
+  const pk = await assertionClient('pk');
+
+  let dnsCalls = 0;
+  let httpCalls = 0;
+  _setJwksLookupForTests(async () => {
+    dnsCalls += 1;
+    return [{ address: '10.0.0.5', family: 4 }];
+  });
+  _setJwksRequestForTests(() => {
+    httpCalls += 1;
+    throw new Error('should not connect');
+  });
+
+  try {
+    // Denied by allowJwksHost → never resolves DNS.
+    const { server: deniedHost } = buildServer({
+      clients: [
+        {
+          clientId: 'pk',
+          tokenEndpointAuthMethod: 'private_key_jwt',
+          jwksUri: 'https://other.example.com/jwks.json',
+          redirectUris: ['https://x.example.com/cb'],
+          grantTypes: ['client_credentials'],
+        },
+      ],
+      grants: ['client_credentials'],
+      security: {
+        allowJwksHost: host => host === 'partner.example.com',
+        resolveJwksHost: true,
+      },
+    });
+    const res1 = await deniedHost.token(
+      post({
+        grant_type: 'client_credentials',
+        client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+        client_assertion: await pk.assertion('combo-1'),
+      }),
+    );
+    assert.equal(res1.status, 401);
+    assert.equal(dnsCalls, 0);
+    assert.equal(httpCalls, 0);
+
+    // Allowed by allowJwksHost, but DNS resolves to private 10.0.0.5 → refused.
+    const { server: privateIp } = buildServer({
+      clients: [
+        {
+          clientId: 'pk',
+          tokenEndpointAuthMethod: 'private_key_jwt',
+          jwksUri: 'https://partner.example.com/jwks.json',
+          redirectUris: ['https://x.example.com/cb'],
+          grantTypes: ['client_credentials'],
+        },
+      ],
+      grants: ['client_credentials'],
+      security: {
+        allowJwksHost: host => host === 'partner.example.com',
+        resolveJwksHost: true,
+      },
+    });
+    const res2 = await privateIp.token(
+      post({
+        grant_type: 'client_credentials',
+        client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+        client_assertion: await pk.assertion('combo-2'),
+      }),
+    );
+    assert.equal(res2.status, 401);
+    assert.equal(dnsCalls, 1);
+    assert.equal(httpCalls, 0);
+  } finally {
+    _setJwksLookupForTests(undefined);
+    _setJwksRequestForTests(undefined);
+  }
+});
+
 test('issuerPath strips trailing slashes and handles long slash runs in linear time', async () => {
   const { issuerPath } = await import('../src/server/middleware/routes.js');
   assert.equal(issuerPath(''), '');

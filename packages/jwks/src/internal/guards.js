@@ -1,4 +1,5 @@
 import {
+  makeAssertFunction,
   makeAssertNonEmptyString,
   makeAssertNonNegativeInt,
   makeAssertObject,
@@ -16,6 +17,7 @@ import { JwksError, ErrorCode } from '../errors.js';
  */
 const wrap = (message, extra) => new JwksError(ErrorCode.INVALID_ARGUMENT, message, extra);
 
+export const assertFunction = makeAssertFunction(wrap);
 export const assertNonEmptyString = makeAssertNonEmptyString(wrap);
 export const assertObject = makeAssertObject(wrap);
 export const invalidArgument = makeInvalidArgument(wrap);

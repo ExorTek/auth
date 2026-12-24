@@ -519,8 +519,11 @@ A registrant that names no `scope` gets `registration.defaults.scope`, or no
 scope at all. `registration.open` needs a `scopes` list. `jwks_uri` must be
 https and pass the host gate when the client registers; with registration
 enabled and no `allowJwksHost`, loopback, private, link-local and single-label
-hosts are refused. The gate reads the URL, not DNS: set `allowJwksHost` to the
-hosts you trust whenever registration is open.
+hosts are refused. By default the gate reads the URL, not DNS: set
+`security.resolveJwksHost: true` to resolve and check every DNS address before
+fetching and pin the HTTPS connection to a checked address (keeping TLS
+hostname verification on the original hostname). For open registration, still
+set `allowJwksHost` to an explicit allowlist of hosts you trust.
 
 `createClientRegistry` keeps registered clients in memory, at most
 `maxDynamicClients` (default 10 000; `createClientRegistry([], { maxDynamicClients })`);

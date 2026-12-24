@@ -15,9 +15,12 @@
  * registry that returns a fresh descriptor per lookup still imports once.
  */
 import { createHash } from 'node:crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
+import { Readable } from 'node:stream';
 
-import { createRemoteJWKS } from '@exortek/jwks';
+import { createRemoteJWKS, JwksError } from '@exortek/jwks';
 import { importJWK } from '@exortek/jwk';
 import { isArray, isFunction, isNonEmptyString, isObject } from '@exortek/shared/predicates';
 
@@ -27,20 +30,55 @@ const MAX_REMOTE_RESOLVERS = 1000;
 const MAX_INLINE_RESOLVERS = 1000;
 
 /**
+ * @typedef {(hostname: string, options: { all: true, verbatim: true }) => Promise<Array<{ address: string, family?: number }>>} JwksDnsLookup
+ */
+
+/** @type {JwksDnsLookup} */
+let activeDnsLookup = dnsLookup;
+/** @type {typeof httpsRequest} */
+let activeHttpsRequest = httpsRequest;
+
+/**
+ * Test seam: override the DNS lookup used by `resolveJwksHost` (pass `undefined`
+ * to restore `dns.promises.lookup`). Not part of the public API.
+ *
+ * @internal
+ * @param {JwksDnsLookup | undefined} fn
+ */
+export function _setJwksLookupForTests(fn) {
+  activeDnsLookup = fn ?? dnsLookup;
+}
+
+/**
+ * Test seam: override `https.request` used by pinned `jwks_uri` fetches (pass
+ * `undefined` to restore `https.request`). Not part of the public API.
+ *
+ * @internal
+ * @param {typeof httpsRequest | undefined} fn
+ */
+export function _setJwksRequestForTests(fn) {
+  activeHttpsRequest = fn ?? httpsRequest;
+}
+
+/**
  * @typedef {(client: import('../clients.js').Client) => Promise<Function>} ClientKeyResolver
  */
 
 /**
- * @param {{ allowJwksHost?: (hostname: string, url: URL) => boolean, registrationEnabled?: boolean }} [options]
+ * @param {{ allowJwksHost?: (hostname: string, url: URL) => boolean, registrationEnabled?: boolean, resolveJwksHost?: boolean }} [options]
  *   `allowJwksHost` gates the destination of a `jwksUri` fetch. A client's
  *   `jwks_uri` is client-supplied — under dynamic registration it is chosen
  *   by whoever registered — so when registration is enabled and no gate is
  *   configured, loopback, private and link-local hosts are refused by
- *   default (an SSRF lever into the server's own network).
+ *   default (an SSRF lever into the server's own network). When
+ *   `resolveJwksHost` is `true`, each fetch also resolves the hostname via
+ *   DNS, refuses if any returned address is non-public, and pins the HTTPS
+ *   connection to a checked address.
  * @returns {ClientKeyResolver}
  */
 export function createClientKeyResolver(options = {}) {
   const allowHost = jwksHostGate(options);
+  const resolveHost = options.resolveJwksHost === true;
 
   /** @type {Map<string, Function>} jwks_uri → remote resolver (insertion-ordered LRU) */
   const remote = new Map();
@@ -57,8 +95,15 @@ export function createClientKeyResolver(options = {}) {
       }
       let resolver;
       try {
-        resolver = createRemoteJWKS(client.jwksUri, allowHost ? { allowHost } : {});
+        const remoteResolver = createRemoteJWKS(
+          client.jwksUri,
+          resolveHost ? { allowHost, fetch: pinnedFetch } : allowHost ? { allowHost } : {},
+        );
+        resolver = resolveHost ? unwrapServerError(remoteResolver) : remoteResolver;
       } catch (err) {
+        if (err instanceof ServerError) {
+          throw err;
+        }
         throw new ServerError(
           ProtocolError.INVALID_CLIENT,
           `client jwks_uri was refused: ${err instanceof Error ? err.message : String(err)}`,
@@ -251,4 +296,191 @@ function ipv6Bytes(host) {
     const n = parseInt(g, 16);
     return [n >> 8, n & 0xff];
   });
+}
+
+// RESOLVE-AND-PIN REMOTE JWKS
+
+/**
+ * @param {string} hostname
+ * @returns {ServerError}
+ */
+function jwksHostRefused(hostname) {
+  return new ServerError(
+    ProtocolError.INVALID_CLIENT,
+    `client jwks_uri was refused: host ${JSON.stringify(hostname)} is not allowed`,
+  );
+}
+
+/**
+ * Validate a single DNS-returned IP address by reusing {@link isPublicHost},
+ * returning its IP family (`4` or `6`) when public or `0` when refused.
+ *
+ * @param {unknown} address
+ * @returns {0 | 4 | 6}
+ */
+function checkedPublicAddressFamily(address) {
+  if (!isNonEmptyString(address)) {
+    return 0;
+  }
+  const bare = address.replace(/^\[|\]$/g, '');
+  const zoneIdx = bare.indexOf('%');
+  const ip = zoneIdx === -1 ? bare : bare.slice(0, zoneIdx);
+  const family = isIP(ip);
+  if ((family !== 4 && family !== 6) || !isPublicHost(address)) {
+    return 0;
+  }
+  return family;
+}
+
+/**
+ * Resolve every address for `hostname`, refuse if any address is non-public,
+ * and return the first checked address to pin the TCP/TLS connection to.
+ *
+ * @param {string} hostname
+ * @returns {Promise<{ address: string, family: 4 | 6 }>}
+ */
+async function resolveAndPinHost(hostname) {
+  const bareHost = hostname.replace(/^\[|\]$/g, '');
+  const records = await activeDnsLookup(bareHost, { all: true, verbatim: true });
+  if (!isArray(records) || records.length === 0) {
+    throw jwksHostRefused(hostname);
+  }
+  /** @type {{ address: string, family: 4 | 6 } | undefined} */
+  let pinned;
+  for (const record of records) {
+    const address = isObject(record) ? record.address : undefined;
+    const family = checkedPublicAddressFamily(address);
+    if (family === 0) {
+      throw jwksHostRefused(hostname);
+    }
+    if (pinned === undefined) {
+      pinned = { address: /** @type {string} */ (address), family };
+    }
+  }
+  return /** @type {{ address: string, family: 4 | 6 }} */ (pinned);
+}
+
+/**
+ * @param {RequestInit['headers']} input
+ * @returns {Record<string, string>}
+ */
+function toNodeHeaders(input) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  if (input === undefined) {
+    return out;
+  }
+  new Headers(input).forEach((value, key) => {
+    out[key] = value;
+  });
+  return out;
+}
+
+/**
+ * Fetch implementation backed by `node:https` with a custom `lookup` pinned
+ * to the checked address, keeping SNI and TLS certificate verification on
+ * the original hostname and disabling socket pooling so a pooled connection
+ * cannot bypass the pin.
+ *
+ * @param {{ address: string, family: 4 | 6 }} pinned
+ * @returns {typeof fetch}
+ */
+function createPinnedFetch(pinned) {
+  return function doPinnedFetch(input, init = {}) {
+    const parsed = input instanceof URL ? input : new URL(String(input));
+    const bareHost = parsed.hostname.replace(/^\[|\]$/g, '');
+    /** @type {import('node:net').LookupFunction} */
+    const lookup = (_host, opts, cb) => {
+      if (isFunction(opts)) {
+        /** @type {Function} */ (opts)(null, pinned.address, pinned.family);
+        return;
+      }
+      if (opts?.all) {
+        cb(null, [{ address: pinned.address, family: pinned.family }]);
+      } else {
+        cb(null, pinned.address, pinned.family);
+      }
+    };
+
+    return new Promise((resolve, reject) => {
+      const req = activeHttpsRequest(
+        parsed,
+        {
+          method: init.method ?? 'GET',
+          headers: toNodeHeaders(init.headers),
+          lookup,
+          // RFC 6066 §3 forbids IP literals in SNI; hostnames keep original SNI + cert check.
+          servername: isIP(bareHost) === 0 ? bareHost : undefined,
+          agent: false,
+          signal: init.signal ?? undefined,
+        },
+        res => {
+          try {
+            const status = res.statusCode ?? 0;
+            if (status < 200 || status > 599) {
+              res.destroy();
+              reject(new Error(`unexpected HTTP status ${status}`));
+              return;
+            }
+            const headers = new Headers();
+            for (const [key, value] of Object.entries(res.headers)) {
+              if (isArray(value)) {
+                for (const item of value) {
+                  headers.append(key, item);
+                }
+              } else if (value !== undefined) {
+                headers.set(key, value);
+              }
+            }
+            const nullBody = status === 204 || status === 205 || status === 304;
+            const body = nullBody ? null : /** @type {ReadableStream} */ (Readable.toWeb(res));
+            if (nullBody) {
+              res.resume();
+            }
+            resolve(new Response(body, { status, headers }));
+          } catch (err) {
+            res.destroy();
+            reject(err);
+          }
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+  };
+}
+
+/**
+ * Custom `fetch` passed to `createRemoteJWKS` when `resolveJwksHost` is
+ * enabled: resolves and validates every DNS address on every call before
+ * opening an HTTPS connection pinned to a checked address.
+ *
+ * @type {typeof fetch}
+ */
+async function pinnedFetch(input, init = {}) {
+  const parsed = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url);
+  const pinned = await resolveAndPinHost(parsed.hostname);
+  return createPinnedFetch(pinned)(parsed, init);
+}
+
+/**
+ * `createRemoteJWKS` wraps any error thrown by a custom `fetch` in a
+ * `JwksError(FETCH_FAILED)` carrying the original error as `cause`. Unwrap a
+ * `ServerError` from `resolveAndPinHost` so a refused host surfaces as the
+ * same `ServerError(INVALID_CLIENT)` as a synchronous host-gate refusal.
+ *
+ * @param {(header: { kid?: string, alg?: string }) => Promise<import('node:crypto').KeyObject>} fn
+ * @returns {(header: { kid?: string, alg?: string }) => Promise<import('node:crypto').KeyObject>}
+ */
+function unwrapServerError(fn) {
+  return async header => {
+    try {
+      return await fn(header);
+    } catch (err) {
+      if (err instanceof JwksError && err.cause instanceof ServerError) {
+        throw err.cause;
+      }
+      throw err;
+    }
+  };
 }
