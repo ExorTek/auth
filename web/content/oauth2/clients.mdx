@@ -44,6 +44,7 @@ createServer({
 | `requirePushedAuthorizationRequests`| `false`                             | require PAR (RFC 9126)                                    |
 | `requireSignedRequestObject`        | `false`                             | require a signed request object (RFC 9101); cannot relax the server-wide setting |
 | `resources`                         | the server's `resources`            | RFC 8707 resources this client may request; narrows the server list, `[]` allows none |
+| `introspection`                     | `'own'`                             | which tokens this client may introspect: `'own'` (only its own), `'audience'` (also access tokens whose `aud` names `clientId`), or `'any'` (any access token); foreign refresh tokens are always refused |
 | `skipConsent`                       | `false`                             | the `authenticateUser` result needs no `consent: true` (trusted first-party clients only); always `false` for a client created through `/register` |
 | `tlsClientAuthSubjectDn`            | —                                   | expected certificate subject DN for `tls_client_auth`    |
 | `certificateThumbprint`             | —                                   | base64url `x5t#S256` for `self_signed_tls_client_auth`   |

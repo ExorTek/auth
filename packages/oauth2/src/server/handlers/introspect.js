@@ -7,12 +7,14 @@
  * `{ active: false }` — never an error, and never leaking why.
  *
  * The endpoint requires client authentication (RFC 7662 §2.1) so it can't
- * be used as an open token oracle. By default a client may introspect only
- * its OWN tokens — a token owned by a different client reads back inactive,
- * so no client becomes an oracle over another's tokens (or, via `sub`, over
- * user identities). Deployments where trusted resource servers must
- * introspect any client's token opt in with
- * `introspection: { allowCrossClient: true }`.
+ * be used as an open token oracle. By default (`introspection: 'own'`) a
+ * client may introspect only its OWN tokens — a token owned by a different
+ * client reads back inactive, so no client becomes an oracle over another's
+ * tokens (or, via `sub`, over user identities). Resource servers opt in per
+ * client with `introspection: 'audience'` (access tokens whose `aud` names
+ * `clientId`) or `'any'` (any access token); refresh tokens of other clients
+ * remain refused under every per-client mode. The deprecated server-wide
+ * `introspection: { allowCrossClient: true }` overrides every check.
  *
  * A public client authenticates by `client_id` alone, so it is refused
  * unless `introspection.allowPublicClients` is set — otherwise anyone who
@@ -64,8 +66,8 @@ async function introspectRefresh(config, token, client) {
   if (!record || record.used === true || record.revoked === true || (await isFamilyRevoked(config, record.familyId))) {
     return undefined;
   }
-  // Own-token only, unless cross-client introspection is opted in.
-  if (!ownsToken(config, client, record.clientId)) {
+  // Own-token only under every per-client mode, unless the deprecated global switch is on.
+  if (!canIntrospectRefresh(config, client, record.clientId)) {
     return undefined;
   }
   return {
@@ -96,7 +98,7 @@ async function introspectAccess(config, token, client) {
   if (!active || !claims) {
     return undefined;
   }
-  if (!ownsToken(config, client, claims.client_id)) {
+  if (!canIntrospectAccess(config, client, claims)) {
     return undefined;
   }
   // Revoked individually (/revoke), through its parent token, or through its token family.
@@ -122,17 +124,60 @@ async function introspectAccess(config, token, client) {
 }
 
 /**
- * Whether `client` may see a token owned by `ownerClientId` — its own
- * always, any client only when cross-client introspection is enabled.
+ * Whether `client` may see a refresh token owned by `ownerClientId` — its own
+ * always, another client's only when the deprecated server-wide
+ * `allowCrossClient` switch is enabled.
  *
  * @param {import('../config.js').ResolvedServerConfig} config
  * @param {import('../clients.js').Client} client
  * @param {unknown} ownerClientId
  * @returns {boolean}
  */
-function ownsToken(config, client, ownerClientId) {
+function canIntrospectRefresh(config, client, ownerClientId) {
   if (config.introspection?.allowCrossClient === true) {
     return true;
   }
   return ownerClientId === client.clientId;
+}
+
+/**
+ * Whether `client` may see an access token carrying `claims`:
+ * - deprecated server-wide `allowCrossClient: true` → any token
+ * - `client.introspection === 'own'` (default) → own tokens only
+ * - `client.introspection === 'audience'` → own tokens, or access tokens whose
+ *   `aud` (string or array) includes `client.clientId`
+ * - `client.introspection === 'any'` → any access token
+ *
+ * @param {import('../config.js').ResolvedServerConfig} config
+ * @param {import('../clients.js').Client} client
+ * @param {Record<string, unknown>} claims
+ * @returns {boolean}
+ */
+function canIntrospectAccess(config, client, claims) {
+  if (config.introspection?.allowCrossClient === true) {
+    return true;
+  }
+  if (claims.client_id === client.clientId) {
+    return true;
+  }
+  if (client.introspection === 'any') {
+    return true;
+  }
+  if (client.introspection === 'audience') {
+    return audienceIncludes(claims.aud, client.clientId);
+  }
+  return false;
+}
+
+/**
+ * @param {unknown} aud
+ * @param {string} clientId
+ * @returns {boolean}
+ */
+function audienceIncludes(aud, clientId) {
+  if (isArray(aud)) {
+    return aud.includes(clientId);
+  }
+  // The PASETO issuer joins several resources into one space-delimited `aud`.
+  return isNonEmptyString(aud) && aud.split(' ').includes(clientId);
 }

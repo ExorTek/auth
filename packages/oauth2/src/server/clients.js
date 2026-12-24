@@ -36,6 +36,12 @@ export const AUTH_METHODS = Object.freeze([
   'self_signed_tls_client_auth',
 ]);
 
+const INTROSPECTION_MODES = Object.freeze(['own', 'audience', 'any']);
+
+/**
+ * @typedef {'own' | 'audience' | 'any'} ClientIntrospectionMode
+ */
+
 /**
  * @typedef {Object} ClientConfig
  * @property {string} clientId
@@ -56,11 +62,12 @@ export const AUTH_METHODS = Object.freeze([
  * @property {string} [clientName]                          human-readable name, echoed by dynamic registration
  * @property {string} [certificateThumbprint]              base64url `x5t#S256` for `self_signed_tls_client_auth` (RFC 8705 §2.2)
  * @property {number} [expiresAt]                          epoch ms after which a dynamically registered client is treated as unknown and evicted
+ * @property {ClientIntrospectionMode} [introspection='own'] which tokens this client may introspect: `'own'` (only its own), `'audience'` (also access tokens whose `aud` names `clientId`), or `'any'` (any access token); refresh tokens of other clients are always refused
  */
 
 /**
  * @typedef {Readonly<ClientConfig & {
- *   grantTypes: string[], responseTypes: string[], tokenEndpointAuthMethod: string, isPublic: boolean, skipConsent: boolean
+ *   grantTypes: string[], responseTypes: string[], tokenEndpointAuthMethod: string, isPublic: boolean, skipConsent: boolean, introspection: ClientIntrospectionMode
  * }>} Client
  */
 
@@ -124,6 +131,9 @@ export function defineClient(config) {
   ) {
     throw invalidArgument(`client ${config.clientId}: expiresAt must be a positive epoch timestamp in ms`);
   }
+  if (config.introspection !== undefined && !INTROSPECTION_MODES.includes(/** @type {any} */ (config.introspection))) {
+    throw invalidArgument(`client ${config.clientId}: introspection must be one of ${INTROSPECTION_MODES.join(', ')}`);
+  }
 
   const authMethod =
     config.tokenEndpointAuthMethod ?? (isNonEmptyString(config.clientSecret) ? 'client_secret_basic' : 'none');
@@ -159,6 +169,7 @@ export function defineClient(config) {
     tokenEndpointAuthMethod: authMethod,
     isPublic,
     skipConsent: config.skipConsent === true,
+    introspection: /** @type {ClientIntrospectionMode} */ (config.introspection ?? 'own'),
   });
 }
 

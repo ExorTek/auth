@@ -215,7 +215,7 @@ switch it off: it is neither advertised nor mounted (`authorization` and
 | `tokenExchange`             | —                                        | `{ audiences }` a token may be exchanged for |
 | `jarm`                      | —                                        | `{ signingKey, alg }`; `signingKey` is required |
 | `device`                    | —                                        | `{ ttl, interval, verificationUri, attemptLimit }` for the device grant |
-| `introspection`             | —                                        | `{ allowPublicClients, allowCrossClient }`, both `false` by default |
+| `introspection`             | —                                        | `{ allowPublicClients, allowCrossClient }`, both `false` by default (`allowCrossClient` is deprecated in favour of per-client `introspection`) |
 | `authorizationDetailsTypes` | —                                        | accepted RFC 9396 types, or `'*'` |
 | `onError`                   | —                                        | `(err, { endpoint })`, see below |
 
@@ -377,7 +377,14 @@ Content-Type: application/json
 - **Authorization-code reuse** revokes the refresh family the code produced
   (RFC 6749 §4.1.2).
 - **Introspection** requires a confidential client unless
-  `introspection: { allowPublicClients: true }`.
+  `introspection: { allowPublicClients: true }`. By default each client may
+  introspect only its own tokens (`introspection: 'own'`). Configure a
+  resource server per client with `introspection: 'audience'` (access tokens
+  whose `aud` names its `clientId`) or `'any'` (any access token) — refresh
+  tokens of other clients remain refused (`{ active: false }`) under every
+  per-client mode. The server-wide `introspection: { allowCrossClient: true }`
+  switch is **deprecated** in favour of the per-client option; it still works
+  unchanged and overrides every per-client policy, refresh tokens included.
 
 ## Rate limiting
 

@@ -29,6 +29,11 @@ const BAD = [
   ['expiresAt', -1],
   ['expiresAt', Number.NaN],
   ['expiresAt', Number.POSITIVE_INFINITY],
+  ['introspection', 'all'],
+  ['introspection', ''],
+  ['introspection', true],
+  ['introspection', null],
+  ['introspection', 1],
 ];
 
 for (const [field, value] of BAD) {
@@ -48,8 +53,13 @@ test('defineClient accepts the documented shapes', () => {
     responseTypes: ['code'],
     requirePushedAuthorizationRequests: false,
     dpopBoundAccessTokens: true,
+    introspection: 'audience',
   });
   assert.deepEqual(client.scope, ['read']);
+  assert.equal(client.introspection, 'audience');
+  assert.equal(defineClient(BASE).introspection, 'own');
+  assert.equal(defineClient({ ...BASE, introspection: 'own' }).introspection, 'own');
+  assert.equal(defineClient({ ...BASE, introspection: 'any' }).introspection, 'any');
 });
 
 test('a custom registry record with a string scope is invalid_client, not a wider ceiling', async () => {
