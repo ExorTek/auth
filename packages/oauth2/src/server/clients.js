@@ -11,6 +11,7 @@
  * time — a malformed client is a setup error (`OAuth2Error`
  * `INVALID_ARGUMENT`), never a per-request wire error.
  */
+import { createBoundedMap } from '@exortek/shared/bounded-map';
 import { isArray, isBoolean, isFunction, isNonEmptyString, isNumber, isObject } from '@exortek/shared/predicates';
 
 import { requireIntegerAtLeast, requireNonEmptyString, invalidArgument } from '../internal/guards.js';
@@ -25,6 +26,7 @@ import { assertResourceList } from './security/resource.js';
  * client is still protected against code interception.
  */
 const DEFAULT_MAX_DYNAMIC_CLIENTS = 10_000;
+const VALIDATED_CLIENT_CACHE_SIZE = 256;
 
 export const AUTH_METHODS = Object.freeze([
   'none',
@@ -355,30 +357,78 @@ export function resolveRegistry(clientsOrRegistry) {
 }
 
 /**
+ * @param {object} record
+ * @returns {string | undefined}
+ */
+function fingerprintRecord(record) {
+  try {
+    return JSON.stringify(record);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Wrap a custom (database-backed) registry so every record it returns goes
  * through {@link defineClient} — the same redirect-URI, auth-method and
  * key-material checks a static client gets. `isPublic` is re-derived from
  * `tokenEndpointAuthMethod` instead of trusted from the record. A malformed
  * record is `invalid_client`, never a half-valid client.
  *
+ * Validated clients are cached per registry so repeated lookups of an
+ * unchanged record do not re-run `defineClient`: a bounded LRU keyed by
+ * `clientId` hits when the record's `JSON.stringify` fingerprint matches, so
+ * a record updated in place or replaced is validated again at once. Expiry (`expiresAt`) is still checked on
+ * every lookup, and invalid records are never cached.
+ *
  * @param {ClientRegistry} inner
  * @returns {ClientRegistry}
  */
 function validatingRegistry(inner) {
+  const byId = createBoundedMap(
+    {
+      name: 'validatingRegistry',
+      maxKeys: VALIDATED_CLIENT_CACHE_SIZE,
+      /** @param {{ fingerprint: string, client: Client }} entry */
+      isExpired: (entry, now) => isExpiredClient(entry.client, now),
+      isProtected: () => false,
+    },
+    invalidArgument,
+  );
+
   /** @type {ClientRegistry} */
   const registry = {
     async getClient(clientId) {
       const record = await inner.getClient(clientId);
       if (!isObject(record)) {
+        byId.delete(clientId);
         return undefined;
       }
+      const now = Date.now();
+      /** @type {Client} */
       let defined;
-      try {
-        defined = defineClient(record);
-      } catch (cause) {
-        throw new ServerError(ProtocolError.INVALID_CLIENT, 'the client record is invalid', { cause });
+      {
+        const fingerprint = fingerprintRecord(record);
+        const cached = fingerprint !== undefined ? byId.get(clientId) : undefined;
+        if (cached !== undefined && cached.fingerprint === fingerprint) {
+          byId.delete(clientId);
+          byId.set(clientId, cached);
+          defined = cached.client;
+        } else {
+          try {
+            defined = defineClient(record);
+          } catch (cause) {
+            byId.delete(clientId);
+            throw new ServerError(ProtocolError.INVALID_CLIENT, 'the client record is invalid', { cause });
+          }
+          byId.delete(clientId);
+          if (fingerprint !== undefined && !isExpiredClient(defined, now)) {
+            byId.set(clientId, { fingerprint, client: defined });
+          }
+        }
       }
-      if (isExpiredClient(defined, Date.now())) {
+      if (isExpiredClient(defined, now)) {
+        byId.delete(clientId);
         return undefined;
       }
       return defined;
@@ -390,7 +440,10 @@ function validatingRegistry(inner) {
     registry.register = config => /** @type {Required<ClientRegistry>} */ (inner).register(config);
   }
   if (isFunction(inner.sweep)) {
-    registry.sweep = () => /** @type {Required<ClientRegistry>} */ (inner).sweep();
+    registry.sweep = () => {
+      byId.sweep();
+      return /** @type {Required<ClientRegistry>} */ (inner).sweep();
+    };
   }
   return registry;
 }
