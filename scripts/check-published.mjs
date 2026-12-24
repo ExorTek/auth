@@ -28,20 +28,35 @@ export function publishedPackages(packagesDir) {
     .map(({ name, version }) => ({ name, version }));
 }
 
+const MAX_DELAY_MS = 60_000;
+
 /**
  * @param {{ name: string, version: string }[]} packages
  * @param {(spec: string) => Promise<boolean>} isOnRegistry
- * @param {{ attempts?: number, delayMs?: number }} [options]  retries absorb registry propagation lag
+ * @param {{ attempts?: number, delayMs?: number, wait?: (ms: number) => Promise<unknown> }} [options]
+ *   retries absorb registry propagation lag; the delay doubles from `delayMs` up to 60 s
  * @returns {Promise<string[]>}  `name@version` of every package not found
  */
-export async function unpublished(packages, isOnRegistry, { attempts = 3, delayMs = 10_000 } = {}) {
+export async function unpublished(packages, isOnRegistry, { attempts = 10, delayMs = 10_000, wait = sleep } = {}) {
   let pending = packages.map(({ name, version }) => `${name}@${version}`);
   for (let attempt = 1; attempt <= attempts && pending.length > 0; attempt++) {
-    if (attempt > 1) await sleep(delayMs);
+    if (attempt > 1) {
+      const waitMs = Math.min(delayMs * 2 ** (attempt - 2), MAX_DELAY_MS);
+      console.log(`still missing ${pending.length}, retrying in ${waitMs / 1000} s`);
+      await wait(waitMs);
+    }
     const found = await Promise.all(pending.map(spec => isOnRegistry(spec)));
     pending = pending.filter((_, i) => !found[i]);
   }
   return pending;
+}
+
+/** @param {string | undefined} raw */
+function positiveInt(raw) {
+  const trimmed = raw?.trim();
+  if (!trimmed || !/^\d+$/.test(trimmed)) return undefined;
+  const n = Number(trimmed);
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined;
 }
 
 /** @param {string} spec */
@@ -60,7 +75,10 @@ async function npmHas(spec) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const packages = publishedPackages(fileURLToPath(new URL('../packages/', import.meta.url)));
-  const missing = await unpublished(packages, npmHas);
+  const missing = await unpublished(packages, npmHas, {
+    attempts: positiveInt(process.env.CHECK_PUBLISHED_ATTEMPTS),
+    delayMs: positiveInt(process.env.CHECK_PUBLISHED_DELAY_MS),
+  });
   if (missing.length > 0) {
     console.error(
       `Not on npm after the publish (${missing.length} of ${packages.length}); run the workflow again, ` +
