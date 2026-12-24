@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { foldChangelog, foldRanges, foldWorkspace, parseSection } from '../fold-unpublished.mjs';
+import { foldChangelog, foldRanges, foldWorkspace, parseSection, readNpmView } from '../fold-unpublished.mjs';
 
 const UNPUBLISHED = `# @exortek/x
 
@@ -153,6 +153,72 @@ test('foldWorkspace folds unpublished packages and leaves published ones bumped'
     assert.doesNotMatch(log, /^## 4\.0\.0/m);
     // y was published, so x's deps entry keeps y's real bump
     assert.match(log, /- @exortek\/y@3\.0\.0/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// `npm view <spec> version --json` output, as npm 11 prints it.
+const npmError = (code, summary) => JSON.stringify({ error: { code, summary, detail: '' } }, null, 2);
+
+test('readNpmView: the version on npm is published, an E404 is not', () => {
+  assert.equal(readNpmView({ status: 0, stdout: '"3.0.0"\n' }, '@exortek/x', '3.0.0'), true);
+  assert.equal(
+    readNpmView({ status: 1, stdout: npmError('E404', 'No match found for version 3.0.0') }, '@exortek/x', '3.0.0'),
+    false,
+  );
+  assert.equal(
+    readNpmView({ status: 1, stdout: npmError('E404', 'Not Found - GET …') }, '@exortek/new', '1.0.0'),
+    false,
+  );
+});
+
+test('readNpmView: any failure other than E404 throws instead of reporting "not published"', () => {
+  const cases = [
+    { status: 1, stdout: npmError('ECONNREFUSED', 'connect ECONNREFUSED') },
+    { status: 1, stdout: npmError('ETIMEDOUT', 'request timed out') },
+    { status: 1, stdout: npmError('E401', 'Unauthorized') },
+    { status: 1, stdout: npmError('E500', 'Internal Server Error') },
+    { status: 1, stdout: '' },
+    { status: 1, stdout: 'npm error something' },
+    { status: 0, stdout: '' },
+    { status: 0, stdout: '"2.0.0"' },
+    // an E404 must come with a failing exit
+    { status: 0, stdout: npmError('E404', 'Not Found') },
+    { status: null, stdout: '', error: Object.assign(new Error('spawnSync npm ENOENT'), { code: 'ENOENT' }) },
+  ];
+  for (const result of cases) {
+    assert.throws(
+      () => readNpmView(result, '@exortek/x', '3.0.0'),
+      /npm view @exortek\/x@3\.0\.0/,
+      JSON.stringify(result),
+    );
+  }
+});
+
+test('foldWorkspace writes nothing when the npm lookup fails', () => {
+  const root = mkdtempSync(join(tmpdir(), 'fold-'));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+  const write = (path, content) => {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    writeFileSync(join(root, path), content);
+  };
+  const manifest = (name, version) => `${JSON.stringify({ name, version }, null, 2)}\n`;
+  try {
+    git('init', '-q');
+    write('packages/x/package.json', manifest('@exortek/x', '3.0.0'));
+    write('packages/x/CHANGELOG.md', UNPUBLISHED);
+    git('add', '.');
+    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base');
+
+    write('packages/x/package.json', manifest('@exortek/x', '4.0.0'));
+    write('packages/x/CHANGELOG.md', BUMPED);
+
+    const published = () =>
+      readNpmView({ status: 1, stdout: npmError('ENOTFOUND', 'getaddrinfo') }, '@exortek/x', '3.0.0');
+    assert.throws(() => foldWorkspace({ root, base: 'HEAD', published }), /ENOTFOUND/);
+    assert.equal(JSON.parse(readFileSync(join(root, 'packages/x/package.json'), 'utf8')).version, '4.0.0');
+    assert.equal(readFileSync(join(root, 'packages/x/CHANGELOG.md'), 'utf8'), BUMPED);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

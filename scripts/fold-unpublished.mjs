@@ -18,11 +18,15 @@
  *
  * Packages whose pre-bump version is on npm keep their normal bump.
  *
- * Usage (after `changeset version`, before `scripts/security-table.mjs`):
+ * "Not on npm" means an E404 from `npm view`; any other failure aborts the run
+ * before a file is written (see `readNpmView`).
+ *
+ * `yarn changeset:ver` runs it between `changeset version` and
+ * `scripts/security-table.mjs`. By hand:
  *   node scripts/fold-unpublished.mjs              # query npm, rewrite files
  *   node scripts/fold-unpublished.mjs --base <ref>
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -168,18 +172,45 @@ export function foldRanges(manifest, folds) {
   return changed;
 }
 
-const isOnNpm = (name, version) => {
+/**
+ * Read the result of `npm view <name>@<version> version --json`.
+ *
+ * Only an E404 from the registry means "not published". Anything else (a
+ * network error, a registry outage, an auth failure, output that does not
+ * name the version) throws: folding a release that is on npm would rewrite a
+ * shipped CHANGELOG section and reset a version npm already has, so the fold
+ * fails closed.
+ *
+ * @param {{ status: number | null, stdout: string, error?: Error }} result
+ * @param {string} name
+ * @param {string} version
+ * @returns {boolean} true when `name@version` is on npm, false on E404
+ */
+export function readNpmView({ status, stdout, error }, name, version) {
+  const spec = `${name}@${version}`;
+  if (error) throw new Error(`npm view ${spec} did not run: ${error.message}`, { cause: error });
+  let parsed;
   try {
-    return (
-      execFileSync('npm', ['view', `${name}@${version}`, 'version'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }).trim() === version
-    );
+    parsed = stdout.trim() === '' ? undefined : JSON.parse(stdout);
   } catch {
-    return false;
+    throw new Error(`npm view ${spec}: unreadable output (exit ${status}): ${stdout.slice(0, 200)}`);
   }
-};
+  if (status === 0 && parsed === version) return true;
+  const code = parsed?.error?.code;
+  if (status !== 0 && code === 'E404') return false;
+  const detail = code ? `${code}: ${parsed.error.summary ?? ''}` : `output ${JSON.stringify(parsed) ?? '(none)'}`;
+  throw new Error(`npm view ${spec} failed (exit ${status}, ${detail}); not folding`);
+}
+
+const isOnNpm = (name, version) =>
+  readNpmView(
+    spawnSync('npm', ['view', `${name}@${version}`, 'version', '--json'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }),
+    name,
+    version,
+  );
 
 /**
  * @param {{ root: string, base: string, published?: (name: string, version: string) => boolean }} opts
@@ -229,7 +260,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const i = process.argv.indexOf('--base');
   const base = i === -1 ? 'HEAD' : process.argv[i + 1];
   const root = fileURLToPath(new URL('../', import.meta.url));
-  const folded = foldWorkspace({ root, base });
+  let folded;
+  try {
+    folded = foldWorkspace({ root, base });
+  } catch (err) {
+    console.error(`fold-unpublished: ${err instanceof Error ? err.message : err}`);
+    console.error(
+      'Nothing was folded; the `changeset version` changes are as it left them. Re-run `node scripts/fold-unpublished.mjs && node scripts/security-table.mjs` once npm answers.',
+    );
+    process.exit(1);
+  }
   for (const { name, from, to } of folded) console.log(`${name}: ${to} folded into unpublished ${from}`);
   if (!folded.length) console.log('nothing to fold');
 }
