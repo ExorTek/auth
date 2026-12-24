@@ -40,6 +40,12 @@ google({ clientId, clientSecret, scope: ['email', 'profile'] });
 | Amazon            | `@exortek/oauth2/providers/amazon`      | OAuth | `profile`                       |
 | Salesforce        | `@exortek/oauth2/providers/salesforce`  | OIDC  | `openid email profile`          |
 
+`oauth.revoke()` works for the presets with a documented revocation endpoint:
+Google, Discord, GitLab, Reddit, Salesforce, Apple, Twitter / X and Twitch, and
+Okta, which takes `revocation_endpoint` from its discovery document. The other
+presets have none (LinkedIn publishes none in its official docs), and
+`revoke()` on them throws `INVALID_ARGUMENT`.
+
 <Callout type="info">
   OIDC presets verify the `id_token` (signature + `iss` / `aud` / `nonce`
   / `azp` / `at_hash`); OAuth-only presets resolve the user from the
