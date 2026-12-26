@@ -109,7 +109,9 @@ Every published package installs on its own — no meta-package required:
 npm install @exortek/jwt        # or crypto, session, passkey, jwe, …
 ```
 
-Node.js **22.10 or newer**. Full per-package install notes live on each package page.
+Node.js **22.10 or newer**; CI also runs the package tests on Node 22.14.0. The Fastify adapters need Node 22.12 or newer
+(Fastify 5's dependencies load ES modules with `require()`), and the optional `argon2` peer has crashed below 22.14.
+Full per-package install notes live on each package page.
 
 TypeScript: types are included and need **TypeScript 5.7+** and **`@types/node` 22.7.4 to 26.x** (installed, not necessarily
 listed in `compilerOptions.types`). ESM and CommonJS projects are both typed; set `moduleResolution` to `node16`,

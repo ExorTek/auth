@@ -19,7 +19,8 @@ HMAC peppering with rotation, password history, and Have-I-Been-Pwned
 k-anonymity lookup. Built on `node:crypto`, zero **required** dependencies.
 
 The two peer dependencies (`argon2` and `bcryptjs`) are **opt-in** — you
-install only the algorithms you actually use.
+install only the algorithms you actually use. With `argon2`, use Node.js 22.14 or newer: its native addon has crashed on
+earlier 22.x releases.
 
 ## What problem does this solve?
 
