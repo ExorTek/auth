@@ -9,7 +9,7 @@ lines are not patched unless the project has an explicit LTS commitment (none do
 | Package               | Supported       |
 | --------------------- | --------------- |
 | `@exortek/apikey`     | `2.x` — current |
-| `@exortek/auth`       | `3.x` — current |
+| `@exortek/auth`       | `4.x` — current |
 | `@exortek/challenge`  | `3.x` — current |
 | `@exortek/crypto`     | `3.x` — current |
 | `@exortek/jwe`        | `3.x` — current |
@@ -18,8 +18,8 @@ lines are not patched unless the project has an explicit LTS commitment (none do
 | `@exortek/jws`        | `2.x` — current |
 | `@exortek/jwt`        | `3.x` — current |
 | `@exortek/magic-link` | `4.x` — current |
-| `@exortek/oauth2`     | `3.x` — current |
-| `@exortek/oidc`       | `3.x` — current |
+| `@exortek/oauth2`     | `4.x` — current |
+| `@exortek/oidc`       | `4.x` — current |
 | `@exortek/opaque`     | `3.x` — current |
 | `@exortek/otp`        | `2.x` — current |
 | `@exortek/paseto`     | `3.x` — current |

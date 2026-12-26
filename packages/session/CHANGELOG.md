@@ -1,5 +1,11 @@
 # @exortek/session
 
+## 3.1.0
+
+### Minor Changes
+
+- dc02f88: Redis client and Express app parameters are typed structurally instead of `any`: ioredis and node-redis clients (cluster clients too) and Express apps type-check as before, and a value that is clearly not one is flagged by TypeScript.
+
 ## 3.0.0
 
 First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/session/upgrading

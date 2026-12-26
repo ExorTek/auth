@@ -1,11 +1,35 @@
 ---
-title: 'oauth2/upgrading — from 2.x to 3.0.0'
+title: 'oauth2/upgrading — from 3.x to 4.0.0'
 sidebarTitle: upgrading
 ---
 
 import { Callout } from 'nextra/components';
 
-# Upgrading from 2.x to 3.0.0
+# Upgrading from 3.x to 4.0.0
+
+This page covers the move from `@exortek/oauth2` 3.x to 4.0.0. Both breaking changes are in the
+login flow (`createOAuth`), and each refuses input that 3.x accepted, at the point where the hub is
+built or the request is made. The authorization server has no breaking change in 4.0.0.
+
+## Before you upgrade
+
+- **Upgrade `@exortek/oidc` and `@exortek/auth` in the same step** if you use them. `@exortek/oidc`
+  4.0.0 and `@exortek/auth` 4.0.0 depend on `@exortek/oauth2` 4.x. If your app keeps one of them on
+  3.x next to `@exortek/oauth2` 4.x, the tree holds two copies of `@exortek/oauth2`, and
+  `instanceof OAuth2Error` fails across them. See [oidc/upgrading](/oidc/upgrading).
+
+## What changed
+
+| Change | Before (3.x) | Now (4.0.0) | What to do |
+| --- | --- | --- | --- |
+| `security.clockTolerance` | Not checked by `createOAuth`. A negative or malformed value failed the first `id_token` verification with `ID_TOKEN_INVALID`, and never failed on a provider without an `id_token` | `createOAuth` throws `INVALID_ARGUMENT` for a negative or malformed value. `@exortek/oidc` `createClient` refuses it the same way | Pass `0`, a number of seconds or a duration string such as `'30s'`. |
+| `response_mode` in `authorize({ params })` | Accepted, and `callbackMethod()` ignored it, so the reported method could differ from the one the provider used | Throws `INVALID_ARGUMENT`, like the other flow-managed parameters | Remove it from `params`. For a custom provider that answers by POST, set `authorizationParams: { response_mode: 'form_post' }` in `defineProvider`. The login middleware is not affected. |
+
+## Full changelog
+
+See the [4.0.0 changelog](https://github.com/ExorTek/auth/blob/master/packages/oauth2/CHANGELOG.md).
+
+## Upgrading from 2.x to 3.0.0
 
 <Callout type="warning">
   **Authorization server: every client authorizes again after the upgrade.** Authorization codes,
@@ -15,24 +39,12 @@ import { Callout } from 'nextra/components';
   `access_denied`.
 </Callout>
 
-This page covers the move from `@exortek/oauth2` 2.0.0 to 3.0.0. Version 3.0.0 collects every
+This section covers the move from `@exortek/oauth2` 2.0.0 to 3.0.0. Version 3.0.0 collects every
 change made since 2.0.0. Every older line (1.x and 2.x) is end of life and deprecated on npm. The
 first table covers the login flow (`createOAuth` and the login middleware). The second covers the
 authorization server (`@exortek/oauth2/server`).
 
-## Next major: 3.x to 4.0.0
-
-These changes are pending for the next major of `@exortek/oauth2`. Each one refuses input that 3.x
-accepted, at the point where the hub is built or the request is made.
-
-| Change | Before (3.x) | Now (4.0.0) | What to do |
-| --- | --- | --- | --- |
-| `security.clockTolerance` | Not checked by `createOAuth`. A negative or malformed value failed the first `id_token` verification with `ID_TOKEN_INVALID`, and never failed on a provider without an `id_token` | `createOAuth` throws `INVALID_ARGUMENT` for a negative or malformed value. `@exortek/oidc` `createClient` refuses it the same way | Pass `0`, a number of seconds or a duration string such as `'30s'`. |
-| `response_mode` in `authorize({ params })` | Accepted, and `callbackMethod()` ignored it, so the reported method could differ from the one the provider used | Throws `INVALID_ARGUMENT`, like the other flow-managed parameters | Remove it from `params`. For a custom provider that answers by POST, set `authorizationParams: { response_mode: 'form_post' }` in `defineProvider`. The login middleware is not affected. |
-
-The rest of this page covers the move from 2.x to 3.0.0.
-
-## Before you upgrade
+### Before you upgrade
 
 - **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0` (it was `>=22.0.0`). Package managers
   that enforce `engines` refuse the install on an older Node.
@@ -46,7 +58,7 @@ The rest of this page covers the move from 2.x to 3.0.0.
   redemption and throw at construction when the client has neither.
 - **Authorization server: pick the time.** Every client authorizes again once (see above).
 
-## What changed: relying party (login)
+### What changed: relying party (login)
 
 | Change | Before (2.0.0) | Now (3.0.0) | What to do |
 | --- | --- | --- | --- |
@@ -88,7 +100,7 @@ The rest of this page covers the move from 2.x to 3.0.0.
 | Login response headers and statuses | No cache headers. A refused unverified email answered `500` | Every login response sets `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. A refused unverified email answers `403` | Nothing. |
 | Duration beyond the `Date` range | A value over 8.64e15 ms gave an expiry of `Infinity` or a meaningless timestamp | Refused: `INVALID_ARGUMENT` where the option is validated up front, a plain `Error` elsewhere | Use a realistic duration. |
 
-## What changed: authorization server
+### What changed: authorization server
 
 | Change | Before (2.0.0) | Now (3.0.0) | What to do |
 | --- | --- | --- | --- |
@@ -151,9 +163,9 @@ The rest of this page covers the move from 2.x to 3.0.0.
 | Duration beyond the `Date` range | A value over 8.64e15 ms gave an expiry of `Infinity` or a meaningless timestamp | Refused: `INVALID_ARGUMENT` where the option is validated up front, a plain `Error` elsewhere | Use a realistic duration. |
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node. |
 
-## Code changes
+### Code changes
 
-### Consent
+#### Consent
 
 ```diff
   authenticateUser: async (req, { skipConsent }) => {
@@ -174,7 +186,7 @@ Or mark a trusted first-party client:
   ],
 ```
 
-### Resources and RAR
+#### Resources and RAR
 
 ```diff
   const server = createServer({
@@ -185,7 +197,7 @@ Or mark a trusted first-party client:
   });
 ```
 
-### OpenID Provider
+#### OpenID Provider
 
 ```diff
   const server = createServer({
@@ -202,7 +214,7 @@ Or mark a trusted first-party client:
 The server does not serve the JWKS document. Publish it with `createProvider({ jwks })` from
 `@exortek/oidc/provider`, or from your own route.
 
-### Store-backed login flows
+#### Store-backed login flows
 
 ```diff
 - const { url } = await oauth.authorize('google');
@@ -215,7 +227,7 @@ The server does not serve the JWKS document. Publish it with `createProvider({ j
 The binding must identify the browser, for example a pre-login session id. The login middleware
 does this for you with the `__Host-oauth_bind` cookie.
 
-### Unverified email
+#### Unverified email
 
 ```diff
   const oauth = createOAuth({
@@ -227,7 +239,7 @@ does this for you with the `__Host-oauth_bind` cookie.
 With the default `'omit'`, read the address from `user.unverifiedEmail` only for display. Do not
 use it to find or link an account.
 
-### Express `api` mode errors
+#### Express `api` mode errors
 
 ```diff
   mountOAuthLogin(app, {
@@ -237,7 +249,7 @@ use it to find or link an account.
   });
 ```
 
-### PAR limits and request objects
+#### PAR limits and request objects
 
 ```diff
   const server = createServer({
@@ -250,7 +262,7 @@ use it to find or link an account.
   });
 ```
 
-### Redis client
+#### Redis client
 
 The Redis stores take an ioredis or a node-redis client. Any other client throws `INVALID_ARGUMENT` when the store
 is created.
@@ -265,7 +277,7 @@ is created.
   const refresh = createRedisRefreshStore(redis);
 ```
 
-## Redis data written by 2.0.0
+### Redis data written by 2.0.0
 
 The default prefix stays `oauth2:`. What changes:
 
@@ -283,6 +295,6 @@ The default prefix stays `oauth2:`. What changes:
 
 No migration script is needed.
 
-## Full changelog
+### Full changelog
 
 See the [3.0.0 changelog](https://github.com/ExorTek/auth/blob/master/packages/oauth2/CHANGELOG.md).

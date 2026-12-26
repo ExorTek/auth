@@ -1,5 +1,58 @@
 # @exortek/auth
 
+## 4.0.0
+
+First release of the 4.x line. Upgrade notes: https://auth.memet.dev/auth/upgrading
+
+### Major Changes
+
+- 05239a1: **Breaking:** `@exortek/auth` re-exports `@exortek/oauth2` and `@exortek/oidc`, and both have breaking changes in this release, so the umbrella does too. See the `@exortek/oauth2` 4.0.0 notes (`createOAuth` validates `security.clockTolerance` up front, `authorize({ params })` refuses `response_mode`) and the `@exortek/oidc` 4.0.0 notes (`createClient` refuses a bad `clockTolerance` at construction). The umbrella now requires `@exortek/oauth2` 4.x and `@exortek/oidc` 4.x: an application that also imports either 3.x line directly ends up with two copies, and `instanceof` checks fail across them.
+
+### Minor Changes
+
+- dc02f88: Redis client and Express app parameters are typed structurally instead of `any`: ioredis and node-redis clients (cluster clients too) and Express apps type-check as before, and a value that is clearly not one is flagged by TypeScript.
+
+### Patch Changes
+
+- Updated dependencies [4512a76]
+- Updated dependencies [dc02f88]
+- Updated dependencies [9373a2f]
+- Updated dependencies [92a8550]
+- Updated dependencies [e794d92]
+- Updated dependencies [414b29a]
+- Updated dependencies [7eccb62]
+- Updated dependencies [7256529]
+- Updated dependencies [8a6d474]
+- Updated dependencies [d0d3942]
+- Updated dependencies [a7db78e]
+- Updated dependencies [27ff432]
+- Updated dependencies [cef24b3]
+- Updated dependencies [92a8550]
+- Updated dependencies [c1f13d7]
+- Updated dependencies [e794d92]
+- Updated dependencies [804eab5]
+- Updated dependencies [7eccb62]
+- Updated dependencies [6e560ca]
+- Updated dependencies [05239a1]
+- Updated dependencies [2fda7af]
+- Updated dependencies [73ae91b]
+- Updated dependencies [d342e13]
+- Updated dependencies [2c0956e]
+  - @exortek/apikey@2.1.0
+  - @exortek/challenge@3.1.0
+  - @exortek/jwt@3.1.0
+  - @exortek/magic-link@4.1.0
+  - @exortek/oauth2@4.0.0
+  - @exortek/oidc@4.0.0
+  - @exortek/opaque@3.1.0
+  - @exortek/paseto@3.1.0
+  - @exortek/session@3.1.0
+  - @exortek/jwe@3.1.0
+  - @exortek/jwks@2.1.0
+  - @exortek/security@3.1.0
+  - @exortek/password@3.1.0
+  - @exortek/ua@2.0.1
+
 ## 3.0.0
 
 First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/auth/upgrading

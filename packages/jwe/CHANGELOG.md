@@ -1,5 +1,11 @@
 # @exortek/jwe
 
+## 3.1.0
+
+### Minor Changes
+
+- 9373a2f: `encrypt` and `encryptJson` take a dedicated `crit` option, the same one `@exortek/jwt` and `@exortek/jws` `sign` take; `crit` in `options.header` keeps working, and naming it in both places is refused. `decrypt` and `decryptJson` now read `knownCriticalHeaders` once, so a single-use iterable such as a generator works for every recipient.
+
 ## 3.0.0
 
 First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/jwe/upgrading

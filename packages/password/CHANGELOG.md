@@ -1,5 +1,11 @@
 # @exortek/password
 
+## 3.1.0
+
+### Minor Changes
+
+- 2fda7af: `policy()` now skips `userInfo` entries shorter than 3 characters (matching `strength()`) instead of throwing `INVALID_ARGUMENT`.
+
 ## 3.0.0
 
 First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/password/upgrading

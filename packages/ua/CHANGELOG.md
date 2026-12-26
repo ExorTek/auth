@@ -1,5 +1,12 @@
 # @exortek/ua
 
+## 2.0.1
+
+### Patch Changes
+
+- d342e13: `detectBot()` classifies Google's ad crawlers, Slack's link-preview fetchers and Lighthouse. `AdsBot-Google`, `AdsBot-Google-Mobile` and `Mediapartners-Google` are reported under their full names in the advertising category (they were `AdsBot` / `Mediapartners` with the generic category), and `APIs-Google` under its full name. `Slackbot`, `Slackbot-LinkExpanding` and `Slack-ImgProxy` are social-preview fetchers (`Slack-ImgProxy` and an unversioned Slackbot were not detected), and `Chrome-Lighthouse` is a performance fetcher. `verifyCrawler()` checks the renamed Google crawlers against google.com as before.
+- 2c0956e: Tighten browser, mobile, XR and bot detection regexes to eliminate super-linear backtracking and misleading captures (e.g. requiring a delimiter between version tokens and `Electron/` or a word boundary after `Quest` models before `VR`).
+
 ## 2.0.0
 
 First release of the 2.x line. It collects every change since 1.0.4; upgrade notes: https://auth.memet.dev/ua/upgrading

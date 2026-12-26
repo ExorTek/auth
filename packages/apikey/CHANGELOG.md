@@ -1,5 +1,12 @@
 # @exortek/apikey
 
+## 2.1.0
+
+### Minor Changes
+
+- 4512a76: `createApiKey` now accepts `/` in scope strings so path- and URL-style scopes such as `repo/read` and `https://api.example.com/read` pass validation.
+- dc02f88: Redis client and Express app parameters are typed structurally instead of `any`: ioredis and node-redis clients (cluster clients too) and Express apps type-check as before, and a value that is clearly not one is flagged by TypeScript.
+
 ## 2.0.0
 
 First release of the 2.x line. It collects every change since 1.2.0; upgrade notes: https://auth.memet.dev/apikey/upgrading
