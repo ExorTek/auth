@@ -65,7 +65,8 @@ included, with IPv4-mapped IPv6 (`::ffff:10.0.0.1`) folded to IPv4. Only `X-Forw
 
 - `trustProxy: false` (default) — return `req.socket.remoteAddress`; ignore XFF. Correct when Node is edge-facing.
 - `trustProxy: true` — trust every hop and return the **left-most** XFF entry. **Spoofable unless the first proxy
-  strips inbound XFF headers** — prefer `trustProxy: string[]` or `proxyCount` in production.
+  strips inbound XFF headers** — emits a one-time process warning (`EXORTEK_SECURITY_TRUST_PROXY_TRUE`) unless
+  `proxyCount` is set; prefer `trustProxy: string[]` or `proxyCount` in production.
 - `trustProxy: string[]` — skip addresses in the set, starting with the socket peer, and return the first untrusted
   one (the furthest address when every hop is trusted). Entries are IP addresses, CIDR ranges (`10.0.0.0/8`,
   `fd00::/8`) or Express's names `loopback`, `linklocal` and `uniquelocal`, so the list you give Express's
