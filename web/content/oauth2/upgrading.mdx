@@ -20,6 +20,18 @@ change made since 2.0.0. Every older line (1.x and 2.x) is end of life and depre
 first table covers the login flow (`createOAuth` and the login middleware). The second covers the
 authorization server (`@exortek/oauth2/server`).
 
+## Next major: 3.x to 4.0.0
+
+These changes are pending for the next major of `@exortek/oauth2`. Each one refuses input that 3.x
+accepted, at the point where the hub is built or the request is made.
+
+| Change | Before (3.x) | Now (4.0.0) | What to do |
+| --- | --- | --- | --- |
+| `security.clockTolerance` | Not checked by `createOAuth`. A negative or malformed value failed the first `id_token` verification with `ID_TOKEN_INVALID`, and never failed on a provider without an `id_token` | `createOAuth` throws `INVALID_ARGUMENT` for a negative or malformed value. `@exortek/oidc` `createClient` refuses it the same way | Pass `0`, a number of seconds or a duration string such as `'30s'`. |
+| `response_mode` in `authorize({ params })` | Accepted, and `callbackMethod()` ignored it, so the reported method could differ from the one the provider used | Throws `INVALID_ARGUMENT`, like the other flow-managed parameters | Remove it from `params`. For a custom provider that answers by POST, set `authorizationParams: { response_mode: 'form_post' }` in `defineProvider`. The login middleware is not affected. |
+
+The rest of this page covers the move from 2.x to 3.0.0.
+
 ## Before you upgrade
 
 - **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0` (it was `>=22.0.0`). Package managers
