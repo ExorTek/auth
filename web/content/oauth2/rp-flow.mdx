@@ -144,5 +144,157 @@ an `id_token` for another user with `SUB_MISMATCH`:
 const fresh = await oauth.refresh('google', refreshToken, { sub: user.sub });
 ```
 
+## API reference
+
+The members below complete the surface shown above. Everything comes from the
+object `createOAuth` returns; there is no separate import.
+
+### `security.clockTolerance`
+
+| Type               | Default |
+| ------------------ | ------- |
+| `string \| number` | `0`     |
+
+Leeway applied to the `exp`, `nbf` and `iat` checks of an OIDC `id_token`,
+both at `callback` and when `refresh` receives a new `id_token`. It also
+widens the provider's `id_token` max-age check, where a preset sets one. A
+number is seconds; a string is a duration (`'30s'`, `'2m'`). It does not touch
+`security.maxAuthAge`. `createOAuth` checks it when it builds the hub: a
+negative or malformed value (`-5`, `'abc'`) throws `INVALID_ARGUMENT` there.
+
+```js
+const oauth = createOAuth({
+  baseUrl,
+  callback,
+  providers,
+  security: { clockTolerance: '30s' }, // allow 30 s of clock skew
+});
+```
+
+### `oauth.has(name)`
+
+| Type                        | Default |
+| --------------------------- | ------- |
+| `(name: string) => boolean` | —       |
+
+Whether a provider id is registered on this hub. The id is the preset's own
+name, or the `{ id }` override when one was passed. Unlike `authorize`,
+`callback`, `refresh` and `revoke`, which throw `INVALID_ARGUMENT` for an
+unknown name, `has` never throws, so use it to validate a provider taken
+from the URL. `oauth.providers` lists every registered id.
+
+```js
+app.get('/auth/:provider', async (req, res) => {
+  if (!oauth.has(req.params.provider)) return res.sendStatus(404);
+  const { url } = await oauth.authorize(req.params.provider);
+  res.redirect(url);
+});
+```
+
+### `oauth.callbackMethod(name)`
+
+| Type                               | Default |
+| ---------------------------------- | ------- |
+| `(name: string) => 'GET' \| 'POST'` | `'GET'` |
+
+The HTTP method the provider uses to deliver its callback. It is `'POST'`
+when the preset's authorization parameters set `response_mode=form_post`
+(Apple), and `'GET'` otherwise, including for an unknown name. For a POST
+callback, pass the parsed form body as the `query` argument of `callback`. The
+answer always matches the request: only the preset sets `response_mode`, and
+`authorize({ params })` refuses it. For a custom provider that answers by POST,
+set `authorizationParams: { response_mode: 'form_post' }` in `defineProvider`.
+
+```js
+const method = oauth.callbackMethod('apple'); // 'POST'
+const query = method === 'POST' ? req.body : req.query;
+const { user } = await oauth.callback('apple', query, { session });
+```
+
+### `oauth.maxAuthAgeMs`
+
+| Type     | Default            |
+| -------- | ------------------ |
+| `number` | `600000` (`'10m'`) |
+
+Read-only. How long a flow session is accepted, in milliseconds: the parsed
+`security.maxAuthAge`. A number given there is taken as milliseconds; a string
+is a duration (`'10m'`). `callback` refuses an older session with
+`SESSION_EXPIRED`, and `authorize` uses the same value as the store TTL. Use
+it to give a flow cookie the same lifetime:
+
+```js
+res.cookie('oauth_flow', session, { httpOnly: true, maxAge: oauth.maxAuthAgeMs });
+```
+
+### `oauth.hasStore`
+
+| Type      | Default                                          |
+| --------- | ------------------------------------------------ |
+| `boolean` | `true` when `store` is passed, `false` otherwise |
+
+Read-only. Whether the hub was created with a `store`. The login middleware
+reads it to refuse web mode with neither `cookie.secret` nor a store.
+
+### `oauth.authorize(name, { persist, params })`
+
+| Option    | Type                     | Default |
+| --------- | ------------------------ | ------- |
+| `persist` | `boolean`                | `true`  |
+| `params`  | `Record<string, string>` | none    |
+
+`persist` matters only when a `store` is configured. By default `authorize`
+writes the session to the store under its `state`, with `maxAuthAgeMs` as the
+TTL. Pass `persist: false` when you carry the session yourself (a cookie, or a
+client that returns it): nothing is written, and `callback` must then receive
+the session through its `session` option. Any value other than `false` keeps
+the default.
+
+`params` adds extra authorization request parameters. They are applied after
+the preset's own authorization parameters, so a key there replaces the
+preset's value. The flow-managed keys `response_type`, `client_id`,
+`redirect_uri`, `state`, `nonce`, `scope`, `code_challenge`,
+`code_challenge_method` and `response_mode` throw `INVALID_ARGUMENT`. Pass
+scopes with `scope`; the response mode comes from the preset (see
+`callbackMethod`).
+
+```js
+const { url, session } = await oauth.authorize('google', {
+  persist: false, // the session goes in our own cookie, not the store
+  params: { prompt: 'select_account', login_hint: 'ada@example.com' },
+});
+```
+
+### Callback result: `idTokenClaims` and `userinfo`
+
+`callback` resolves to `{ tokens, user, warnings, idTokenClaims, userinfo }`.
+
+| Field           | Type                                   | Present when                                                                 |
+| --------------- | -------------------------------------- | ---------------------------------------------------------------------------- |
+| `idTokenClaims` | `Record<string, unknown> \| undefined` | the provider is OIDC (Google, Apple, Entra ID, GitLab, …)                    |
+| `userinfo`      | `Record<string, unknown> \| undefined` | the provider has a userinfo endpoint and the token response has an access token |
+
+`idTokenClaims` is the verified `id_token` payload: signature, `iss`, `aud`,
+`exp` / `iat`, `nonce`, and `at_hash` / `c_hash` when present have all been
+checked. It is `undefined` for a plain OAuth 2.0 provider such as GitHub. An
+OIDC provider that returns no `id_token` fails the login with
+`ID_TOKEN_INVALID`, so the field is never missing for one.
+
+`userinfo` is the userinfo endpoint response as received, before mapping. It
+is `undefined` when the provider has no userinfo endpoint (Apple) or the token
+response carries no access token. For an OIDC provider its `sub` must equal
+the `id_token` `sub`, or the login fails with `SUB_MISMATCH`. The verified
+email list that GitHub and Bitbucket fetch from a second endpoint is not part
+of it.
+
+`user` is built from both: the `id_token` claims first, with the userinfo
+response on top.
+
+```js
+const { user, idTokenClaims, userinfo } = await oauth.callback('google', req.query, { session });
+const authTime = idTokenClaims?.auth_time; // OIDC only
+const locale = userinfo?.locale;           // raw provider field
+```
+
 See **[Login middleware](/oauth2/middleware)** to wire the routes without
 touching `authorize` / `callback` by hand.
