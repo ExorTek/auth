@@ -24,7 +24,7 @@ import { invalidArgument } from '../internal/guards.js';
  * | Value              | Meaning                                                                                     |
  * | ------------------ | ------------------------------------------------------------------------------------------- |
  * | `false` (default)  | Ignore forwarding headers; return `socket.remoteAddress`. Only correct when Node is edge-facing. |
- * | `true`             | Trust every hop. Returns the left-most entry — **spoofable unless the first proxy strips inbound XFF**. |
+ * | `true`             | Trust every hop. Returns the left-most entry — **spoofable unless the first proxy strips inbound XFF**. Emits a one-time process warning (`EXORTEK_SECURITY_TRUST_PROXY_TRUE`). |
  * | `string[]`         | Skip addresses in the list (starting with the socket peer); return the first untrusted one. |
  *
  * A `trustProxy` list holds IP addresses, CIDR ranges (`10.0.0.0/8`,
@@ -63,6 +63,9 @@ export function getClientIp(req, options = {}) {
   if (proxyCount !== undefined && (!isInteger(proxyCount) || proxyCount < 0)) {
     throw invalidArgument('getClientIp.options.proxyCount must be a non-negative integer');
   }
+  if (proxyCount === undefined && trustProxy === true) {
+    warnTrustProxyAll();
+  }
   const headerNames = options.headers ?? ['x-forwarded-for'];
 
   const remote = normalizeIp(req.socket?.remoteAddress || req.ip);
@@ -97,6 +100,19 @@ export function getClientIp(req, options = {}) {
   // trustProxy === true → every hop is trusted; the client sits furthest out.
   // This is spoofable unless the first proxy strips inbound XFF.
   return addrs[addrs.length - 1];
+}
+
+let warnedTrustProxyAll = false;
+
+function warnTrustProxyAll() {
+  if (warnedTrustProxyAll) {
+    return;
+  }
+  warnedTrustProxyAll = true;
+  process.emitWarning(
+    'getClientIp: trustProxy: true trusts every X-Forwarded-For hop, which lets any client spoof its IP unless your first proxy overwrites the header. Pass an explicit IP/CIDR list in trustProxy (string[]) or a hop count in proxyCount instead.',
+    { code: 'EXORTEK_SECURITY_TRUST_PROXY_TRUE' },
+  );
 }
 
 /**
