@@ -42,7 +42,9 @@ const encrypted = await jwe.encrypt(payload, recipientPublicKey, { alg: 'ECDH-ES
 
 ## Install
 
-Requires **Node.js 22.10+**. Install only the packages you need — each is published independently:
+Requires **Node.js 22.10+**; CI also runs the package tests on Node 22.14.0. The Fastify adapters need Node 22.12+
+(Fastify 5's dependencies load ES modules with `require()`), and the optional `argon2` peer has crashed below 22.14.
+Install only the packages you need — each is published independently:
 
 ```bash
 npm install @exortek/jwt        # …or any package from the table below

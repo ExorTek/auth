@@ -62,7 +62,8 @@ event loop only gets slices every 100 ms. The package runs bcrypt calls one at a
 [Concurrency](#concurrency)), so a login burst queues instead of stalling the process — but throughput is about three
 verifies per second per process. Prefer argon2id or scrypt for anything new.
 
-Requires **Node.js 22.10 or newer**. Base package has zero runtime dependencies.
+Requires **Node.js 22.10 or newer**. Base package has zero runtime dependencies. With the optional `argon2` peer, use
+Node 22.14 or newer: its native addon has crashed on earlier 22.x releases.
 
 ## Quick start
 

@@ -45,7 +45,8 @@ pnpm add     @exortek/auth
 ```
 
 Requires **Node.js 22.10 or newer**. `express` and `fastify` are optional peers — only needed if you import a framework
-adapter subpath.
+adapter subpath. The Fastify adapters need Node 22.12 or newer (Fastify 5's dependencies load ES modules with
+`require()`), and the optional `argon2` peer has crashed below Node 22.14.
 
 ## Quick start
 
