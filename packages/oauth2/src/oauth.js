@@ -18,7 +18,7 @@ import { resolveEndpoints } from './flow/endpoints.js';
 import { buildAuthorization } from './flow/authorize.js';
 import { assertSessionBinding, handleCallback } from './flow/callback.js';
 import { assertNoErrorMember, assertTokenResponse, tokenEndpointRequest } from './flow/client-auth.js';
-import { invalidArgument } from './internal/guards.js';
+import { invalidArgument, parseClockToleranceSeconds } from './internal/guards.js';
 import { DEFAULT_ID_TOKEN_ALGS, verifyIdToken } from './internal/id-token.js';
 
 const DEFAULT_MAX_AUTH_AGE = '10m';
@@ -81,6 +81,9 @@ export function createOAuth(config) {
 
   const maxAuthAgeMs = parseDuration(security.maxAuthAge ?? DEFAULT_MAX_AUTH_AGE);
   const clockTolerance = security.clockTolerance;
+  if (clockTolerance !== undefined) {
+    parseClockToleranceSeconds(clockTolerance, 'security.clockTolerance');
+  }
   const allowUnboundStore = security.allowUnboundStore === true;
   const unverifiedEmail = security.unverifiedEmail ?? 'omit';
   if (!['omit', 'warn', 'reject'].includes(unverifiedEmail)) {

@@ -4,6 +4,7 @@
  * a downstream `TypeError` from deep inside the crypto layer.
  */
 import { makeAssertNonEmptyString, makeInvalidArgument, makeParseDuration } from '@exortek/shared/asserts';
+import { parseDurationSeconds } from '@exortek/shared/duration';
 import { isInteger, isNullish } from '@exortek/shared/predicates';
 
 import { ErrorCode, OAuth2Error } from './errors.js';
@@ -50,4 +51,26 @@ export function requireIntegerAtLeast(value, label, min) {
     throw invalidArgument(`${label} must be an integer >= ${min}`);
   }
   return value;
+}
+
+/**
+ * A clock-skew leeway, in the units `@exortek/jwt` reads it: a number is
+ * seconds, a string is a duration. Zero is allowed; a negative or malformed
+ * value is refused here instead of at the first token verification.
+ *
+ * @param {unknown} value
+ * @param {string} label  identifier used in the error message
+ * @returns {number} seconds
+ */
+export function parseClockToleranceSeconds(value, label) {
+  let seconds;
+  try {
+    seconds = parseDurationSeconds(/** @type {string | number} */ (value));
+  } catch (err) {
+    throw invalidArgument(`${label}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+  }
+  if (seconds < 0) {
+    throw invalidArgument(`${label} must not be negative; got ${JSON.stringify(value)}`);
+  }
+  return seconds;
 }

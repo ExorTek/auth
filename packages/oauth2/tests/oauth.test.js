@@ -377,3 +377,12 @@ test('a descriptor shared by two hubs keeps each hub on its own redirect_uri', a
   assert.equal(await redirectUri(first), 'https://a.example/auth/test/callback');
   assert.equal(await redirectUri(second), 'https://b.example/auth/test/callback');
 });
+
+test('createOAuth refuses a negative or malformed security.clockTolerance up front', () => {
+  for (const clockTolerance of [-5, '-5s', 'abc', Number.NaN, Infinity, true, {}]) {
+    assert.throws(() => mkOAuth({ security: { clockTolerance } }), { code: ErrorCode.INVALID_ARGUMENT });
+  }
+  for (const clockTolerance of [0, 30, '30s', '2m', '0']) {
+    assert.doesNotThrow(() => mkOAuth({ security: { clockTolerance } }));
+  }
+});
