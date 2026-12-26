@@ -386,3 +386,13 @@ test('createOAuth refuses a negative or malformed security.clockTolerance up fro
     assert.doesNotThrow(() => mkOAuth({ security: { clockTolerance } }));
   }
 });
+
+test('caller params cannot set response_mode: the preset decides the callback method', async () => {
+  const oauth = mkOAuth();
+  for (const mode of ['form_post', 'query', 'fragment', 'jwt']) {
+    await assert.rejects(oauth.authorize('test', { params: { response_mode: mode } }), {
+      code: ErrorCode.INVALID_ARGUMENT,
+    });
+  }
+  assert.equal(oauth.callbackMethod('test'), 'GET');
+});

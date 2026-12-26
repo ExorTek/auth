@@ -25,6 +25,9 @@ const RESERVED_AUTHORIZATION_PARAMS = new Set([
   'scope',
   'code_challenge',
   'code_challenge_method',
+  // The preset picks the response mode: `callbackMethod()` reads it from
+  // there, and the callback only understands `query` and `form_post`.
+  'response_mode',
 ]);
 
 /**
