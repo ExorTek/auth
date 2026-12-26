@@ -21,8 +21,9 @@ set -euo pipefail
 ENTRIES=(
   # December 2026 releases: every package moved to a new major and every earlier
   # line is end of life (SECURITY.md), so each entry covers all older versions.
+  # auth, oauth2 and oidc moved again to 4.0.0, so their 3.x lines are covered too.
   "@exortek/apikey|<2.0.0|Upgrade to @exortek/apikey@2.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/apikey/upgrading"
-  "@exortek/auth|<3.0.0|Upgrade to @exortek/auth@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/auth/upgrading"
+  "@exortek/auth|<4.0.0|Upgrade to @exortek/auth@4.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/auth/upgrading"
   "@exortek/challenge|<3.0.0|Upgrade to @exortek/challenge@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/challenge/upgrading"
   "@exortek/crypto|<3.0.0|Upgrade to @exortek/crypto@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/crypto/upgrading"
   "@exortek/jwe|<3.0.0|Upgrade to @exortek/jwe@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/jwe/upgrading"
@@ -31,8 +32,8 @@ ENTRIES=(
   "@exortek/jws|<2.0.0|Versions before 2.0.0 accept an HS256 token keyed with an RSA public key passed as PEM bytes. Upgrade to @exortek/jws@2.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/jws/upgrading"
   "@exortek/jwt|<3.0.0|Versions before 3.0.0 accept an HS256 token keyed with an RSA public key passed as PEM bytes. Upgrade to @exortek/jwt@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/jwt/upgrading"
   "@exortek/magic-link|<4.0.0|Upgrade to @exortek/magic-link@4.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/magic-link/upgrading"
-  "@exortek/oauth2|<3.0.0|Versions before 3.0.0 can sign users in without a provider user id, and PAR storage is unbounded. Upgrade to @exortek/oauth2@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/oauth2/upgrading"
-  "@exortek/oidc|<3.0.0|Upgrade to @exortek/oidc@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/oidc/upgrading"
+  "@exortek/oauth2|<4.0.0|Versions before 3.0.0 can sign users in without a provider user id, and PAR storage is unbounded. Upgrade to @exortek/oauth2@4.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/oauth2/upgrading"
+  "@exortek/oidc|<4.0.0|Upgrade to @exortek/oidc@4.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/oidc/upgrading"
   "@exortek/opaque|<3.0.0|Upgrade to @exortek/opaque@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/opaque/upgrading"
   "@exortek/otp|<2.0.0|Upgrade to @exortek/otp@2.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/otp/upgrading"
   "@exortek/paseto|<3.0.0|In 2.0.0 the token-pair subpath refuses every key. Upgrade to @exortek/paseto@3.0.0; earlier lines are end of life. Upgrade notes: https://auth.memet.dev/paseto/upgrading"
