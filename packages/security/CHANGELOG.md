@@ -1,5 +1,15 @@
 # @exortek/security
 
+## 3.1.0
+
+### Minor Changes
+
+- 73ae91b: `getClientIp` now emits a one-time process warning (`EXORTEK_SECURITY_TRUST_PROXY_TRUE`) when called with `trustProxy: true` and no `proxyCount`, recommending an explicit IP/CIDR list in `trustProxy` or a hop count in `proxyCount`.
+
+### Patch Changes
+
+- 27ff432: Reduce per-request and sweep hot-path overhead: read mTLS peer certificates lazily via `getPeerX509Certificate()`, build the `metadataDocument()` once and hand each caller a copy, and sweep in-memory bounded maps incrementally.
+
 ## 3.0.0
 
 First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/security/upgrading

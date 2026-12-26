@@ -1,5 +1,38 @@
 # @exortek/oidc
 
+## 4.0.0
+
+### Major Changes
+
+- 05239a1: **Breaking:** `createClient` now refuses a negative or malformed `clockTolerance` (`-5`, `'-5s'`, `'abc'`) when it builds the client. It forwards the value to the `@exortek/oauth2` hub, and `createOAuth` throws `OAuth2Error` with code `INVALID_ARGUMENT`; the error is passed through as is, not wrapped in an `OidcError`. Before, the client was created and the value failed only at the first `id_token` verification (in `handleCallback` or `refresh`), as `OAuth2Error` `ID_TOKEN_INVALID`. `0`, a number of seconds and a duration string (`'30s'`) are accepted as before. `@exortek/oidc` now requires the next major of `@exortek/oauth2` (4.x): an application that also imports `@exortek/oauth2` 3.x directly ends up with two copies, and `instanceof OAuth2Error` checks fail across them.
+
+### Minor Changes
+
+- dc02f88: Redis client and Express app parameters are typed structurally instead of `any`: ioredis and node-redis clients (cluster clients too) and Express apps type-check as before, and a value that is clearly not one is flagged by TypeScript.
+
+### Patch Changes
+
+- Updated dependencies [dc02f88]
+- Updated dependencies [92a8550]
+- Updated dependencies [e794d92]
+- Updated dependencies [414b29a]
+- Updated dependencies [7eccb62]
+- Updated dependencies [7256529]
+- Updated dependencies [8a6d474]
+- Updated dependencies [d0d3942]
+- Updated dependencies [a7db78e]
+- Updated dependencies [27ff432]
+- Updated dependencies [cef24b3]
+- Updated dependencies [92a8550]
+- Updated dependencies [c1f13d7]
+- Updated dependencies [e794d92]
+- Updated dependencies [804eab5]
+- Updated dependencies [7eccb62]
+- Updated dependencies [6e560ca]
+  - @exortek/jwt@3.1.0
+  - @exortek/oauth2@4.0.0
+  - @exortek/jwks@2.1.0
+
 ## 3.0.0
 
 First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/oidc/upgrading

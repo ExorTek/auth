@@ -1,5 +1,11 @@
 # @exortek/jwks
 
+## 2.1.0
+
+### Minor Changes
+
+- 92a8550: `createRemoteJWKS` now accepts an optional `fetch` function to override the global `fetch` implementation (for custom transports, DNS-pinned agents, or tests).
+
 ## 2.0.0
 
 First release of the 2.x line. It collects every change since 1.1.2; upgrade notes: https://auth.memet.dev/jwks/upgrading

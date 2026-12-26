@@ -1,5 +1,40 @@
 # @exortek/oauth2
 
+## 4.0.0
+
+### Major Changes
+
+- 7eccb62: **Breaking:** `createOAuth` now validates `security.clockTolerance` when it builds the hub. A negative or malformed value (`-5`, `'-5s'`, `'abc'`, `NaN`, a non-string non-number) throws `OAuth2Error` `INVALID_ARGUMENT` from `createOAuth`. Before, the hub was created and the value failed only at the first `id_token` verification (in `callback` or `refresh`), surfacing as `ID_TOKEN_INVALID`; a hub that never verified an `id_token` (an OAuth 2.0-only provider) never failed at all. `0`, a number of seconds and a duration string (`'30s'`) are accepted as before. `@exortek/oidc` `createClient` forwards its `clockTolerance` to the hub, so it now refuses the same values at construction.
+- 7eccb62: **Breaking:** `authorize({ params })` now refuses `response_mode` with `INVALID_ARGUMENT`, like the other flow-managed parameters. The response mode comes from the provider preset only, so `oauth.callbackMethod(name)` always matches the request that was sent: a caller-supplied `response_mode: 'form_post'` used to make the provider answer by POST while `callbackMethod` still reported `'GET'` (and overriding Apple's `form_post` did the reverse). `fragment` and `jwt` never reached a working callback, because the relying party reads neither. To use `form_post` with a custom provider, set `authorizationParams: { response_mode: 'form_post' }` in `defineProvider`. The login middleware never forwarded `params`, so it is not affected.
+
+### Minor Changes
+
+- dc02f88: Redis client and Express app parameters are typed structurally instead of `any`: ioredis and node-redis clients (cluster clients too) and Express apps type-check as before, and a value that is clearly not one is flagged by TypeScript.
+- 7256529: Add an opt-in `registration.clientTtl` option to `createServer` so dynamically registered clients return `client_secret_expires_at` and are rejected and evicted once expired.
+- 8a6d474: Token exchange now records the subject token's `jti` as `pjti` when the subject token has no family (`fid`), so revoking a familyless parent token (such as a `client_credentials` token) also deactivates its derived token at `/introspect` and further exchanges.
+- d0d3942: Add opt-in `cookie.perFlow` to the RP login middleware so concurrent cookie-mode logins use `<name>.<state-prefix>` cookies and no longer overwrite each other across tabs, clearing each flow's own cookie on success and failure. Also add an opt-in `usedStates` store option to reject replayed callbacks with `STATE_MISMATCH` for `security.maxAuthAge` even if a cookie-clearing header is lost.
+- a7db78e: A flow-session `store` can now implement an optional atomic `consume(key)` (read-and-delete), which `callback` uses so two concurrent callbacks with the same `state` cannot both redeem one session.
+- cef24b3: Added a per-client `introspection` policy (`'own' | 'audience' | 'any'`, default `'own'`) to `defineClient` / client configs so resource servers can introspect access tokens issued for their audience (or any access token) without exposing other clients' refresh tokens. Deprecated the server-wide `introspection.allowCrossClient` switch in favour of the per-client option.
+- 92a8550: `createServer` now accepts `security.resolveJwksHost` (default `false`): when enabled, client `jwks_uri` fetches resolve all DNS addresses beforehand, refuse the fetch if any address is private, loopback, or link-local, and pin the HTTPS connection to a checked address while preserving TLS hostname verification. Requires the new `@exortek/jwks` minor that adds the `fetch` option to `createRemoteJWKS`.
+- c1f13d7: The Twitter / X and Twitch presets declare their documented token revocation endpoints, so `oauth.revoke()` now works for them.
+- e794d92: Add an optional `userAgent` option to the GitHub and Reddit presets to set the `User-Agent` sent to the provider API.
+- 804eab5: A revocation store may implement an optional `isAnyRevoked(keys)`; the authorization server uses it to check an access token's `jti`, family and parent in one call, and the Redis revocation store implements it with a single `MGET`. Stores without it keep working through `isRevoked`.
+- 6e560ca: Accept RFC 9068 media-type forms of `at+jwt` (such as `application/at+jwt`) during JWT access-token introspection by delegating `typ` validation to `@exortek/jwt`. Export opt-in RFC 6749 JSON error and not-found handlers from `@exortek/oauth2/server/express` and `@exortek/oauth2/server/fastify` for framework-level 400, 404, 413, 415, and 500 responses.
+
+### Patch Changes
+
+- e794d92: Fix the Apple preset caching a failed client-secret signing, which made every later login fail until restart; the next call now retries.
+- 414b29a: A custom client store no longer has each record fully re-validated on every lookup: the validated client is cached per `clientId` and reused while the record is unchanged.
+- 27ff432: Reduce per-request and sweep hot-path overhead: read mTLS peer certificates lazily via `getPeerX509Certificate()`, build the `metadataDocument()` once and hand each caller a copy, and sweep in-memory bounded maps incrementally.
+- Updated dependencies [dc02f88]
+- Updated dependencies [9373a2f]
+- Updated dependencies [92a8550]
+- Updated dependencies [27ff432]
+  - @exortek/jwt@3.1.0
+  - @exortek/paseto@3.1.0
+  - @exortek/jwe@3.1.0
+  - @exortek/jwks@2.1.0
+
 ## 3.0.0
 
 First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/oauth2/upgrading
