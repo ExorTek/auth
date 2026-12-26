@@ -1,11 +1,33 @@
 ---
-title: 'oidc/upgrading — from 2.x to 3.0.0'
+title: 'oidc/upgrading — from 3.x to 4.0.0'
 sidebarTitle: upgrading
 ---
 
 import { Callout } from 'nextra/components';
 
-# Upgrading from 2.x to 3.0.0
+# Upgrading from 3.x to 4.0.0
+
+This page covers the move from `@exortek/oidc` 3.x to 4.0.0. The one breaking change refuses input
+that 3.x accepted, at the point where the client is built.
+
+## Before you upgrade
+
+- **Upgrade `@exortek/oauth2` to 4.x in the same step.** `@exortek/oidc` 4.0.0 depends on
+  `@exortek/oauth2` 4.x. If your app also imports `@exortek/oauth2` 3.x directly, the tree holds two
+  copies, and `instanceof OAuth2Error` fails across them. Read
+  [oauth2/upgrading](/oauth2/upgrading) too: the relying-party client sits on top of its login flow.
+
+## What changed
+
+| Change | Before (3.x) | Now (4.0.0) | What to do |
+| --- | --- | --- | --- |
+| `createClient({ clockTolerance })` | Not checked by `createClient`. A negative or malformed value failed the first `id_token` verification (`handleCallback` or `refresh`) with `OAuth2Error` `ID_TOKEN_INVALID` | `createClient` throws `OAuth2Error` with code `INVALID_ARGUMENT` (from the oauth2 hub, not wrapped in an `OidcError`) | Pass `0`, a number of seconds or a duration string such as `'30s'`. |
+
+## Full changelog
+
+See the [4.0.0 changelog](https://github.com/ExorTek/auth/blob/master/packages/oidc/CHANGELOG.md).
+
+## Upgrading from 2.x to 3.0.0
 
 <Callout type="warning">
   **The login adapters need `cookie.secret`.** `oidcLogin`, `mountOidcLogin` and `oidcLoginPlugin`
@@ -13,23 +35,10 @@ import { Callout } from 'nextra/components';
   progress during the deploy fail once, because the old cookie cannot be read.
 </Callout>
 
-This page covers the move from `@exortek/oidc` 2.0.0 to 3.0.0. Version 3.0.0 collects every change
+This section covers the move from `@exortek/oidc` 2.0.0 to 3.0.0. Version 3.0.0 collects every change
 made since 2.0.0. Every older line (1.x and 2.x) is end of life and deprecated on npm.
 
-## Next major: 3.x to 4.0.0
-
-This change is pending for the next major of `@exortek/oidc`. It refuses input that 3.x accepted,
-at the point where the client is built. The next major requires `@exortek/oauth2` 4.x: upgrade both
-in the same step, or an app that also imports `@exortek/oauth2` 3.x directly gets two copies, and
-`instanceof OAuth2Error` fails across them. See [oauth2/upgrading](/oauth2/upgrading).
-
-| Change | Before (3.x) | Now (4.0.0) | What to do |
-| --- | --- | --- | --- |
-| `createClient({ clockTolerance })` | Not checked by `createClient`. A negative or malformed value failed the first `id_token` verification (`handleCallback` or `refresh`) with `OAuth2Error` `ID_TOKEN_INVALID` | `createClient` throws `OAuth2Error` with code `INVALID_ARGUMENT` (from the oauth2 hub, not wrapped in an `OidcError`) | Pass `0`, a number of seconds or a duration string such as `'30s'`. |
-
-The rest of this page covers the move from 2.x to 3.0.0.
-
-## Before you upgrade
+### Before you upgrade
 
 - **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0` (it was `>=22.0.0`). Package managers
   that enforce `engines` refuse the install on an older Node.
@@ -39,7 +48,7 @@ The rest of this page covers the move from 2.x to 3.0.0.
   fail across the copies. Read [oauth2/upgrading](/oauth2/upgrading) too: the relying-party client
   and the OpenID Provider sit on top of it.
 
-## What changed
+### What changed
 
 | Change | Before (2.0.0) | Now (3.0.0) | What to do |
 | --- | --- | --- | --- |
@@ -85,9 +94,9 @@ The rest of this page covers the move from 2.x to 3.0.0.
 | Duration options | A value beyond the range of a JavaScript `Date` gave an expiry of `Infinity` or a meaningless timestamp | More than 8.64e15 ms is refused: `INVALID_ARGUMENT` where the option is validated up front, a plain `Error` elsewhere | Use a realistic duration. |
 | Node.js floor | `>=22.0.0` | `>=22.10.0` | Upgrade Node. |
 
-## Code changes
+### Code changes
 
-### Login adapter secret
+#### Login adapter secret
 
 ```diff
   mountOidcLogin(app, {
@@ -103,7 +112,7 @@ The rest of this page covers the move from 2.x to 3.0.0.
 The same `cookie` option applies to `oidcLoginPlugin`. Add `seal: 'jwe'` to encrypt the cookie
 as well as sign it.
 
-### UserInfo result
+#### UserInfo result
 
 ```diff
   const result = await client.handleCallback(req.query, { session });
@@ -115,7 +124,7 @@ as well as sign it.
 
 `result.userinfo` now holds only what the UserInfo endpoint returned.
 
-### Logout hook
+#### Logout hook
 
 ```diff
   const provider = createProvider({
@@ -133,7 +142,7 @@ as well as sign it.
 Leave `logout.allowUnauthenticated` off unless the hook only does things that are safe to trigger
 from any cross-site link.
 
-### `adapt` on Fastify
+#### `adapt` on Fastify
 
 ```diff
 - import { adapt } from '@exortek/oidc/provider/fastify';
@@ -152,7 +161,7 @@ from any cross-site link.
 
 Or register `oidcProviderPlugin` with `basePath` and let it mount every route.
 
-### UserInfo and DPoP
+#### UserInfo and DPoP
 
 ```diff
   userinfo: {
@@ -164,7 +173,7 @@ Or register `oidcProviderPlugin` with `basePath` and let it mount every route.
   },
 ```
 
-### One discovery document
+#### One discovery document
 
 ```diff
   const provider = createProvider({
@@ -174,6 +183,6 @@ Or register `oidcProviderPlugin` with `basePath` and let it mount every route.
   });
 ```
 
-## Full changelog
+### Full changelog
 
 See the [3.0.0 changelog](https://github.com/ExorTek/auth/blob/master/packages/oidc/CHANGELOG.md).

@@ -1,11 +1,58 @@
 ---
-title: 'auth/upgrading — from 2.x to 3.0.0'
+title: 'auth/upgrading — from 3.x to 4.0.0'
 sidebarTitle: upgrading
 ---
 
 import { Callout } from 'nextra/components';
 
-# Upgrading from 2.x to 3.0.0
+# Upgrading from 3.x to 4.0.0
+
+This page covers the move from `@exortek/auth` 3.x to 4.0.0. The umbrella adds no behaviour of its
+own: both breaking changes come from `@exortek/oauth2` and `@exortek/oidc`, which it re-exports.
+Every other package moves to a minor or patch release, or does not change.
+
+## Before you upgrade
+
+- **Upgrade the umbrella and any directly installed `@exortek/oauth2` or `@exortek/oidc` in the same
+  step.** If your app also depends on `@exortek/oauth2` 3.x or `@exortek/oidc` 3.x next to
+  `@exortek/auth` 4.x, the tree holds two copies, and `instanceof OAuth2Error` fails across them.
+
+## Package versions
+
+| Package | From (npm) | To | Upgrade notes |
+| --- | --- | --- | --- |
+| `@exortek/oauth2` | 3.0.0 | 4.0.0 | [oauth2/upgrading](/oauth2/upgrading) |
+| `@exortek/oidc` | 3.0.0 | 4.0.0 | [oidc/upgrading](/oidc/upgrading) |
+| `@exortek/apikey` | 2.0.0 | 2.1.0 | minor, no action |
+| `@exortek/challenge` | 3.0.0 | 3.1.0 | minor, no action |
+| `@exortek/jwe` | 3.0.0 | 3.1.0 | minor, no action |
+| `@exortek/jwks` | 2.0.0 | 2.1.0 | minor, no action |
+| `@exortek/jwt` | 3.0.0 | 3.1.0 | minor, no action |
+| `@exortek/magic-link` | 4.0.0 | 4.1.0 | minor, no action |
+| `@exortek/opaque` | 3.0.0 | 3.1.0 | minor, no action |
+| `@exortek/paseto` | 3.0.0 | 3.1.0 | minor, no action |
+| `@exortek/password` | 3.0.0 | 3.1.0 | minor, no action |
+| `@exortek/security` | 3.0.0 | 3.1.0 | minor, no action |
+| `@exortek/session` | 3.0.0 | 3.1.0 | minor, no action |
+| `@exortek/ua` | 2.0.0 | 2.0.1 | patch, no action |
+| `@exortek/auth` | 3.0.0 | 4.0.0 | this page |
+
+`@exortek/crypto`, `@exortek/jwk`, `@exortek/jws`, `@exortek/otp` and `@exortek/passkey` do not
+change.
+
+## What changed
+
+| Change | Package | What to do |
+| --- | --- | --- |
+| `createOAuth` refuses a negative or malformed `security.clockTolerance` with `INVALID_ARGUMENT` | `oauth2` | Pass `0`, a number of seconds or a duration string such as `'30s'`. |
+| `authorize({ params })` refuses `response_mode` with `INVALID_ARGUMENT` | `oauth2` | Remove it from `params`; a custom provider sets it in `defineProvider` `authorizationParams`. |
+| `createClient` refuses a negative or malformed `clockTolerance` with `OAuth2Error` `INVALID_ARGUMENT` | `oidc` | Same values as `createOAuth`. |
+
+## Full changelog
+
+See the [4.0.0 changelog](https://github.com/ExorTek/auth/blob/master/packages/auth/CHANGELOG.md).
+
+## Upgrading from 2.x to 3.0.0
 
 <Callout type="warning">
   **One step moves every package to its new major.** `@exortek/auth` re-exports all 19 packages, and
@@ -13,11 +60,11 @@ import { Callout } from 'nextra/components';
   switch.
 </Callout>
 
-This page covers the move from `@exortek/auth` 2.0.0 to 3.0.0. Version 3.0.0 collects every change
+This section covers the move from `@exortek/auth` 2.0.0 to 3.0.0. Version 3.0.0 collects every change
 made since 2.0.0. Every older line (1.x and 2.x) is end of life and deprecated on npm. The umbrella
 adds no behaviour of its own: each change below comes from a package it re-exports.
 
-## Before you upgrade
+### Before you upgrade
 
 - **Node.js 22.10.0 or later.** Every package now declares `engines` `>=22.10.0` (it was
   `>=22.0.0`). Package managers that enforce `engines` refuse the install on an older Node.
@@ -28,7 +75,7 @@ adds no behaviour of its own: each change below comes from a package it re-expor
   copies. Move all of them to the versions in the table below, or drop the direct dependencies and
   import through `@exortek/auth`.
 
-## Package versions
+### Package versions
 
 | Package | From (npm) | To | Upgrade notes |
 | --- | --- | --- | --- |
@@ -53,7 +100,7 @@ adds no behaviour of its own: each change below comes from a package it re-expor
 | `@exortek/oidc` | 2.0.0 | 3.0.0 | [oidc/upgrading](/oidc/upgrading) |
 | `@exortek/auth` | 2.0.0 | 3.0.0 | this page |
 
-## What changed in the umbrella's exports
+### What changed in the umbrella's exports
 
 | Change | Before (2.0.0) | Now (3.0.0) | What to do |
 | --- | --- | --- | --- |
@@ -69,7 +116,7 @@ adds no behaviour of its own: each change below comes from a package it re-expor
 
 No subpath was removed.
 
-## Changes most apps hit
+### Changes most apps hit
 
 The package pages have the full lists. These come up most often through the umbrella:
 
@@ -84,7 +131,7 @@ The package pages have the full lists. These come up most often through the umbr
 - **security.** New header defaults, HTTPS-only redirects, and `SecurityError` for every bad argument.
 - **session.** Every cookie issued by 2.0.0 is refused; users sign in again once.
 
-## Code changes
+### Code changes
 
 ```diff
 - import { crypto } from '@exortek/auth';
@@ -103,6 +150,6 @@ The package pages have the full lists. These come up most often through the umbr
 + const mac = crypto.hmac(data, process.env.HMAC_SECRET, { hash: 'sha512' });
 ```
 
-## Full changelog
+### Full changelog
 
 See the [3.0.0 changelog](https://github.com/ExorTek/auth/blob/master/packages/auth/CHANGELOG.md).
