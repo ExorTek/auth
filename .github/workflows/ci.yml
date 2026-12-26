@@ -243,21 +243,88 @@ jobs:
           yarn build
           node --test 'packages/*/tests/**/*.test.js'
 
+  # The package tests on the oldest Node 22 release they pass on. The verify
+  # matrix installs the newest 22.x, so a regression on an early 22 minor
+  # would go unseen. 22.14.0, not the 22.10.0 in `engines`: below 22.12 the
+  # fastify 5 dependency tree needs require(esm) (ERR_REQUIRE_ESM from
+  # light-my-request → cookie 2), and the argon2 addon was seen crashing
+  # below 22.14. Install and build run on the newest 22.x first, because the
+  # root tooling needs >= 22.22.0; only the tests run on the floor.
+  node-floor:
+    name: package tests · node 22.14.0
+    runs-on: ubuntu-latest
+
+    services:
+      redis:
+        image: redis:8.4.0-alpine@sha256:4eec4565e45aa0b3966554c866bc73211e281b0b3d89fe9a33c982e6faca809d # 8.4.0-alpine, pinned by index digest
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # Same rule as the verify job: a docs-only pull request skips the
+      # steps, but the job still reports, because the required gate needs it.
+      - name: Detect a docs-only change
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            files="$(git diff --name-only HEAD^1 HEAD)"
+            if [ -n "$files" ] && ! grep -qvE '\.mdx?$|^web/|^docs/|^\.changeset/.*\.md$' <<<"$files"; then
+              code=false
+            fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changes.outputs.code == 'true'
+        with:
+          node-version: 22
+      - if: steps.changes.outputs.code == 'true'
+        run: corepack enable
+      - if: steps.changes.outputs.code == 'true'
+        run: yarn install --immutable
+      - if: steps.changes.outputs.code == 'true'
+        run: yarn build
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changes.outputs.code == 'true'
+        with:
+          node-version: 22.14.0
+
+      - name: Package tests on Node 22.14.0
+        if: steps.changes.outputs.code == 'true'
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
+        run: |
+          node --version
+          node --test 'packages/*/tests/**/*.test.js'
+
   # Branch protection requires a check with this name. It passes only when
   # the verify job passed on every Node major in the matrix, the Redis
-  # Cluster job passed and the package tests passed on the oldest peers.
+  # Cluster job passed, the package tests passed on the oldest peers, and
+  # they passed on the Node floor.
   verify-gate:
     name: typecheck · lint · format · test
     runs-on: ubuntu-latest
-    needs: [verify, redis-cluster, peers]
+    needs: [verify, redis-cluster, peers, node-floor]
     if: always()
     steps:
-      - name: All Node majors, the Redis Cluster leg and the peer legs passed
+      - name: All Node majors, the Redis Cluster leg, the peer legs and the Node floor passed
         env:
           VERIFY: ${{ needs.verify.result }}
           CLUSTER: ${{ needs.redis-cluster.result }}
           PEERS: ${{ needs.peers.result }}
-        run: test "$VERIFY" = success && test "$CLUSTER" = success && test "$PEERS" = success
+          FLOOR: ${{ needs.node-floor.result }}
+        run: test "$VERIFY" = success && test "$CLUSTER" = success && test "$PEERS" = success && test "$FLOOR" = success
 
   docs:
     name: docs · samples · site build
