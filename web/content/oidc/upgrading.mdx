@@ -16,6 +16,19 @@ import { Callout } from 'nextra/components';
 This page covers the move from `@exortek/oidc` 2.0.0 to 3.0.0. Version 3.0.0 collects every change
 made since 2.0.0. Every older line (1.x and 2.x) is end of life and deprecated on npm.
 
+## Next major: 3.x to 4.0.0
+
+This change is pending for the next major of `@exortek/oidc`. It refuses input that 3.x accepted,
+at the point where the client is built. The next major requires `@exortek/oauth2` 4.x: upgrade both
+in the same step, or an app that also imports `@exortek/oauth2` 3.x directly gets two copies, and
+`instanceof OAuth2Error` fails across them. See [oauth2/upgrading](/oauth2/upgrading).
+
+| Change | Before (3.x) | Now (4.0.0) | What to do |
+| --- | --- | --- | --- |
+| `createClient({ clockTolerance })` | Not checked by `createClient`. A negative or malformed value failed the first `id_token` verification (`handleCallback` or `refresh`) with `OAuth2Error` `ID_TOKEN_INVALID` | `createClient` throws `OAuth2Error` with code `INVALID_ARGUMENT` (from the oauth2 hub, not wrapped in an `OidcError`) | Pass `0`, a number of seconds or a duration string such as `'30s'`. |
+
+The rest of this page covers the move from 2.x to 3.0.0.
+
 ## Before you upgrade
 
 - **Node.js 22.10.0 or later.** `engines` is now `>=22.10.0` (it was `>=22.0.0`). Package managers
