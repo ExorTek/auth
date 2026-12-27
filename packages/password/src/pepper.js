@@ -13,6 +13,7 @@ const PepperConfigSchema = object({
   secret: union(SecretItemSchema, array(SecretItemSchema)),
   hash: optional(oneOf(['sha256', 'sha512'])),
   encoding: optional(oneOf(['base64', 'hex'])),
+  normalize: optional(oneOf(['NFKC', 'NFC', false])),
 });
 
 /**
@@ -34,6 +35,10 @@ const PepperConfigSchema = object({
  * @property {string} [encoding='base64']
  *   'base64' → shorter, byte-safe for KDF input. 'hex' → prints nicely
  *   in logs but doubles length.
+ * @property {import('./internal/normalize.js').NormalizeForm} [normalize='NFKC']
+ *   Unicode normalisation applied to the password before the HMAC: `'NFC'`
+ *   for SP 800-63B-4 §3.1.1.2, `false` to pepper the password as received.
+ *   Changing it changes every wrapped value, like rotating the pepper.
  */
 
 /**
@@ -79,8 +84,9 @@ export function createPepper(config) {
   });
   const hashName = config.hash ?? 'sha256';
   const encoding = /** @type {import('node:crypto').BinaryToTextEncoding} */ (config.encoding ?? 'base64');
+  const normalize = config.normalize;
 
-  // The password is normalized (NFKC, NUL check, length cap) before the
+  // The password is normalized (NFKC unless configured, NUL check, length cap) before the
   // HMAC, exactly as the unpeppered path does — otherwise the same visible
   // password typed with composed vs decomposed characters peppered to two
   // different values, and an unbounded input went straight into the HMAC.
@@ -90,7 +96,7 @@ export function createPepper(config) {
    * @returns {string}
    */
   const wrapWith = (secretBytes, password) =>
-    createHmac(hashName, secretBytes).update(normalizePassword(password)).digest(encoding);
+    createHmac(hashName, secretBytes).update(normalizePassword(password, { normalize })).digest(encoding);
   // Hashes minted before normalization was applied: the raw bytes.
   /**
    * @param {Buffer} secretBytes

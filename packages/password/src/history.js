@@ -3,6 +3,7 @@ import { isArray } from '@exortek/shared/predicates';
 import { verify as umbrellaVerify } from './verify.js';
 import { assertNonEmptyString, invalidArgument } from './internal/guards.js';
 import { assertLimiterOption } from './internal/run-limited.js';
+import { assertNormalizeOption } from './internal/normalize.js';
 
 /**
  * @typedef {object} HistoryConfig
@@ -15,6 +16,8 @@ import { assertLimiterOption } from './internal/run-limited.js';
  *   Verify-side cost ceilings, forwarded to `verify`.
  * @property {import('./internal/run-limited.js').LimiterOption} [limiter]
  *   Concurrency cap, forwarded to `verify`. Default: the shared limiter.
+ * @property {import('./internal/normalize.js').NormalizeForm} [normalize='NFKC']
+ *   The form the stored hashes were minted with, forwarded to `verify`.
  */
 
 /**
@@ -45,6 +48,8 @@ export function createHistory(config = {}) {
   const limits = config.limits;
   const limiter = config.limiter;
   assertLimiterOption(limiter, 'createHistory.config.limiter');
+  const normalize = config.normalize;
+  assertNormalizeOption(normalize, 'createHistory.config.normalize');
   return {
     /**
      * Check whether a candidate password matches any of the given
@@ -65,7 +70,7 @@ export function createHistory(config = {}) {
         if (typeof stored !== 'string' || stored.length === 0) {
           continue;
         }
-        const match = await umbrellaVerify(candidate, stored, { limits, limiter });
+        const match = await umbrellaVerify(candidate, stored, { limits, limiter, normalize });
         if (match) {
           reused = true;
         }

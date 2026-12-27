@@ -1,6 +1,6 @@
 import { PasswordError, ErrorCode } from '../errors.js';
 import { assertPositiveInt } from '../internal/guards.js';
-import { normalizePassword } from '../internal/normalize.js';
+import { assertNormalizeOption, normalizePassword } from '../internal/normalize.js';
 import { assertLimiterOption, runLimited } from '../internal/run-limited.js';
 import { parseHash } from '../phc.js';
 import { loadArgon2 } from '../internal/peer.js';
@@ -73,6 +73,10 @@ const SUPPORTED_TYPES = new Set(['argon2id', 'argon2i', 'argon2d']);
  * @property {import('../internal/run-limited.js').LimiterOption} [limiter]
  *   Concurrency cap for the backend call (see `createLimiter`). Default: the
  *   package's shared limiter; `false` runs the call directly.
+ * @property {import('../internal/normalize.js').NormalizeForm} [normalize='NFKC']
+ *   Unicode normalisation applied before hashing: `'NFC'` for SP 800-63B-4
+ *   §3.1.1.2, `false` to hash the password as received. Pass the same value
+ *   to verify(): a hash only verifies under the form it was minted with.
  */
 
 /**
@@ -117,6 +121,7 @@ function typeToArgon2Enum(impl, type) {
  */
 export async function hash(password, options = {}) {
   assertLimiterOption(options.limiter, 'argon2.options.limiter');
+  assertNormalizeOption(options.normalize, 'argon2.options.normalize');
   const type = options.type ?? DEFAULTS.type;
   assertType(type);
   const memoryCost = options.memoryCost ?? DEFAULTS.memoryCost;
@@ -138,7 +143,7 @@ export async function hash(password, options = {}) {
     options.allowWeakParams,
   );
 
-  const pwBytes = normalizePassword(password);
+  const pwBytes = normalizePassword(password, { normalize: options.normalize });
   const impl = await loadArgon2();
 
   /** @type {{ type: number, memoryCost: number, timeCost: number, parallelism: number, hashLength: number, saltLength: number, salt?: Buffer }} */
@@ -164,11 +169,12 @@ export async function hash(password, options = {}) {
  *
  * @param {string | Buffer | Uint8Array} password
  * @param {string} phcHash
- * @param {{ limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption }} [options]
+ * @param {{ limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption, normalize?: import('../internal/normalize.js').NormalizeForm }} [options]
  * @returns {Promise<boolean>}
  */
 export async function verify(password, phcHash, options = {}) {
   assertLimiterOption(options.limiter, 'argon2.verify.options.limiter');
+  assertNormalizeOption(options.normalize, 'argon2.verify.options.normalize');
   const record = parseHash(phcHash);
   return record ? (await verifyArgon2Record(password, record, options)).valid : false;
 }

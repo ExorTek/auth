@@ -2,7 +2,7 @@ import { randomBytes, scrypt as scryptCb } from 'node:crypto';
 import { promisify } from 'node:util';
 import { isPowerOfTwo, scryptMaxmem } from '@exortek/shared/kdf-params';
 import { assertPositiveInt, invalidArgument } from '../internal/guards.js';
-import { normalizePassword } from '../internal/normalize.js';
+import { assertNormalizeOption, normalizePassword } from '../internal/normalize.js';
 import { assertLimiterOption, runLimited } from '../internal/run-limited.js';
 import { parseHash, serialiseHash } from '../phc.js';
 import { verifyScryptRecord } from '../internal/verify-record.js';
@@ -62,6 +62,10 @@ const DEFAULTS = Object.freeze({
  * @property {import('../internal/run-limited.js').LimiterOption} [limiter]
  *                                      Concurrency cap (see `createLimiter`); default: the shared
  *                                      limiter, `false` runs the call directly.
+ * @property {import('../internal/normalize.js').NormalizeForm} [normalize='NFKC']
+ *   Unicode normalisation applied before hashing: `'NFC'` for SP 800-63B-4
+ *   §3.1.1.2, `false` to hash the password as received. Pass the same value
+ *   to verify(): a hash only verifies under the form it was minted with.
  */
 
 /**
@@ -72,6 +76,8 @@ const DEFAULTS = Object.freeze({
  * @property {import('../internal/run-limited.js').LimiterOption} [limiter]
  *                                      Concurrency cap (see `createLimiter`); default: the shared
  *                                      limiter, `false` runs the call directly.
+ * @property {import('../internal/normalize.js').NormalizeForm} [normalize='NFKC']
+ *                                      The form the hash was minted with (see hash()).
  */
 
 /**
@@ -102,6 +108,7 @@ export const scryptDefaults = DEFAULTS;
  */
 export async function hash(password, options = {}) {
   assertLimiterOption(options.limiter, 'scrypt.options.limiter');
+  assertNormalizeOption(options.normalize, 'scrypt.options.normalize');
   const N = options.N ?? DEFAULTS.N;
   const r = options.r ?? DEFAULTS.r;
   const p = options.p ?? DEFAULTS.p;
@@ -120,7 +127,7 @@ export async function hash(password, options = {}) {
     options.allowWeakParams,
   );
 
-  const pwBytes = normalizePassword(password);
+  const pwBytes = normalizePassword(password, { normalize: options.normalize });
   const salt = options.salt ?? randomBytes(saltLength);
   const maxmem = options.maxmem ?? scryptMaxmem(N, r);
   const derived = await runLimited(options.limiter, 'kdf', () =>
@@ -147,6 +154,7 @@ export async function hash(password, options = {}) {
  */
 export async function verify(password, phcHash, options = {}) {
   assertLimiterOption(options.limiter, 'scrypt.verify.options.limiter');
+  assertNormalizeOption(options.normalize, 'scrypt.verify.options.normalize');
   const record = parseHash(phcHash);
   return record ? (await verifyScryptRecord(password, record, options)).valid : false;
 }

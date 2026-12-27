@@ -1,6 +1,6 @@
 import { isBuffer } from '@exortek/shared/predicates';
 
-import { normalizePassword } from '../internal/normalize.js';
+import { assertNormalizeOption, normalizePassword } from '../internal/normalize.js';
 import { BCRYPT_MODES, preparePasswordForBcrypt, resolveBcryptModes } from '../internal/bcrypt-input.js';
 import { loadBcrypt } from '../internal/peer.js';
 import { verifyBcryptRecord } from '../internal/verify-record.js';
@@ -43,6 +43,10 @@ const DEFAULTS = Object.freeze({
  * @property {import('../internal/run-limited.js').LimiterOption} [limiter]
  *   Concurrency cap for the backend call (see `createLimiter`). Default: the
  *   package's shared limiter; `false` runs the call directly.
+ * @property {import('../internal/normalize.js').NormalizeForm} [normalize='NFKC']
+ *   Unicode normalisation applied before hashing: `'NFC'` for SP 800-63B-4
+ *   §3.1.1.2, `false` to hash the password as received. Pass the same value
+ *   to verify(): a hash only verifies under the form it was minted with.
  */
 
 /**
@@ -74,6 +78,7 @@ export const bcryptDefaults = DEFAULTS;
  */
 export async function hash(password, options = {}) {
   assertLimiterOption(options.limiter, 'bcrypt.options.limiter');
+  assertNormalizeOption(options.normalize, 'bcrypt.options.normalize');
   const rounds = options.rounds ?? DEFAULTS.rounds;
   const mode = options.mode ?? DEFAULTS.mode;
   if (!BCRYPT_MODES.includes(mode)) {
@@ -82,7 +87,7 @@ export async function hash(password, options = {}) {
   assertRounds(rounds);
   assertCost(bcryptViolation({ rounds }, resolveVerifyLimits(options.limits, 'bcrypt.options.limits')), 'bcrypt');
   assertFloors([bcryptShortfall({ rounds })], 'bcrypt', options.allowWeakParams);
-  const pwBytes = normalizePassword(password);
+  const pwBytes = normalizePassword(password, { normalize: options.normalize });
   const prepared = preparePasswordForBcrypt(pwBytes, mode);
   const impl = await loadBcrypt();
   // bcryptjs 3.x expects a string; give it one. `prepared` is either a
@@ -107,7 +112,7 @@ export async function hash(password, options = {}) {
  *
  * @param {string | Buffer | Uint8Array} password
  * @param {string} bcryptHash
- * @param {{ mode?: BcryptMode | BcryptMode[], limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption }} [options]
+ * @param {{ mode?: BcryptMode | BcryptMode[], limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption, normalize?: import('../internal/normalize.js').NormalizeForm }} [options]
  * @returns {Promise<boolean>}
  */
 export async function verify(password, bcryptHash, options = {}) {
@@ -123,11 +128,12 @@ export async function verify(password, bcryptHash, options = {}) {
  *
  * @param {string | Buffer | Uint8Array} password
  * @param {string} bcryptHash
- * @param {{ mode?: BcryptMode | BcryptMode[], limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption }} [options]
+ * @param {{ mode?: BcryptMode | BcryptMode[], limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption, normalize?: import('../internal/normalize.js').NormalizeForm }} [options]
  * @returns {Promise<{ valid: boolean, needsRehash: boolean, mode?: BcryptMode }>}
  */
 export async function verifyDetailed(password, bcryptHash, options = {}) {
   assertLimiterOption(options.limiter, 'bcrypt.verify.options.limiter');
+  assertNormalizeOption(options.normalize, 'bcrypt.verify.options.normalize');
   const modes = resolveBcryptModes(options.mode, 'bcrypt.verify.options.mode');
   const record = parseHash(bcryptHash);
   if (!record) {

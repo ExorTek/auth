@@ -13,14 +13,41 @@ export const MAX_PASSWORD_BYTES = 1024;
 const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true });
 
 /**
+ * The Unicode normalisation applied to a password before it is hashed:
+ * `'NFKC'` (the default) folds compatibility variants such as full-width
+ * letters and ligatures together, `'NFC'` only composes canonically
+ * equivalent sequences (what NIST SP 800-63B-4 §3.1.1.2 names), and `false`
+ * hashes the password as received. A hash verifies only under the form it
+ * was minted with: pass the same value to hash and verify.
+ *
+ * @typedef {'NFKC' | 'NFC' | false} NormalizeForm
+ */
+
+const NORMALIZE_FORMS = Object.freeze(['NFKC', 'NFC', false]);
+
+/**
+ * Throw `INVALID_ARGUMENT` unless `value` is `undefined` or a
+ * {@link NormalizeForm}. Called by every public entry point up front, so a
+ * typo fails loudly instead of making every verify return `false`.
+ *
+ * @param {unknown} value
+ * @param {string} name
+ */
+export function assertNormalizeOption(value, name) {
+  if (!isUndefined(value) && !NORMALIZE_FORMS.includes(/** @type {any} */ (value))) {
+    throw invalidArgument(`${name} must be 'NFKC', 'NFC' or false; got ${JSON.stringify(value)}`);
+  }
+}
+
+/**
  * Normalize a user-typed password to a canonical form before hashing or
  * verifying. Fixes three real backend gotchas:
  *
  *   - **Unicode normalization.** "café" typed on iOS is one code point
  *     (composed `é`); typed on Android or macOS's dead-key input it's two
  *     (`e` + combining acute). Both look identical but hash differently.
- *     We normalize to NFKC so identical-looking input produces identical
- *     hashes across platforms.
+ *     We normalize to NFKC by default so identical-looking input produces
+ *     identical hashes across platforms (see {@link NormalizeForm}).
  *   - **Null bytes.** Several algorithms (notably bcrypt via C strings)
  *     silently truncate at the first NUL. Refuse rather than hash a
  *     truncated password.
@@ -31,7 +58,7 @@ const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true });
  * stable byte view regardless of source-string encoding.
  *
  * @param {unknown} password
- * @param {{ maxBytes?: number, normalize?: 'NFC' | 'NFKC' | 'NFD' | 'NFKD' | false }} [options]
+ * @param {{ maxBytes?: number, normalize?: NormalizeForm }} [options]
  * @returns {Buffer}
  * @throws {PasswordError}
  */
