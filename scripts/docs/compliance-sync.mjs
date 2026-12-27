@@ -14,8 +14,8 @@ const repoDoc = fileURLToPath(new URL('docs/compliance.md', root));
 const sitePage = fileURLToPath(new URL('web/content/compliance.mdx', root));
 
 const HEADER = `---
-title: 'Compliance mapping — NIST / OWASP / PCI-DSS / FIPS'
-description: 'How @exortek/auth packages map onto NIST SP 800-63B, OWASP ASVS 4.0.3, PCI-DSS 4.0 and FIPS: what is on by default and what you enable.'
+title: 'Compliance mapping — NIST / OWASP / PCI DSS / FIPS'
+description: 'How @exortek/auth packages map onto NIST SP 800-63B-4, OWASP ASVS 5.0, PCI DSS 4.0.1 and FIPS: what is on by default and what you enable.'
 sidebarTitle: Compliance
 ---
 

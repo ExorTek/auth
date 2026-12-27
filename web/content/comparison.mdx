@@ -1,6 +1,6 @@
 ---
-title: 'Comparison — @exortek/auth vs jose, jsonwebtoken, Passport'
-description: 'An honest look at how @exortek/auth is positioned next to jose, jsonwebtoken, and Passport.js — scope, dependencies, secure defaults, and where each one fits.'
+title: 'Comparison — @exortek/auth vs jose, jsonwebtoken, Passport, openid-client, oidc-provider'
+description: 'How @exortek/auth compares with jose, jsonwebtoken, Passport, openid-client, oauth4webapi and oidc-provider in scope, dependencies and defaults.'
 sidebarTitle: Comparison
 ---
 
@@ -63,9 +63,64 @@ providers and want the strategy ecosystem, but each strategy's quality (PKCE,
 alternative: one `createOAuth` flow with ready-made provider presets where mandatory
 PKCE / `state` / `nonce` / exact-redirect / `iss` are non-negotiable defaults —
 plus a full OAuth 2.1 authorization server (DPoP, PAR, JAR/JARM, device, FAPI)
-that `passport` does not cover. `@exortek/auth` sits a layer below: plain
+that `passport` does not cover (see [OAuth 2 and OpenID Connect](#oauth-2-and-openid-connect)). `@exortek/auth` sits a layer below: plain
 functions you compose yourself, framework-agnostic, with Express/Fastify
 adapters where a middleware shape helps.
+
+## OAuth 2 and OpenID Connect
+
+[`@exortek/oauth2`](/oauth2) and [`@exortek/oidc`](/oidc) cover both sides of
+the protocol: a relying party (`createOAuth`, `createClient`) and an
+authorization server with OpenID Provider add-ons (`createServer`,
+`createProvider`). The established Node options split those roles across
+libraries.
+
+| | `@exortek/oauth2` + `@exortek/oidc` | [`openid-client`](https://github.com/panva/openid-client/blob/v6.9.1/README.md) | [`oauth4webapi`](https://github.com/panva/oauth4webapi/blob/v3.8.9/README.md) | [`oidc-provider`](https://github.com/panva/node-oidc-provider/blob/v9.16.4/README.md) | [`passport-oauth2`](https://github.com/jaredhanson/passport-oauth2/blob/v1.8.0/README.md) / [`passport-openidconnect`](https://github.com/jaredhanson/passport-openidconnect/blob/v0.1.2/README.md) |
+| --- | --- | --- | --- | --- | --- |
+| Role | relying party + authorization server + OpenID Provider | [relying party](https://github.com/panva/openid-client/blob/v6.9.1/README.md#features) | [relying-party building blocks](https://github.com/panva/oauth4webapi/blob/v3.8.9/README.md#features) | [authorization server / OpenID Provider](https://github.com/panva/node-oidc-provider/blob/v9.16.4/README.md#implemented-specs--features) | [Passport strategies](https://github.com/jaredhanson/passport-oauth2/blob/v1.8.0/README.md) for a relying party |
+| Runtimes | Node.js 22.10+ | [Web API runtimes: browsers, Bun, Cloudflare Workers, Deno, Node.js 20+](https://github.com/panva/openid-client/blob/v6.9.1/README.md#supported-runtimes) | [same list](https://github.com/panva/oauth4webapi/blob/v3.8.9/README.md#supported-runtimes) | [Node.js; mounts in connect, express, fastify, hapi or koa](https://github.com/panva/node-oidc-provider/blob/v9.16.4/README.md#documentation--configuration) | Node.js ([`passport-oauth2`](https://github.com/jaredhanson/passport-oauth2/blob/v1.8.0/package.json), [`passport-openidconnect`](https://github.com/jaredhanson/passport-openidconnect/blob/v0.1.2/package.json)) |
+| Runtime dependencies | none outside `@exortek/*` | [2: `jose`, `oauth4webapi`](https://github.com/panva/openid-client/blob/v6.9.1/package.json) | [none](https://github.com/panva/oauth4webapi/blob/v3.8.9/README.md#dependencies-0) | [3: `koa`, `jose`, `debug`](https://github.com/panva/node-oidc-provider/blob/v9.16.4/package.json) | [5](https://github.com/jaredhanson/passport-oauth2/blob/v1.8.0/package.json) / [2](https://github.com/jaredhanson/passport-openidconnect/blob/v0.1.2/package.json) |
+| PKCE | mandatory, `S256` only | [used in the README's code flow](https://github.com/panva/openid-client/blob/v6.9.1/README.md#authorization-code-flow) | [code flow "with PKCE"](https://github.com/panva/oauth4webapi/blob/v3.8.9/README.md#features) | [RFC 7636](https://github.com/panva/node-oidc-provider/blob/v9.16.4/README.md#implemented-specs--features) | [opt-in `pkce: true`, which needs `state: true` or a `store`](https://github.com/jaredhanson/passport-oauth2/blob/v1.8.0/lib/strategy.js#L102-L112) / [none](https://github.com/jaredhanson/passport-openidconnect/blob/v0.1.2/lib/strategy.js) |
+| DPoP (RFC 9449) | ✅ server, with nonce; `verifyDpopForResource` for resource servers | [✅](https://github.com/panva/openid-client/blob/v6.9.1/README.md#features) | [✅](https://github.com/panva/oauth4webapi/blob/v3.8.9/README.md#features) | [✅](https://github.com/panva/node-oidc-provider/blob/v9.16.4/README.md#implemented-specs--features) | [—](https://github.com/jaredhanson/passport-oauth2/blob/v1.8.0/README.md) |
+| PAR (RFC 9126) | ✅ server | [✅](https://github.com/panva/openid-client/blob/v6.9.1/README.md#features) | [✅](https://github.com/panva/oauth4webapi/blob/v3.8.9/README.md#features) | [✅](https://github.com/panva/node-oidc-provider/blob/v9.16.4/README.md#implemented-specs--features) | [—](https://github.com/jaredhanson/passport-oauth2/blob/v1.8.0/README.md) |
+| JAR / JARM | ✅ server | [✅](https://github.com/panva/openid-client/blob/v6.9.1/README.md#features) | [✅](https://github.com/panva/oauth4webapi/blob/v3.8.9/README.md#features) | [✅](https://github.com/panva/node-oidc-provider/blob/v9.16.4/README.md#implemented-specs--features) | [—](https://github.com/jaredhanson/passport-oauth2/blob/v1.8.0/README.md) |
+| Device authorization grant | ✅ server | [✅](https://github.com/panva/openid-client/blob/v6.9.1/README.md#device-authorization-grant-device-flow) | [✅](https://github.com/panva/oauth4webapi/blob/v3.8.9/README.md#features) | [✅](https://github.com/panva/node-oidc-provider/blob/v9.16.4/README.md#implemented-specs--features) | [—](https://github.com/jaredhanson/passport-oauth2/blob/v1.8.0/README.md) |
+| CIBA | — | [✅](https://github.com/panva/openid-client/blob/v6.9.1/README.md#client-initiated-backchannel-authentication-ciba) | [✅](https://github.com/panva/oauth4webapi/blob/v3.8.9/README.md#features) | [✅](https://github.com/panva/node-oidc-provider/blob/v9.16.4/README.md#implemented-specs--features) | [—](https://github.com/jaredhanson/passport-oauth2/blob/v1.8.0/README.md) |
+| Dynamic client registration | ✅ server, opt-in, gated by an initial access token by default | [✅](https://github.com/panva/openid-client/blob/v6.9.1/README.md#features) | [✅](https://github.com/panva/oauth4webapi/blob/v3.8.9/README.md#features) | [✅](https://github.com/panva/node-oidc-provider/blob/v9.16.4/README.md#implemented-specs--features) | [—](https://github.com/jaredhanson/passport-oauth2/blob/v1.8.0/README.md) |
+| FAPI 2.0 | partial: `security.fapi` requires PAR and DPoP; client authentication and algorithms are set per client | [✅](https://github.com/panva/openid-client/blob/v6.9.1/README.md#features) | [✅](https://github.com/panva/oauth4webapi/blob/v3.8.9/README.md#features) | [✅](https://github.com/panva/node-oidc-provider/blob/v9.16.4/README.md#implemented-specs--features) | [—](https://github.com/jaredhanson/passport-oauth2/blob/v1.8.0/README.md) |
+| OpenID Certification | none | [Basic, FAPI 1.0 and FAPI 2.0 RP profiles](https://github.com/panva/openid-client/blob/v6.9.1/README.md#certification) | [Basic, FAPI 1.0 and FAPI 2.0 RP profiles](https://github.com/panva/oauth4webapi/blob/v3.8.9/README.md#certification) | [Basic, Implicit, Hybrid, Config, Form Post, 3rd Party-Init, Back-Channel and RP-Initiated Logout, FAPI 1.0, FAPI CIBA, FAPI 2.0](https://github.com/panva/node-oidc-provider/blob/v9.16.4/README.md#certification) | none stated ([`passport-oauth2`](https://github.com/jaredhanson/passport-oauth2/blob/v1.8.0/README.md), [`passport-openidconnect`](https://github.com/jaredhanson/passport-openidconnect/blob/v0.1.2/README.md)) |
+
+Third-party cells checked against `openid-client` 6.9.1, `oauth4webapi` 3.8.9,
+`oidc-provider` 9.16.4, `passport-oauth2` 1.8.0 and `passport-openidconnect`
+0.1.2 (published packages, December 2026). Our cells follow the
+[`@exortek/oauth2`](https://github.com/ExorTek/auth/blob/master/packages/oauth2/README.md)
+and [`@exortek/oidc`](https://github.com/ExorTek/auth/blob/master/packages/oidc/README.md)
+READMEs. "Server" means the feature is in `createServer`, not in the relying
+party.
+
+**[`openid-client`](https://github.com/panva/openid-client)** — a certified
+relying party that runs on any runtime with the Web API globals, browsers
+included. Choose it when the client side is all you need, or when you need CIBA
+or a certified FAPI client. Our relying party is Node-only and uncertified; it
+trades that for one house style with the server, sessions and the rest of the
+stack.
+
+**[`oauth4webapi`](https://github.com/panva/oauth4webapi)** — the
+zero-dependency routines `openid-client` is built on. It is the browser
+companion this repository recommends for SPA / PKCE redirects, because every
+`@exortek/*` package is server-only.
+
+**[`oidc-provider`](https://github.com/panva/node-oidc-provider)** — a
+certified OpenID Provider with a wider feature list than `createServer`
+(CIBA, Back-Channel Logout, the implicit and hybrid flows). It runs on Koa and
+mounts into other frameworks. Choose it when you need certification or those
+flows; `createServer` is plain functions with Express and Fastify adapters.
+
+**Passport strategies** — `passport-oauth2` and `passport-openidconnect` last
+shipped in February 2024. PKCE is opt-in in `passport-oauth2` and absent in
+`passport-openidconnect`, which checks the ID token's `iss`, `aud`, `azp`,
+`exp` and an optional `nonce` but
+[decodes the payload without verifying its signature](https://github.com/jaredhanson/passport-openidconnect/blob/v0.1.2/lib/strategy.js#L146-L195).
 
 ## The design bet
 
