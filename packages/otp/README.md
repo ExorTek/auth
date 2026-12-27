@@ -191,7 +191,9 @@ secret)` finds a match, and `consumeBackupCode(candidate, { store, key, secret }
 resolves a boolean or the number of deleted entries (`SREM` resolves `1` / `0`, a SQL `DELETE` a row count); any other
 reply throws `INVALID_ARGUMENT`. `key` is a non-empty string (`String(userId)` for a numeric id).
 `enroll({ backupCodeSecret })` returns the hashes. The `short`, `numeric` and `hex` presets are guessable online
-without a rate limit; always rate-limit verification. This package does not touch persistence.
+without a rate limit; always rate-limit verification. `backupPresets.strong` (24 characters, about 117.8 bits) is the
+preset whose codes OWASP ASVS 5.0 V6.5.2 and NIST SP 800-63B-4 §3.1.2.2 let you store as a keyed HMAC; below 112 bits
+they ask for a salted password hash. This package does not touch persistence.
 
 ### `normalizeBackupCode(input) / compareBackupCode(candidate, stored)`
 
