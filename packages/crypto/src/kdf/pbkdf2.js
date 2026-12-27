@@ -31,7 +31,9 @@ export const SUPPORTED_PBKDF2_HASHES = SHA2_DIGESTS;
  * @property {number}                            [keyLength=32]      Output key length in bytes.
  *                                                                   `32` matches AES-256 / HMAC-SHA-256.
  *                                                                   Capped at `255 × hashLength`
- *                                                                   (8160 bytes for sha256).
+ *                                                                   (8160 bytes for sha256). Each
+ *                                                                   hashLength block costs another full
+ *                                                                   run of `iterations`.
  * @property {'sha256' | 'sha384' | 'sha512'}    [hash='sha512']     Underlying HMAC hash. SHA-512 is
  *                                                                   marginally faster on 64-bit CPUs
  *                                                                   for the same security level.

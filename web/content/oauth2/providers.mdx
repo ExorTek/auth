@@ -87,6 +87,27 @@ the token to `https://appleid.apple.com/auth/revoke` with the client secret.
 then. Apple does not sign it: treat it as user input. The email always comes
 from the verified `id_token`.
 
+## LinkedIn: PKCE and nonce
+
+The `linkedin` preset, like every OIDC preset, sends a PKCE `code_challenge`
+(S256) and a `nonce` on the authorization request, and refuses an `id_token`
+whose `nonce` does not match (`NONCE_MISMATCH`). LinkedIn documents neither
+for this flow (checked 2026-12-27):
+
+- **PKCE.** LinkedIn documents PKCE only for native apps, on a separate
+  endpoint (`/oauth/native-pkce/authorization`) that LinkedIn enables per app
+  on request. The web authorization-code flow the preset uses does not list
+  `code_challenge` among its parameters, and the discovery document publishes
+  no `code_challenge_methods_supported`.
+- **Nonce.** Neither the "Sign In with LinkedIn using OpenID Connect" guide
+  nor the authorization-code guide mentions `nonce`, and `nonce` is not in the
+  discovery document's `claims_supported`. Keycloak's LinkedIn provider
+  reports that LinkedIn does not return the request's `nonce` in the
+  `id_token`.
+
+If a LinkedIn sign-in fails with `NONCE_MISMATCH`, a missing `nonce` claim is
+the likely cause; the preset has no option to skip the `nonce` check today.
+
 ## Options
 
 Every preset takes the same shape:

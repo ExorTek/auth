@@ -11,10 +11,15 @@
  *   - OIDC presets → fetch the provider's live
  *     `/.well-known/openid-configuration` and assert our hardcoded
  *     `authorization_endpoint` / `token_endpoint` / `jwks_uri` (and,
- *     where the issuer is a fixed string, `issuer`) still agree.
+ *     where the issuer is a fixed string, `issuer`) still agree. The
+ *     `userinfo_endpoint` and `revocation_endpoint` are compared too
+ *     when both the preset and the document carry one.
  *   - OAuth2-only presets → no discovery document exists, so just
  *     confirm each authorization/token host is reachable (any HTTP
  *     response, redirects included), which catches a moved domain.
+ *
+ * Every preset is covered except `okta`, whose issuer is the caller's
+ * own authorization server and is resolved from discovery at runtime.
  *
  * Network-dependent, so opt-in and skipped by default:
  *
@@ -37,6 +42,13 @@ import { discord } from '../src/providers/discord.js';
 import { spotify } from '../src/providers/spotify.js';
 import { facebook } from '../src/providers/facebook.js';
 import { twitter } from '../src/providers/twitter.js';
+import { gitlab } from '../src/providers/gitlab.js';
+import { salesforce } from '../src/providers/salesforce.js';
+import { slack } from '../src/providers/slack.js';
+import { azure } from '../src/providers/azure.js';
+import { amazon } from '../src/providers/amazon.js';
+import { bitbucket } from '../src/providers/bitbucket.js';
+import { reddit } from '../src/providers/reddit.js';
 
 const skipMsg = process.env.OAUTH2_LIVE ? false : 'OAUTH2_LIVE not set — skipping live config-guard tests';
 const CREDS = { clientId: 'live-config-guard' };
@@ -53,26 +65,40 @@ const oidcTargets = [
   { name: 'apple', def: apple(CREDS).def, checkIssuer: true },
   { name: 'linkedin', def: linkedin(CREDS).def, checkIssuer: true },
   { name: 'twitch', def: twitch(CREDS).def, checkIssuer: true },
+  { name: 'gitlab', def: gitlab(CREDS).def, checkIssuer: true },
+  { name: 'salesforce', def: salesforce(CREDS).def, checkIssuer: true },
+  { name: 'slack', def: slack(CREDS).def, checkIssuer: true },
   {
     name: 'microsoft',
     def: microsoft({ ...CREDS, tenant: 'common' }).def,
     wellKnown: 'https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration',
     checkIssuer: false,
   },
+  {
+    name: 'azure',
+    def: azure({ ...CREDS, tenant: 'common' }).def,
+    wellKnown: 'https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration',
+    checkIssuer: false,
+  },
 ];
 
 // OAuth2-only presets — no discovery, so we only prove the hosts exist.
-const oauth2Targets = [github, discord, spotify, facebook, twitter].map(p => {
+const oauth2Targets = [github, discord, spotify, facebook, twitter, amazon, bitbucket, reddit].map(p => {
   const { def } = p(CREDS);
   return { name: def.id, authorizationEndpoint: def.authorizationEndpoint, tokenEndpoint: def.tokenEndpoint };
 });
+
+// Amazon resets roughly half of the connections that carry Node's default
+// user agent; a named one is answered every time.
+const USER_AGENT = 'oauth2-live-config-guard';
 
 /** Fetch a URL with a timeout; return the Response (redirects unfollowed). */
 async function fetchWithTimeout(url, init = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    return await fetch(url, { redirect: 'manual', signal: controller.signal, ...init });
+    const headers = { 'user-agent': USER_AGENT, ...init.headers };
+    return await fetch(url, { redirect: 'manual', signal: controller.signal, ...init, headers });
   } finally {
     clearTimeout(timer);
   }
@@ -117,6 +143,18 @@ for (const target of oidcTargets) {
     }
     if (def.jwksUri) {
       assert.equal(bare(doc.jwks_uri), bare(def.jwksUri), `${target.name} jwks_uri drifted`);
+    }
+    // Optional endpoints: compared only when both sides publish one (Twitch,
+    // for one, documents a revocation endpoint its discovery omits).
+    if (def.userinfoEndpoint && doc.userinfo_endpoint) {
+      assert.equal(bare(doc.userinfo_endpoint), bare(def.userinfoEndpoint), `${target.name} userinfo_endpoint drifted`);
+    }
+    if (def.revocationEndpoint && doc.revocation_endpoint) {
+      assert.equal(
+        bare(doc.revocation_endpoint),
+        bare(def.revocationEndpoint),
+        `${target.name} revocation_endpoint drifted`,
+      );
     }
     if (target.checkIssuer) {
       assert.equal(doc.issuer, def.issuer, `${target.name} issuer drifted`);
