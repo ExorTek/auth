@@ -1,5 +1,11 @@
 # @exortek/crypto
 
+## 3.0.1
+
+### Patch Changes
+
+- 43e9c80: The type declarations now carry the notes the docs already give: `verifyHmac` returns `false` for an upper-case hex or unpadded base64 string signature (decode it to a Buffer first), pbkdf2 and scrypt cost grows with `keyLength`, the default paseto `requireExp` applies to claims objects only, and a JWT always carries `typ` (use `@exortek/jws` for a JWS without one).
+
 ## 3.0.0
 
 First release of the 3.x line. It collects every change since 2.0.0; upgrade notes: https://auth.memet.dev/crypto/upgrading
