@@ -385,9 +385,26 @@ hashes, pass a list — `{ mode: ['prehash-v2', 'truncate'] }` — and use `bcry
 
 ## Unicode normalization
 
-All inputs are NFKC-normalized before hashing so `"café"` (composed) and `"café"` (decomposed) resolve to the same byte
-sequence — same hash across iOS, Android, and macOS keyboards. A `Buffer` or `Uint8Array` password is decoded as strict
-UTF-8 and then normalized the same way. Normalization is not configurable: no `hash` or `verify` option turns it off.
+By default every input is NFKC-normalized before hashing so `"café"` (composed) and `"café"` (decomposed) resolve to
+the same byte sequence — same hash across iOS, Android, and macOS keyboards. A `Buffer` or `Uint8Array` password is
+decoded as strict UTF-8 and then normalized the same way.
+
+The `normalize` option picks the form: `'NFKC'` (default), `'NFC'` or `false`. It is accepted by `hash` and `verify` of
+every algorithm, by `password.verify` and `constantTimeVerify`, and by `createPepper` and `createHistory`.
+
+```js
+// NIST SP 800-63B-4 §3.1.1.2 names NFC; NFKC also folds ligatures and full-width letters.
+const stored = await password.argon2.hash(pw, { normalize: 'NFC' });
+const ok = await password.verify(pw, stored, { normalize: 'NFC' });
+
+// OWASP ASVS 5.0 V6.2.8: verify the password exactly as received.
+const raw = await password.argon2.hash(pw, { normalize: false });
+```
+
+The form is not recorded in the hash: a hash verifies only under the form it was minted with, so pass the same value to
+`hash` and `verify`. To move existing NFKC hashes to another form, verify with the old form and rehash with the new one
+on the next successful login. Any other value throws `INVALID_ARGUMENT`. `policy`, `strength` and the HIBP check
+measure the NFKC form whatever this option says.
 
 ## Highlights
 
@@ -397,7 +414,8 @@ UTF-8 and then normalized the same way. Normalization is not configurable: no `h
   the migration hot path.
 - **Silent rehash on login.** `needsRehash` reports parameter drift and cross-algorithm rehashes, so old users
   transparently upgrade to your current defaults.
-- **NFKC always.** Same password across composed / decomposed Unicode inputs.
+- **NFKC by default.** Same password across composed / decomposed Unicode inputs; `normalize: 'NFC'` or `false` when
+  a standard asks for it.
 - **Bcrypt 72-byte trap handled.** Keyed HMAC-SHA-256 pre-hash (`prehash-v2`) by default — every byte contributes.
 - **PHC-format everywhere.** Argon2, scrypt, and PBKDF2 emit self-describing strings; bcrypt uses its native format. No
   side database of params.

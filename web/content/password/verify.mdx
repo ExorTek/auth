@@ -21,6 +21,7 @@ verify(
     bcryptMode?: BcryptMode | BcryptMode[],   // 'prehash-v2' | 'prehash' | 'strict' | 'truncate'
     limits?:     VerifyLimits,
     limiter?:    Limiter | false,             // see /password/limiter
+    normalize?:  'NFKC' | 'NFC' | false,      // default 'NFKC'; the form the hash was minted with
   }
 ): Promise<boolean>
 ```
@@ -33,6 +34,10 @@ throws only for misconfiguration and load (see [Errors](#errors)).
 'truncate']` verifies this package's hashes and ones imported from
 another bcrypt library while a table holds both. An unknown mode throws
 `INVALID_ARGUMENT` whatever the stored hash.
+
+`normalize` must match the form the stored hash was minted with (see
+[Unicode normalisation](/password/algorithms#unicode-normalisation)); the
+hash does not record it. `constantTimeVerify` takes the same option.
 
 The cost parameters come from the stored hash, so a tampered row could
 otherwise demand gigabytes of memory per login. `verify` refuses (returns
@@ -156,8 +161,9 @@ password:
 - `QUEUE_FULL` — the [limiter](/password/limiter) queue is full. Map it to
   503 or 429.
 - `INVALID_ARGUMENT` — a bad option: an unknown `bcryptMode`, a `limiter`
-  that is neither a function nor `false`, a bad `decoy` on
-  `constantTimeVerify`, or bad `limits`.
+  that is neither a function nor `false`, a `normalize` other than
+  `'NFKC'`, `'NFC'` or `false`, a bad `decoy` on `constantTimeVerify`, or
+  bad `limits`.
 
 Everything else — malformed input, unrecognised prefix, tampered PHC —
 returns `false`.

@@ -61,6 +61,30 @@ The argon2 floor is the lowest of OWASP's equivalent pairs (7 MiB with
 vectors only. `verify` has no floors: existing weak hashes keep working
 and `needsRehash` flags them.
 
+## Unicode normalisation
+
+Every `hash` and `verify` normalises the password before the KDF sees it.
+The `normalize` option picks the form:
+
+| Value              | Effect                                                                    | Use it for                                  |
+| ------------------ | ------------------------------------------------------------------------- | ------------------------------------------- |
+| `'NFKC'` (default) | Composes accents and folds compatibility variants (`ﬁ` → `fi`, `Ａ` → `A`) | The widest match across keyboards           |
+| `'NFC'`            | Composes accents only; `ﬁ` and `fi` stay different passwords              | NIST SP 800-63B-4 §3.1.1.2                  |
+| `false`            | Hashes the bytes as received                                              | OWASP ASVS 5.0 V6.2.8 ("verified as received") |
+
+```ts
+const stored = await password.argon2.hash(pw, { normalize: 'NFC' });
+await password.verify(pw, stored, { normalize: 'NFC' });
+```
+
+The form is not stored in the hash, so a hash verifies only under the
+form it was minted with: pass the same `normalize` to `hash`, `verify`,
+`constantTimeVerify`, `createPepper` and `createHistory`. To switch an
+existing table, verify with the old form and rehash with the new one on
+the next successful login. The NUL check and the 1024-byte cap apply
+whatever the form. `policy`, `strength` and `hibp` always measure the
+NFKC form. Any other value throws `INVALID_ARGUMENT`.
+
 Decoys for `constantTimeVerify` are minted without these ceilings, so a heavy
 decoy never makes the unknown-user path throw while known users get `false`.
 Pass the same `limits` to `constantTimeVerify` that you pass to `verify()`.

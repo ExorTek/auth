@@ -12,7 +12,7 @@ router — the history list can be **mixed-algorithm** during migration
 without a special code path.
 
 ```ts
-createHistory({ keepLast?: 5 }): {
+createHistory({ keepLast?: 5, normalize?: 'NFKC' | 'NFC' | false }): {
   isReused: (candidate, previousHashes) => Promise<boolean>,
   append:   (freshHash, previousHashes) => string[],
 }
