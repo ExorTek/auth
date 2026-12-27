@@ -66,6 +66,7 @@ backupCodes(10, backupPresets.numeric)       // '1234-5678' — Google Account s
 backupCodes(10, backupPresets.long)          // 'ABCD-EFGH-JKMN' — enterprise
 backupCodes(10, backupPresets.hex)           // '3F4A-9B2C' — sysadmin look
 backupCodes(10, backupPresets.short)         // 'ABC7Y2' — low-friction
+backupCodes(10, backupPresets.strong)        // 'ABCD-EFGH-JKMN-PQRS-TVWX-YZ23' — ≥ 112 bits
 backupCodes(10, backupPresets.crockford)     // default — 'A3F49-K2MWD'
 
 // Compose — start from a preset, tweak one field:
@@ -80,6 +81,7 @@ backupCodes(10, { ...backupPresets.numeric, groups: 4 })
 | `long` | `ABCD-EFGH-JKMN` | ~59 bits | Enterprise; more entropy, more typing |
 | `hex` | `3F4A-9B2C` | ~32 bits | Classic sysadmin look |
 | `short` | `ABC7Y2` | ~29 bits | Low-friction — pair with rate-limiting |
+| `strong` | `ABCD-EFGH-JKMN-PQRS-TVWX-YZ23` | ~117.8 bits | 24 chars; HMAC storage meets ASVS 5.0 V6.5.2 |
 
 <Callout type="warning">
   **Numeric codes are the weakest.** 8 digits = 26 bits of entropy per
@@ -87,6 +89,28 @@ backupCodes(10, { ...backupPresets.numeric, groups: 4 })
   brute force one. Use `crockford` (~49 bits) or `long` (~59 bits) for
   anything defending real value.
 </Callout>
+
+### When to use `strong`
+
+OWASP ASVS 5.0 V6.5.2 and NIST SP 800-63B-4 §3.1.2.2 set the storage
+bar by entropy. A code with less than 112 bits must be stored as a
+salted password hash (argon2id, scrypt, bcrypt, PBKDF2): a keyed HMAC
+such as [`hashBackupCodes`](#hashed-single-use-codes) does not meet
+them. At 112 bits or more, a keyed HMAC is acceptable.
+
+`strong` is the only preset at that level: 24 characters × log2(30)
+≈ 117.77 bits. Use it when you store codes with `hashBackupCodes` or
+`enroll({ backupCodeSecret })` and need to meet either standard. The
+other presets are shorter to type, but with HMAC storage they do not
+meet V6.5.2.
+
+```js
+const { backupCodes: codes, backupCodeHashes } = enroll({
+  label: user.email,
+  backupCodeOptions: backupPresets.strong,
+  backupCodeSecret: process.env.BACKUP_CODE_SECRET,
+})
+```
 
 ## `verifyBackupCode`
 

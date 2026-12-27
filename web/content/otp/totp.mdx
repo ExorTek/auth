@@ -166,6 +166,13 @@ TOTP tolerates skew as `2 × window + 1` accepted codes:
   Always compose with rate-limiting — see [security composition](/otp/security#rate-limiting).
 </Callout>
 
+<Callout type="info">
+  **OWASP ASVS 5.0 V6.5.5** allows a TOTP lifetime of at most 30 seconds.
+  Pass `window: 0` (with the default `period: 30`) to meet it. The
+  default `window: 1` is kept for clock drift: it accepts a code for up
+  to 90 seconds.
+</Callout>
+
 ### `t0` — custom epoch (RFC 6238)
 
 TOTP counts periods from **T0**, which the RFC lets you customise. The

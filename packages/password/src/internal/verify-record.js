@@ -50,6 +50,7 @@ import {
  * @property {number} [maxmem]          scrypt only.
  * @property {string[]} [modes]          bcrypt only: modes to try, in order (validated).
  * @property {import('./run-limited.js').LimiterOption} [limiter]
+ * @property {import('./normalize.js').NormalizeForm} [normalize]  Validated by the caller.
  */
 
 /** @type {VerifyOutcome} */
@@ -74,11 +75,12 @@ const pbkdf2Async = promisify(pbkdf2Cb);
 
 /**
  * @param {string | Buffer | Uint8Array} password
+ * @param {import('./normalize.js').NormalizeForm} [normalize]
  * @returns {Buffer | null}
  */
-function tryNormalize(password) {
+function tryNormalize(password, normalize) {
   try {
-    return normalizePassword(password);
+    return normalizePassword(password, { normalize });
   } catch {
     return null;
   }
@@ -115,7 +117,7 @@ export async function verifyScryptRecord(password, record, options = {}) {
   if (!isSaneHashLength(record.hash)) {
     return MALFORMED;
   }
-  const pwBytes = tryNormalize(password);
+  const pwBytes = tryNormalize(password, options.normalize);
   if (!pwBytes) {
     return MISS;
   }
@@ -153,7 +155,7 @@ export async function verifyPbkdf2Record(password, record, options = {}) {
   if (!isSaneHashLength(record.hash)) {
     return MALFORMED;
   }
-  const pwBytes = tryNormalize(password);
+  const pwBytes = tryNormalize(password, options.normalize);
   if (!pwBytes) {
     return MISS;
   }
@@ -193,7 +195,7 @@ export async function verifyArgon2Record(password, record, options = {}) {
     return MALFORMED;
   }
   const impl = await loadArgon2();
-  const pwBytes = tryNormalize(password);
+  const pwBytes = tryNormalize(password, options.normalize);
   if (!pwBytes) {
     return MISS;
   }
@@ -228,7 +230,7 @@ export async function verifyBcryptRecord(password, record, options = {}) {
   if (violation) {
     return overLimit(violation);
   }
-  const pwBytes = tryNormalize(password);
+  const pwBytes = tryNormalize(password, options.normalize);
   if (!pwBytes) {
     return MISS;
   }

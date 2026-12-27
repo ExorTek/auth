@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { PBKDF2_OWASP_ITERATIONS } from '@exortek/shared/kdf-params';
 import { PasswordError, ErrorCode } from '../errors.js';
 import { assertPositiveInt } from '../internal/guards.js';
-import { normalizePassword } from '../internal/normalize.js';
+import { assertNormalizeOption, normalizePassword } from '../internal/normalize.js';
 import { assertLimiterOption, runLimited } from '../internal/run-limited.js';
 import { parseHash, serialiseHash } from '../phc.js';
 import { verifyPbkdf2Record } from '../internal/verify-record.js';
@@ -56,6 +56,10 @@ const SUPPORTED_HASHES = new Set(['sha256', 'sha512']);
  * @property {import('../internal/run-limited.js').LimiterOption} [limiter]
  *                                          Concurrency cap (see `createLimiter`); default: the shared
  *                                          limiter, `false` runs the call directly.
+ * @property {import('../internal/normalize.js').NormalizeForm} [normalize='NFKC']
+ *   Unicode normalisation applied before hashing: `'NFC'` for SP 800-63B-4
+ *   §3.1.1.2, `false` to hash the password as received. Pass the same value
+ *   to verify(): a hash only verifies under the form it was minted with.
  */
 
 /**
@@ -85,6 +89,7 @@ export const pbkdf2OwaspIterations = HASH_ITERATIONS;
  */
 export async function hash(password, options = {}) {
   assertLimiterOption(options.limiter, 'pbkdf2.options.limiter');
+  assertNormalizeOption(options.normalize, 'pbkdf2.options.normalize');
   const hashName = options.hash ?? DEFAULTS.hash;
   assertHash(hashName);
   const iterations = options.iterations ?? HASH_ITERATIONS[hashName];
@@ -102,7 +107,7 @@ export async function hash(password, options = {}) {
     options.allowWeakParams,
   );
 
-  const pwBytes = normalizePassword(password);
+  const pwBytes = normalizePassword(password, { normalize: options.normalize });
   const salt = options.salt ?? randomBytes(saltLength);
   const derived = await runLimited(options.limiter, 'kdf', () =>
     pbkdf2Async(pwBytes, salt, iterations, keyLength, hashName),
@@ -120,11 +125,12 @@ export async function hash(password, options = {}) {
  *
  * @param {string | Buffer | Uint8Array} password
  * @param {string} phcHash
- * @param {{ limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption }} [options]
+ * @param {{ limits?: import('../internal/limits.js').VerifyLimits, limiter?: import('../internal/run-limited.js').LimiterOption, normalize?: import('../internal/normalize.js').NormalizeForm }} [options]
  * @returns {Promise<boolean>}
  */
 export async function verify(password, phcHash, options = {}) {
   assertLimiterOption(options.limiter, 'pbkdf2.verify.options.limiter');
+  assertNormalizeOption(options.normalize, 'pbkdf2.verify.options.normalize');
   const record = parseHash(phcHash);
   return record ? (await verifyPbkdf2Record(password, record, options)).valid : false;
 }

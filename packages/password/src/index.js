@@ -84,6 +84,7 @@ export {
  * @typedef {import('./algorithms/bcrypt.js').BcryptHashOptions} BcryptHashOptions
  * @typedef {import('./algorithms/bcrypt.js').BcryptMode} BcryptMode
  * @typedef {import('./verify.js').VerifyOptions} VerifyOptions
+ * @typedef {import('./internal/normalize.js').NormalizeForm} NormalizeForm
  * @typedef {import('./verify.js').NeedsRehashOptions} NeedsRehashOptions
  * @typedef {import('./strength.js').StrengthResult} StrengthResult
  * @typedef {import('./strength.js').StrengthOptions} StrengthOptions

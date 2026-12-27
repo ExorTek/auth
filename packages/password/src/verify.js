@@ -16,19 +16,19 @@ import { isString } from '@exortek/shared/predicates';
 import { assertDecoyOption, createDecoy, resolveDecoy } from './internal/decoy.js';
 import { assertLimiterOption } from './internal/run-limited.js';
 import { resolveBcryptModes } from './internal/bcrypt-input.js';
+import { assertNormalizeOption } from './internal/normalize.js';
 
 // Static route table: one lookup per call, the parsed record handed through
-// so the stored hash is parsed once. Only bcrypt reads `mode`.
+// so the stored hash is parsed once. Only bcrypt reads `modes`.
 /** @type {Readonly<Record<string, (pw: string | Buffer | Uint8Array, record: import('./phc.js').ParsedHash, opts: RouteOptions) => Promise<import('./internal/verify-record.js').VerifyOutcome>>>} */
 const ROUTES = Object.freeze({
-  scrypt: (pw, record, opts) => verifyScryptRecord(pw, record, { limits: opts.limits, limiter: opts.limiter }),
-  'pbkdf2-sha256': (pw, record, opts) => verifyPbkdf2Record(pw, record, { limits: opts.limits, limiter: opts.limiter }),
-  'pbkdf2-sha512': (pw, record, opts) => verifyPbkdf2Record(pw, record, { limits: opts.limits, limiter: opts.limiter }),
-  argon2id: (pw, record, opts) => verifyArgon2Record(pw, record, { limits: opts.limits, limiter: opts.limiter }),
-  argon2i: (pw, record, opts) => verifyArgon2Record(pw, record, { limits: opts.limits, limiter: opts.limiter }),
-  argon2d: (pw, record, opts) => verifyArgon2Record(pw, record, { limits: opts.limits, limiter: opts.limiter }),
-  bcrypt: (pw, record, opts) =>
-    verifyBcryptRecord(pw, record, { modes: opts.bcryptModes, limits: opts.limits, limiter: opts.limiter }),
+  scrypt: (pw, record, opts) => verifyScryptRecord(pw, record, opts),
+  'pbkdf2-sha256': (pw, record, opts) => verifyPbkdf2Record(pw, record, opts),
+  'pbkdf2-sha512': (pw, record, opts) => verifyPbkdf2Record(pw, record, opts),
+  argon2id: (pw, record, opts) => verifyArgon2Record(pw, record, opts),
+  argon2i: (pw, record, opts) => verifyArgon2Record(pw, record, opts),
+  argon2d: (pw, record, opts) => verifyArgon2Record(pw, record, opts),
+  bcrypt: (pw, record, opts) => verifyBcryptRecord(pw, record, { ...opts, modes: opts.bcryptModes }),
 });
 
 export { createDecoy };
@@ -52,6 +52,10 @@ export { createDecoy };
  *   the package's shared limiter (max(1, UV_THREADPOOL_SIZE − 1) concurrent
  *   scrypt / PBKDF2 / argon2 calls, one bcryptjs call, 256 waiting; past
  *   that the call rejects with `QUEUE_FULL`). `false` runs the call directly.
+ * @property {import('./internal/normalize.js').NormalizeForm} [normalize='NFKC']
+ *   Unicode normalisation applied to the candidate before it is hashed. Pass
+ *   the value the stored hash was minted with: `'NFC'` for SP 800-63B-4
+ *   §3.1.1.2, `false` to verify the password as received (ASVS 5.0 V6.2.8).
  */
 
 /**
@@ -118,6 +122,7 @@ export async function verify(password, storedHash, options = {}) {
  * @property {import('./internal/limits.js').VerifyLimits} [limits]
  * @property {import('./internal/run-limited.js').LimiterOption} [limiter]
  * @property {string[]} [bcryptModes]
+ * @property {import('./internal/normalize.js').NormalizeForm} [normalize]
  */
 
 /**
@@ -130,9 +135,11 @@ export async function verify(password, storedHash, options = {}) {
  */
 function resolveRouteOptions(options, fn) {
   assertLimiterOption(options.limiter, `${fn}.options.limiter`);
+  assertNormalizeOption(options.normalize, `${fn}.options.normalize`);
   return {
     limits: options.limits,
     limiter: options.limiter,
+    normalize: options.normalize,
     bcryptModes: resolveBcryptModes(options.bcryptMode, `${fn}.options.bcryptMode`),
   };
 }
