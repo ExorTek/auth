@@ -7,10 +7,10 @@ enterprise procurement, security architecture, and audit teams.
 assurance level or a standard on its own: transport, reauthentication timing,
 account lifecycle and the rest of the application decide that. The rows say
 which requirement a package helps with and what you still have to do.
-Editions mapped: OWASP ASVS 4.0.3, NIST SP 800-63B revision 3 (superseded by
-SP 800-63-4 on 2025-08-01) and PCI DSS 4.0. The ASVS and SP 800-63B section
-numbers were checked against the published texts on 2026-12-23; the PCI DSS
-numbers were not. Re-check against the edition your auditor uses.
+Editions mapped: OWASP ASVS 5.0.0, NIST SP 800-63B-4 (final, August 2025) and
+PCI DSS 4.0.1. The ASVS and SP 800-63B section numbers were checked against
+the published texts on 2026-12-27 (sources under [Reading](#reading)); the
+PCI DSS numbers were not. Re-check against the edition your auditor uses.
 
 Each requirement is marked:
 
@@ -18,85 +18,121 @@ Each requirement is marked:
   call, whenever you use the API in question.
 - 🟡 **Available, you enable it** — the package provides the primitive or
   option; you have to call it, pass the option, or wire it into your flow.
+  A 🟡 row also marks a default that falls short of the requirement; the
+  row says what to change.
 - ❌ **Out of scope** — the requirement is above this layer (UI, policy,
   infrastructure) or not something the packages provide.
 
-## OWASP ASVS 4.0.3 — Application Security Verification Standard
+## OWASP ASVS 5.0.0 — Application Security Verification Standard
 
-Focused on the authentication (V2) and session (V3) chapters and on
-cryptography (V6). V4 (access control) is above this layer.
+Focused on authentication (V6), session management (V7), cookies (V3.3),
+self-contained tokens (V9), cryptography (V11) and secrets (V13.3). V8
+(authorization) is above this layer. V10 (OAuth and OIDC) is not mapped
+row by row here; the RFC-based [OAuth 2.1](#oauth-21-authorization--login-exortekoauth2)
+and [OpenID Connect](#openid-connect-exortekoidc) tables below cover those
+packages.
 
-### V2 — Authentication
+### V6 — Authentication
 
-| §       | Requirement (summary)                                                     | Status | How                                                                                                   |
-|---------|---------------------------------------------------------------------------|:------:|-------------------------------------------------------------------------------------------------------|
-| V2.1.1  | User-set passwords are at least 12 characters                             |   🟡   | `policy(password)` / `assertPolicy(password)` at registration and change; default `minLength: 12`      |
-| V2.1.2  | Passwords of 64+ characters permitted, over 128 characters denied         |   🟡   | 64+ accepted by default; the hash cap is 1024 bytes, so deny longer ones with `policy(password, { maxLength: 128 })` (UTF-8 bytes) |
-| V2.1.6  | Password change requires the current and the new password                 |   🟡   | Your flow: `password.verify(current, storedHash)` before accepting the new one                        |
-| V2.1.7  | Passwords checked against a breached-password set                         |   🟡   | `createHibpClient()` from `@exortek/password/hibp` (k-anonymity), called at registration, login, change |
-| V2.1.8  | Password strength meter provided                                          |   🟡   | `password.strength()` — 0-4 score + entropy; your UI shows it                                          |
-| V2.1.9  | No password composition rules                                             |   ✅   | `policy` adds class rules only when you pass `requireClasses`                                         |
-| V2.1.10 | No periodic rotation or password-history requirement                      |   ✅   | Nothing enforces rotation; `createHistory` is opt-in                                                  |
-| V2.1.11 | Paste, browser helpers and password managers permitted                    |   ❌   | UI concern; the packages accept any input up to 1024 bytes                                             |
-| V2.2.1  | Anti-automation; no more than 100 failed attempts per hour per account    |   🟡   | `rateLimit.presets.login({ store })` from `@exortek/security` (5 per 15 min) keyed by account          |
-| V2.3.1  | System-generated initial passwords / activation codes are random          |   🟡   | `password.generate` / `password.passphrase` (CSPRNG)                                                  |
-| V2.4.1  | Passwords salted and hashed with an approved one-way KDF                   |   ✅   | argon2id / scrypt / bcrypt / PBKDF2 only                                                              |
-| V2.4.2  | Unique salt per credential (at least 32 bits) stored with the hash         |   ✅   | Fresh `crypto.randomBytes` salt on every hash                                                         |
-| V2.4.4  | bcrypt work factor as large as practical, at least 10                     |   ✅   | Default cost 12; below 10 is refused                                                                  |
-| V2.4.5  | Extra KDF iteration with a secret salt stored apart from the hashes (pepper) | 🟡  | `createPepper({ secret })` with rotation                                                              |
-| V2.6.1  | Lookup secrets (backup codes) usable only once                            |   🟡   | `consumeBackupCode(code, { store, key, secret })` — atomic delete through your store                   |
-| V2.6.2  | Lookup secrets random enough, or salted and hashed                        |   🟡   | `backupCodes()` (CSPRNG) + `hashBackupCodes` / `enroll({ backupCodeSecret })` (keyed HMAC)             |
-| V2.8.1  | Time-based OTPs have a defined lifetime                                   |   ✅   | 30-second step; `window` (default 1) bounds the accepted drift                                        |
-| V2.8.2  | OTP verification keys are highly protected                                |   🟡   | Encrypt the TOTP secret at rest (e.g. `@exortek/jwe` `dir`) or keep it in a KMS / HSM                  |
-| V2.8.3  | Approved algorithms for OTP generation and verification                   |   ✅   | HMAC (RFC 4226 / 6238), CSPRNG secrets; RFC test vectors pinned                                        |
-| V2.8.4  | A time-based OTP can be used only once within its validity period         |   🟡   | `verifyTotp(code, secret, { replay: { key, store } })` or `afterCounter`; without them a code verifies twice |
-| V2.8.5  | A reused time-based OTP is logged and rejected                            |   🟡   | Same `replay` option rejects it; logging is yours                                                     |
-| V2.9.2  | Cryptographic verifier challenge nonce at least 64 bits and unique        |   ✅   | `@exortek/passkey` challenges carry 128 random bits, single use                                       |
-| V2.9.3  | Approved algorithms for cryptographic verifiers                           |   ✅   | WebAuthn signature verification via `node:crypto`; attestation formats checked                        |
+| §      | Requirement (summary)                                                     | Status | How                                                                                                   |
+|--------|---------------------------------------------------------------------------|:------:|-------------------------------------------------------------------------------------------------------|
+| V6.2.1 | User-set passwords at least 8 characters; 15 strongly recommended        |   🟡   | `policy(password)` / `assertPolicy(password)` at registration and change; default `minLength: 12`, pass `minLength: 15` to meet the recommendation |
+| V6.2.3 | Password change requires the current and the new password                 |   🟡   | Your flow: `password.verify(current, storedHash)` before accepting the new one                        |
+| V6.2.4 | Passwords checked against at least the top 3000 common passwords          |   🟡   | `policy(password)` rejects the bundled 10,000-entry common list (`rejectCommon`, on by default) when you call it at registration and change |
+| V6.2.5 | No composition rules                                                      |   ✅   | `policy` adds class rules only when you pass `requireClasses`                                         |
+| V6.2.7 | Paste, browser helpers and password managers permitted                    |   ❌   | UI concern; the packages accept any input up to 1024 bytes                                             |
+| V6.2.8 | Password verified exactly as received, no truncation or case change       |   🟡   | No truncation: input over 1024 bytes is refused, not cut, and bcrypt uses `prehash-v2`. Every password is NFKC-normalised before hashing, which cannot be turned off, so it is not verified byte for byte as received |
+| V6.2.9 | Passwords of 64+ characters permitted                                     |   ✅   | Accepted up to 1024 UTF-8 bytes (`maxLength` default 1024)                                            |
+| V6.2.10 | No periodic rotation requirement                                         |   ✅   | Nothing enforces rotation; `createHistory` is opt-in                                                  |
+| V6.2.11 | Documented list of context-specific words used to refuse passwords       |   🟡   | `policy(password, { userInfo: [email, username], denyList: ['<company>', '<product>'] })`             |
+| V6.2.12 | Passwords checked against a breached-password set                        |   🟡   | `createHibpClient()` from `@exortek/password/hibp` (k-anonymity), called at registration and change   |
+| V6.3.1 | Controls against credential stuffing and brute force                      |   🟡   | `rateLimit.presets.login({ store })` from `@exortek/security` (5 per 15 min) keyed by account          |
+| V6.4.1 | System-generated initial passwords / activation codes are random and expire |  🟡   | `password.generate` / `password.passphrase` (CSPRNG); expiry and single use are your flow             |
+| V6.5.1 | Lookup secrets and TOTPs usable only once                                 |   🟡   | `consumeBackupCode(code, { store, key, secret })` (atomic delete through your store); `verifyTotp(code, secret, { replay: { key, store } })` or `afterCounter`, without which a code verifies twice |
+| V6.5.2 | Lookup secrets under 112 bits hashed with a password hashing algorithm and a 32-bit salt | 🟡 | The default `backupCodes()` code is 10 characters from a 30-symbol alphabet, about 49 bits. `hashBackupCodes` / `enroll({ backupCodeSecret })` store a keyed HMAC, not a salted password hash, so this row is not met as shipped |
+| V6.5.3 | Lookup secrets and TOTP seeds come from a CSPRNG                          |   ✅   | `backupCodes()` and `generateSecret()` draw from `crypto.randomBytes`                                  |
+| V6.5.5 | TOTP lifetime at most 30 seconds; out-of-band codes at most 10 minutes    |   🟡   | 30-second step, but the default `window: 1` also accepts the previous and next step; pass `window: 0`. `@exortek/magic-link` requires `expiresIn`: set it to 10 minutes or less |
+| V6.7.2 | Cryptographic verifier challenge nonce at least 64 bits and unique        |   ✅   | `@exortek/passkey` challenges carry 128 random bits, single use                                       |
 
-### V3 — Session Management
+### V7 — Session Management
 
 | §      | Requirement (summary)                                    | Status | How                                                                       |
 |--------|----------------------------------------------------------|:------:|---------------------------------------------------------------------------|
-| V3.2.1 | New session token on authentication                     |   🟡   | Call `sessions.issue` (or `sessions.upgrade` / `rotate`) after login       |
-| V3.2.2 | Session tokens have at least 64 bits of entropy          |   ✅   | 128-bit `crypto.randomBytes` session ids                                  |
-| V3.2.3 | Session tokens stored in the browser in secured cookies  |   ✅   | Cookie only, Secure + HttpOnly                                            |
-| V3.3.1 | Logout and expiry invalidate the session                 |   🟡   | `sessions.revoke(req)` in your logout handler; `ttl` / `idleTtl` expire it  |
-| V3.4.1 | Cookie `Secure` attribute                                |   ✅   | Default                                                                   |
-| V3.4.2 | Cookie `HttpOnly` attribute                              |   ✅   | Default                                                                   |
-| V3.4.3 | Cookie `SameSite` attribute                              |   ✅   | `SameSite=Lax` by default                                                 |
-| V3.4.4 | Cookie `__Host-` prefix                                  |   ✅   | Default cookie name `__Host-sid`; prefix rules enforced at start-up       |
-| V3.7.1 | Re-authentication before sensitive actions               |   🟡   | `sessions.markFresh` + `sessions.requireFreshAuth` (sudo mode)            |
+| V7.2.3 | Reference session tokens from a CSPRNG with at least 128 bits |  ✅   | 128-bit `crypto.randomBytes` session ids                                  |
+| V7.2.4 | New session token on authentication and re-authentication | 🟡   | Call `sessions.issue` (or `sessions.upgrade` / `rotate`) after login       |
+| V7.3.1 | Inactivity timeout                                       |   ✅   | `idleTtl` is a required option of `createSessionManager`; you choose the value |
+| V7.3.2 | Absolute maximum session lifetime                        |   ✅   | `ttl` is a required option of `createSessionManager`; you choose the value |
+| V7.4.1 | Logout and expiry invalidate the session at the backend  |   🟡   | `sessions.revoke(req)` in your logout handler; `ttl` / `idleTtl` expire it  |
+| V7.5.1 | Re-authentication before changing sensitive account attributes | 🟡 | `sessions.markFresh` + `sessions.requireFreshAuth` (sudo mode)            |
 
-### V6 — Stored Cryptography
+### V3.3 — Cookie Setup
 
-| §      | Requirement (summary)                                             | Status | How                                                                                       |
-|--------|-------------------------------------------------------------------|:------:|-------------------------------------------------------------------------------------------|
-| V6.2.2 | Proven or approved algorithms and libraries, no custom crypto     |   ✅   | Everything delegates to `node:crypto` (OpenSSL)                                           |
-| V6.2.4 | Algorithms, key lengths and modes can be reconfigured             |   ✅   | Per-call options; `password.needsRehash` migrates hashes on login                         |
-| V6.2.5 | No insecure modes, paddings or weak hashes                        |   🟡   | No ECB, `RSA1_5` refused, no SHA-1 JOSE algorithms; TOTP defaults to HMAC-SHA1 for authenticator compatibility — pass `algorithm: 'SHA256'` where your authenticators support it |
-| V6.2.6 | Nonces and IVs never reused with the same key                     |   ✅   | Fresh random IV per `seal` / JWE encryption                                               |
-| V6.2.7 | Encrypted data is authenticated                                   |   ✅   | AEAD by default (AES-256-GCM / ChaCha20-Poly1305); `aes-256-cbc` is encrypt-then-MAC; raw CBC only via `unsafeNoAuth` |
-| V6.2.8 | Constant-time cryptographic comparisons                           |   ✅   | `crypto.timingSafeEqual` for MAC, hash and code comparisons                              |
-| V6.4.1 | Secrets managed in a key vault                                    |   🟡   | The packages take secrets as `Buffer` / `string`; load them from your KMS                 |
-| V6.4.2 | Key material isolated in a security module                        |   ❌   | Keys are used in process; an HSM integration is yours                                     |
+| §      | Requirement (summary)                                    | Status | How                                                                       |
+|--------|----------------------------------------------------------|:------:|---------------------------------------------------------------------------|
+| V3.3.1 | Cookie `Secure` attribute, with a `__Host-` or `__Secure-` prefix |  ✅  | Default                                                                   |
+| V3.3.2 | Cookie `SameSite` set according to the cookie's purpose  |   ✅   | `SameSite=Lax` by default                                                 |
+| V3.3.3 | Cookie `__Host-` prefix unless shared with other hosts   |   ✅   | Default cookie name `__Host-sid`; prefix rules enforced at start-up       |
+| V3.3.4 | Session cookies `HttpOnly`, token sent only in `Set-Cookie` | ✅  | Cookie only, `HttpOnly` by default                                        |
+
+### V9 — Self-contained Tokens (`@exortek/jwt`)
+
+| §      | Requirement (summary)                                    | Status | How                                                                       |
+|--------|----------------------------------------------------------|:------:|---------------------------------------------------------------------------|
+| V9.1.1 | Signature or MAC validated before the token's contents are accepted | ✅ | `verify` checks the signature before any claim; `decode` reads a token without verifying it, for inspection only |
+| V9.1.2 | Only allowlisted algorithms, never `none`                 |   ✅   | `verify` refuses to run without an `alg` allowlist (`MISSING_ALG_ALLOWLIST`); `none` is refused everywhere; the key type is checked against the algorithm (RS256 / HS256 confusion) |
+| V9.1.3 | Key material from trusted, pre-configured sources; `jku`, `x5u`, `jwk` headers allowlisted | ✅ | The key comes only from the caller (key, JWK set or resolver); `jku`, `x5u` and `jwk` headers are never fetched or used |
+| V9.2.1 | `nbf` and `exp` verified                                  |   ✅   | Both checked when present; a token without `exp` is refused unless you pass `requireExp: false` |
+| V9.2.3 | Token audience checked against the service's allowlist   |   🟡   | Pass `audience` to `verify`; without it `aud` is not checked              |
+
+`typ` can be pinned per call (`verify(token, key, { typ: 'at+jwt' })`) to
+keep access tokens and ID tokens apart (V9.2.2).
+
+### V11 — Cryptography
+
+| §       | Requirement (summary)                                             | Status | How                                                                                       |
+|---------|-------------------------------------------------------------------|:------:|-------------------------------------------------------------------------------------------|
+| V11.2.1 | Industry-validated implementations for cryptographic operations   |   ✅   | Everything delegates to `node:crypto` (OpenSSL)                                           |
+| V11.2.2 | Crypto agility: algorithms, key lengths and modes can be swapped  |   ✅   | Per-call options; `password.needsRehash` migrates hashes on login                         |
+| V11.2.4 | All cryptographic operations constant-time (L3)                   |   🟡   | `crypto.timingSafeEqual` for MAC, hash and code comparisons; the rest relies on OpenSSL   |
+| V11.3.1 | No insecure block modes or weak padding                           |   ✅   | No ECB; `RSA1_5` (PKCS#1 v1.5) refused in JWE                                             |
+| V11.3.2 | Only approved ciphers and modes, such as AES-GCM                  |   ✅   | AES-256-GCM by default in `crypto.cipher.seal`; JWE offers `A*GCM`                       |
+| V11.3.3 | Encrypted data protected against modification                     |   ✅   | AEAD by default (AES-256-GCM / ChaCha20-Poly1305); raw CBC only via `unsafeNoAuth`        |
+| V11.3.4 | Nonces and IVs not reused with the same key                       |   ✅   | Fresh random IV per `seal` / JWE encryption                                               |
+| V11.3.5 | Encryption plus MAC in encrypt-then-MAC mode                      |   ✅   | `aes-256-cbc` in `crypto.cipher` and JWE `A*CBC-HS*` are encrypt-then-MAC                 |
+| V11.4.1 | Only approved hash functions                                      |   🟡   | SHA-2 by default; TOTP defaults to HMAC-SHA-1 (Legacy in ASVS Appendix C) for authenticator compatibility: pass `algorithm: 'SHA256'` where your authenticators support it |
+| V11.4.2 | Passwords stored with an approved password hashing function and current parameters | ✅ | Defaults meet ASVS Appendix C: argon2id t=2, m=19 MiB, p=1; scrypt N=2^17, r=8, p=1; bcrypt cost 12; PBKDF2-HMAC-SHA-256 600,000 iterations (SHA-512: 210,000) |
+| V11.5.1 | Non-guessable random values from a CSPRNG with at least 128 bits  |   ✅   | Session ids, passkey challenges and generated `jti` values are 128 random bits from `crypto.randomBytes` |
+
+### V13.3 — Secret Management
+
+| §       | Requirement (summary)                                             | Status | How                                                                                       |
+|---------|-------------------------------------------------------------------|:------:|-------------------------------------------------------------------------------------------|
+| V13.3.1 | Secrets managed in a secrets management solution                  |   🟡   | The packages take secrets as `Buffer` / `string`; load them from your KMS. Encrypt TOTP seeds at rest (e.g. `@exortek/jwe` `dir`) |
+| V13.3.3 | Cryptographic operations in an isolated security module (L3)      |   ❌   | Keys are used in process; an HSM integration is yours                                     |
 
 Key rotation is supported (`unseal(token, [new, old])`, `createPepper` with
-several secrets, `@exortek/jwks` key sets) but is not an ASVS 4.0.3 V6
-requirement of its own.
+several secrets, `@exortek/jwks` key sets). A pepper (`createPepper`) is not
+an ASVS 5.0 requirement; SP 800-63B-4 still recommends it (below).
 
-## NIST SP 800-63B (revision 3) — Digital Identity Guidelines
+## NIST SP 800-63B-4 — Digital Identity Guidelines
 
-| §            | Requirement (summary)                                              | Status | How                                                                         |
-|--------------|--------------------------------------------------------------------|:------:|-----------------------------------------------------------------------------|
-| 5.1.1.2      | Memorized secrets at least 8 characters                            |   🟡   | `policy(password)` (default `minLength: 12`) at registration and change     |
-| 5.1.1.2      | Compare against a list of compromised values                       |   🟡   | `createHibpClient()` from `@exortek/password/hibp`                          |
-| 5.1.1.2      | Stored salted and hashed with a one-way KDF                        |   ✅   | argon2id / scrypt / bcrypt / PBKDF2; fresh salt every hash                  |
-| 5.1.1.2      | Additional iteration with a secret salt (pepper)                   |   🟡   | `createPepper`                                                              |
-| 5.2.2        | Limit consecutive failed attempts on one account (100 or fewer)    |   🟡   | `rateLimit.presets.login` from `@exortek/security`, keyed by account       |
-| 5.1.4.2      | A time-based OTP is accepted only once during its validity period  |   🟡   | `verifyTotp(…, { replay: { key, store } })`; without it a code verifies twice |
-| 4.2.3 / 7.2  | Reauthentication (AAL2: every 12 hours, after 30 minutes idle)     |   🟡   | Set `ttl` / `idleTtl` on the session manager; `requireFreshAuth` for sensitive actions |
-| 7.1          | Session secret of at least 64 bits; cookies sent over HTTPS only   |   ✅   | 128-bit session ids; `Secure` cookies by default                            |
+| §             | Requirement (summary)                                              | Status | How                                                                         |
+|---------------|--------------------------------------------------------------------|:------:|-----------------------------------------------------------------------------|
+| 3.1.1.2       | Passwords at least 15 characters when single-factor, 8 when used only with MFA | 🟡 | `policy(password)` at registration and change; the default `minLength: 12` is below 15, so pass `minLength: 15` for single-factor passwords |
+| 3.1.1.2       | Compare against a blocklist of common, expected or compromised values (SHALL) | 🟡 | `policy(password)` (`rejectCommon`, on by default) and `createHibpClient()` from `@exortek/password/hibp` |
+| 3.1.1.2       | Verify the entire password, no truncation                          |   ✅   | Input over 1024 bytes is refused, not cut; bcrypt uses `prehash-v2`          |
+| 3.1.1.2       | Unicode normalised with NFC (SHOULD)                               |   🟡   | Passwords are normalised with NFKC, not NFC, and this cannot be configured  |
+| 3.1.1.2       | Salted (at least 32 bits) and hashed with a password hashing scheme |  ✅   | argon2id / scrypt / bcrypt / PBKDF2; fresh random salt on every hash        |
+| 3.1.1.2       | Additional keyed iteration with a secret stored apart (SHOULD)     |   🟡   | `createPepper`                                                              |
+| 3.1.2.2       | Look-up secrets under 112 bits stored salted and hashed with a password hashing scheme | 🟡 | Default backup codes are about 49 bits and stored as a keyed HMAC (`hashBackupCodes`), not a salted password hash |
+| 3.1.4.2 / 3.1.5.2 | OTP accepted only once while valid; OTP secret strongly protected | 🟡 | `verifyTotp(…, { replay: { key, store } })`, without which a code verifies twice; encrypt the TOTP secret at rest or keep it in a KMS |
+| 3.1.6.2 / 3.1.7.2 | Challenge nonce at least 64 bits                               |   ✅   | `@exortek/passkey` challenges carry 128 random bits                         |
+| 3.2.2         | Limit consecutive failed attempts on one account (100 or fewer)    |   🟡   | `rateLimit.presets.login` from `@exortek/security`, keyed by account       |
+| 2.2.3 / 5.2   | Reauthentication at AAL2: at most 24 hours overall, 1 hour idle (SHOULD) | 🟡 | Set `ttl` / `idleTtl` on the session manager; `requireFreshAuth` for sensitive actions |
+| 2.3.3 / 5.2   | Reauthentication at AAL3: at most 12 hours overall, 15 minutes idle (SHOULD for idle) | 🟡 | Same options with shorter values                                   |
+| 5.1           | Session secret of at least 64 bits from an approved RBG            |   ✅   | 128-bit `crypto.randomBytes` session ids                                    |
+| 5.1           | Session identifier verified on POST / PUT against CSRF             |   🟡   | CSRF tokens from `@exortek/session` (`csrf`) or `@exortek/security`        |
+| 5.1.1         | Cookies `Secure` (SHALL); `HttpOnly`, `__Host-` with `Path=/`, `SameSite` Lax or Strict (SHOULD) | ✅ | All on by default (`__Host-sid`, `SameSite=Lax`) |
 
 ## NIST SP 800-131A / FIPS 140-3 — Approved algorithms
 
@@ -134,7 +170,7 @@ When Node is started with the `--enable-fips` flag on a FIPS-enabled
 OpenSSL build, `@exortek/crypto` inherits the OpenSSL restrictions
 automatically. Non-FIPS algorithms will throw at the OpenSSL layer.
 
-## PCI-DSS 4.0
+## PCI DSS 4.0.1
 
 Selected requirements relevant to auth libraries. **The section numbers in
 this table have not been checked against the PCI DSS text.**
@@ -208,13 +244,15 @@ never transmit plaintext passwords over the network.
 
 ## Summary — building blocks, not certification
 
-- **NIST SP 800-63B** — building blocks for memorized-secret and OTP
+- **NIST SP 800-63B-4** — building blocks for password and OTP
   verifiers and session handling; rate limiting, breach checks and OTP
-  replay defence must be enabled (see table above)
-- **OWASP ASVS 4.0.3 V2 / V3 / V6** — password storage, session cookies and
-  cryptography on by default; policy, breach checks, single-use OTP and
-  backup codes, re-authentication available to wire up
-- **PCI-DSS 4.0 §8.3** — building blocks for password strength, history
+  replay defence must be enabled, and single-factor passwords need
+  `minLength: 15` (see table above)
+- **OWASP ASVS 5.0.0 V6 / V7 / V3.3 / V9 / V11** — password storage,
+  session cookies, JWT verification and cryptography on by default;
+  policy, breach checks, single-use OTP and backup codes,
+  re-authentication available to wire up
+- **PCI DSS 4.0.1 §8.3** — building blocks for password strength, history
   and MFA
 - **FIPS-compatible mode** — via presets and Node `--enable-fips`
 - **RFC 7662 / RFC 7009 OAuth 2 introspection + revocation** —
@@ -238,9 +276,11 @@ never transmit plaintext passwords over the network.
 
 ## Reading
 
-- NIST SP 800-63B rev. 3 (mapped here): https://pages.nist.gov/800-63-3/sp800-63b.html
-- NIST SP 800-63-4 (current edition): https://pages.nist.gov/800-63-4/
-- OWASP ASVS 4.0.3 source: https://github.com/OWASP/ASVS/tree/v4.0.3/4.0/en
+- NIST SP 800-63B-4 (mapped here): https://pages.nist.gov/800-63-4/sp800-63b.html
+- NIST SP 800-63-4 suite: https://pages.nist.gov/800-63-4/
+- OWASP ASVS 5.0.0 source (mapped here): https://github.com/OWASP/ASVS/tree/v5.0.0/5.0/en
+- OWASP ASVS 5.0.0 Appendix C, cryptography standards: https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x92-Appendix-C_Cryptography.md
+- PCI DSS v4.0.1 (document library, licence click-through): https://www.pcisecuritystandards.org/document_library/
 - OWASP ASVS: https://owasp.org/www-project-application-security-verification-standard/
 - FIPS 140-3: https://csrc.nist.gov/publications/detail/fips/140/3/final
 - OWASP Password Storage Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
