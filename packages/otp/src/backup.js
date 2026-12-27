@@ -58,8 +58,9 @@ const BackupCodesOptionsSchema = object({
  *
  *   backupCodes(10, backupPresets.numeric)
  *   backupCodes(10, { ...backupPresets.long, groups: 3 })
+ *   backupCodes(10, backupPresets.strong) // ≥ 112 bits: HMAC storage is enough
  *
- * @type {Readonly<Record<'crockford' | 'numeric' | 'long' | 'hex' | 'short', BackupCodesOptions>>}
+ * @type {Readonly<Record<'crockford' | 'numeric' | 'long' | 'hex' | 'short' | 'strong', BackupCodesOptions>>}
  */
 export const backupPresets = Object.freeze({
   /**
@@ -95,6 +96,15 @@ export const backupPresets = Object.freeze({
    * code; pair with rate-limiting.
    */
   short: Object.freeze({ length: 6, groups: 1, alphabet: UNAMBIGUOUS }),
+
+  /**
+   * 24 unambiguous chars in 6 groups of 4 (`ABCD-EFGH-JKMN-PQRS-TVWX-YZ23`).
+   * 24 × log2(30) ≈ 117.77 bits per code: at or above the 112 bits for
+   * which OWASP ASVS 5.0 V6.5.2 and NIST SP 800-63B-4 §3.1.2.2 accept a
+   * keyed HMAC (`hashBackupCodes`) for storage instead of a salted
+   * password hash. Use it when the codes are stored that way.
+   */
+  strong: Object.freeze({ length: 24, groups: 6, alphabet: UNAMBIGUOUS }),
 });
 
 /**

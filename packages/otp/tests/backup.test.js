@@ -8,7 +8,9 @@ import {
   compareBackupCode,
   verifyBackupCode,
   hashBackupCode,
+  hashBackupCodes,
   verifyHashedBackupCode,
+  enroll,
   OtpError,
 } from '../src/index.js';
 
@@ -123,6 +125,46 @@ test('backupPresets.short: 6 chars ungrouped', () => {
     assert.equal(c.length, 6);
     assert.doesNotMatch(c, /-/);
     assert.doesNotMatch(c, /[OILU]/);
+  }
+});
+
+test('backupPresets.strong: 24 unambiguous chars in 6 groups of 4', () => {
+  const codes = backupCodes(20, backupPresets.strong);
+  for (const c of codes) {
+    assert.match(c, /^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{4}(-[23456789ABCDEFGHJKMNPQRSTVWXYZ]{4}){5}$/);
+  }
+  assert.equal(new Set(codes).size, codes.length);
+});
+
+test('backupPresets.strong: at least 112 bits of entropy per code', () => {
+  const { length, alphabet } = backupPresets.strong;
+  const bits = length * Math.log2([...alphabet].length);
+  assert.ok(bits >= 112, `${bits} bits`);
+});
+
+test('backupPresets.strong: codes round-trip through hashBackupCodes / verifyHashedBackupCode', () => {
+  const secret = 's'.repeat(32);
+  const codes = backupCodes(10, backupPresets.strong);
+  const hashed = hashBackupCodes(codes, secret);
+  for (const [i, code] of codes.entries()) {
+    assert.equal(verifyHashedBackupCode(code, hashed, secret), i);
+    // Typed without dashes and in lower case.
+    assert.equal(verifyHashedBackupCode(code.replace(/-/g, '').toLowerCase(), hashed, secret), i);
+  }
+  assert.equal(verifyHashedBackupCode(backupCodes(1, backupPresets.strong)[0], hashed, secret), null);
+});
+
+test('backupPresets.strong: enroll mints and hashes strong codes', () => {
+  const secret = 's'.repeat(32);
+  const bundle = enroll({
+    label: 'alice@example.com',
+    backupCodeOptions: backupPresets.strong,
+    backupCodeSecret: secret,
+  });
+  assert.equal(bundle.backupCodes.length, 10);
+  for (const [i, code] of bundle.backupCodes.entries()) {
+    assert.equal(code.replace(/-/g, '').length, 24);
+    assert.equal(verifyHashedBackupCode(code, bundle.backupCodeHashes ?? [], secret), i);
   }
 });
 
