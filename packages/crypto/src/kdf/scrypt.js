@@ -22,7 +22,9 @@ const scryptAsync =
  * @typedef {object} ScryptOptions
  * @property {string | Buffer | Uint8Array}      salt              Salt bytes. Must be uniformly random
  *                                                                  and unique per password. ≥ 16 bytes recommended.
- * @property {number}                            [keyLength=32]    Output key length in bytes.
+ * @property {number}                            [keyLength=32]    Output key length in bytes. No upper bound:
+ *                                                                  work and memory grow with it, so keep it
+ *                                                                  fixed and never take it from user input.
  * @property {number}                            [N=32768]         CPU/memory cost parameter (power of 2).
  *                                                                  The scrypt paper's interactive tuning is 2^14;
  *                                                                  OWASP recommends 2^17 (r=8, p=1).

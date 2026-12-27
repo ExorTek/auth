@@ -39,7 +39,7 @@ const assertHeaderStringOption = makeAssertHeaderString(JwtError, ErrorCode);
  * @property {string} [subject]
  * @property {true | { size?: number, encoding?: 'hex' | 'base64url' | 'base64' | 'crockford' | 'uuid' } | (() => string | Promise<string>)} [jwtId]  Leave it out for no `jti`. `size` is a positive integer of random bytes (default 16); `encoding` defaults to `'hex'`.
  * @property {string} [nonce]
- * @property {string} [typ]                                  Header `typ`. Default `'JWT'`. `'at+jwt'` for RFC 9068.
+ * @property {string} [typ]                                  Header `typ`. Default `'JWT'`. `'at+jwt'` for RFC 9068. A JWT always carries a `typ`; to sign a JWS without one, use `@exortek/jws`.
  * @property {string} [kid]
  * @property {Record<string, unknown> | null} [header]       Extra protected header members. `alg`, `crit` and `b64` are refused; `typ` / `kid` / `cty` must be strings.
  * @property {string[]} [crit]                               Critical header names (RFC 7515 §4.1.11); each must be a member of the header.

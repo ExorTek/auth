@@ -17,7 +17,10 @@ import { isString } from '@exortek/shared/predicates';
  * classic pitfall of using `===` on the comparison.
  *
  * `expected` is decoded per `options.encoding` (default `'hex'`) — pass a
- * Buffer if the signature is already bytes.
+ * Buffer if the signature is already bytes. A string must use the canonical
+ * spelling (lower-case hex, padded base64, unpadded base64url): upper-case
+ * hex or unpadded base64 returns `false`. For a provider that sends either,
+ * decode it to a Buffer first, e.g. `encode.hex.decode(sig, { loose: true })`.
  *
  * @param {string | Buffer | Uint8Array} data      Raw payload that was signed.
  * @param {string | Buffer | Uint8Array} expected  Signature to check against.

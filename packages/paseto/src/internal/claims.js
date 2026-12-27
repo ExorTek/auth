@@ -135,7 +135,7 @@ function sameCalendarFields(value, ms) {
  * @param {string | number} [options.clockTolerance=0]  slack for exp/nbf
  * @param {boolean} [options.ignoreExp=false]
  * @param {boolean} [options.ignoreNbf=false]
- * @param {boolean} [options.requireExp=true]   reject a token without `exp`; `false` accepts one
+ * @param {boolean} [options.requireExp=true]   reject a claims object without `exp`; `false` accepts one
  * @param {string | number} [options.maxAge]    require `iat`, no older than this
  *
  * A present `iat` must be a valid datetime and not later than now + clockTolerance.

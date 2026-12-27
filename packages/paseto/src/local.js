@@ -30,7 +30,9 @@ import { resolveKey } from './key.js';
  * @property {string | number} [clockTolerance=0]
  * @property {boolean} [ignoreExp=false]
  * @property {boolean} [ignoreNbf=false]
- * @property {boolean} [requireExp=true]       reject a claims token without `exp`; `false` accepts one
+ * @property {boolean} [requireExp=true]       reject a claims object without `exp`; `false` accepts one. The default
+ *                                             applies only to claims objects: a string, byte or array payload passes
+ *                                             without `exp` unless `requireExp: true` is set explicitly
  * @property {string | number} [maxAge]        require `iat` no older than this (a present `iat` is never in the future)
  * @property {string} [issuer]                 required `iss`
  * @property {string} [subject]                required `sub`
